@@ -1,71 +1,7 @@
-/**
- * The page a person sees. One file, no build step, nothing loaded from anywhere else.
- * Everything from an agent or a website is put in as text, never as HTML.
- */
+import { makePage } from './page.ts';
 
-export const style = `
-:root {
-  color-scheme: light dark;
-  --ink: light-dark(#1d2a1f, #e8efe6);
-  --soft: light-dark(#5a6b5c, #a3b3a4);
-  --paper: light-dark(#f6f8f3, #141a15);
-  --card: light-dark(#ffffff, #1d251e);
-  --line: light-dark(#d5ddd0, #344036);
-  --leaf: light-dark(#3f6f3a, #8fc487);
-  --on-leaf: light-dark(#ffffff, #11200f);
-  --stop: light-dark(#a33a2a, #f0a090);
-}
-* { box-sizing: border-box; }
-[hidden] { display: none !important; }
-body {
-  margin: 0; min-height: 100vh; background: var(--paper); color: var(--ink);
-  font: 18px/1.5 system-ui, sans-serif;
-}
-main { max-width: 34rem; margin: 0 auto; padding: 2.5rem 1.25rem; }
-main.wide { max-width: 82rem; padding-top: 1.25rem; }
-h1 { font-size: 1.5rem; line-height: 1.3; margin: 0 0 .5rem; text-wrap: balance; overflow-wrap: anywhere; }
-p { margin: 0 0 1rem; }
-.soft { color: var(--soft); font-size: 1rem; }
-input + .soft, #secret-promise { margin-top: .6rem; }
-.stop { color: var(--stop); min-height: 1.5em; }
-label { display: block; font-weight: 600; margin: 1rem 0 .35rem; }
-input, textarea {
-  width: 100%; font: inherit; color: inherit; background: var(--card);
-  border: 1.5px solid var(--line); border-radius: 8px; padding: .6rem .75rem;
-}
-button {
-  font: inherit; font-weight: 600; border-radius: 8px; padding: .55rem 1.1rem; cursor: pointer;
-  border: 1.5px solid var(--line); background: var(--card); color: var(--ink); white-space: nowrap;
-}
-button.main { background: var(--leaf); border-color: var(--leaf); color: var(--on-leaf); }
-button:disabled { opacity: .5; cursor: default; }
-:focus-visible { outline: 3px solid var(--leaf); outline-offset: 2px; }
-.row { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1rem; align-items: center; }
-.row input { flex: 1 1 14rem; width: auto; min-width: 0; }
-.row.tight { margin-top: 0; }
-.top { display: flex; flex-wrap: wrap; gap: .75rem 2rem; align-items: end; justify-content: space-between; margin-bottom: 1rem; }
-.top > div:first-child { flex: 1 1 20rem; min-width: 0; }
-.top .row { margin: 0; }
-#tabs { display: flex; gap: .4rem; overflow-x: auto; padding: 3px 3px .6rem; }
-#tabs button { font-size: .95rem; font-weight: 400; padding: .3rem .7rem; max-width: 16rem; overflow: hidden; text-overflow: ellipsis; }
-#tabs button[aria-pressed=true] { border-color: var(--leaf); font-weight: 600; }
-#address { font: .9rem ui-monospace, monospace; color: var(--soft); overflow-wrap: anywhere; margin-bottom: .4rem; }
-#screen { display: block; width: 100%; height: auto; border: 1.5px solid var(--line); border-radius: 8px; background: #fff; cursor: default; touch-action: manipulation; min-height: 8rem; }
-`;
-
-const body = `
-<main id="code">
-  <h1>An agent needs you</h1>
-  <p id="code-say"></p>
-  <form id="code-form">
-    <label for="code-field">Your code</label>
-    <input id="code-field" type="password" autocomplete="off" required minlength="6">
-    <p class="stop" role="alert"></p>
-    <button class="main">Open</button>
-  </form>
-</main>
-
-<main id="yes" hidden>
+/** What an agent asked: a yes, a secret, a hand on a tab, or to be let in. */
+const body = `<main id="yes" hidden>
   <p class="soft who"></p>
   <h1 class="about"></h1>
   <p id="yes-say"></p>
@@ -104,6 +40,18 @@ const body = `
   <div class="row"><button class="main" data-finish="done">Done</button><button id="show-delete">Delete it</button></div>
 </main>
 
+<main id="unlock" hidden>
+  <p class="soft who"></p>
+  <h1 class="about"></h1>
+  <p id="unlock-say"></p>
+  <form id="unlock-form">
+    <fieldset><legend>What it may use</legend><div id="unlock-list"></div></fieldset>
+    <p class="soft">The agent uses them without seeing them. They lock again by themselves when it is done, or after 30 quiet minutes.</p>
+    <p class="stop" role="alert"></p>
+    <div class="row"><button class="main">Unlock</button><button type="button" data-finish="no">No</button></div>
+  </form>
+</main>
+
 <main id="help" class="wide" hidden>
   <div class="top">
     <div><p class="soft who"></p><h1 class="about"></h1></div>
@@ -126,45 +74,13 @@ const body = `
 <main id="end" hidden><h1 id="end-title"></h1><p>You can close this page.</p></main>
 `;
 
-export const script = `
-const $ = (id) => document.getElementById(id);
-const base = location.pathname;
-let pass = sessionStorage.getItem(base) ?? '';
-let shown = 'code', tab, size = [1280, 800], over = false;
+const script = `
+const TITLE = 'An agent needs you';
+let tab, size = [1280, 800], over = false;
+function end(text) { over = true; $('end-title').textContent = text; show('end'); }
 
-async function call(name, body = {}) {
-  const answer = await fetch(base + '/' + name, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + pass },
-    body: JSON.stringify(body),
-  });
-  if (answer.ok) return answer;
-  const { error } = await answer.json().catch(() => ({ error: { message: 'Matcha did not answer.' } }));
-  throw Object.assign(new Error(error.message), error);
-}
-const data = async (name, body) => (await call(name, body)).json();
-
-function show(id) {
-  for (const part of document.querySelectorAll('main')) part.hidden = part.id !== id;
-  shown = id;
-}
-const say = (text) => { for (const line of document.querySelectorAll('.stop')) line.textContent = text; };
-function end(text) { over = true; sessionStorage.removeItem(base); $('end-title').textContent = text; show('end'); }
-
-async function start() {
-  try {
-    if (pass) return await open();
-  } catch { pass = ''; }
-  try {
-    const { known } = await data('hello');
-    $('code-say').textContent = known
-      ? 'Type the code you picked before.'
-      : 'First time here. Pick a code that only you know. You will use it each time. Do not tell the agent.';
-    $('code-field').focus();
-  } catch (error) { end(error.message); }
-}
-
-async function open() {
+const broken = (error) => end(error.message);
+async function opened() {
   const now = await data('see');
   for (const line of document.querySelectorAll('.about')) line.textContent = now.about;
   for (const line of document.querySelectorAll('.who')) line.textContent = (now.agent === 'agent' ? 'Your agent' : now.agent) + ' asks' + (now.env === 'main' ? '' : ', in ' + now.env);
@@ -181,6 +97,7 @@ async function open() {
     $('secret-say').textContent = 'It will be saved as "' + name + '", and only works on ' + sites.join(', ') + '.';
     $(kind === 'login' && !username ? 'secret-user' : 'secret-value').focus();
   }
+  if (now.kind === 'unlock') offer(now);
   if (now.kind === 'help') { tabs(now); watch(); }
 }
 
@@ -190,17 +107,22 @@ async function reveal({ name, kind, sites }) {
     (passkeys ? ' It also has a passkey, which stays in Matcha.' : '');
   const rows = [['User name', username], [kind === 'login' ? 'Password' : 'Key', value], ['Code right now', code]];
   $('show-list').replaceChildren(...rows.filter(([, text]) => text).flatMap(([label, text], at) => {
-    const title = document.createElement('label'), row = document.createElement('div'), field = document.createElement('input'), copy = document.createElement('button');
-    title.textContent = label;
-    title.htmlFor = field.id = 'show-' + at;
-    field.readOnly = true;
-    field.value = text;
-    copy.textContent = 'Copy';
-    copy.setAttribute('aria-label', 'Copy ' + label.toLowerCase());
-    copy.onclick = async () => { field.select(); copy.textContent = await navigator.clipboard?.writeText(text).then(() => 'Copied', () => null) ?? 'Selected'; };
-    row.className = 'row tight';
-    row.append(field, copy);
-    return [title, row];
+    const field = made('input', undefined, { id: 'show-' + at, readOnly: true, value: text });
+    const row = made('div', undefined, { className: 'row tight' });
+    row.append(field, copyButton(() => text, label.toLowerCase()));
+    return [made('label', label, { htmlFor: field.id }), row];
+  }));
+}
+function offer({ env, items }) {
+  $('unlock-say').textContent = items.length > 0
+    ? 'These are your only-me secrets. Pick what "' + env + '" may use this time.'
+    : 'You have no only-me secrets yet. Unlock it anyway, and the agent can ask you for one.';
+  $('unlock-list').parentElement.hidden = items.length === 0;
+  $('unlock-list').replaceChildren(...items.map(({ id, name, username, sites, environments }) => {
+    const line = made('label', undefined, { className: 'pick' });
+    const box = made('input', undefined, { type: 'checkbox', value: id, checked: environments.includes(env) });
+    line.append(box, made('span', [name, username, sites.join(', ')].filter(Boolean).join('  ·  ')));
+    return line;
   }));
 }
 let sure = false;
@@ -237,7 +159,7 @@ async function watch() {
       say('');
     } catch (error) {
       if (over) return;
-      if (error.code === 'NOT_ALLOWED') return location.reload();
+      if (error.code === 'LOCKED') return;
       say(error.message);
       if (/finished|link/.test(error.message)) return end(error.message);
       await data('see').then(tabs, () => {});
@@ -287,24 +209,14 @@ for (const button of document.querySelectorAll('[data-key]')) {
   button.onclick = () => hand({ do: 'key', key: button.dataset.key });
 }
 
-function sent(form, work) {
-  form.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    const button = form.querySelector('button.main');
-    button.disabled = true;
-    say('');
-    try { await work(); } catch (error) { say(error.message); }
-    button.disabled = false;
-  });
-}
-sent($('code-form'), async () => {
-  ({ pass } = await data('enter', { code: $('code-field').value }));
-  sessionStorage.setItem(base, pass);
-  await open();
-});
 sent($('secret-form'), async () => {
   await call('secret', { value: $('secret-value').value || undefined, username: $('secret-user').value || undefined, code: $('secret-seed').value || undefined });
   end('Saved. The agent can carry on.');
+});
+sent($('unlock-form'), async () => {
+  const ids = [...document.querySelectorAll('#unlock-list input:checked')].map((box) => box.value);
+  await call('unlock', { ids });
+  end('Unlocked. The agent can carry on.');
 });
 for (const button of document.querySelectorAll('[data-finish]')) {
   button.onclick = async () => {
@@ -316,15 +228,6 @@ for (const button of document.querySelectorAll('[data-finish]')) {
     } catch (error) { say(error.message); }
   };
 }
-start();
 `;
 
-export const page = `<!doctype html>
-<html lang="en">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Matcha needs you</title>
-<style>${style}</style>
-${body}
-<script>${script}</script>
-</html>`;
+export const askPage = makePage('Matcha needs you', body, script);

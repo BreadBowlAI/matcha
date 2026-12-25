@@ -132,5 +132,8 @@ describe('sealed', () => {
     for (const runner of [sealed(failing, noVault), sealed(page, noVault)]) {
       await expect(runner.tabs()).rejects.toThrow('The vault could not be read.');
     }
+    // Except that it is locked, so the agent knows what to ask.
+    const locked = () => Promise.reject(new MatchaError('LOCKED', 'Ask first.'));
+    await expect(sealed(page, locked).tabs()).rejects.toMatchObject({ code: 'LOCKED' });
   });
 });

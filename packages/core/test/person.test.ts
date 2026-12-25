@@ -1,12 +1,13 @@
 import type { RequestOf } from '@matcha/protocol';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { agent, setup } from './setup.ts';
+import type { RunnerHost } from '../src/index.ts';
+import { agent, owner, setup } from './setup.ts';
 
 afterEach(() => {
   vi.useRealTimers();
 });
 
-const code = 'green tea';
+const password = 'tall green kettle';
 const askFor = async (request: RequestOf<'ask'>) => {
   const made = setup();
   const { ask, link } = await made.matcha.call(agent, 'ask', request);
@@ -21,7 +22,7 @@ describe('asking a person', () => {
     expect(await matcha.call(agent, 'answer', { ask, seconds: 0 })).toMatchObject({
       state: 'waiting',
     });
-    const { pass } = await person.enter(token, code);
+    const { pass } = await person.enter('local', password);
     expect(await person.see(token, pass)).toMatchObject({ about: 'Buy it for $20?', tabs: [] });
     const answer = matcha.call(agent, 'answer', { ask, seconds: 60 });
     await person.finish(token, pass, 'no', ' Too much ');
@@ -37,7 +38,7 @@ describe('asking a person', () => {
       name: 'github',
       site: ['github.com'],
     });
-    const { pass } = await person.enter(token, code);
+    const { pass } = await person.enter('local', password);
     const seed = 'jbsw y3dp ehpk 3pxp';
     await expect(person.giveSecret(token, pass, { username: 'sam' })).rejects.toThrow(/at least/);
     await person.giveSecret(token, pass, {
@@ -65,7 +66,7 @@ describe('asking a person', () => {
       const wanted = { kind: 'secret', about: 'x', name: 'stripe', site: ['stripe.com'], ...more };
       const { link } = await matcha.call(agent, 'ask', wanted as RequestOf<'ask'>);
       const token = link.split('/').at(-1) ?? '';
-      const { pass } = await person.enter(token, code);
+      const { pass } = await person.enter('local', password);
       await person.giveSecret(token, pass, { value: `value ${Object.keys(more)}` });
     };
     await give({});
@@ -83,12 +84,12 @@ describe('asking a person', () => {
     const ask = async (request: RequestOf<'ask'>) => {
       const { link, ...rest } = await matcha.call(agent, 'ask', request);
       const token = link.split('/').at(-1) ?? '';
-      return { ...rest, token, ...(await person.enter(token, code)) };
+      return { ...rest, token, ...(await person.enter('local', password)) };
     };
     const show = await ask({ kind: 'show', about: 'Your new login', name: 'shop' });
     const shown = await person.showSecret(show.token, show.pass);
     expect(shown).toMatchObject({ value: secrets[0]?.value, passkeys: 0 });
-    expect(log.map(({ call }) => call)).toContain('saw the secret');
+    expect(log.map(({ call }) => call)).toContain('saw a secret');
     expect(JSON.stringify(log)).not.toContain(shown.value);
 
     // Only this kind of link shows anything.
@@ -117,7 +118,7 @@ describe('asking a person', () => {
       const more = { name: 'key', site: ['api.example.net'] };
       const { link } = await matcha.call(agent, 'ask', { kind: 'yes', about: 'x', ...more });
       const token = link.split('/').at(-1) ?? '';
-      const { pass } = await person.enter(token, code);
+      const { pass } = await person.enter('local', password);
       expect(await person.see(token, pass)).toMatchObject({ secret: { sites: more.site } });
       await person.finish(token, pass, answer);
       expect(secrets[0]?.sites).toEqual(sites);
@@ -161,7 +162,7 @@ describe('while a person helps', () => {
     const { matcha, ask, token, person, browsers } = await askFor(help);
     const click = () => matcha.call(agent, 'click', { tab: 't1', ref: 'e1' });
     await click();
-    const { pass } = await person.enter(token, code);
+    const { pass } = await person.enter('local', password);
     await person.picture(token, pass, 't1');
     await expect(click()).rejects.toMatchObject({ code: 'PERSON_BUSY', next: `answer ${ask}` });
     await expect(
@@ -186,9 +187,9 @@ describe('while a person helps', () => {
 describe('the link alone is not enough', () => {
   it('needs the code, because the agent has the link too', async () => {
     const { token, person } = await askFor(help);
-    expect(await person.hello(token)).toEqual({ known: false });
-    await person.enter(token, code);
-    expect(await person.hello(token)).toEqual({ known: true });
+    expect(await person.hello('local')).toEqual({ known: false });
+    await person.enter('local', password);
+    expect(await person.hello('local')).toEqual({ known: true });
     for (const work of [
       () => person.see(token, ''),
       () => person.picture(token, 'guess', 't1'),
@@ -196,33 +197,260 @@ describe('the link alone is not enough', () => {
       () => person.finish(token, 'guess', 'done'),
       () => person.giveSecret(token, 'guess', { value: 'a new value' }),
     ]) {
-      await expect(work()).rejects.toThrow('Give your code first.');
+      await expect(work()).rejects.toThrow('Give your password first.');
     }
-    await expect(person.hello('nope')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(person.see('nope', '')).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 
   it('stops guessing after five tries, even all at once', async () => {
     vi.useFakeTimers();
-    const { token, person } = await askFor(help);
-    await person.enter(token, code);
-    const guesses = Array.from({ length: 50 }, (_, index) => person.enter(token, `guess ${index}`));
+    const { person } = await askFor(help);
+    await person.enter('local', password);
+    const guesses = Array.from({ length: 50 }, (_, index) =>
+      person.enter('local', `guess ${index}`),
+    );
     const problems = await Promise.all(guesses.map((guess) => guess.catch(String)));
-    expect(problems.filter((problem) => /not the code/.test(String(problem)))).toHaveLength(5);
-    await expect(person.enter(token, code)).rejects.toThrow(/Too many/);
+    expect(problems.filter((problem) => /not the password/.test(String(problem)))).toHaveLength(5);
+    await expect(person.enter('local', password)).rejects.toThrow(/Too many/);
     vi.advanceTimersByTime(5 * 60_000 + 1);
-    await person.enter(token, code);
+    await person.enter('local', password);
   });
 
-  it('opens one ask only, and shows a tab only when asked for help', async () => {
-    const { matcha, token, person } = await askFor(help);
+  it('shows a tab only when asked for help, and only to its own person', async () => {
+    const { matcha, person } = await askFor(help);
     const { link } = await matcha.call(agent, 'ask', { kind: 'yes', about: 'Is that right?' });
     const yes = link.split('/').at(-1) ?? '';
-    const { pass } = await person.enter(token, code);
-    await expect(person.see(yes, pass)).rejects.toThrow('Give your code first.');
-    const { pass: other } = await person.enter(yes, code);
+    const { pass: stranger } = await person.enter('someone-else', password);
+    await expect(person.see(yes, stranger)).rejects.toMatchObject({ code: 'NOT_ALLOWED' });
+    const { pass: other } = await person.enter('local', password);
     await expect(person.picture(yes, other, 't1')).rejects.toMatchObject({ code: 'NOT_ALLOWED' });
     await expect(person.hand(yes, other, 't1', { do: 'key', key: 'Enter' })).rejects.toMatchObject({
       code: 'NOT_ALLOWED',
     });
+  });
+});
+
+describe('their vault', () => {
+  const bank = {
+    ...{ name: 'my-bank', kind: 'login' as const, sites: ['bank.test'], username: 'sam' },
+    ...{ value: 'only for me', only_me: true, environments: [] as string[] },
+  };
+  const inside = async () => {
+    const made = setup();
+    const { person } = made.matcha;
+    const { pass, recovery } = await person.enter('local', password);
+    return { ...made, person, pass, recovery };
+  };
+
+  it('gives a recovery code once, and lets them back in with it', async () => {
+    const { person, pass, recovery } = await inside();
+    expect(recovery).toBe('THE-PAPER');
+    expect(await person.enter('local', password)).not.toHaveProperty('recovery');
+    await expect(person.setPassword('local', { recovery: 'NO' }, 'another one')).rejects.toThrow(
+      /not the recovery code/,
+    );
+    await person.setPassword('local', { recovery: 'THE-PAPER' }, 'another one');
+    // Everyone who was in has to give the new one.
+    await expect(person.items(pass)).rejects.toMatchObject({ code: 'LOCKED' });
+    await expect(person.enter('local', password)).rejects.toThrow(/not the password/);
+    await person.enter('local', 'another one');
+    expect(await person.renew('local', 'another one')).toEqual({ recovery: 'ANOTHER-PAPER' });
+  });
+
+  it('is theirs to fill, look into and empty, and the log does not say what is only for them', async () => {
+    const { matcha, person, pass, log } = await inside();
+    await person.save(pass, { ...bank, environments: ['main'] });
+    const shop = { ...bank, name: 'shop', sites: ['shop.test'], only_me: false };
+    await person.save(pass, { ...shop, environments: ['main'], code: 'jbsw y3dp ehpk 3pxp' });
+    const { items, environments, open } = await person.items(pass);
+    expect(open).toBe(false);
+    expect(environments).toContainEqual({ env: 'main', only_me: false });
+    // Only-me secrets don't work where everything is always open.
+    expect(items).toMatchObject([
+      { name: 'my-bank', only_me: true, environments: [] },
+      { name: 'shop', only_me: false, environments: ['main'] },
+    ]);
+    expect(JSON.stringify(items)).not.toContain('only for me');
+    const [first, second] = items;
+    expect(await person.item(pass, first?.id ?? '')).toMatchObject({ value: 'only for me' });
+    expect((await person.item(pass, second?.id ?? '')).code).toMatch(/^\d{6}$/);
+    const same = { ...shop, id: second?.id, environments: ['main'] };
+    await person.save(pass, same);
+    expect((await person.item(pass, second?.id ?? '')).code).toMatch(/^\d{6}$/);
+    await person.save(pass, { ...same, no_code: true });
+    expect((await person.item(pass, second?.id ?? '')).code).toBeUndefined();
+    await person.remove(pass, first?.id ?? '');
+    expect((await person.items(pass)).items).toHaveLength(1);
+
+    const said = log.map(({ call, target }) => `${call} ${target ?? ''}`.trim());
+    expect(said).toContain('saw a secret shop');
+    expect(said).toContain('deleted a secret (only me)');
+    expect(JSON.stringify(log)).not.toMatch(/my-bank|only for me/);
+    expect((await matcha.call(agent, 'secrets', {})).secrets).toMatchObject([{ name: 'shop' }]);
+  });
+
+  it('asks for the password again when they were away', async () => {
+    vi.useFakeTimers();
+    const { person, pass } = await inside();
+    vi.advanceTimersByTime(14 * 60_000);
+    await person.items(pass);
+    vi.advanceTimersByTime(14 * 60_000);
+    await person.items(pass);
+    vi.advanceTimersByTime(16 * 60_000);
+    await expect(person.items(pass)).rejects.toMatchObject({ code: 'LOCKED' });
+  });
+});
+
+describe('only-me environments', () => {
+  const start = async () => {
+    const made = setup([], { idleMs: 60_000 });
+    const { matcha } = made;
+    await matcha.call(owner, 'env.new', { env: 'bank', only_me: true });
+    const { person } = matcha;
+    const { pass } = await person.enter('local', password);
+    for (const [name, site] of [
+      ['my-bank', 'bank.test'],
+      ['my-mail', 'mail.test'],
+    ] as const) {
+      await person.save(pass, {
+        ...{ name, kind: 'login' as const, sites: [site], value: `the ${name} password` },
+        ...{ only_me: true, environments: [] },
+      });
+    }
+    /** The person opens the link, and picks what may be used. */
+    const unlock = async (...names: string[]) => {
+      const { link } = await matcha.call(owner, 'ask', { kind: 'unlock', about: 'x', env: 'bank' });
+      const token = link.split('/').at(-1) ?? '';
+      const { items } = await person.see(token, pass);
+      expect(items.map(({ name }) => name)).toEqual(['my-bank', 'my-mail']);
+      const ids = items.filter(({ name }) => names.includes(name)).map(({ id }) => id);
+      await person.unlock(token, pass, ids);
+    };
+    const names = async (env: string) =>
+      (await matcha.call(owner, 'secrets', { env })).secrets.map(({ name }) => name);
+    return { ...made, person, pass, unlock, names };
+  };
+
+  it('wait for their person, and then may use what that person picked', async () => {
+    const { matcha, unlock, names, browsers } = await start();
+    for (const [name, input] of [
+      ['open', { url: 'https://bank.test' }],
+      ['secrets', {}],
+      ['sign-in', { secret: 'my-bank' }],
+      ['exec', { program: 'node pay.js' }],
+      ['secret.new', { name: 'new', site: ['a.test'] }],
+      ['ask', { kind: 'secret', about: 'x', name: 'new', site: ['a.test'] }],
+    ] as const) {
+      const call = matcha.call(owner, name as string, { ...input, env: 'bank' });
+      await expect(call, name).rejects.toMatchObject({
+        code: 'LOCKED',
+        next: 'ask unlock "<what you need it for>" --env bank',
+      });
+    }
+    await matcha.call(owner, 'ask', { kind: 'yes', about: 'Go on?', env: 'bank' });
+    expect(browsers).toHaveLength(0);
+    expect(await matcha.call(owner, 'secrets', {})).toMatchObject({ only_me: 'elsewhere' });
+
+    await unlock('my-bank');
+    expect(await names('bank')).toEqual(['my-bank']);
+    expect(await names('main')).toEqual([]);
+    // Sharing with one that waits for a person is a rare wish, so it is not suggested.
+    await matcha.call(owner, 'secret.new', { name: 'news', site: ['news.test'] });
+    expect(await matcha.call(owner, 'secrets', { env: 'bank' })).toMatchObject({
+      ...{ only_me: 'here', elsewhere: [] },
+    });
+    await matcha.call(owner, 'sign-in', { env: 'bank', secret: 'my-bank' });
+    expect(await matcha.call(owner, 'status', {})).toMatchObject({
+      environments: expect.arrayContaining([
+        expect.objectContaining({ env: 'bank', only_me: true, open: true }),
+      ]),
+    });
+  });
+
+  it('are the only place for only-me secrets, and agents cannot hand those out', async () => {
+    const { matcha, unlock } = await start();
+    await expect(matcha.call(owner, 'ask', { kind: 'unlock', about: 'x' })).rejects.toMatchObject({
+      code: 'BAD_INPUT',
+      next: 'env new private --only-me',
+    });
+    await expect(
+      matcha.call(owner, 'env.new', { env: 'main', only_me: true }),
+    ).rejects.toMatchObject({ code: 'BAD_INPUT' });
+    await unlock('my-bank');
+    const away = { code: 'NOT_ALLOWED', next: 'env new private --only-me' };
+    const share = (env: string, name: string) => matcha.call(owner, 'secret.share', { env, name });
+    await expect(share('main', 'my-bank')).rejects.toMatchObject(away);
+    await expect(
+      matcha.call(owner, 'env.new', { env: 'job', secret: ['my-bank'] }),
+    ).rejects.toMatchObject(away);
+    await expect(share('bank', 'my-mail')).rejects.toMatchObject({
+      ...{ code: 'NOT_ALLOWED', next: 'ask unlock "<what you need my-mail for>" --env bank' },
+    });
+    // A copy of its browser is signed in to the bank too.
+    await expect(
+      matcha.call(owner, 'env.new', { env: 'copy', from: 'bank' }),
+    ).rejects.toMatchObject({ next: 'env new copy --from bank --only-me' });
+    const copy = await matcha.call(owner, 'env.new', { env: 'copy', from: 'bank', only_me: true });
+    expect(copy).toMatchObject({ only_me: true, secrets: [] });
+  });
+
+  it('lock when the last one closes, after a quiet time, or when the person says so', async () => {
+    vi.useFakeTimers();
+    const { matcha, unlock, names, browsers, person, pass } = await start();
+    const open = () => matcha.call(owner, 'open', { env: 'bank', url: 'https://bank.test' });
+    const isLocked = () => expect(open()).rejects.toMatchObject({ code: 'LOCKED' });
+
+    await unlock('my-bank');
+    await open();
+    expect(await matcha.call(owner, 'env.close', { env: 'bank' })).toMatchObject({ locked: true });
+    await isLocked();
+
+    await unlock('my-bank');
+    await open();
+    await vi.advanceTimersByTimeAsync(50_000);
+    await names('bank');
+    await vi.advanceTimersByTimeAsync(50_000);
+    await names('bank');
+    await vi.advanceTimersByTimeAsync(61_000);
+    await isLocked();
+    expect(browsers.at(-1)?.stop).toHaveBeenCalled();
+
+    // Also when nobody did anything with it.
+    await unlock('my-bank');
+    await vi.advanceTimersByTimeAsync(61_000);
+    await isLocked();
+
+    const { pass: again } = await person.enter('local', password);
+    await expect(person.items(pass)).resolves.toBeDefined();
+    await unlock('my-bank');
+    await open();
+    await person.lock(again);
+    expect(browsers.at(-1)?.stop).toHaveBeenCalled();
+    await isLocked();
+    await expect(person.items(pass)).rejects.toMatchObject({ code: 'LOCKED' });
+  });
+
+  it('say nothing at all while their browser is stopping', async () => {
+    const { unlock, matcha, start: started, vault } = await start();
+    await unlock('my-bank');
+    await matcha.call(owner, 'open', { env: 'bank', url: 'https://bank.test' });
+    const [[{ toHide }]] = started.mock.calls as unknown as [[Parameters<RunnerHost['start']>[0]]];
+    expect((await toHide()).map(({ name }) => name)).toContain('my-mail');
+    // Someone made a new recovery code, for example. What was known to hide is not known now.
+    await vault.lock('local');
+    await expect(toHide()).rejects.toMatchObject({ code: 'LOCKED' });
+  });
+
+  it('can be refused, or thrown away while they are locked', async () => {
+    const { matcha, person, pass } = await start();
+    const { link, ask } = await matcha.call(owner, 'ask', {
+      ...{ kind: 'unlock', about: 'Look at your bills', env: 'bank' },
+    });
+    const token = link.split('/').at(-1) ?? '';
+    await expect(person.finish(token, pass, 'done')).rejects.toMatchObject({ code: 'BAD_INPUT' });
+    await person.finish(token, pass, 'no');
+    expect(await matcha.call(owner, 'answer', { ask })).toMatchObject({ state: 'no' });
+    expect(await matcha.call(owner, 'secrets', {})).toMatchObject({ only_me: 'elsewhere' });
+    await matcha.call(owner, 'env.delete', { env: 'bank' });
   });
 });

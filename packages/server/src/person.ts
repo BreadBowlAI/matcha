@@ -1,10 +1,11 @@
-import { createHash } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { PersonDoor } from '@matcha/core';
 import { MatchaError } from '@matcha/protocol';
 import { z } from 'zod';
-import { page, script, style } from './person-page.ts';
+import { askPage } from './ask-page.ts';
+import type { Page } from './page.ts';
 import { send } from './send.ts';
+import { vaultPage } from './vault-page.ts';
 
 const place = { x: z.number().min(0).max(10_000), y: z.number().min(0).max(10_000) };
 const hand = z.discriminatedUnion('do', [
@@ -14,62 +15,95 @@ const hand = z.discriminatedUnion('do', [
   z.object({ do: z.literal('key'), key: z.string() }),
 ]);
 
-const code = z.object({ code: z.string().max(200) });
+const secretText = z.string().max(10_000);
+const password = z.string().max(1000);
+const newPassword = z.union([
+  z.object({ old: password, password }),
+  z.object({ recovery: password, password }),
+]);
+const id = z.object({ id: z.string() });
 const tab = z.object({ tab: z.string() });
-const secret = z.object({
-  value: z.string().max(10_000).optional(),
+const given = z.object({
+  value: secretText.optional(),
   username: z.string().max(500).optional(),
   code: z.string().max(2000).optional(),
 });
+const typed = given.extend({
+  id: z.string().optional(),
+  name: z.string(),
+  kind: z.enum(['login', 'api_key']),
+  sites: z.array(z.string()).max(50),
+  note: secretText.optional(),
+  no_code: z.boolean().optional(),
+  only_me: z.boolean(),
+  environments: z.array(z.string()),
+});
+const file = z.object({ text: z.string(), only_me: z.boolean() });
 const finish = z.object({ state: z.enum(['done', 'no']), note: z.string().max(1000).optional() });
 
-const hash = (text: string) => `'sha256-${createHash('sha256').update(text).digest('base64')}'`;
-const rules = [
-  "default-src 'none'",
-  `script-src ${hash(script)}`,
-  `style-src ${hash(style)}`,
-  "connect-src 'self'",
-  'img-src blob:',
-  "frame-ancestors 'none'",
-  "base-uri 'none'",
-  "form-action 'none'",
-].join('; ');
+type Read = <T>(schema: z.ZodType<T>) => Promise<T>;
 
-/** The page behind an ask's link, and the few calls it makes. */
-export function personRoutes(door: PersonDoor) {
+/**
+ * The two pages for a person, and the few calls they make: what is behind an ask's link, and
+ * /vault. `owner` says whose vault that is.
+ */
+export function personRoutes(door: PersonDoor, owner: string) {
   return async (
     path: string,
     request: IncomingMessage,
     response: ServerResponse,
     body: () => Promise<unknown>,
   ): Promise<void> => {
-    const [, token = '', call] = /^\/ask\/([A-Za-z0-9]+)(?:\/([a-z]+))?$/.exec(path) ?? [];
-    if (request.method === 'GET' && token && !call) {
-      response.writeHead(200, {
-        'content-type': 'text/html; charset=utf-8',
-        'cache-control': 'no-store',
-        'content-security-policy': rules,
-        'referrer-policy': 'no-referrer',
-        'x-content-type-options': 'nosniff',
-      });
-      response.end(page);
-      return;
-    }
+    const [found, token, call] =
+      /^\/(?:ask\/([A-Za-z0-9]+)|vault)(?:\/([a-z]+))?$/.exec(path) ?? [];
+    if (!found) throw new MatchaError('NOT_FOUND', 'No such address.');
+    if (request.method === 'GET' && !call) return sendPage(response, token ? askPage : vaultPage);
     if (request.method !== 'POST') throw new MatchaError('NOT_FOUND', 'No such address.');
+
     const pass = /^Bearer (\S+)$/.exec(request.headers.authorization ?? '')?.[1] ?? '';
-    const read = async <T>(schema: z.ZodType<T>): Promise<T> => {
+    const read: Read = async (schema) => {
       const parsed = schema.safeParse(await body());
       if (parsed.success) return parsed.data;
       throw new MatchaError('BAD_INPUT', z.prettifyError(parsed.error));
     };
+    const tenant = token ? door.tenantOf(token) : owner;
+    const answer = async (work: Promise<unknown>) => send(response, 200, (await work) ?? {});
 
     switch (call) {
       case 'hello':
-        return send(response, 200, await door.hello(token));
+        return answer(door.hello(tenant));
       case 'enter':
-        return send(response, 200, await door.enter(token, (await read(code)).code));
+        return answer(door.enter(tenant, (await read(z.object({ password }))).password));
+      case 'password': {
+        const { password: next, ...proof } = await read(newPassword);
+        const known = 'old' in proof ? { password: proof.old } : proof;
+        return answer(door.setPassword(tenant, known, next));
+      }
+    }
+    if (!token) {
+      switch (call) {
+        case 'renew':
+          return answer(door.renew(tenant, (await read(z.object({ password }))).password));
+        case 'items':
+          return answer(door.items(pass));
+        case 'item':
+          return answer(door.item(pass, (await read(id)).id));
+        case 'save':
+          return answer(door.save(pass, await read(typed)));
+        case 'delete':
+          return answer(door.remove(pass, (await read(id)).id));
+        case 'bring': {
+          const { text, only_me } = await read(file);
+          return answer(door.bringIn(pass, text, only_me));
+        }
+        case 'lock':
+          return answer(door.lock(pass));
+      }
+      throw new MatchaError('NOT_FOUND', 'No such address.');
+    }
+    switch (call) {
       case 'see':
-        return send(response, 200, await door.see(token, pass));
+        return answer(door.see(token, pass));
       case 'picture': {
         const picture = await door.picture(token, pass, (await read(tab)).tab);
         response.writeHead(200, {
@@ -82,25 +116,34 @@ export function personRoutes(door: PersonDoor) {
       }
       case 'hand': {
         const { tab: at, input } = await read(tab.extend({ input: hand }));
-        await door.hand(token, pass, at, input);
-        return send(response, 200, {});
+        return answer(door.hand(token, pass, at, input));
       }
-      case 'secret': {
-        await door.giveSecret(token, pass, await read(secret));
-        return send(response, 200, {});
-      }
+      case 'secret':
+        return answer(door.giveSecret(token, pass, await read(given)));
       case 'show':
-        return send(response, 200, await door.showSecret(token, pass));
+        return answer(door.showSecret(token, pass));
       case 'delete':
-        await door.deleteSecret(token, pass);
-        return send(response, 200, {});
+        return answer(door.deleteSecret(token, pass));
+      case 'unlock': {
+        const { ids } = await read(z.object({ ids: z.array(z.string()) }));
+        return answer(door.unlock(token, pass, ids));
+      }
       case 'finish': {
         const { state, note } = await read(finish);
-        await door.finish(token, pass, state, note);
-        return send(response, 200, {});
+        return answer(door.finish(token, pass, state, note));
       }
-      default:
-        throw new MatchaError('NOT_FOUND', 'No such address.');
     }
+    throw new MatchaError('NOT_FOUND', 'No such address.');
   };
+}
+
+function sendPage(response: ServerResponse, { html, rules }: Page): void {
+  response.writeHead(200, {
+    'content-type': 'text/html; charset=utf-8',
+    'cache-control': 'no-store',
+    'content-security-policy': rules,
+    'referrer-policy': 'no-referrer',
+    'x-content-type-options': 'nosniff',
+  });
+  response.end(html);
 }

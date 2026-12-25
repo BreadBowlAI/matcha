@@ -24,7 +24,7 @@ when a page tricks it, there is nothing to give away.
 ```
 web page ─║ Chromium sandbox ║─ runner ─║ hiding ║─ gateway ─║ key ║─ agent
                                   │                     │
-                               ║ vault ║            ║ code ║─ person
+                               ║ vault ║         ║ password ║─ person
 ```
 
 | Wall              | What it does                                                                |
@@ -36,7 +36,8 @@ web page ─║ Chromium sandbox ║─ runner ─║ hiding ║─ gateway ─�
 | The courier       | Programs get a key's name. The key itself is put in on the way out          |
 | Untouched passkey | A page can ask for a passkey, but only the agent can say yes                |
 | Keys              | Every command needs one. Read-only keys exist                               |
-| The person's code | A link alone doesn't open the live picture                                  |
+| The password      | A link alone opens nothing: not the live picture, and not the vault         |
+| Two vaults        | What is only-me can't be opened by Matcha itself, until its person does     |
 | This machine only | The server listens on `127.0.0.1` unless told otherwise                     |
 | Blocked addresses | No `file:` or `chrome:` pages. Private network addresses are off by default |
 
@@ -56,8 +57,12 @@ Please read this part.
   what the job needs, and use `--temporary`.
 - **What a program does with its access.** A program started with `exec` never has the key, but while it runs it
   can ask that site for anything the key allows. So can an agent, with `request`.
-- **The folder is as good as a password.** Anyone who can read `~/.matcha` can use those logins. Protect it,
-  and encrypt your disk.
+- **The folder is as good as a password.** Anyone who can read `~/.matcha` can use the logins that agents use. For the
+  only-me ones they still have to guess your password, so pick a good one. Protect the folder, and encrypt your disk.
+- **What is unlocked, is open.** While you let an agent use your bank login, a tricked agent could click around in your
+  bank. Unlock for one job, and press Lock when it is done.
+- **Only-me secrets on other pages.** While they are locked, Matcha can't recognise them. If a page in `main` shows your
+  bank password, the agent sees it.
 - **A site you fill a secret into.** That site gets the secret. That is what filling means.
 - **Ordinary clicks.** Matcha can't know that a button means "buy". Tell your agent when to `ask yes`, or
   give it a read-only key when reading is enough.

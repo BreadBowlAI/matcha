@@ -61,8 +61,8 @@ type Printers = {
 
 const printers: Printers = {
   status: ({ environments, asks }, { say }) => [
-    ...environments.flatMap(({ env, temporary, open, tabs }) => [
-      `${env}${temporary ? ' (temporary)' : ''}: ${!open ? 'resting, and opens again when you use it' : tabs.length > 0 ? 'open' : 'open, no tabs'}`,
+    ...environments.flatMap(({ env, temporary, only_me, open, tabs }) => [
+      `${env}${kindOf({ temporary, only_me })}: ${!open ? 'resting, and opens again when you use it' : tabs.length > 0 ? 'open' : 'open, no tabs'}`,
       ...tabs.map((tab) => `  ${tabLine(tab)}`),
     ]),
     ...asks.map(({ ask, about, state }) => `${ask}: ${state}, "${about}"  (matcha answer ${ask})`),
@@ -150,7 +150,7 @@ const printers: Printers = {
     ...tried.map(({ way, problem }) => `! ${way} did not work, so ${used} was used: ${problem}`),
   ],
 
-  secrets: ({ secrets, elsewhere }, { say }) => [
+  secrets: ({ secrets, elsewhere, only_me }, { say }) => [
     ...secrets.map(secretLine),
     secrets.length === 0 &&
       'No secrets here yet. Make one with "secret new", or "ask secret" a person for one.',
@@ -158,6 +158,15 @@ const printers: Printers = {
       ({ name, sites }) =>
         `(not shared with this environment: ${name}, for ${sites.join(', ')}. Bring it in: ${say(`secret share ${name}`)})`,
     ),
+    only_me === 'elsewhere' &&
+      '(the person also has only-me secrets. They work in an environment made with --only-me. See: matcha docs only-me)',
+    only_me === 'here' &&
+      `(what the person picked for you. Need another one? ${say('ask unlock "<what you need it for>"')})`,
+  ],
+  vault: ({ link }) => [
+    'Send this link to the person. It opens their vault, with their password:',
+    link,
+    reachOf(link),
   ],
   'sign-in': ({ signed_in, did, problem, next: command, ...seen }, here) => [
     signed_in ? `Signed in with ${listed(did)}.` : 'Not signed in.',
@@ -188,34 +197,49 @@ const printers: Printers = {
   ask: ({ ask, link }, { say }) => [
     'Send this link to the person. They will need to open it themselves:',
     link,
-    next(say(`answer ${ask}`)),
+    reachOf(link),
+    `Then wait for their answer. ${next(say(`answer ${ask} --seconds 300`))}`,
   ],
-  answer: ({ ask, kind, state, note, secret }, { say }) => [
+  answer: ({ ask, env, kind, state, note, secret }, { say }) => [
     state === 'done'
       ? {
           help: 'They are done.',
           secret: secret ? `They saved it. ${secretLine(secret)}` : 'They saved it.',
           yes: 'They said yes.',
           show: 'They have seen it.',
+          unlock: 'Unlocked.',
         }[kind]
       : state === 'no'
         ? 'They said no.'
         : state === 'helping'
           ? 'They are on it right now.'
           : 'No answer yet.',
+    kind === 'unlock' && state === 'done' && next(`matcha ${commandIn(env, 'secrets')}`),
     note && `They wrote: ${note}`,
     (state === 'waiting' || state === 'helping') && next(say(`answer ${ask}`)),
   ],
 
   'env.new': (info) => [
     `Made ${info.env}. Use it with --env ${info.env}${info.temporary ? '. It is gone when you close it' : ''}.`,
+    info.only_me &&
+      `It opens when the person has unlocked it: matcha ask unlock "<what you need it for>" --env ${info.env}`,
     ...envLines(info),
   ],
-  'env.show': (info) => [`${info.env}${info.temporary ? ' (temporary)' : ''}`, ...envLines(info)],
-  'env.close': ({ temporary }) => [
-    temporary ? 'Closed, and thrown away. Its secrets are kept.' : 'Saved and closed.',
+  'env.show': (info) => [`${info.env}${kindOf(info)}`, ...envLines(info)],
+  'env.close': ({ temporary, locked }) => [
+    `Closed${locked ? ' and locked' : ''}. ${temporary ? 'It is thrown away. Its secrets are kept.' : 'Its logins and tabs are saved for next time.'}`,
   ],
   'env.delete': () => ['Thrown away. Its secrets are kept: see "matcha secrets".'],
+};
+
+/** Agents send links to phones, and this one would not open there. */
+const reachOf = (link: string) =>
+  /^http:\/\/(127\.0\.0\.1|localhost)\b/.test(link) &&
+  '(It opens on this computer only. For other devices, see: matcha help serve)';
+
+const kindOf = ({ temporary, only_me }: { temporary: boolean; only_me: boolean }) => {
+  const kinds = [temporary && 'temporary', only_me && 'only me'].filter(Boolean);
+  return kinds.length > 0 ? ` (${kinds.join(', ')})` : '';
 };
 
 /** Like: password, code and passkey. */

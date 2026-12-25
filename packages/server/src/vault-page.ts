@@ -1,0 +1,280 @@
+import { makePage } from './page.ts';
+
+/** The vault, for the person it belongs to: a password manager. */
+const body = `
+<main id="vault" hidden>
+  <div class="top">
+    <div><h1>Your vault</h1></div>
+    <div class="row"><button class="main" id="vault-add">Add</button><button id="vault-lock">Lock</button></div>
+  </div>
+  <p class="note" id="vault-open">An agent may use some of your only-me secrets right now. They lock by themselves after 30 quiet minutes, or when you press Lock.</p>
+  <label for="find">Search</label>
+  <input id="find" type="search" autocomplete="off">
+  <ul id="list"></ul>
+  <p class="soft" id="vault-none"></p>
+  <p class="stop" role="alert"></p>
+  <div class="row"><button id="vault-bring">Bring in logins</button><button id="vault-settings">Password and recovery</button></div>
+</main>
+
+<main id="item" hidden>
+  <h1 id="item-title"></h1>
+  <form id="item-form">
+    <fieldset id="item-kind"><legend>What is it?</legend>
+      <label class="pick"><input type="radio" name="kind" value="login"><span>A login, for signing in</span></label>
+      <label class="pick"><input type="radio" name="kind" value="api_key"><span>A key, for programs and APIs</span></label>
+    </fieldset>
+    <label for="item-name">Name</label>
+    <input id="item-name" autocomplete="off" autocapitalize="none" spellcheck="false" required maxlength="50">
+    <label for="item-sites">Website</label>
+    <input id="item-sites" autocomplete="off" autocapitalize="none" spellcheck="false" required placeholder="github.com" aria-describedby="item-sites-say">
+    <p class="soft" id="item-sites-say">It only ever goes to this site. More than one? Put a space between them.</p>
+    <div id="item-user-part">
+      <label for="item-user">User name or email</label>
+      <div class="row tight"><input id="item-user" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
+    </div>
+    <label for="item-value" id="item-value-name"></label>
+    <input id="item-value" type="password" autocomplete="off">
+    <p class="soft" id="item-long">Six letters at least.</p>
+    <div id="item-code-part">
+      <div id="item-code-now"><label for="item-code">Code right now</label><div class="row tight"><input id="item-code" readonly></div>
+        <label class="pick"><input type="checkbox" id="item-no-code"><span>Stop making codes for this login</span></label></div>
+      <div id="item-seed-part"><label for="item-seed">Setup key for one-time codes</label>
+        <input id="item-seed" type="password" autocomplete="off" aria-describedby="item-seed-say">
+        <p class="soft" id="item-seed-say">Only if this login asks for a code from an app. The site shows this key when you add an app, under "can't scan the QR code?".</p></div>
+    </div>
+    <p class="soft" id="item-passkeys"></p>
+    <label for="item-note">Note. Only you see it</label>
+    <textarea id="item-note" rows="2"></textarea>
+    <fieldset><legend>When may agents use it?</legend>
+      <label class="pick"><input type="radio" name="who" value="agents"><span>Any time, without asking</span></label>
+      <label class="pick"><input type="radio" name="who" value="only-me"><span><strong>Only me.</strong> They have to ask, and I unlock it</span></label>
+    </fieldset>
+    <fieldset id="item-envs"><legend>Where may they use it?</legend><div id="item-env-list"></div></fieldset>
+    <details id="item-past"><summary>What it was before</summary><div id="item-past-list"></div></details>
+    <p class="stop" role="alert"></p>
+    <div class="row"><button class="main">Save</button><button type="button" data-back>Back</button><button type="button" id="item-delete">Delete it</button></div>
+  </form>
+</main>
+
+<main id="bring" hidden>
+  <h1>Bring in logins</h1>
+  <p>In your other password manager, or your browser, export your passwords as a <strong>CSV</strong> file. Then pick that file here.</p>
+  <form id="bring-form">
+    <label for="bring-file">The file</label>
+    <input id="bring-file" type="file" accept=".csv,text/csv" required>
+    <fieldset><legend>When may agents use them?</legend>
+      <label class="pick"><input type="radio" name="bring-who" value="only-me" checked><span><strong>Only me.</strong> They have to ask, and I unlock it</span></label>
+      <label class="pick"><input type="radio" name="bring-who" value="agents"><span>Any time, without asking</span></label>
+    </fieldset>
+    <p class="soft">You can change this for each login later.</p>
+    <p class="stop" role="alert"></p>
+    <div class="row"><button class="main">Bring them in</button><button type="button" data-back>Back</button></div>
+  </form>
+</main>
+
+<main id="brought" hidden>
+  <h1 id="brought-title"></h1>
+  <p class="note"><strong>Now delete that file.</strong> Anyone who finds it can read all your passwords.</p>
+  <div id="brought-left"><p>These did not come along, or only in part:</p><ul id="brought-list"></ul></div>
+  <div class="row"><button class="main" data-back>Done</button></div>
+</main>
+
+<main id="settings" hidden>
+  <h1>Password and recovery</h1>
+  <form id="password-form">
+    <label for="password-old">Your password now</label>
+    <input id="password-old" type="password" autocomplete="off" required>
+    <label for="password-new">Your new password</label>
+    <input id="password-new" type="password" autocomplete="off" required>
+    <p class="soft">Your recovery code stays the same.</p>
+    <div class="row"><button class="main">Change it</button></div>
+  </form>
+  <form id="renew-form">
+    <h2>A new recovery code</h2>
+    <p>For when you lost the paper, or someone else may have seen it. Also after you changed a password that someone else knew. Everything gets new keys, and the old code stops working.</p>
+    <label for="renew-password">Your password</label>
+    <input id="renew-password" type="password" autocomplete="off" required>
+    <div class="row"><button class="main">Make a new code</button></div>
+  </form>
+  <p class="stop" role="alert"></p>
+  <div class="row"><button type="button" data-back>Back</button></div>
+</main>
+
+<main id="end" hidden><h1 id="end-title"></h1></main>
+`;
+
+const script = `
+const TITLE = 'Your vault';
+/** Someone who walked away should not leave their vault open. */
+const AWAY_MS = 15 * 60 * 1000;
+let all = [], environments = [], item;
+
+const broken = (error) => { $('end-title').textContent = error.message; show('end'); };
+let away;
+function here() { clearTimeout(away); away = setTimeout(() => { if (pass) { forget(); location.reload(); } }, AWAY_MS); }
+for (const sign of ['pointerdown', 'keydown']) document.addEventListener(sign, here);
+
+async function opened() {
+  here();
+  const now = await data('items');
+  ({ items: all, environments } = now);
+  all.sort((a, b) => a.name.localeCompare(b.name));
+  $('vault-open').hidden = !now.open;
+  list();
+  show('vault');
+}
+
+function list() {
+  const words = $('find').value.toLowerCase().split(/\\s+/).filter(Boolean);
+  const found = all.filter(({ name, username = '', sites }) => {
+    const text = [name, username, ...sites].join(' ').toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+  $('list').replaceChildren(...found.map(({ id, name, username, sites, only_me }) => {
+    const button = made('button', undefined, { type: 'button' });
+    const what = made('span', name);
+    what.append(made('span', [username, sites.join(', ')].filter(Boolean).join('  ·  '), { className: 'soft' }));
+    button.append(what);
+    if (only_me) button.append(made('span', 'Only me', { className: 'badge' }));
+    button.onclick = () => look(id).catch((error) => say(error.message));
+    const line = document.createElement('li');
+    line.append(button);
+    return line;
+  }));
+  $('list').hidden = found.length === 0;
+  $('vault-none').textContent = found.length > 0 ? '' : all.length > 0 ? 'Nothing matches that.' : 'Nothing here yet. Add a login, or bring in the ones you have in another password manager.';
+}
+$('find').oninput = list;
+
+const pick = (name, value) => { for (const box of document.getElementsByName(name)) box.checked = box.value === value; };
+const picked = (name) => [...document.getElementsByName(name)].find((box) => box.checked)?.value;
+
+async function look(id) {
+  edit(await data('item', { id }));
+}
+function edit(given) {
+  item = given;
+  $('item-form').reset();
+  say('');
+  sure = false;
+  $('item-delete').textContent = 'Delete it';
+  $('item-delete').hidden = !item;
+  $('item-title').textContent = item ? item.name : 'Add one';
+  $('item-kind').hidden = Boolean(item);
+  pick('kind', item?.kind ?? 'login');
+  $('item-name').value = item?.name ?? '';
+  $('item-sites').value = item?.sites.join(' ') ?? '';
+  $('item-user').value = item?.username ?? '';
+  $('item-value').value = item?.value ?? '';
+  $('item-code-now').hidden = !item?.code;
+  $('item-seed-part').hidden = Boolean(item?.code);
+  $('item-code').value = item?.code ?? '';
+  $('item-passkeys').textContent = item?.passkeys ? 'It also has a passkey. That stays in Matcha.' : '';
+  $('item-note').value = item?.note ?? '';
+  pick('who', item?.only_me ? 'only-me' : 'agents');
+  $('item-env-list').replaceChildren(...environments.map(({ env, only_me }) => {
+    const line = made('label', undefined, { className: 'pick' });
+    const box = made('input', undefined, { type: 'checkbox', name: 'env', value: env, checked: item ? item.environments.includes(env) : env === 'main' });
+    line.append(box, made('span', env + (env === 'main' ? ', the everyday one' : only_me ? ', only me' : '')));
+    return line;
+  }));
+  $('item-past').hidden = !item?.past.length;
+  $('item-past-list').replaceChildren(...(item?.past ?? []).flatMap(({ value, until }, at) => {
+    const field = made('input', undefined, { id: 'past-' + at, readOnly: true, value });
+    const row = made('div', undefined, { className: 'row tight' });
+    row.append(field, copyButton(() => value, 'the old one'));
+    return [made('label', 'Until ' + new Date(until).toLocaleDateString(), { htmlFor: field.id }), row];
+  }));
+  // There is nothing to copy yet.
+  for (const button of $('item-form').querySelectorAll('[data-copy]')) button.hidden = !item;
+  fit();
+  show('item');
+  if (!item) $('item-name').focus();
+}
+/** Shows only the fields that make sense for what is picked. */
+function fit() {
+  const isLogin = picked('kind') === 'login';
+  $('item-user-part').hidden = !isLogin;
+  $('item-code-part').hidden = !isLogin;
+  $('item-value-name').textContent = isLogin ? 'Password' : 'Key';
+  $('item-make').hidden = !isLogin;
+  $('item-envs').hidden = picked('who') === 'only-me';
+}
+$('item-form').addEventListener('change', fit);
+$('item-name').addEventListener('change', () => {
+  $('item-name').value = $('item-name').value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+});
+
+const makeOne = made('button', 'Make one', { type: 'button', id: 'item-make' });
+makeOne.onclick = () => {
+  const letters = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789-_!';
+  let text = '';
+  while (!/[a-z]/.test(text) || !/[A-Z]/.test(text) || !/[0-9]/.test(text) || !/[-_!]/.test(text)) {
+    text = '';
+    while (text.length < 24) {
+      const [at] = crypto.getRandomValues(new Uint8Array(1));
+      // Bigger ones would make some letters more likely than others.
+      if (at < 256 - (256 % letters.length)) text += letters[at % letters.length];
+    }
+  }
+  $('item-value').value = text;
+};
+$('item-value').parentElement.append(copyButton(() => $('item-value').value, 'it'), makeOne);
+$('item-user').parentElement.append(copyButton(() => $('item-user').value, 'the user name'));
+$('item-code').parentElement.append(copyButton(() => $('item-code').value, 'the code'));
+
+sent($('item-form'), async () => {
+  const kind = picked('kind'), only_me = picked('who') === 'only-me';
+  await call('save', {
+    id: item?.id,
+    kind,
+    only_me,
+    name: $('item-name').value,
+    sites: $('item-sites').value.toLowerCase().split(/[\\s,]+/).filter(Boolean),
+    username: (kind === 'login' && $('item-user').value.trim()) || undefined,
+    value: $('item-value').value || undefined,
+    note: $('item-note').value.trim() || undefined,
+    code: (kind === 'login' && $('item-seed').value.trim()) || undefined,
+    no_code: $('item-no-code').checked || undefined,
+    environments: only_me ? item?.environments ?? [] : [...document.getElementsByName('env')].filter((box) => box.checked).map((box) => box.value),
+  });
+  await opened();
+});
+let sure = false;
+$('item-delete').onclick = async () => {
+  if (!sure) { sure = true; $('item-delete').textContent = 'Really delete it? Nobody can undo that'; return; }
+  try { await call('delete', { id: item.id }); await opened(); } catch (error) { say(error.message); }
+};
+
+sent($('bring-form'), async () => {
+  const text = await $('bring-file').files[0].text();
+  const { added, left_out } = await data('bring', { text, only_me: picked('bring-who') === 'only-me' });
+  $('bring-form').reset();
+  $('brought-title').textContent = added === 1 ? 'Brought in 1 login' : 'Brought in ' + added + ' logins';
+  $('brought-left').hidden = left_out.length === 0;
+  $('brought-list').replaceChildren(...left_out.map(({ name, why }) => made('li', name + ': ' + why)));
+  show('brought');
+});
+sent($('password-form'), async () => {
+  const password = $('password-new').value;
+  await call('password', { old: $('password-old').value, password });
+  $('password-form').reset();
+  await enter(password);
+});
+sent($('renew-form'), async () => {
+  const { recovery } = await data('renew', { password: $('renew-password').value });
+  $('renew-form').reset();
+  forget();
+  paper(recovery, start);
+});
+
+$('vault-add').onclick = () => edit(undefined);
+$('vault-bring').onclick = () => { say(''); show('bring'); };
+$('vault-settings').onclick = () => { say(''); show('settings'); };
+$('vault-lock').onclick = async () => {
+  try { await call('lock'); forget(); await gate(); } catch (error) { say(error.message); }
+};
+for (const button of document.querySelectorAll('[data-back]')) button.onclick = () => { say(''); start(); };
+`;
+
+export const vaultPage = makePage('Your vault', body, script);

@@ -14,6 +14,7 @@ const schema = z.object({
     screen: z.object({ width: z.number().int(), height: z.number().int() }).optional(),
   }),
   temporary: z.boolean().optional(),
+  only_me: z.boolean().optional(),
 });
 
 /** One folder per environment. This store is for one owner, so the tenant is always the same. */

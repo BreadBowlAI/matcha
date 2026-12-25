@@ -6,6 +6,7 @@ import {
   type Environment,
   type Look,
   Matcha,
+  type OpenDesk,
   type Parts,
   type Principal,
   type Runner,
@@ -13,6 +14,8 @@ import {
   type SignedIn,
   secretInfo,
   type TimelineEvent,
+  type Vault,
+  type VaultDesk,
 } from '../src/index.ts';
 
 export const agent: Principal = {
@@ -47,12 +50,103 @@ export const rowsOf = (...names: string[]): PagesResult & { ok: true } => ({
   notices: [],
 });
 
+type Held = Secret & { id: string; environments: string[]; only_me: boolean };
+
+/** Both sides of a vault, without locks or a database. The real one has tests of its own. */
+function fakeVault() {
+  const secrets: Held[] = [];
+  let password: string | undefined;
+  let isOpen = false;
+  const secretOf = ({ id: _, environments: __, only_me: ___, ...secret }: Held): Secret => secret;
+  const keptOf = (item: Held) => {
+    const { id, environments, only_me } = item;
+    return { ...secretInfo(secretOf(item)), id, environments, only_me };
+  };
+  const forAgents = () => secrets.filter(({ only_me }) => isOpen || !only_me);
+  const named = (name: string) => secrets.find((item) => item.name === name);
+  const add = (item: Omit<Held, 'id'>) =>
+    void secrets.push({ ...item, id: `id-${secrets.length + 1}` });
+
+  const desk: OpenDesk = {
+    items: async () => secrets.map(keptOf),
+    item: async (id) => {
+      const found = secrets.find((item) => item.id === id);
+      return found && { ...found, past: [], made_at: '', changed_at: '' };
+    },
+    put: async ({ id, only_me = false }, secret) => {
+      const old = named(secret.name);
+      if (old) Object.assign(old, secret);
+      else add({ ...secret, environments: [id], only_me });
+    },
+    save: async (drafts) => {
+      for (const { id, code, note: _, ...draft } of drafts) {
+        const old = secrets.find((item) => item.id === id);
+        const codes = code === 'none' ? undefined : (code ?? old?.code);
+        if (old) Object.assign(old, draft, { code: codes });
+        else add({ ...draft, code: codes });
+      }
+    },
+    remove: async (id) => {
+      const at = secrets.findIndex((item) => item.id === id);
+      secrets.splice(at, 1);
+    },
+    unlock: async (environment, ids) => {
+      isOpen = true;
+      for (const item of secrets.filter(({ only_me }) => only_me)) {
+        const others = item.environments.filter((id) => id !== environment);
+        item.environments = ids.includes(item.id) ? [...others, environment] : others;
+      }
+    },
+  };
+  const vault: Vault & VaultDesk = {
+    list: async () =>
+      forAgents().map((item) => {
+        const { id: _, ...kept } = keptOf(item);
+        return kept;
+      }),
+    granted: async (_tenant, env) =>
+      forAgents()
+        .filter(({ environments }) => environments.includes(env))
+        .map(secretOf),
+    everything: async () => forAgents().map(secretOf),
+    put: async (_tenant, place, secret) => {
+      if (named(secret.name)) throw new MatchaError('NEEDS_PERSON', 'Taken.');
+      await desk.put(place, secret);
+    },
+    share: async (_tenant, name, env) => void named(name)?.environments.push(env),
+    leave: async (_tenant, env) => {
+      for (const item of secrets) item.environments = item.environments.filter((id) => id !== env);
+    },
+    onlyMe: async () =>
+      isOpen ? 'open' : secrets.some(({ only_me }) => only_me) ? 'locked' : 'none',
+    lock: async () => {
+      isOpen = false;
+    },
+    known: async () => password !== undefined,
+    choose: async (_tenant, picked) => {
+      password = picked;
+      return { recovery: 'THE-PAPER' };
+    },
+    open: async (_tenant, proof) =>
+      'password' in proof && proof.password === password ? desk : undefined,
+    setPassword: async (_tenant, proof, next) => {
+      const isTheirs =
+        'password' in proof ? proof.password === password : proof.recovery === 'THE-PAPER';
+      if (isTheirs) password = next;
+      return isTheirs;
+    },
+    renew: async (_tenant, given) =>
+      given === password ? { recovery: 'ANOTHER-PAPER' } : undefined,
+  };
+  return { secrets, vault };
+}
+
 /** A Matcha with everything around it faked, so these tests need no browser and no files. */
 export function setup(outcomes: PagesResult[] = [], more: Partial<Parts> = {}) {
   const log: TimelineEvent[] = [];
   const released = vi.fn();
   const tab = { tab: 't1', url: 'https://www.example.com/', title: 'Example' };
-  const secrets: (Secret & { environments: string[] })[] = [];
+  const { secrets, vault } = fakeVault();
   const browsers: ReturnType<typeof browser>[] = [];
 
   const browser = () => {
@@ -108,7 +202,6 @@ export function setup(outcomes: PagesResult[] = [], more: Partial<Parts> = {}) {
     id,
     settings: {},
   }));
-  let code: string | undefined;
   const matcha = new Matcha({
     environments: {
       list: async () => environments,
@@ -125,31 +218,8 @@ export function setup(outcomes: PagesResult[] = [], more: Partial<Parts> = {}) {
     },
     runners: { start, copy },
     courier: { admit },
-    vault: {
-      list: async () =>
-        secrets.map((item) => ({ ...secretInfo(item), environments: item.environments })),
-      granted: async (_tenant, env) => secrets.filter(({ environments: all }) => all.includes(env)),
-      everything: async () => secrets,
-      put: async (_tenant, env, secret, replace) => {
-        const old = secrets.find(({ name }) => name === secret.name);
-        if (old && !replace) throw new MatchaError('NEEDS_PERSON', 'Taken.');
-        if (old) Object.assign(old, secret);
-        else secrets.push({ ...secret, environments: [env] });
-      },
-      share: async (_tenant, name, env) => {
-        secrets.find((item) => item.name === name)?.environments.push(env);
-      },
-      leave: async (_tenant, env) => {
-        for (const item of secrets)
-          item.environments = item.environments.filter((id) => id !== env);
-      },
-      remove: async (_tenant, name) => {
-        secrets.splice(
-          secrets.findIndex((item) => item.name === name),
-          1,
-        );
-      },
-    },
+    vault,
+    desk: vault,
     sheets: {
       find: async (_tenant, host) => (host === 'www.example.com' ? { own: sheet } : {}),
       save: async () => {},
@@ -159,15 +229,8 @@ export function setup(outcomes: PagesResult[] = [], more: Partial<Parts> = {}) {
       last: async (_tenant, which, count) =>
         log.filter(({ env = '' }) => which === 'all' || which.includes(env)).slice(-count),
     },
-    people: {
-      known: async () => code !== undefined,
-      choose: async (_tenant, picked) => {
-        code = picked;
-      },
-      check: async (_tenant, given) => given === code,
-    },
-    linkFor: (token) => `https://matcha.test/ask/${token}`,
+    linkFor: (path) => `https://matcha.test${path}`,
     ...more,
   });
-  return { matcha, browsers, start, copy, admit, released, log, secrets, environments };
+  return { matcha, vault, browsers, start, copy, admit, released, log, secrets, environments };
 }

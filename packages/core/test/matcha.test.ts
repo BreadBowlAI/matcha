@@ -9,7 +9,7 @@ describe('who may do what', () => {
   it('shows and uses only the environments a key covers', async () => {
     const { matcha } = setup();
     expect((await matcha.call(agent, 'status', {})).environments).toEqual([
-      { env: 'work', temporary: false, open: false, tabs: [] },
+      { env: 'work', temporary: false, only_me: false, open: false, tabs: [] },
     ]);
     const home = matcha.call(agent, 'look', { env: 'home', tab: 't1' });
     await expect(home).rejects.toMatchObject({ code: 'NOT_ALLOWED', next: 'status' });
@@ -196,11 +196,13 @@ describe('sharing secrets', () => {
     expect(before).toEqual({
       secrets: [],
       elsewhere: [{ name: 'github', sites: ['github.com'] }],
+      only_me: 'none',
     });
     // A key for one environment hears nothing about the others, and can't reach into them.
     expect(await matcha.call(agent, 'secrets', { env: 'work' })).toEqual({
       secrets: [],
       elsewhere: [],
+      only_me: 'none',
     });
     const share = { name: 'github', env: 'work' };
     await expect(matcha.call(agent, 'secret.share', share)).rejects.toMatchObject({
@@ -302,7 +304,7 @@ describe('environments', () => {
     await logins(matcha);
     const wanted = { env: 'job', secret: ['github'], timezone: 'Europe/London' };
     expect(await matcha.call(owner, 'env.new', wanted)).toEqual({
-      ...{ env: 'job', temporary: false, timezone: 'Europe/London', notices: [] },
+      ...{ env: 'job', temporary: false, only_me: false, timezone: 'Europe/London', notices: [] },
       sites: [{ site: 'example.com', cookies: 2, storage: true }],
       secrets: [{ name: 'github', kind: 'login', sites: ['github.com'], has: ['password'] }],
     });
@@ -353,7 +355,7 @@ describe('environments', () => {
       temporary: true,
     });
     await matcha.call(owner, 'secret.new', { env, name: 'made-there', site: ['a.example.com'] });
-    expect(await matcha.call(owner, 'env.close', { env })).toEqual({ temporary: true });
+    expect(await matcha.call(owner, 'env.close', { env })).toMatchObject({ temporary: true });
     expect(environments.map(({ id }) => id)).toEqual(['work', 'home']);
     expect(secrets).toMatchObject([{ name: 'made-there', environments: [] }]);
     expect((await matcha.call(owner, 'secrets', {})).elsewhere).toHaveLength(1);

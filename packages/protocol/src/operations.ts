@@ -84,9 +84,14 @@ const secretInfo = z.object({
 /** A secret of yours that this environment can't use yet. */
 const elsewhere = z.object({ name: z.string(), sites: z.array(z.string()) });
 
+const onlyMe = z
+  .boolean()
+  .describe('It only opens while the person has it unlocked, and may use their only-me secrets');
+
 const envInfo = z.object({
   env: z.string(),
   temporary: z.boolean(),
+  only_me: onlyMe,
   locale: z.string().optional(),
   timezone: z.string().optional(),
   sites: z
@@ -122,7 +127,7 @@ const askState = z
 const askInfo = z.object({
   ask: z.string(),
   env: z.string(),
-  kind: z.enum(['help', 'secret', 'yes', 'show']),
+  kind: z.enum(['help', 'secret', 'yes', 'show', 'unlock']),
   about: z.string(),
   state: askState,
 });
@@ -167,6 +172,7 @@ export const operations = {
         z.object({
           env: z.string(),
           temporary: z.boolean(),
+          only_me: onlyMe,
           open: z.boolean(),
           tabs: z.array(tabInfo),
         }),
@@ -398,7 +404,20 @@ export const operations = {
     output: z.object({
       secrets: z.array(secretInfo),
       elsewhere: z.array(elsewhere).describe('Yours too, but not shared with this environment'),
+      only_me: z
+        .enum(['none', 'elsewhere', 'here'])
+        .describe(
+          'Secrets the person keeps to themselves. "elsewhere": there are some, for environments made with --only-me. "here": this is one, with what the person picked',
+        ),
     }),
+  }),
+  vault: operation({
+    usage: 'vault',
+    about:
+      'A link to the vault, for the person: to look something up, change it, or bring in logins from another password manager. It asks for their password.',
+    kind: 'read',
+    input: nothing,
+    output: z.object({ link: z.string() }),
   }),
   'sign-in': operation({
     usage: 'sign-in <secret> [<tab>]',
@@ -526,11 +545,13 @@ export const operations = {
   ask: operation({
     usage: 'ask <kind> <about>',
     about:
-      'Ask a person. Gives a link: send it to them, then use "answer". Kinds: help (they take over a tab), secret (they type in a user name and a password or key), yes (they decide), show (they see a secret of theirs).',
+      'Ask a person. Gives a link: send it to them, then use "answer". Kinds: help (they take over a tab), secret (they type in a user name and a password or key), yes (they decide), show (they see a secret of theirs), unlock (they let you into an only-me environment).',
     kind: 'read',
     input: z.object({
       env,
-      kind: z.enum(['help', 'secret', 'yes', 'show']).describe('help, secret, yes or show'),
+      kind: z
+        .enum(['help', 'secret', 'yes', 'show', 'unlock'])
+        .describe('help, secret, yes, show or unlock'),
       about: z.string().min(1).max(500).describe('What you need, in plain words'),
       tab: z.string().optional().describe('For help: the tab to show them'),
       name: secretName
@@ -591,6 +612,12 @@ export const operations = {
         .boolean()
         .default(false)
         .describe('Throw it away when it closes. Secrets are always kept'),
+      only_me: z
+        .boolean()
+        .default(false)
+        .describe(
+          'For things the person wants to be there for, like a bank. It opens after "ask unlock", and may use their only-me secrets',
+        ),
       locale: z.string().optional().describe('Like en-GB'),
       timezone: z.string().optional().describe('Like Europe/London'),
     }),
@@ -609,7 +636,10 @@ export const operations = {
       'Save an environment and stop its browser. The next command opens it again. A temporary one is thrown away.',
     kind: 'read',
     input: z.object({ env }),
-    output: z.object({ temporary: z.boolean().describe('It was thrown away') }),
+    output: z.object({
+      temporary: z.boolean().describe('It was thrown away'),
+      locked: z.boolean().describe('The only-me secrets are locked again'),
+    }),
   }),
   'env.delete': operation({
     usage: 'env delete <env>',

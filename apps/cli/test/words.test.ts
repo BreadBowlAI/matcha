@@ -129,9 +129,23 @@ describe('an answer', () => {
     expect(print('wait', { ...tab, found: true }, 'main')).toMatch(/Next: matcha look t1$/);
     expect(print('wait', { ...tab, found: true }, 'job')).toMatch(/matcha look t1 --env job$/);
     const elsewhere = [{ name: 'github', sites: ['github.com'] }];
-    expect(print('secrets', { secrets: [], elsewhere }, 'job')).toContain(
+    expect(print('secrets', { secrets: [], elsewhere, only_me: 'none' }, 'job')).toContain(
       'matcha secret share github --env job',
     );
+    const mine = { secrets: [], elsewhere: [], only_me: 'here' as const };
+    expect(print('secrets', mine, 'bank')).toMatch(/matcha ask unlock "<.*>" --env bank\)$/);
+  });
+
+  it('says when a link will not open on a phone', () => {
+    const near = { ask: 'a1', link: 'http://127.0.0.1:4000/ask/x' };
+    expect(print('ask', near, 'main')).toContain('opens on this computer only');
+    const far = { ask: 'a1', link: 'https://matcha.example.com/ask/x' };
+    expect(print('ask', far, 'main')).not.toContain('this computer');
+  });
+
+  it('says that closing also locked', () => {
+    const closed = print('env.close', { temporary: false, locked: true }, 'bank');
+    expect(closed).toBe('Closed and locked. Its logins and tabs are saved for next time.');
   });
 });
 

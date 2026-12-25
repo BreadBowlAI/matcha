@@ -19,6 +19,9 @@ Only things that [signing in again can't bring back](03-environments.md#what-goe
 | **Login** | User name, password, setup key for codes, passkeys, in one | `sign-in github`                  |
 | **Key**   | One API key                                                | `request`, or `exec` for programs |
 
+Each secret is in one of two vaults. **Agents** can use one at any time. The other is **only me**: its person has to
+[unlock it first](03-environments.md#only-me-environments).
+
 A login is **one thing with several proofs**, because that is what it is to a site: one account. So there
 is no "which password goes with which code" to get wrong. Each proof can be added later.
 
@@ -129,8 +132,11 @@ the least would show the most.
 **Short values can't be hidden.** Hiding `1234` everywhere would scramble ordinary text. So the vault
 refuses anything under 6 letters. One-time codes are the exception: they are hidden for as long as they work.
 
-**Be honest about this:** stored secrets are well protected. Brand-new ones that nobody warned us about can
-be missed.
+**Be honest about this:** stored secrets are well protected. Two things can be missed:
+
+- brand-new ones that nobody warned us about
+- **only-me secrets while they are locked.** Matcha can't read them then, so it can't recognise them on a page. That is
+  why agents use them only in browsers that stop when the vault locks.
 
 ## Every way out must be covered
 
@@ -144,24 +150,30 @@ be missed.
 | `wait` and `--find`                  | They only search what is left after hiding, so nobody can guess letter by letter |
 | Copy and paste keys                  | Not offered                                                                      |
 | Screenshots and downloads for agents | Not offered until hiding works                                                   |
-| The live picture                     | Not hidden. Only for [a person with the code](07-when-a-person-helps.md)         |
+| The live picture                     | Not hidden. Only for [a person with the password](07-when-a-person-helps.md)     |
 
 The rule: **no hiding, no feature.**
 
 ## How the vault is stored
 
-One encrypted file (AES-256-GCM). Names and site lists are inside the encryption too.
+In a small database, `vault.db`. Every item in it is encrypted by itself (AES-256-GCM), names and sites too. The
+database can't open any of them.
 
-The key for it is made up on first use and kept in `vault.key`, next to the vault. That way Matcha can
-restart in the night with nobody around. It protects a copied vault file, but not from someone who can read
-the whole folder.
+| Vault   | What opens it                                                       |
+| ------- | ------------------------------------------------------------------- |
+| Agents  | A code that Matcha makes on first use, and keeps in `vault.key`     |
+| Only me | The person's password together with that code. Or the recovery code |
 
-Want more? Set `MATCHA_PASSPHRASE`, and keep that somewhere else.
+So Matcha can restart in the night with nobody around, and still can't open what is only yours.
 
-This file will become a password manager with a database of its own. [Its protocol](11-vault-protocol.md) is settled.
+**What this stops:** someone with a copy of `vault.db` gets nothing. Someone with the whole folder gets what agents can
+use, and has to guess your password for the rest.
+
+Want more? Put the code in `MATCHA_VAULT_KEY`, and keep it somewhere else than in that folder.
+
+[The protocol](11-vault-protocol.md) has every detail.
 
 ## Later
 
-- [A password manager](11-vault-protocol.md) for the person, and bringing in logins from another one.
 - Setup keys that a site only shows as a QR code.
 - Signing for programs, so AWS keys work too.

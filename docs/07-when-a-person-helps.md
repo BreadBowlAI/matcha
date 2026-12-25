@@ -2,14 +2,15 @@
 
 People almost never touch Matcha. This page is about the other times.
 
-## Four things only a person can do
+## Five things only a person can do
 
-| The agent types                                                  | The person gets                                |
-| ---------------------------------------------------------------- | ---------------------------------------------- |
-| `ask help "Type the code we texted" --tab t1`                    | The live tab, to click and type in             |
-| `ask secret "Your GitHub login" --name github --site github.com` | A few fields. What they type goes to the vault |
-| `ask yes "Buy the $20 ticket?"`                                  | Yes or no, and room for a note                 |
-| `ask show "The password you wanted" --name shop`                 | Their own secret, to copy or delete            |
+| The agent types                                                  | The person gets                                 |
+| ---------------------------------------------------------------- | ----------------------------------------------- |
+| `ask help "Type the code we texted" --tab t1`                    | The live tab, to click and type in              |
+| `ask secret "Your GitHub login" --name github --site github.com` | A few fields. What they type goes to the vault  |
+| `ask yes "Buy the $20 ticket?"`                                  | Yes or no, and room for a note                  |
+| `ask show "The password you wanted" --name shop`                 | Their own secret, to copy or delete             |
+| `ask unlock "Read your last bill" --env bank`                    | Their only-me secrets, to pick what may be used |
 
 Two of these also change what an agent may do with a secret:
 
@@ -27,7 +28,7 @@ Agent    matcha ask help "Type the code" --tab t1
 Matcha   here is a link
 Agent    sends the link, in whatever chat it already has with the person
 Agent    matcha answer aB3xK      waits, or does other work first
-Person   opens the link, gives their code, helps, presses Done
+Person   opens the link, gives their password, helps, presses Done
 Matcha   "They are done."
 Agent    looks at the tab and carries on
 ```
@@ -35,18 +36,31 @@ Agent    looks at the tab and carries on
 **Matcha doesn't contact people. The agent does.** It already knows how to reach them. So there are no
 notifications to set up and no app to install. The page works on a phone.
 
-## The code
+## One password
 
 The person's page shows the **real** tab, secrets included. And the agent has the link too, because it sent
-it. So the link alone opens nothing.
+it. So the link alone opens nothing. It takes the person's password, and that opens their vault as well.
 
-- The first time, the person picks a code that only they know. After that they use the same one.
-- Five wrong tries lock it for five minutes.
-- The code is never stored, only a slow fingerprint of it.
+- **The first time, they pick it.** Then they see a **recovery code**, once, to write on paper.
+- **Given once, it lasts.** Every link opens without asking, until they do nothing for 15 minutes.
+- **Five wrong tries** lock it for five minutes.
+- **Forgot it?** The recovery code gets them back in, also on a new machine. Without that paper, their only-me secrets
+  are gone for good. Nobody can reset it, and that is the point.
 
-An agent could open the first link itself and pick a code before the person does. The person would notice,
-because their own code would not work. To rule it out, set the code first, on the machine itself:
-`matcha code`.
+An agent could open the first link itself and pick a password before the person does. The person would notice,
+because their own would not work. To rule it out, pick it first, on the machine itself: `matcha password`.
+
+## The vault page
+
+`matcha vault` gives a link to the person's own password manager:
+
+| They can                           | Good to know                                                                     |
+| ---------------------------------- | -------------------------------------------------------------------------------- |
+| Search, look, copy, change, delete | Each look is a line in the log. Old passwords are kept, 10 at most               |
+| Say who may use each one           | Agents at any time, or **only me**                                               |
+| Bring in logins                    | A CSV file from a browser or another password manager. They start as **only me** |
+| Lock                               | Stops every browser that uses only-me secrets, at once                           |
+| Change the password                | Or make a new recovery code, which gives everything new keys                     |
 
 ## Who goes first?
 

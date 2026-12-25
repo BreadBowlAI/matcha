@@ -1,12 +1,27 @@
-import { MatchaError, key as pressable, type TabInfo } from '@matcha/protocol';
+import { MAIN, MatchaError, key as pressable, type TabInfo } from '@matcha/protocol';
 import { type Ask, type Asks, infoOf, randomId } from './asks.ts';
+import { readExport } from './bring-in.ts';
 import { codeAt, readSeed } from './codes.ts';
-import type { Hand, People, Picture, Runner, Secret, Vault } from './ports.ts';
+import type {
+  DeskItem,
+  Environment,
+  Hand,
+  ItemDraft,
+  OpenDesk,
+  Picture,
+  Proof,
+  Runner,
+  Secret,
+  Vault,
+  VaultDesk,
+} from './ports.ts';
 
 const TRIES = 5;
 const LOCKED_MS = 5 * 60_000;
+/** Someone who does nothing for this long gives their password again. */
+const AWAY_MS = 15 * 60_000;
 
-/** What the person's page shows. */
+/** What the page behind an ask shows. */
 export interface Situation {
   about: string;
   agent: string;
@@ -16,74 +31,173 @@ export interface Situation {
   tab?: string | undefined;
   tabs: TabInfo[];
   secret?: Ask['secret'];
+  /** For unlock: the only-me secrets, to pick what this environment may use. */
+  items: DeskItem[];
 }
 
 /** A secret, for the person it belongs to. */
-export interface Shown {
-  username?: string | undefined;
+export interface Shown extends DeskItem {
   value?: string | undefined;
   /** The code of this moment. */
   code?: string | undefined;
   passkeys: number;
+  note?: string | undefined;
+  past: { value: string; until: string }[];
+}
+
+/** What a person types. Codes come as the text that a site shows. */
+export interface Typed extends Omit<ItemDraft, 'code'> {
+  /** Empty means no change. */
+  code?: string | undefined;
+  no_code?: boolean | undefined;
 }
 
 interface Options {
   asks: Asks;
-  people: People;
+  desk: VaultDesk;
   vault: Vault;
+  environments: (tenant: string) => Promise<Environment[]>;
   runner: (tenant: string, env: string) => Promise<Runner>;
-  log: (ask: Ask, call: string) => Promise<void>;
+  /** Agents may use the only-me vault from now on. */
+  unlocked: (tenant: string) => void;
+  lock: (tenant: string) => Promise<void>;
+  log: (tenant: string, call: string, target: string, env?: string) => Promise<void>;
+}
+
+/** Someone who gave the right password. */
+interface Visit {
+  tenant: string;
+  desk: OpenDesk;
+  leave: ReturnType<typeof setTimeout>;
 }
 
 /**
- * What a person can do with an ask's link. The link alone is not enough, because the agent
- * has it too, and this page shows secrets. So the person also gives a code only they know.
+ * The person's side: an ask's link, and their vault. A link alone is not enough, because the
+ * agent has it too, and these pages show secrets. So the person also gives their password.
  */
 export class PersonDoor {
   readonly #options: Options;
-  /** Given out after the right code. Each one opens a single ask. */
-  readonly #passes = new Map<string, string>();
+  /** Given out after the right password. */
+  readonly #visits = new Map<string, Visit>();
   readonly #tries = new Map<string, { count: number; at: number }>();
 
   constructor(options: Options) {
     this.#options = options;
   }
 
-  async hello(token: string): Promise<{ known: boolean }> {
-    return { known: await this.#options.people.known(this.#options.asks.byToken(token).tenant) };
+  /** Whose link it is. */
+  tenantOf(token: string): string {
+    return this.#options.asks.byToken(token).tenant;
   }
 
-  async enter(token: string, code: string): Promise<{ pass: string }> {
-    const { asks, people, log } = this.#options;
-    const ask = asks.byToken(token);
-    if (!(await people.known(ask.tenant))) {
-      await people.choose(ask.tenant, code);
-    } else {
-      // Counted before the check, so many guesses at the same moment don't get past.
-      const last = this.#tries.get(ask.tenant);
-      const recent = last && Date.now() - last.at < LOCKED_MS ? last.count : 0;
-      if (recent >= TRIES) {
-        throw new MatchaError('NOT_ALLOWED', 'Too many wrong codes. Wait five minutes.');
-      }
-      this.#tries.set(ask.tenant, { count: recent + 1, at: Date.now() });
-      if (!(await people.check(ask.tenant, code))) {
-        throw new MatchaError('NOT_ALLOWED', 'That is not the code.');
-      }
-    }
-    this.#tries.delete(ask.tenant);
-    const pass = randomId(32);
-    this.#passes.set(pass, ask.id);
-    ask.personAt = Date.now();
-    await log(ask, 'opened the link');
-    return { pass };
+  async hello(tenant: string): Promise<{ known: boolean }> {
+    return { known: await this.#options.desk.known(tenant) };
   }
+
+  /** The first time, this picks the password, and gives a recovery code to write down. */
+  async enter(tenant: string, password: string): Promise<{ pass: string; recovery?: string }> {
+    const { desk } = this.#options;
+    const chosen = (await desk.known(tenant)) ? undefined : await desk.choose(tenant, password);
+    const open = await this.#guarded(tenant, () => desk.open(tenant, { password }));
+    if (!open) throw new MatchaError('NOT_ALLOWED', 'That is not the password.');
+    const pass = randomId(32);
+    this.#visits.set(pass, { tenant, desk: open, leave: this.#leaveLater(pass) });
+    await this.#options.log(tenant, 'gave their password', '');
+    return { pass, ...chosen };
+  }
+
+  /** A new password, from the old one or from the recovery code. */
+  async setPassword(tenant: string, proof: Proof, password: string): Promise<void> {
+    const { desk, log } = this.#options;
+    const isDone = await this.#guarded(tenant, () => desk.setPassword(tenant, proof, password));
+    if (!isDone) {
+      const what = 'password' in proof ? 'password' : 'recovery code';
+      throw new MatchaError('NOT_ALLOWED', `That is not the ${what}.`);
+    }
+    this.#sendAway(tenant);
+    await log(tenant, 'changed their password', '');
+  }
+
+  async renew(tenant: string, password: string): Promise<{ recovery: string }> {
+    const { desk, lock, log } = this.#options;
+    const made = await this.#guarded(tenant, () => desk.renew(tenant, password));
+    if (!made) throw new MatchaError('NOT_ALLOWED', 'That is not the password.');
+    this.#sendAway(tenant);
+    await lock(tenant);
+    await log(tenant, 'made a new recovery code', '');
+    return made;
+  }
+
+  // Their vault
+
+  async items(pass: string) {
+    const { tenant, desk } = this.#visit(pass);
+    const environments = await this.#options.environments(tenant);
+    return {
+      items: await desk.items(),
+      environments: environments.map(({ id, only_me = false }) => ({ env: id, only_me })),
+      open: (await this.#options.vault.onlyMe(tenant)) === 'open',
+    };
+  }
+
+  async item(pass: string, id: string): Promise<Shown> {
+    const { tenant, desk } = this.#visit(pass);
+    return this.#show(tenant, desk, id);
+  }
+
+  async save(pass: string, { code, no_code, ...typed }: Typed): Promise<void> {
+    const { tenant, desk } = this.#visit(pass);
+    const all = await this.#options.environments(tenant);
+    const fits = (env: string) =>
+      !typed.only_me || all.some(({ id, only_me }) => id === env && only_me);
+    const draft: ItemDraft = {
+      ...typed,
+      // Moved to only-me, it leaves the environments that are always open.
+      environments: typed.environments.filter(fits),
+      code: no_code ? 'none' : code ? readSeed(code) : undefined,
+    };
+    await desk.save([draft]);
+    await this.#log(tenant, typed.id ? 'changed a secret' : 'added a secret', typed);
+  }
+
+  async remove(pass: string, id: string): Promise<void> {
+    const { tenant, desk } = this.#visit(pass);
+    const found = (await desk.items()).find((item) => item.id === id);
+    if (!found) return;
+    await desk.remove(id);
+    await this.#log(tenant, 'deleted a secret', found);
+  }
+
+  /** Logins from another password manager. */
+  async bringIn(pass: string, text: string, only_me: boolean) {
+    const { tenant, desk } = this.#visit(pass);
+    const where = { only_me, environments: only_me ? [] : [MAIN] };
+    const { drafts, left_out } = readExport(text, await desk.items(), where);
+    await desk.save(drafts);
+    await this.#options.log(tenant, 'brought in secrets', `${drafts.length}`);
+    return { added: drafts.length, left_out };
+  }
+
+  /** For agents, and for this person too. */
+  async lock(pass: string): Promise<void> {
+    const { tenant } = this.#visit(pass);
+    this.#sendAway(tenant);
+    await this.#options.lock(tenant);
+    await this.#options.log(tenant, 'locked the vault', '');
+  }
+
+  // What an agent asked
 
   async see(token: string, pass: string): Promise<Situation> {
-    const ask = this.#open(token, pass);
+    const { ask, desk } = this.#open(token, pass);
     const tabs = ask.kind === 'help' ? await (await this.#runner(ask)).tabs() : [];
     if (ask.tab && !tabs.some(({ tab }) => tab === ask.tab)) ask.tab = tabs.at(-1)?.tab;
+    const items = ask.kind === 'unlock' ? await desk.items() : [];
     const { about, agent, env, kind, tab, secret } = ask;
-    return { about, agent, env, kind, state: infoOf(ask).state, tab, tabs, secret };
+    return {
+      ...{ about, agent, env, kind, state: infoOf(ask).state, tab, tabs, secret },
+      items: items.filter(({ only_me }) => only_me),
+    };
   }
 
   /** Also says which tab the person is on, so the agent keeps off it. */
@@ -108,7 +222,7 @@ export class PersonDoor {
     pass: string,
     given: { value?: string | undefined; username?: string | undefined; code?: string | undefined },
   ): Promise<void> {
-    const ask = this.#open(token, pass);
+    const { ask, desk } = this.#open(token, pass);
     if (ask.kind !== 'secret' || !ask.secret) {
       throw new MatchaError('BAD_INPUT', 'Nobody asked for a secret here.');
     }
@@ -120,66 +234,106 @@ export class PersonDoor {
       ...(value && { value }),
       ...(code && { code: readSeed(code) }),
     };
-    await this.#options.vault.put(ask.tenant, ask.env, secret, true);
-    await this.finish(token, pass, 'done');
+    await desk.put(await this.#placeOf(ask), secret);
+    await this.#finish(ask, 'done');
   }
 
   /** Nobody gets locked out of their own things: what an agent made is still theirs to see. */
   async showSecret(token: string, pass: string): Promise<Shown> {
-    const ask = this.#show(token, pass);
-    const all = await this.#options.vault.granted(ask.tenant, ask.env);
-    const secret = all.find(({ name }) => name === ask.secret?.name);
-    if (!secret) throw new MatchaError('NOT_FOUND', 'That secret is gone.');
-    await this.#options.log(ask, 'saw the secret');
-    const { username, value, code, passkeys = [] } = secret;
-    return {
-      username,
-      value,
-      code: code && (await codeAt(code, Date.now())),
-      passkeys: passkeys.length,
-    };
+    const { ask, desk } = this.#asked(token, pass);
+    return this.#show(ask.tenant, desk, (await this.#itemOf(ask, desk)).id);
   }
 
   async deleteSecret(token: string, pass: string): Promise<void> {
-    const ask = this.#show(token, pass);
-    await this.#options.vault.remove(ask.tenant, ask.secret?.name ?? '');
-    await this.finish(token, pass, 'done', 'I deleted it.');
+    const { ask, desk } = this.#asked(token, pass);
+    await desk.remove((await this.#itemOf(ask, desk)).id);
+    await this.#finish(ask, 'done', 'I deleted it.');
+  }
+
+  /** The environment that asked may use exactly these, until the vault is locked again. */
+  async unlock(token: string, pass: string, ids: string[]): Promise<void> {
+    const { ask, desk } = this.#open(token, pass);
+    if (ask.kind !== 'unlock') {
+      throw new MatchaError('BAD_INPUT', 'Nobody asked to unlock anything here.');
+    }
+    await desk.unlock(ask.env, ids);
+    this.#options.unlocked(ask.tenant);
+    await this.#finish(ask, 'done');
   }
 
   async finish(token: string, pass: string, state: 'done' | 'no', note?: string): Promise<void> {
-    const ask = this.#open(token, pass);
-    const { vault } = this.#options;
-    if (state === 'done' && ask.kind === 'yes' && ask.secret) {
-      const all = await vault.granted(ask.tenant, ask.env);
-      const old = all.find(({ name }) => name === ask.secret?.name);
-      if (!old) throw new MatchaError('NOT_FOUND', 'That secret is gone.');
-      const sites = [...new Set([...old.sites, ...ask.secret.sites])];
-      const { name, kind } = old;
-      await vault.put(ask.tenant, ask.env, { name, kind, sites }, true);
+    const { ask, desk } = this.#open(token, pass);
+    if (state === 'done' && ask.kind === 'unlock') {
+      throw new MatchaError('BAD_INPUT', 'Say what it may use.');
     }
-    this.#options.asks.finish(ask, state, note?.trim().slice(0, 1000) || undefined);
-    await this.#options.log(ask, state === 'done' ? 'finished' : 'said no');
+    if (state === 'done' && ask.kind === 'yes' && ask.secret) {
+      const { name, kind, sites } = await this.#itemOf(ask, desk);
+      const more = [...new Set([...sites, ...ask.secret.sites])];
+      await desk.put(await this.#placeOf(ask), { name, kind, sites: more });
+    }
+    await this.#finish(ask, state, note);
   }
 
-  #open(token: string, pass: string): Ask {
+  async #finish(ask: Ask, state: 'done' | 'no', note?: string): Promise<void> {
+    this.#options.asks.finish(ask, state, note?.trim().slice(0, 1000) || undefined);
+    const { log } = this.#options;
+    await log(ask.tenant, state === 'done' ? 'finished' : 'said no', ask.id, ask.env);
+  }
+
+  async #show(tenant: string, desk: OpenDesk, id: string): Promise<Shown> {
+    const found = await desk.item(id);
+    const info = (await desk.items()).find((item) => item.id === id);
+    if (!found || !info) throw new MatchaError('NOT_FOUND', 'That secret is gone.');
+    await this.#log(tenant, 'saw a secret', info);
+    const { value, code, passkeys = [], note, past } = found;
+    return {
+      ...info,
+      ...{ value, note, past, passkeys: passkeys.length },
+      code: code && (await codeAt(code, Date.now())),
+    };
+  }
+
+  /** Agents read the log too, so it doesn't name what is only for the person. */
+  #log(tenant: string, call: string, { name, only_me }: Pick<DeskItem, 'name' | 'only_me'>) {
+    return this.#options.log(tenant, call, only_me ? '(only me)' : name);
+  }
+
+  async #itemOf({ secret, env }: Ask, desk: OpenDesk): Promise<DeskItem> {
+    const found = (await desk.items()).find(({ name }) => name === secret?.name);
+    if (found?.environments.includes(env)) return found;
+    throw new MatchaError('NOT_FOUND', 'That secret is gone.');
+  }
+
+  async #placeOf({ tenant, env }: Ask): Promise<Pick<Environment, 'id' | 'only_me'>> {
+    const all = await this.#options.environments(tenant);
+    return all.find(({ id }) => id === env) ?? { id: env };
+  }
+
+  #visit(pass: string): Visit {
+    const visit = this.#visits.get(pass);
+    if (!visit) throw new MatchaError('LOCKED', 'Give your password first.');
+    clearTimeout(visit.leave);
+    visit.leave = this.#leaveLater(pass);
+    return visit;
+  }
+
+  #open(token: string, pass: string): { ask: Ask; desk: OpenDesk } {
     const ask = this.#options.asks.byToken(token);
-    if (this.#passes.get(pass) !== ask.id) {
-      throw new MatchaError('NOT_ALLOWED', 'Give your code first.');
-    }
+    const { tenant, desk } = this.#visit(pass);
+    if (tenant !== ask.tenant) throw new MatchaError('NOT_ALLOWED', 'That is not for you.');
     if (ask.state !== 'waiting') throw new MatchaError('NOT_FOUND', 'This one is finished.');
     ask.personAt = Date.now();
-    return ask;
+    return { ask, desk };
   }
 
-  #show(token: string, pass: string): Ask {
-    const ask = this.#open(token, pass);
-    if (ask.kind !== 'show')
-      throw new MatchaError('NOT_ALLOWED', 'There is no secret to see here.');
-    return ask;
+  #asked(token: string, pass: string) {
+    const open = this.#open(token, pass);
+    if (open.ask.kind === 'show') return open;
+    throw new MatchaError('NOT_ALLOWED', 'There is no secret to see here.');
   }
 
   #help(token: string, pass: string): Ask {
-    const ask = this.#open(token, pass);
+    const { ask } = this.#open(token, pass);
     // Asking for a yes, or for a secret, must not open a window on the browser.
     if (ask.kind !== 'help') throw new MatchaError('NOT_ALLOWED', 'There is no tab to see here.');
     return ask;
@@ -187,5 +341,33 @@ export class PersonDoor {
 
   #runner(ask: Ask): Promise<Runner> {
     return this.#options.runner(ask.tenant, ask.env);
+  }
+
+  /** Counted before the check, so many guesses at the same moment don't get past. */
+  async #guarded<T>(tenant: string, check: () => Promise<T | undefined>): Promise<T | undefined> {
+    const last = this.#tries.get(tenant);
+    const recent = last && Date.now() - last.at < LOCKED_MS ? last.count : 0;
+    if (recent >= TRIES) {
+      throw new MatchaError('NOT_ALLOWED', 'Too many wrong tries. Wait five minutes.');
+    }
+    this.#tries.set(tenant, { count: recent + 1, at: Date.now() });
+    const made = await check();
+    if (made) this.#tries.delete(tenant);
+    return made;
+  }
+
+  #sendAway(tenant: string): void {
+    for (const [pass, visit] of this.#visits) {
+      if (visit.tenant !== tenant) continue;
+      clearTimeout(visit.leave);
+      this.#visits.delete(pass);
+    }
+  }
+
+  #leaveLater(pass: string): ReturnType<typeof setTimeout> {
+    const timer = setTimeout(() => this.#visits.delete(pass), AWAY_MS);
+    // Timers are plain numbers outside Node.
+    if (typeof timer === 'object') timer.unref();
+    return timer;
   }
 }

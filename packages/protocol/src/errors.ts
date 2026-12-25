@@ -4,6 +4,7 @@ export const errorCodes = [
   'NOT_FOUND',
   'NOT_ALLOWED',
   'NEEDS_PERSON',
+  'LOCKED',
   'PERSON_BUSY',
   'NOT_SUPPORTED',
   'ENV_BUSY',

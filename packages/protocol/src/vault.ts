@@ -76,32 +76,25 @@ export const box = z.strictObject({
 });
 export type Box = z.output<typeof box>;
 
-/** One way to open a vault. Each holds the same vault key, sealed in its own way. */
-export const lock = z.discriminatedUnion('kind', [
-  /** What the person knows, with a secret key that only their devices have. */
-  z.strictObject({ kind: z.literal('password'), salt: z.base64(), sealed: z.base64() }),
-  /** A code on paper, for when the password is forgotten. */
-  z.strictObject({ kind: z.literal('recovery'), sealed: z.base64() }),
-  /** A code in a file on this machine. Opens with nobody around. */
-  z.strictObject({ kind: z.literal('machine'), sealed: z.base64() }),
-  /** A key service in the cloud. Opens with nobody around. */
-  z.strictObject({
-    kind: z.literal('cloud'),
-    /** Which key of that service. */
-    key: z.string(),
-    /** However that service writes it. */
-    sealed: z.string(),
-  }),
-]);
+/** One way to open a vault: the vault key, sealed with the key of someone who may have it. */
+export const lock = z.strictObject({
+  /** Whose it is, like "person", "paper" or "machine". */
+  holder: vaultId,
+  /** What they need to find their own key again. It is no secret. */
+  hint: z.string().optional(),
+  sealed: z.base64(),
+});
 export type Lock = z.output<typeof lock>;
 
 /** What has to be readable before a vault is open. */
 export const vaultHead = z.strictObject({
   format: z.literal(VAULT_FORMAT),
-  /** One of each kind at most. */
+  /** Which vault key this is. A new key gets a new name. */
+  key: vaultId,
+  /** One for each holder. */
   locks: z
     .array(lock)
     .min(1)
-    .refine((locks) => new Set(locks.map(({ kind }) => kind)).size === locks.length),
+    .refine((locks) => new Set(locks.map(({ holder }) => holder)).size === locks.length),
 });
 export type VaultHead = z.output<typeof vaultHead>;

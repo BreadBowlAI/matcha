@@ -2,7 +2,6 @@ import type {
   Action,
   Box,
   EnvInfo,
-  Lock,
   LogEvent,
   RequestInfo,
   Secret,
@@ -34,15 +33,6 @@ export interface Access {
   authenticate(key: string): Promise<Principal | undefined>;
 }
 
-/** Tells a person from an agent. The agent has the link too, so a link alone proves nothing. */
-export interface People {
-  /** Has this person picked a code yet? */
-  known(tenant: string): Promise<boolean>;
-  /** Picks the code the first time. Throws when there is one already. */
-  choose(tenant: string, code: string): Promise<void>;
-  check(tenant: string, code: string): Promise<boolean>;
-}
-
 export interface EnvironmentSettings {
   locale?: string | undefined;
   timezone?: string | undefined;
@@ -55,6 +45,8 @@ export interface Environment {
   settings: EnvironmentSettings;
   /** Thrown away when its browser closes. */
   temporary?: boolean | undefined;
+  /** Only opens while its person has unlocked it, and may use their only-me secrets. */
+  only_me?: boolean | undefined;
 }
 
 /** Holding this means nobody else may run a browser for the environment. */
@@ -86,30 +78,89 @@ export const secretInfo = ({ name, kind, sites, username, ...held }: Secret): Se
   ],
 });
 
+/** A secret in the vault, safe to show. */
+export type Kept = SecretInfo & { environments: string[]; only_me: boolean };
+
 /**
  * What can't be made again: passwords, code seeds, passkeys and API keys. Each one is kept once,
  * and lists the environments that may use it. So a new password is new everywhere, and an
  * environment can be thrown away without losing one.
+ *
+ * This is the side for agents. It never says what is in the only-me vault while that is locked.
  */
 export interface Vault {
   /** All of them, safe to show, with who may use them. */
-  list(tenant: string): Promise<(SecretInfo & { environments: string[] })[]>;
+  list(tenant: string): Promise<Kept[]>;
   /** Real values, for one environment. */
   granted(tenant: string, environment: string): Promise<Secret[]>;
-  /** Real values of all of them, only to know what to hide. */
+  /** Real values of all of them, and what they were before. Only to know what to hide. */
   everything(tenant: string): Promise<Secret[]>;
   /**
-   * Keeps a secret, or adds to one: a passkey to a login that only had a password.
-   * Throws NEEDS_PERSON when that would change something that is there, unless `replace` is on.
+   * Keeps a secret, or adds to one: a passkey to a login that only had a password. What an only-me
+   * environment makes is only-me too.
+   * Throws NEEDS_PERSON when that would change something that is there.
    * Throws NOT_ALLOWED when the name belongs to a secret this environment can't use.
    */
-  put(tenant: string, environment: string, secret: Secret, replace?: boolean): Promise<void>;
-  /** Lets one more environment use a secret. Throws NOT_FOUND when there is no such secret. */
+  put(tenant: string, environment: Place, secret: Secret): Promise<void>;
+  /**
+   * Lets one more environment use a secret. Throws NOT_FOUND when there is no such secret. An
+   * only-me secret is shared by its person, with `unlock`.
+   */
   share(tenant: string, name: string, environment: string): Promise<void>;
   /** For an environment that is thrown away. Its secrets stay. */
   leave(tenant: string, environment: string): Promise<void>;
-  /** Only for the person it belongs to. */
-  remove(tenant: string, name: string): Promise<void>;
+  /** May agents use the only-me vault now? `none` when it is empty or not there yet. */
+  onlyMe(tenant: string): Promise<'none' | 'locked' | 'open'>;
+  lock(tenant: string): Promise<void>;
+}
+
+/** Where a secret is used. */
+export type Place = Pick<Environment, 'id' | 'only_me'>;
+
+/** How a person shows that a vault is theirs. */
+export type Proof = { password: string } | { recovery: string };
+
+/** The same vault for the person it belongs to: a password manager. Agents never get this. */
+export interface VaultDesk {
+  /** Did this person pick a password yet? */
+  known(tenant: string): Promise<boolean>;
+  /** Picks the first password, and gives back a recovery code to show once. Throws after that. */
+  choose(tenant: string, password: string): Promise<{ recovery: string }>;
+  /** Undefined when the proof is wrong. Agents don't notice: they need `unlock`. */
+  open(tenant: string, proof: Proof): Promise<OpenDesk | undefined>;
+  /** A new password. The recovery code stays the same. False when the proof is wrong. */
+  setPassword(tenant: string, proof: Proof, password: string): Promise<boolean>;
+  /**
+   * For when someone else may have the old recovery code or password: new keys for everything, and
+   * a new recovery code. Undefined when the password is wrong.
+   */
+  renew(tenant: string, password: string): Promise<{ recovery: string } | undefined>;
+}
+
+/** The vault in front of its person. Throws LOCKED after someone made new keys. */
+export interface OpenDesk {
+  items(): Promise<DeskItem[]>;
+  /** With its values. One at a time, so that each look can be written in the log. */
+  item(id: string): Promise<(VaultItem & { only_me: boolean }) | undefined>;
+  /** Like `Vault.put`, but a person may change what is there. */
+  put(environment: Place, secret: Secret): Promise<void>;
+  /** Adds those without an id and changes the others, all or none of them. */
+  save(drafts: ItemDraft[]): Promise<void>;
+  remove(id: string): Promise<void>;
+  /** Lets agents use the only-me vault, until `lock`. This environment may use exactly these. */
+  unlock(environment: string, ids: string[]): Promise<void>;
+}
+
+export type DeskItem = Kept & { id: string };
+
+/** What a person fills in. What they can't see, like passkeys, stays as it is. */
+export interface ItemDraft extends Pick<Secret, 'name' | 'kind' | 'sites' | 'username' | 'value'> {
+  id?: string | undefined;
+  only_me: boolean;
+  environments: string[];
+  note?: string | undefined;
+  /** Left out means no change. */
+  code?: Secret['code'] | 'none';
 }
 
 /**
@@ -134,52 +185,16 @@ export interface VaultStore {
   delete(vault: string): Promise<void>;
 }
 
-/** Opens a vault with nobody around, like after a restart in the night. */
-export interface VaultOpener {
-  lock(vault: string, key: Uint8Array): Promise<Lock>;
-  /** The vault key. Undefined when it is not a lock for this opener. */
-  open(vault: string, lock: Lock): Promise<Uint8Array | undefined>;
-}
-
 /**
- * How a person shows that a vault is theirs. The secret key is only asked for where the vault
- * can't find it: on one machine, it is in a file.
+ * Anyone, or anything, that can open a vault: a person, a recovery code on paper, this machine, a
+ * key service in the cloud. A vault doesn't know the difference. It only knows they have a key.
  */
-export type Proof = { password: string; secret_key?: string | undefined } | { recovery: string };
-
-/**
- * The vault as its person sees it: a password manager. Agents never get this. Whoever calls
- * anything but `state` and `unlock` has made sure that this person unlocked it a moment ago.
- */
-export interface VaultDesk {
-  /** `new` means that no password was picked yet. Agents can use the vault when it is not `locked`. */
-  state(tenant: string): Promise<'new' | 'locked' | 'open'>;
-  /** Opens it, for agents too. False when the proof is wrong. */
-  unlock(tenant: string, proof: Proof): Promise<boolean>;
-  /** Closes it for agents too, until someone unlocks it. */
-  lock(tenant: string): Promise<void>;
-  /**
-   * Picks a password, or a new one. Everything that opens the vault is made new, so this gives back
-   * a new recovery code to show once. And the new secret key, if the person has to keep that
-   * themselves. `alone` lets the vault open with nobody around.
-   */
-  setPassword(
-    tenant: string,
-    password: string,
-    options: { alone: boolean },
-  ): Promise<{ recovery: string; secret_key?: string | undefined }>;
-  items(tenant: string): Promise<(SecretInfo & Pick<VaultItem, 'id' | 'environments'>)[]>;
-  /** With its values. One at a time, so that each look can be written in the log. */
-  item(tenant: string, id: string): Promise<VaultItem | undefined>;
-  /** Adds those without an id and changes the others, all or none. So a big import is one write. */
-  save(tenant: string, items: ItemDraft[]): Promise<void>;
-  remove(tenant: string, id: string): Promise<void>;
+export interface KeyHolder {
+  /** Which lock is theirs. */
+  name: string;
+  /** Their key for one vault. With the hint of their lock it is the same one as before, else new. */
+  key(vault: string, hint?: string): Promise<{ key: Uint8Array; hint?: string }>;
 }
-
-/** What a person fills in. The vault does the rest. */
-export type ItemDraft = Omit<VaultItem, 'id' | 'past' | 'made_at' | 'changed_at'> & {
-  id?: string | undefined;
-};
 
 export interface RunnerHost {
   start(options: {

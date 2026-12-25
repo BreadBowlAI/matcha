@@ -28,8 +28,8 @@ import {
   type Courier,
   type Environment,
   type EnvironmentStore,
+  type Kept,
   type Look,
-  type People,
   type Principal,
   type Runner,
   type RunnerHost,
@@ -37,6 +37,7 @@ import {
   secretInfo,
   type Timeline,
   type Vault,
+  type VaultDesk,
 } from './ports.ts';
 
 const IDLE_MS = 30 * 60_000;
@@ -51,18 +52,20 @@ export interface Parts {
   environments: EnvironmentStore;
   runners: RunnerHost;
   vault: Vault;
+  /** The same vault, for the person it belongs to. */
+  desk: VaultDesk;
   sheets: SheetSource;
   timeline: Timeline;
-  people: People;
   courier: Courier;
-  /** Turns the secret part of an ask into a full address. */
-  linkFor: (token: string) => string;
+  /** Turns a path, like /vault, into an address that a person can open. */
+  linkFor: (path: string) => string;
   /** Browsers nobody used for this long are saved and stopped. */
   idleMs?: number | undefined;
 }
 
 interface Live {
   runner: Runner;
+  environment: Environment;
   /** Saves, stops the browser, and frees the lock. */
   stop(): Promise<void>;
 }
@@ -81,24 +84,24 @@ export class Matcha {
   readonly #idle = new Map<string, ReturnType<typeof setTimeout>>();
   /** Logins that did not work, and when. */
   readonly #refused = new Map<string, number>();
+  /** Locks the only-me vault when nobody used it for a while. */
+  readonly #locking = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(parts: Parts) {
     this.#parts = parts;
     this.person = new PersonDoor({
       asks: this.#asks,
-      people: parts.people,
+      desk: parts.desk,
       vault: parts.vault,
+      environments: (tenant) => this.#environments(tenant),
       runner: (tenant, env) => this.#runner(tenant, env),
-      log: ({ tenant, env, id }, call) =>
+      unlocked: (tenant) => this.#lockWhenIdle(tenant),
+      lock: (tenant) => this.#lock(tenant),
+      log: (tenant, call, target, env) =>
         parts.timeline.add({
-          at: new Date().toISOString(),
-          tenant,
-          agent: 'person',
-          call,
-          env,
-          target: id,
-          result: 'ok',
-          ms: 0,
+          ...{ at: new Date().toISOString(), tenant, agent: 'person', call, result: 'ok', ms: 0 },
+          ...(target && { target }),
+          ...(env && { env }),
         }),
     });
   }
@@ -138,7 +141,7 @@ export class Matcha {
 
   /** Saves and stops every browser. */
   async stop(): Promise<void> {
-    for (const timer of this.#idle.values()) clearTimeout(timer);
+    for (const timer of [...this.#idle.values(), ...this.#locking.values()]) clearTimeout(timer);
     const live = [...this.#live.values()];
     await Promise.allSettled(live.map(async (one) => (await one).stop()));
   }
@@ -171,6 +174,9 @@ export class Matcha {
         });
       }
     }
+    if (input.env && !worksLocked(name, parsed.data)) {
+      await this.#mustBeOpen(await this.#find(who.tenant, input.env));
+    }
     const handler = this.#handlers[name] as (who: Principal, input: unknown) => Promise<unknown>;
     return handler(who, input);
   }
@@ -181,10 +187,10 @@ export class Matcha {
       const mine = all.filter(({ id }) => mayUse(who, id));
       return {
         environments: await Promise.all(
-          mine.map(async ({ id, temporary = false }) => {
+          mine.map(async ({ id, temporary = false, only_me = false }) => {
             const live = await this.#live.get(keyOf(who.tenant, id))?.catch(() => undefined);
             const tabs = (await live?.runner.tabs()) ?? [];
-            return { env: id, temporary, open: live !== undefined, tabs };
+            return { env: id, temporary, only_me, open: live !== undefined, tabs };
           }),
         ),
         asks: this.#asks
@@ -271,14 +277,20 @@ export class Matcha {
     run: (who, input) => this.#runShortcut(who, input),
 
     secrets: async (who, { env }) => {
-      const all = await this.#parts.vault.list(who.tenant);
+      const { vault } = this.#parts;
+      const all = await vault.list(who.tenant);
+      const isOnlyMe = (await this.#find(who.tenant, env))?.only_me === true;
+      const mayShare = (item: Kept) => who.environments === 'all' && !item.only_me && !isOnlyMe;
+      const isThere = async () => (await vault.onlyMe(who.tenant)) !== 'none';
       return {
         secrets: usableIn(env, all),
         elsewhere: all
-          .filter(({ environments }) => who.environments === 'all' && !environments.includes(env))
+          .filter((item) => mayShare(item) && !item.environments.includes(env))
           .map(({ name, sites }) => ({ name, sites })),
+        only_me: isOnlyMe ? ('here' as const) : (await isThere()) ? 'elsewhere' : 'none',
       };
     },
+    vault: async () => ({ link: this.#parts.linkFor('/vault') }),
     'sign-in': async (who, { env, secret, tab }) => {
       await this.#mayBeElsewhere(who, env, secret);
       const { next, ...done } = await (await this.#runner(who.tenant, env)).signIn(secret, tab);
@@ -293,15 +305,17 @@ export class Matcha {
       const sites = checkSites(site);
       const value = strongPassword(length);
       const secret = { name, kind: 'login' as const, sites, value, username };
-      await this.#parts.vault.put(who.tenant, env, secret);
+      await this.#parts.vault.put(who.tenant, await this.#exists(who.tenant, env), secret);
       return secretInfo(secret);
     },
     'secret.save': async (who, { env, tab, ref, name, as, username }) =>
       (await this.#runner(who.tenant, env)).save(tab, ref, { name, as, username }),
     'secret.share': async (who, { env, name }) => {
       needsAll(who, 'share secrets');
-      await this.#exists(who.tenant, env);
-      await this.#parts.vault.share(who.tenant, name, env);
+      const place = await this.#exists(who.tenant, env);
+      const found = (await this.#parts.vault.list(who.tenant)).find((item) => item.name === name);
+      if (found?.only_me && !found.environments.includes(env)) throw notShared(found, place);
+      if (!found?.only_me) await this.#parts.vault.share(who.tenant, name, env);
       return this.#mine(who.tenant, env, name) as Promise<SecretInfo>;
     },
     request: async (who, { env, url, method, header, body, max }) => {
@@ -323,6 +337,13 @@ export class Matcha {
     ask: async (who, { env, kind, about, tab, name, site, username, as }) => {
       const wanted = { tenant: who.tenant, agent: who.agent, env, kind, about };
       const known = name ? await this.#mine(who.tenant, env, name) : undefined;
+      if (kind === 'unlock' && !(await this.#exists(who.tenant, env)).only_me) {
+        throw new MatchaError(
+          'BAD_INPUT',
+          `${env} needs no unlocking. Only-me secrets work in an environment made for them.`,
+          { next: 'env new private --only-me' },
+        );
+      }
       if (kind === 'help') {
         if (!tab) throw new MatchaError('BAD_INPUT', 'Say which tab to show them: --tab t1');
         const tabs = await (await this.#runner(who.tenant, env)).tabs();
@@ -347,7 +368,7 @@ export class Matcha {
         ? { name, kind: kindOfSecret, sites: checkSites(site), username }
         : known && { ...known, sites: kind === 'yes' ? checkSites(site) : known.sites };
       const ask = this.#asks.make({ ...wanted, tab, ...(secret && { secret }) });
-      return { ask: ask.id, link: this.#parts.linkFor(ask.token) };
+      return { ask: ask.id, link: this.#parts.linkFor(`/ask/${ask.token}`) };
     },
     answer: async (who, { ask: id, seconds }) => {
       const ask = this.#asks.get(who.tenant, id);
@@ -370,11 +391,12 @@ export class Matcha {
     },
     'env.show': (who, { env }) => this.#showEnvironment(who.tenant, env),
     'env.close': async (who, { env }) => {
-      const { temporary = false } = await this.#exists(who.tenant, env);
+      const { temporary = false, only_me = false } = await this.#exists(who.tenant, env);
       const live = this.#live.get(keyOf(who.tenant, env));
       if (live) await (await live).stop();
       else if (temporary) await this.#throwAway(who.tenant, env);
-      return { temporary };
+      const locked = only_me && (await this.#parts.vault.onlyMe(who.tenant)) !== 'open';
+      return { temporary, locked };
     },
     'env.delete': async (who, { env }) => {
       needsAll(who, 'throw environments away');
@@ -404,7 +426,7 @@ export class Matcha {
   /** Only what a job needs: some logins, or a copy of another environment, or a part of one. */
   async #newEnvironment(
     tenant: string,
-    { env, from, site, secret, temporary, locale, timezone }: InputOf<'env.new'>,
+    { env, from, site, secret, temporary, only_me, locale, timezone }: InputOf<'env.new'>,
   ): Promise<OutputOf<'env.new'>> {
     const { environments, runners, vault } = this.#parts;
     if (site.length > 0 && !from) {
@@ -412,9 +434,22 @@ export class Matcha {
     }
     const sites = site.length > 0 ? checkSites(site) : undefined;
     const source = from ? await this.#exists(tenant, from) : undefined;
+    if (only_me && env === MAIN) {
+      throw new MatchaError('BAD_INPUT', `${MAIN} is for every day, so it is always open.`, {
+        next: 'env new private --only-me',
+      });
+    }
+    if (source?.only_me && !only_me) {
+      throw new MatchaError('BAD_INPUT', `${from} is only-me, so a copy of it must be too.`, {
+        next: `env new ${env} --from ${from} --only-me`,
+      });
+    }
+    await this.#mustBeOpen(source);
     const all = await vault.list(tenant);
     for (const name of secret) {
-      if (!all.some((item) => item.name === name)) {
+      const found = all.find((item) => item.name === name);
+      if (found?.only_me) throw notShared(found, { id: env, only_me });
+      if (!found) {
         throw new MatchaError('NOT_FOUND', `There is no secret called ${name}.`, {
           next: 'secrets',
         });
@@ -422,7 +457,11 @@ export class Matcha {
     }
     const isWanted = (item: SecretInfo) =>
       !sites || item.sites.some((one) => sites.some((other) => sameSite(one, other)));
-    const names = usableIn(from, all)
+    // Only the person hands out only-me secrets, and they do so when they unlock.
+    const names = usableIn(
+      from,
+      all.filter((item) => !item.only_me),
+    )
       .filter(isWanted)
       .map(({ name }) => name);
 
@@ -435,6 +474,7 @@ export class Matcha {
         ...(timezone && { timezone }),
       },
       ...(temporary && { temporary }),
+      ...(only_me && { only_me }),
     };
     await environments.create(made);
     try {
@@ -442,6 +482,10 @@ export class Matcha {
         ? (await runners.copy(await this.#runner(tenant, source.id), made, sites)).notices
         : [];
       for (const name of new Set([...names, ...secret])) await vault.share(tenant, name, env);
+      if (only_me && (await vault.onlyMe(tenant)) !== 'open') {
+        const secrets = usableIn(env, await vault.list(tenant));
+        return { ...infoAbout(made), sites: [], secrets, notices };
+      }
       const shown = await this.#showEnvironment(tenant, env);
       return { ...shown, notices: [...notices, ...shown.notices] };
     } catch (error) {
@@ -453,13 +497,8 @@ export class Matcha {
 
   async #showEnvironment(tenant: string, env: string): Promise<OutputOf<'env.show'>> {
     const runner = await this.#runner(tenant, env);
-    const { settings, temporary = false } = await this.#exists(tenant, env);
-    const { locale, timezone } = settings;
     return {
-      env,
-      temporary,
-      ...(locale && { locale }),
-      ...(timezone && { timezone }),
+      ...infoAbout(await this.#exists(tenant, env)),
       sites: await runner.sites(),
       secrets: usableIn(env, await this.#parts.vault.list(tenant)),
       notices: [],
@@ -473,11 +512,19 @@ export class Matcha {
   }
 
   /** The main one counts too, before anyone has used it. */
-  async #exists(tenant: string, env: string): Promise<Environment> {
+  async #environments(tenant: string): Promise<Environment[]> {
     const all = await this.#parts.environments.list(tenant);
-    const found = all.find(({ id }) => id === env);
+    if (all.some(({ id }) => id === MAIN)) return all;
+    return [{ tenant, id: MAIN, settings: {} }, ...all];
+  }
+
+  async #find(tenant: string, env: string): Promise<Environment | undefined> {
+    return (await this.#environments(tenant)).find(({ id }) => id === env);
+  }
+
+  async #exists(tenant: string, env: string): Promise<Environment> {
+    const found = await this.#find(tenant, env);
     if (found) return found;
-    if (env === MAIN) return { tenant, id: env, settings: {} };
     throw new MatchaError('NOT_FOUND', `There is no environment called ${env}.`, {
       next: 'status',
     });
@@ -488,11 +535,54 @@ export class Matcha {
     const found = (await this.#parts.vault.list(tenant)).find((item) => item.name === name);
     if (!found) return undefined;
     if (found.environments.includes(env)) return usableIn(env, [found])[0];
-    throw new MatchaError(
-      'NOT_ALLOWED',
-      `There is a secret called ${name}, but it is not shared with ${env}.`,
-      { next: `secret share ${name} --env ${env}` },
-    );
+    throw notShared(found, (await this.#find(tenant, env)) ?? { id: env });
+  }
+
+  /** An only-me environment waits for its person. */
+  async #mustBeOpen(environment: Environment | undefined): Promise<void> {
+    if (!environment?.only_me) return;
+    const { tenant, id } = environment;
+    await this.#notLocked(environment);
+    this.#lockWhenIdle(tenant);
+    // Closing its browser would lock it too, so any command keeps that open.
+    if (this.#live.has(keyOf(tenant, id))) this.#restWhenIdle(tenant, id);
+  }
+
+  async #notLocked({ tenant, id, only_me }: Environment): Promise<void> {
+    if (!only_me || (await this.#parts.vault.onlyMe(tenant)) === 'open') return;
+    throw new MatchaError('LOCKED', `${id} is only-me, and its person has to unlock it first.`, {
+      next: `ask unlock "<what you need it for>" --env ${id}`,
+    });
+  }
+
+  #lockWhenIdle(tenant: string): void {
+    clearTimeout(this.#locking.get(tenant));
+    const timer = setTimeout(async () => {
+      const all = await this.#environments(tenant);
+      const isNeeded = all.some(({ id, only_me }) => only_me && this.#asks.needs(tenant, id));
+      if (isNeeded) this.#lockWhenIdle(tenant);
+      else await this.#lock(tenant);
+    }, this.#parts.idleMs ?? IDLE_MS);
+    if (typeof timer === 'object') timer.unref();
+    this.#locking.set(tenant, timer);
+  }
+
+  /**
+   * Closes the only-me browsers, and then the vault. In that order: as long as a page can be read,
+   * its secrets must be known to be hidden.
+   */
+  async #lock(tenant: string): Promise<void> {
+    clearTimeout(this.#locking.get(tenant));
+    const live = await this.#onlyMeLive(tenant);
+    await Promise.allSettled(live.map((one) => one.stop()));
+    await this.#parts.vault.lock(tenant);
+  }
+
+  async #onlyMeLive(tenant: string): Promise<Live[]> {
+    const live = await Promise.allSettled(this.#live.values());
+    return live
+      .flatMap((one) => (one.status === 'fulfilled' ? one.value : []))
+      .filter(({ environment }) => environment.only_me && environment.tenant === tenant);
   }
 
   /** "Not shared yet" helps more than "there is none", but only whoever may share hears it. */
@@ -630,9 +720,12 @@ export class Matcha {
   }
 
   /** The first name wins when two have the same value, so the ones this environment knows go first. */
-  async #toHide(tenant: string, env: string): Promise<ToHide[]> {
+  async #toHide(environment: Environment): Promise<ToHide[]> {
     const { vault } = this.#parts;
-    const all = await Promise.all([vault.granted(tenant, env), vault.everything(tenant)]);
+    const { tenant, id } = environment;
+    const all = await Promise.all([vault.granted(tenant, id), vault.everything(tenant)]);
+    // Locked just now, while this browser is still stopping? Then that list is not complete.
+    await this.#notLocked(environment);
     return all.flat().flatMap(toHideOf);
   }
 
@@ -651,12 +744,15 @@ export class Matcha {
 
   async #start(tenant: string, env: string, forget: () => void): Promise<Live> {
     const lease = await this.#lease(tenant, env);
+    const { environment } = lease;
     try {
+      // It may have been locked a moment ago.
+      await this.#mustBeOpen(environment);
       const runner = await this.#parts.runners.start({
-        environment: lease.environment,
+        environment,
         secrets: () => this.#parts.vault.granted(tenant, env),
-        toHide: () => this.#toHide(tenant, env),
-        keep: (secret) => this.#parts.vault.put(tenant, env, secret),
+        toHide: () => this.#toHide(environment),
+        keep: (secret) => this.#parts.vault.put(tenant, environment, secret),
       });
       const finished = runner.gone.then(async () => {
         clearTimeout(this.#idle.get(keyOf(tenant, env)));
@@ -666,9 +762,12 @@ export class Matcha {
       const stop = async () => {
         await runner.stop();
         await finished;
-        if (lease.environment.temporary) await this.#throwAway(tenant, env);
+        if (environment.temporary) await this.#throwAway(tenant, env);
+        // Whoever closes the last one is done with these secrets too.
+        const isLast = environment.only_me && (await this.#onlyMeLive(tenant)).length === 0;
+        if (isLast) await this.#parts.vault.lock(tenant);
       };
-      return { runner, stop };
+      return { runner, environment, stop };
     } catch (error) {
       await lease.release();
       throw error;
@@ -723,10 +822,39 @@ function needsAll(who: Principal, what: string): void {
 }
 
 /** The secrets of one environment, without saying who else has them. */
-const usableIn = (env: string | undefined, all: Awaited<ReturnType<Vault['list']>>) =>
+const usableIn = (env: string | undefined, all: Kept[]) =>
   all
     .filter(({ environments }) => env !== undefined && environments.includes(env))
-    .map(({ environments: _, ...info }): SecretInfo => info);
+    .map(({ environments: _, only_me: __, ...info }): SecretInfo => info);
+
+/** Why an environment can't use a secret, and how to change that. */
+function notShared({ name, only_me }: Kept, env: Pick<Environment, 'id' | 'only_me'>) {
+  const why = `There is a secret called ${name}, but it is not shared with ${env.id}.`;
+  if (!only_me)
+    return new MatchaError('NOT_ALLOWED', why, { next: `secret share ${name} --env ${env.id}` });
+  return env.only_me
+    ? new MatchaError('NOT_ALLOWED', `${why} It is only-me, so its person has to allow that.`, {
+        next: `ask unlock "<what you need ${name} for>" --env ${env.id}`,
+      })
+    : new MatchaError('NOT_ALLOWED', `${why} It is only-me, and ${env.id} is not.`, {
+        next: 'env new private --only-me',
+      });
+}
+
+/** What also works in an only-me environment while it is locked. */
+function worksLocked(name: OperationName, input: unknown): boolean {
+  if (name === 'ask') {
+    const { kind, name: secret } = input as InputOf<'ask'>;
+    return kind === 'unlock' || (kind === 'yes' && !secret);
+  }
+  return ['log', 'env.new', 'env.close', 'env.delete'].includes(name);
+}
+
+const infoAbout = ({ id, temporary = false, only_me = false, settings }: Environment) => ({
+  ...{ env: id, temporary, only_me },
+  ...(settings.locale && { locale: settings.locale }),
+  ...(settings.timezone && { timezone: settings.timezone }),
+});
 
 const KINDS = { login: 'login', key: 'api_key' } as const;
 

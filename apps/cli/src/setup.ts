@@ -18,8 +18,9 @@ export const setupHelp = `Setting up a server
       MATCHA_KEY, together with MATCHA_URL.
   matcha key list
   matcha key remove <agent>
-  matcha code
-      Set the person's code, before anyone opens an "ask" link.
+  matcha password
+      Pick the password of the vault, before anyone opens a link. It gives a
+      recovery code to write down.
   matcha stop
       Save everything and stop the Matcha that runs here.`;
 
@@ -83,10 +84,20 @@ export const setup: Record<string, (words: string[]) => Promise<void>> = {
     }
   },
 
-  async code() {
-    const { personIn } = await import('./compose.ts');
-    await personIn(home()).set(await askHidden('A code only you know: '));
-    console.log('Saved.');
+  async password() {
+    const { vaultIn } = await import('./compose.ts');
+    const vault = await vaultIn(home());
+    if (await vault.known('local')) {
+      throw new MatchaError('NOT_ALLOWED', 'There is a password already. Change it in the vault.', {
+        next: 'vault',
+      });
+    }
+    const { recovery } = await vault.choose('local', await askHidden('A password only you know: '));
+    console.log(`Saved. This is your recovery code:
+
+  ${recovery}
+
+Write it on paper. If you forget your password, it is the only way back in.`);
   },
 };
 

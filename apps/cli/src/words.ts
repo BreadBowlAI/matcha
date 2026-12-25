@@ -156,7 +156,7 @@ const parts: [title: string, commands: OperationName[]][] = [
   ['Sign in', ['sign-in', 'secrets', 'fill']],
   ['Keep secrets', ['secret.new', 'secret.save', 'secret.share']],
   ['Use keys', ['request', 'exec']],
-  ['When you need a person', ['ask', 'answer']],
+  ['When you need a person', ['ask', 'answer', 'vault']],
   ['Environments', ['env.new', 'env.show', 'env.close', 'env.delete']],
 ];
 
@@ -175,7 +175,7 @@ Matcha itself
   docs                             The guide. Read it once before you start.
   help <command>                   Every flag of one command.
   stop                             Save everything and stop Matcha.
-  serve, key, code                 Set up a server. See: matcha help serve
+  serve, key, password             Set up a server. See: matcha help serve
 
 Every command takes --json, for exact data, and --why "<reason>", for the log.
 Most take --env <name>, for another environment.`;

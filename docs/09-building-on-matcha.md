@@ -19,20 +19,19 @@ Your repo **depends on** Matcha's packages and swaps the parts it needs.
 
 They are all in `packages/core/src/ports.ts`.
 
-| Part               | Here                     | You might use                           |
-| ------------------ | ------------------------ | --------------------------------------- |
-| `RunnerHost`       | Chromium on this machine | A small virtual machine per environment |
-| `EnvironmentStore` | Files                    | A database, and file storage            |
-| `Vault`            | One encrypted file       | The same, on your store and opener      |
-| `VaultStore`       | Not in use yet           | Postgres                                |
-| `VaultOpener`      | Not in use yet           | A cloud key service                     |
-| `SheetSource`      | The `sheets/` folder     | A shared library with health data       |
-| `Courier`          | A proxy on this machine  | One next to each customer's agents      |
-| `Access`           | A file of keys           | Your accounts                           |
-| `People`           | One person, one code     | Your sign-in                            |
-| `Timeline`         | A log file               | Your event system, metering             |
+| Part                 | Here                     | You might use                           |
+| -------------------- | ------------------------ | --------------------------------------- |
+| `RunnerHost`         | Chromium on this machine | A small virtual machine per environment |
+| `EnvironmentStore`   | Files                    | A database, and file storage            |
+| `Vault`, `VaultDesk` | `SealedVault`            | The same one, with the two parts below  |
+| `VaultStore`         | SQLite, one file         | Postgres                                |
+| `KeyHolder`          | A code in a file         | A cloud key service                     |
+| `SheetSource`        | The `sheets/` folder     | A shared library with health data       |
+| `Courier`            | A proxy on this machine  | One next to each customer's agents      |
+| `Access`             | A file of keys           | Your accounts                           |
+| `Timeline`           | A log file               | Your event system, metering             |
 
-The three vault parts fit together as in [the vault protocol](11-vault-protocol.md).
+The vault parts fit together as in [the vault protocol](11-vault-protocol.md).
 
 `apps/cli/src/compose.ts` plugs in the local ones. Write your own version of that one file.
 

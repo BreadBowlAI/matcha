@@ -7,7 +7,6 @@ import { environmentContract } from '@matcha/testkit';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
   FileKeys,
-  FilePerson,
   FileTimeline,
   FolderEnvironments,
   FolderSheets,
@@ -47,22 +46,6 @@ describe('a lock', () => {
       expect(came.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
     },
   );
-});
-
-describe("the person's code", () => {
-  it('can be picked once, and is never stored', async () => {
-    const path = join(await newFolder(), 'person.json');
-    const person = new FilePerson(path);
-    expect(await person.known()).toBe(false);
-    await expect(person.choose('local', '123')).rejects.toThrow(/at least 6/);
-    await person.choose('local', 'green tea');
-    expect(await person.check('local', 'green tea')).toBe(true);
-    expect(await person.check('local', 'black tea')).toBe(false);
-    await expect(person.choose('local', 'agent code')).rejects.toMatchObject({
-      code: 'NOT_ALLOWED',
-    });
-    expect(await readFile(path, 'utf8')).not.toContain('green tea');
-  });
 });
 
 describe('the log', () => {

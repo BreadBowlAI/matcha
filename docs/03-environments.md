@@ -60,6 +60,28 @@ closes, it is gone. The login stays in the vault.
 Most agents need only `main`. It is made the first time it is used, and it can't be deleted by
 command. A name with a typo is an error, not a new environment.
 
+## Only-me environments
+
+Some logins should not work while you sleep. Put them in the vault as **only me**, and give them a browser that waits
+for you:
+
+```sh
+matcha env new bank --only-me
+matcha ask unlock "Read your last bill" --env bank      # gives a link for the person
+```
+
+```
+ agent asks ──► you get a link ──► your password, and a tick for my-bank ──► agent signs in, unseen
+                                                                                │
+ locked again ◄── the last such browser closes, 30 quiet minutes, or you press Lock
+```
+
+- **You pick each time** which secrets it may use. The agent sees only the names you ticked.
+- **When it locks, the browser stops.** What sites keep in it stays, and it opens again after the next unlock.
+- **What an agent makes there is only-me too.**
+- **Nothing leaks out.** An only-me secret can't be shared with other environments, and a copy of this one has to be
+  only-me as well. `main` can't be: it is for every day.
+
 ## What gets saved, and copied
 
 | State                           | Saved | Copied | How                           |

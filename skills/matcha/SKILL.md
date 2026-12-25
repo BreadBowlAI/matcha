@@ -18,3 +18,4 @@ Things to remember:
   `[secret: name]` where it goes, in `matcha request` or in a program you start with `matcha exec`.
 - For a job that should not touch other accounts: `matcha env new job --from main --site <site> --temporary`.
 - Only when you truly need a person: `matcha ask`, send them the link, then `matcha answer`.
+- A login the person keeps to themselves, like a bank: `matcha docs only-me`.

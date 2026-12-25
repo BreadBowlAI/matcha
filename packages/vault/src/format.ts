@@ -1,11 +1,5 @@
-import {
-  createCipheriv,
-  createDecipheriv,
-  hkdfSync,
-  randomBytes,
-  type ScryptOptions,
-  scrypt,
-} from 'node:crypto';
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
+import type { KeyHolder } from '@matcha/core';
 import {
   type Box,
   type Lock,
@@ -19,22 +13,14 @@ import {
 
 /** Seals and opens what a vault keeps. Every step is written down in docs/11-vault-protocol.md. */
 
-const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 const IV = 12;
 const TAG = 16;
 /** Items are filled up to a multiple of this, so a longer password doesn't show. */
 const STEP = 256;
-/** What one guess at a password costs: about a quarter of a second, and 128 MB. */
-const COST: ScryptOptions = { N: 2 ** 17, r: 8, p: 1, maxmem: 256 * 1024 * 1024 };
 
 /** The one key that every item is sealed with. It is never saved, except inside a lock. */
 export const newVaultKey = (): Uint8Array => randomBytes(32);
-
-/** 160 random bits that a person can write down: a secret key, or a recovery code. */
-export function newCode(): string {
-  const letters = Array.from(randomBytes(32), (byte) => LETTERS[byte % 32]).join('');
-  return letters.replaceAll(/.{4}(?=.)/g, '$&-');
-}
+export const newId = (): string => randomBytes(12).toString('base64url');
 
 export function sealItem(
   key: Uint8Array,
@@ -59,30 +45,32 @@ export function openItem(key: Uint8Array, vault: string, box: Box): VaultItem | 
   return vaultItem.parse(JSON.parse(text.toString()));
 }
 
-/** What opens a lock that Matcha makes itself. A cloud lock belongs to its key service. */
-export type LockProof =
-  | { kind: 'password'; password: string; secretKey: string }
-  | { kind: 'recovery' | 'machine'; code: string };
-
-export async function makeLock(key: Uint8Array, vault: string, proof: LockProof): Promise<Lock> {
-  const { kind } = proof;
-  if (kind !== 'password') {
-    return { kind, sealed: seal(await lockKey(vault, proof), lockPlace(vault, kind), key) };
-  }
-  const salt = randomBytes(16).toString('base64');
-  const made = await lockKey(vault, proof, salt);
-  return { kind, salt, sealed: seal(made, lockPlace(vault, kind), key) };
+/** Gives a holder a way in. */
+export async function makeLock(
+  vaultKey: Uint8Array,
+  vault: string,
+  holder: KeyHolder,
+): Promise<Lock> {
+  const { key, hint } = await holder.key(vault);
+  const place = lockPlace(vault, holder.name);
+  return {
+    holder: holder.name,
+    ...(hint !== undefined && { hint }),
+    sealed: seal(lockKey(key, place), place, vaultKey),
+  };
 }
 
-/** The vault key. Undefined when the proof is wrong, or is for another lock. */
+/** The vault key. Undefined when this holder has no lock here, or not the right key. */
 export async function openLock(
-  lock: Lock,
+  { locks }: Pick<VaultHead, 'locks'>,
   vault: string,
-  proof: LockProof,
+  holder: KeyHolder,
 ): Promise<Uint8Array | undefined> {
-  if (lock.kind !== proof.kind) return undefined;
-  const made = await lockKey(vault, proof, lock.kind === 'password' ? lock.salt : undefined);
-  return open(made, lockPlace(vault, lock.kind), lock.sealed);
+  const lock = locks.find((one) => one.holder === holder.name);
+  if (!lock) return undefined;
+  const { key } = await holder.key(vault, lock.hint);
+  const place = lockPlace(vault, holder.name);
+  return open(lockKey(key, place), place, lock.sealed);
 }
 
 /** Checks what came out of a store. */
@@ -96,25 +84,10 @@ export function readHead(head: unknown): VaultHead {
 
 const itemPlace = (vault: string, id: string, revision: number) =>
   `matcha-vault:1:item:${vault}:${id}:${revision}`;
-const lockPlace = (vault: string, kind: Lock['kind']) => `matcha-vault:1:lock:${vault}:${kind}`;
+const lockPlace = (vault: string, holder: string) => `matcha-vault:1:lock:${vault}:${holder}`;
 
-async function lockKey(vault: string, proof: LockProof, salt = ''): Promise<Uint8Array> {
-  const place = lockPlace(vault, proof.kind);
-  if (proof.kind !== 'password') return derive(plain(proof.code), '', place);
-  const password = proof.password.normalize('NFKC');
-  const stretched = await new Promise<Buffer>((resolve, reject) => {
-    scrypt(password, Buffer.from(salt, 'base64'), 32, COST, (error, made) =>
-      error ? reject(error) : resolve(made),
-    );
-  });
-  return derive(stretched, plain(proof.secretKey), place);
-}
-
-const derive = (from: string | Buffer, salt: string, place: string) =>
-  new Uint8Array(hkdfSync('sha256', from, salt, place, 32));
-
-/** However someone typed it: small letters, spaces, no dashes. */
-const plain = (code: string) => code.replaceAll(/[\s-]/g, '').toUpperCase();
+const lockKey = (key: Uint8Array, place: string) =>
+  new Uint8Array(hkdfSync('sha256', key, '', place, 32));
 
 /** `place` says where this belongs, so it can't be opened anywhere else. */
 function seal(key: Uint8Array, place: string, data: Uint8Array): string {

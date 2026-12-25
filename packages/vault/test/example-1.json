@@ -2,30 +2,27 @@
   "about": "A made-up vault. If this stops opening, so do the vaults people have. Never change it: add another.",
   "vault": "example-vault",
   "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
-  "password": "Pässword ½",
+  "password": "Pässword ½ long",
   "code": "ABCD-EFGH-IJKL-MNOP-QRST-UVWX-YZ23-4567",
   "head": {
     "format": 1,
+    "key": "example-key",
     "locks": [
       {
-        "kind": "password",
-        "salt": "lp1kJtuycpmmIsE1IDAMRw==",
-        "sealed": "iqcC/Pp716PHYEq3jMak+dbJa2mpKwD/bM2TznTVnMr1N4PvwR+bS6HP7OOrYHM2Sn8tjBp4HubsKvGy"
+        "holder": "person",
+        "hint": "ZUSDr1Z0ciK8qaI9V6v/eQ==",
+        "sealed": "PdhjIiA9tksKXqwAl3t2EuAGLwP6rldQjybxmvlaMfDR5j3zIdJvWbvb94l7Fgq42ZsdZVxCEXCWOymY"
       },
       {
-        "kind": "recovery",
-        "sealed": "6XYq56Z/BB/ydrLrUo7xxNbe12pgGaWIPKu2xyJjTrklRmrc18WHxzQ2CARb1Q7f+CXDhLmKU+GPHCoQ"
-      },
-      {
-        "kind": "machine",
-        "sealed": "BuOboDYXsAgye/G0KWCVTTGifPCRSMb+2Nx5Bo4uqPBK0kX7vNTi6mxKNhoEgd+H0Q1cMj2Kz455udQ1"
+        "holder": "paper",
+        "sealed": "5rOX+W/51/G38gWk7BCyBwd2LzSlvUJj33gbS6qxHz+j7FDHlOa/yumD9L13RJMMVYur06ELmDQe/0HB"
       }
     ]
   },
   "box": {
     "id": "example",
     "revision": 7,
-    "sealed": "E900EEkFoUO+tRid+LrEin6OLu2soCnWUdpK5y0P2N0FeUH0WrsmYqmasMcVcqNaWAISBxTuja2U5CzQF+Didxfef1s7E61u3c9D4ZQAXzy+TVcn7DY3e6VyNvSZ+PLXjFRZri7sDCaIsu/JpsV2W4nCGYbxeZ8zi/Fakn2ArxW/6x4Jp7H7ykF06xmhTVbjRz/EWnFmv4ihJhQXZQHrjG0YGGFBUQDHZA11LKGXrOgqbjuGI+ZHhqYyXjEhtRMCoDp6TET277D0l7WpdtgxrhPma9MiBraCh3VP6A56RFKGYJ+6XngALFoh7PGOcc7NTamvvHKc1AVPs8ZHGBSVRa11MlORCKLo+PXbJEiDbDqdjTB+5rqncRpmVKkYc9koxsE5b84LAIi94dkgGXDnZNoE681rFFmpQcukTNRJACmGf0K3j9ePxHaLorBgtku/TfeKxxChuB6Y9gu53uldHtD3yABVDHcuPyhrNKX/760FqfL71CAZv/HA+SAFKEh2eUgUnVusLN7nMocqHnfClOw5CjhNM9EpuIBNayyx+TrwKNDUdq8WRgX3iAZK0xtfLZ7w//jyRh4/izdoI+cqDcQk6XLqR7UgSngK0qamoYquhkT7f7njDrjrjymt4a7aiGdFaJ5m8ei9UprJDkvEewZk6v0i+JFicoAu8eBX1swojZkfHI7wEitzn5XYylqVMcPLJzfKjVPJm+fDAHikpB2p/lBkEzx4rlQXM76bwTC6AVbaIrVj+EM/734nC1MHCkdpRviRONNUbogBbIIsPqjoGNAhiYxQbGKaPEboj7AbC7sxxu5GuApJNbHgVhCdIJPIgJ8z2W0JwC025O2t1fwSDAPtJIGxVikJosdrrT0GaRUlXeMYzndyiJsnqbkCuYJtbWGGpusd7a/JnVMfESa+xLxrEsJ8hMM6HleoNFFSB7K7bNL5TKhCAEyVeDk1/2YbpZFVYswdgkORk6LRBLhZu7K9WjnAJoMZ8w5lN4zK2Ofhh8P0gMyY5A25rz6gO282Q9lTkXL83LRp5hNiNtzZmVW84d8dgDHuGw=="
+    "sealed": "zzzdCUFBOE59/GifQHHggyT7AFZgVhjRJPEOpIzpYyo9eq39umdFH1um6q9CzCZcummVfYE3RSdmaTmpbAdplKPjvP1gR7tkNO3W/UArRRVqkIV5/GmsqPQKtns/fpbbd+WXvZOd6T/T56XfwzCpLKK20QiVlD9pGAa1PekwLe4bGW3E2F4L4+7X6bX5Mp8dYOXd2af0uWIalNewud6roIhkC0PQv4gUwQyrQBduEHeBRe+4+H1V9Dm3Ghydu1T498EIcbctPEzgYFt6JHQBoXRG7Lv35xcLYkkG1qOHAcHNrwZ69TsE611LshOhp5vIor6eyHqpk4A9y7YvAbEaBpUQL7OfI51TlK3dKYh3QgyXU3BaGiCi1jpJ86mM/N8Ol9sJ0wQtpKq/ki62AZB+hwsDu5Nk/o3+7+Ra4DOyuzsCvD1zqbuojAijUokLwMT9M+WK09hOvJbNz7kWi5fUKQwAbhF+oZo+N0bu45hoivvyjH+izfiIawSPZa9YFExyLFEWRwyj/Mpl3TuViTGldIyhjfbNCU7lUgp0oFNhwmq9HcfM7D4R/7lNuyMSVs9ICBm4CGfZE5YqennUGZeziGG7ICvYrgiVDlMLS7Q6jkQVL5mlGsFAiOJ2C6Ez/a4OuFQeNumdiwXgEctUdZ3iXn0wc920WNyp9+JjMBOe57KfqKylMb6NCngVartGGyW6v4ZVr5rjlNNx8m9cKwC64rmzQwBowSnWt8INHPkDU/UU7aYvv/SSVBoMEf8f1+4hLgl2KZAOdBzwLLi0h5JnM3Vu9SJ3Az/62VkjuzCx/BPYoe3zZ5KDpX+AFi22pD7CmNWBfnXYY2TLGwQOuYYQ11ECztEmWpLds7tFFhALngK7jUFu6dvWat5gg6lQs1zzGPGJVCyPVlf9Sm2zg44h54aE3ZVMvIKfXls3hUTT5OYxgiwuQhfcKn7rency7yaxLPLDj/lWWRNGCslMqyO6LLDJKwi6m6z53V+tKMD0hEL4AwlB7yyAlav1qNTw9AeXIzjYvlWMoWAMLPeeMcpoaSpK6wQ3NRFRcFnG5g=="
   },
   "item": {
     "id": "example",

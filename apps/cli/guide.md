@@ -123,6 +123,7 @@ matcha ask secret "Your GitHub login" --name github --site github.com
 matcha ask secret "Your Stripe key" --name stripe --site stripe.com --as key
 matcha ask yes "Buy the $20 ticket for Friday?"
 matcha ask show "The password you wanted" --name shop
+matcha ask unlock "Read your last bill" --env bank      # see: Only-me secrets
 ```
 
 Each one gives a link. **Send it to the person**, then wait:
@@ -132,6 +133,26 @@ matcha answer aB3xK --seconds 300
 ```
 
 While they are on a tab, leave that tab alone. Afterwards, `look` again.
+
+Do they want to see or change what is saved, or bring in logins from another password manager?
+`matcha vault` gives a link for that.
+
+## Only-me secrets
+
+Some secrets the person keeps to themselves, like a bank login. You can't see their names, and they
+work only in an environment made for them, after the person unlocks it:
+
+```sh
+matcha env new bank --only-me                           # once
+matcha ask unlock "Read your last bill" --env bank      # send them the link. They pick what you may use
+matcha answer aB3xK --seconds 300                       # "Unlocked."
+matcha secrets --env bank                               # the names you may use now
+matcha open my-bank.example.com --env bank
+matcha env close bank                                   # done? This locks it again
+```
+
+It also locks after 30 quiet minutes, or when the person says so. Then its commands fail with
+`LOCKED`, and you ask again. Say what you need it for, in words the person understands. Do only that.
 
 ## Environments
 

@@ -1,8 +1,9 @@
+import { chmodSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import type { VaultStore } from '@matcha/core';
 import type { Box } from '@matcha/protocol';
 
-/** The tables of docs/11-vault-protocol.md, to show that a plain database is enough. */
+/** See docs/11-vault-protocol.md. Any database can hold these two tables. */
 const TABLES = `
   CREATE TABLE IF NOT EXISTS vaults (
     id       TEXT PRIMARY KEY,
@@ -18,12 +19,15 @@ const TABLES = `
   );
 `;
 
+/** Vaults in one file on this machine. */
 export class SqliteStore implements VaultStore {
   readonly #db: DatabaseSync;
 
   constructor(path: string) {
     this.#db = new DatabaseSync(path);
-    this.#db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000');
+    chmodSync(path, 0o600);
+    // What was written over is wiped, so an old lock can't be found in the file.
+    this.#db.exec('PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON');
     this.#db.exec(TABLES);
   }
 

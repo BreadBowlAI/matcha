@@ -154,8 +154,10 @@ export function sealed(runner: Runner, toHide: () => Promise<ToHide[]>): Runner 
       const known = error instanceof MatchaError;
       const message = error instanceof Error ? error.message : String(error);
       // If the vault can't be read, we can't hide anything, so say nothing about the cause.
-      const list = await toHide().catch(() => undefined);
-      if (!list) throw new MatchaError('INTERNAL', 'The vault could not be read.');
+      const list = await toHide().catch((problem) => {
+        if (problem instanceof MatchaError && problem.code === 'LOCKED') throw problem;
+        throw new MatchaError('INTERNAL', 'The vault could not be read.');
+      });
       const safe = hide({ message, next: known ? error.next : undefined }, list).value;
       throw new MatchaError(known ? error.code : 'INTERNAL', safe.message, { next: safe.next });
     }

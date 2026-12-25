@@ -8,13 +8,15 @@ import { join, resolve } from 'node:path';
 import { newKey, startTestSite, type TestSite } from '@matcha/testkit';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { type Browser, chromium, type Page } from 'playwright-core';
+import { type Browser, type BrowserContext, chromium, type Page } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Authority } from '../../../packages/courier/src/certificates.ts';
 
 const main = resolve(import.meta.dirname, '../src/main.ts');
 const password = 'correct horse';
-const code = 'green tea';
+/** What opens the person's vault. */
+const theirs = 'green tea in the morning';
+const bankPassword = 'only for my eyes';
 const shopKey = 'shop-key-0123456789';
 
 /**
@@ -24,7 +26,9 @@ const shopKey = 'shop-key-0123456789';
 describe('matcha, from end to end', () => {
   let home: string;
   let site: TestSite;
-  let person: Browser;
+  let browser: Browser;
+  let person: BrowserContext;
+  let recovery = '';
   /** Everything the agent was ever told. */
   let heard = '';
   /** Vouches for a fake shop. Keys only go over https. */
@@ -65,12 +69,17 @@ describe('matcha, from end to end', () => {
   };
   const here = async () =>
     JSON.parse(await readFile(join(home, 'here.json'), 'utf8')) as { url: string; key: string };
-  /** The person opens the link they were sent, and gives their code. */
+  /** The person opens the link they were sent, and gives their password if it asks for that. */
   const visit = async (asked: string): Promise<Page> => {
     const page = await person.newPage();
     await page.goto(/http\S+/.exec(asked)?.[0] ?? '');
-    await page.getByLabel('Your code').fill(code);
-    await page.getByRole('button', { name: 'Open' }).click();
+    await page.locator('main:visible').waitFor();
+    const field = page.getByLabel('Your password', { exact: true });
+    if (await field.isVisible()) {
+      await field.fill(theirs);
+      await page.getByRole('button', { name: 'Open' }).click();
+      await field.waitFor({ state: 'hidden' });
+    }
     return page;
   };
   const askOf = (asked: string) => /matcha answer (\w+)/.exec(asked)?.[1] ?? '';
@@ -78,7 +87,7 @@ describe('matcha, from end to end', () => {
   beforeAll(async () => {
     home = await mkdtemp(join(tmpdir(), 'matcha-e2e-'));
     await writeFile(join(home, 'shops.pem'), shops.certificate);
-    [site, person] = await Promise.all([
+    [site, browser] = await Promise.all([
       startTestSite(),
       chromium.launch({
         ...(process.env.MATCHA_CHROMIUM
@@ -87,11 +96,12 @@ describe('matcha, from end to end', () => {
         chromiumSandbox: process.env.MATCHA_UNSAFE_NO_SANDBOX !== '1',
       }),
     ]);
+    person = await browser.newContext();
   });
 
   afterAll(async () => {
     await run(['stop']);
-    await Promise.all([site?.close(), person?.close()]);
+    await Promise.all([site?.close(), browser?.close()]);
     if (home) await rm(home, { recursive: true, force: true });
   });
 
@@ -110,10 +120,22 @@ describe('matcha, from end to end', () => {
       ...['ask', 'secret', 'Your login for the test site', '--name', 'site', '--site', site.host],
     );
     expect(await matcha('answer', askOf(asked), '--seconds', '0')).toContain('No answer yet');
+    // The first time, the person picks the password of their vault.
     const page = await visit(asked);
+    const pick = async (text: string) => {
+      await page.getByLabel('Your new password').fill(text);
+      await page.getByRole('button', { name: 'Open' }).click();
+    };
+    await pick('short');
+    await page.getByRole('alert').getByText('Use 10 letters or more').waitFor();
+    await pick(theirs);
+    await page.getByRole('heading', { name: 'Write this down' }).waitFor();
+    recovery = await page.locator('#paper-code').innerText();
+    expect(recovery).toMatch(/^([A-Z2-7]{4}-){7}[A-Z2-7]{4}$/);
+    await page.getByRole('button', { name: 'I wrote it down' }).click();
     await expect.poll(() => page.getByRole('heading').innerText()).toContain('Your login');
     await page.getByLabel('User name or email').fill('sam');
-    await page.getByLabel('Password').fill(password);
+    await page.getByLabel('Password', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'Save' }).click();
     const line = `site  login with password  for ${site.host}  user name: sam`;
     expect(await matcha('answer', askOf(asked))).toBe(`They saved it. ${line}`);
@@ -216,6 +238,95 @@ describe('matcha, from end to end', () => {
     await page.getByRole('button', { name: 'Done' }).click();
     await page.getByText('Thanks. The agent can carry on.').waitFor();
     await page.close();
+  });
+
+  it('gives the person a vault to fill and to look into', async () => {
+    const page = await visit(await matcha('vault'));
+    const now = page.locator('main:visible');
+    const list = page.locator('#list');
+    await list.getByText(`sam  ·  ${site.host}`).waitFor();
+    await now.getByRole('button', { name: 'Add' }).click();
+    await now.getByLabel('Name', { exact: true }).fill('My Bank');
+    await now.getByLabel('Website').fill(site.host);
+    await now.getByLabel('User name or email').fill('jo');
+    await now.getByLabel('Password', { exact: true }).fill(bankPassword);
+    await now.getByLabel(/^Only me/).check();
+    expect(await now.getByText('Where may they use it?').isVisible()).toBe(false);
+    await now.getByRole('button', { name: 'Save' }).click();
+
+    await now.getByLabel('Search').fill('bank');
+    await expect.poll(() => list.getByRole('button').allInnerTexts()).toHaveLength(1);
+    await list.getByRole('button', { name: 'my-bank' }).click();
+    expect(await now.getByLabel('Password', { exact: true }).inputValue()).toBe(bankPassword);
+    await now.getByLabel('Password', { exact: true }).fill(password);
+    await now.getByRole('button', { name: 'Save' }).click();
+    await list.getByRole('button', { name: 'my-bank' }).click();
+    await now.getByText('What it was before').click();
+    expect(await now.getByLabel(/^Until/).inputValue()).toBe(bankPassword);
+    await now.getByRole('button', { name: 'Back' }).click();
+
+    await now.getByRole('button', { name: 'Bring in logins' }).click();
+    const csv = `name,url,username,password\nMail,https://mail.test/in,jo,${bankPassword}\nWifi,,,x\n`;
+    const file = { name: 'passwords.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) };
+    await now.getByLabel('The file').setInputFiles(file);
+    await now.getByRole('button', { name: 'Bring them in' }).click();
+    await now.getByRole('heading', { name: 'Brought in 1 login' }).waitFor();
+    await now.getByText(/^Wifi: Its password is shorter/).waitFor();
+    await now.getByRole('button', { name: 'Done' }).click();
+    await now.getByLabel('Search').fill('');
+    await expect.poll(() => list.getByRole('button').allInnerTexts()).toHaveLength(4);
+
+    // The agent hears that there is more, and not what.
+    const heardOf = await matcha('secrets');
+    expect(heardOf).toContain('the person also has only-me secrets');
+    expect(heardOf).not.toMatch(/my-bank|mail/);
+    expect(await matcha('log')).not.toMatch(/my-bank|mail/);
+    await page.close();
+  });
+
+  it('waits for the person before it uses what is only for them', async () => {
+    const at = ['--env', 'bank'];
+    expect(await matcha('env', 'new', 'bank', '--only-me')).toContain('Made bank');
+    const locked = {
+      code: 1,
+      err: 'bank is only-me, and its person has to unlock it first.\nNext: matcha ask unlock "<what you need it for>" --env bank',
+    };
+    expect(await run(['open', `${site.origin}/login`, ...at])).toMatchObject(locked);
+    const asked = await matcha('ask', 'unlock', 'Read your last bill', ...at);
+    const page = await visit(asked);
+    const now = page.locator('main:visible');
+    await now.getByRole('heading', { name: 'Read your last bill' }).waitFor();
+    await now.getByLabel(/^my-bank/).check();
+    await now.getByRole('button', { name: 'Unlock' }).click();
+    await now.getByText('Unlocked. The agent can carry on.').waitFor();
+    expect(await matcha('answer', askOf(asked))).toBe('Unlocked.\nNext: matcha secrets --env bank');
+
+    const known = await matcha('secrets', ...at);
+    expect(known).toContain(`my-bank  login with password  for ${site.host}  user name: jo`);
+    expect(known).not.toContain('mail');
+    expect(known).toContain('Need another one? matcha ask unlock');
+    const form = await matcha('open', `${site.origin}/login`, ...at);
+    expect(form).toContain('! You have a login for this page: matcha sign-in my-bank t1');
+    expect(await matcha('sign-in', 'my-bank', 't1', ...at)).toContain('Signed in with user name');
+    const shown = await matcha('open', `${site.origin}/show?q=${bankPassword}`, ...at);
+    expect(shown).toMatch(/\[secret: (my-bank|mail)[^\]]*\]/);
+    expect((await run(['sign-in', 'my-bank'])).err).toContain('matcha env new');
+
+    await page.goto(new URL('/vault', page.url()).href);
+    await now.getByText('An agent may use some of your only-me secrets right now.').waitFor();
+    await now.getByRole('button', { name: 'Lock' }).click();
+    await now.getByLabel('Your password', { exact: true }).waitFor();
+    expect(await run(['look', 't1', ...at])).toMatchObject(locked);
+    expect(await matcha('status')).toContain('bank (only me): resting');
+
+    // Someone who forgot their password gets back in with the paper.
+    await now.getByRole('button', { name: 'I forgot it' }).click();
+    await now.getByLabel('Recovery code').fill(recovery.toLowerCase().replaceAll('-', ' '));
+    await now.getByLabel('New password').fill(theirs);
+    await now.getByRole('button', { name: 'Use it' }).click();
+    await page.locator('#list').getByText('my-bank').waitFor();
+    await page.close();
+    await matcha('env', 'delete', 'bank');
   });
 
   it('writes a shortcut from what it found, and runs it', async () => {
@@ -355,7 +466,9 @@ shortcuts:
     const link = /\/ask\/\w+/.exec(await matcha('ask', 'yes', 'Shall I?'))?.[0] ?? '';
     expect(await send(`${link}/hello`, { origin: 'https://evil.test' })).toBe(403);
     expect(await send(`${link}/hello`, { origin: url })).toBe(200);
-    expect(await send(`${link}/see`)).toBe(403);
+    expect(await send(`${link}/see`)).toBe(423);
+    expect(await send('/vault/items')).toBe(423);
+    expect(await send('/vault/items', { origin: 'https://evil.test' })).toBe(403);
 
     const reader = { MATCHA_URL: url, MATCHA_KEY: '' };
     const made = await run(['key', 'new', 'reader', '--read-only']);
@@ -380,10 +493,12 @@ shortcuts:
     expect(heard).not.toContain(password);
     expect(heard).not.toContain(newKey);
     expect(heard).not.toContain(shopKey);
-    for (const file of ['log.jsonl', 'matcha.log', 'vault.json', 'person.json']) {
-      const text = await readFile(join(home, file), 'utf8');
-      expect(text, file).not.toContain(password);
-      expect(text, file).not.toContain(code);
+    expect(heard).not.toContain(bankPassword);
+    for (const file of ['log.jsonl', 'matcha.log', 'vault.db']) {
+      const text = await readFile(join(home, file), 'latin1');
+      for (const secret of [password, bankPassword, theirs, recovery]) {
+        expect(text, file).not.toContain(secret);
+      }
     }
   });
 });

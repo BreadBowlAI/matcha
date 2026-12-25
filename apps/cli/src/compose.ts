@@ -1,22 +1,25 @@
-import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { chromiumHost } from '@matcha/browser';
 import { Matcha } from '@matcha/core';
 import { LocalCourier } from '@matcha/courier';
-import {
-  FileKeys,
-  FilePerson,
-  FileTimeline,
-  FolderEnvironments,
-  FolderSheets,
-} from '@matcha/local';
-import { FileVault } from '@matcha/vault';
+import { FileKeys, FileTimeline, FolderEnvironments, FolderSheets } from '@matcha/local';
+import { codeHolder, newCode, SealedVault, SqliteStore } from '@matcha/vault';
 
 const builtInSheets = resolve(import.meta.dirname, '../../../sheets');
 
 export const keysIn = (home: string) => new FileKeys(join(home, 'keys.json'));
-export const personIn = (home: string) => new FilePerson(join(home, 'person.json'));
+
+/** The vault is in one file, and what opens it for agents is in another. */
+export async function vaultIn(home: string): Promise<SealedVault> {
+  await mkdir(home, { recursive: true, mode: 0o700 });
+  const code = process.env.MATCHA_VAULT_KEY ?? (await codeIn(join(home, 'vault.key')));
+  return new SealedVault({
+    store: new SqliteStore(join(home, 'vault.db')),
+    always: codeHolder('machine', code),
+    secretKey: async () => code,
+  });
+}
 
 /**
  * The one place where parts are plugged together.
@@ -24,14 +27,10 @@ export const personIn = (home: string) => new FilePerson(join(home, 'person.json
  */
 export async function compose(
   home: string,
-  linkFor: (token: string) => string,
+  linkFor: (path: string) => string,
 ): Promise<{ matcha: Matcha; courier: LocalCourier }> {
   const environments = new FolderEnvironments(join(home, 'environments'));
-  const vault = new FileVault({
-    path: join(home, 'vault.json'),
-    passphrase: process.env.MATCHA_PASSPHRASE ?? (await vaultKey(join(home, 'vault.key'))),
-  });
-  await vault.check();
+  const vault = await vaultIn(home);
   const timeline = new FileTimeline(join(home, 'log.jsonl'));
   const allowPrivate = process.env.MATCHA_ALLOW_PRIVATE_NETWORK === '1';
   const courier = new LocalCourier({
@@ -46,6 +45,7 @@ export async function compose(
   const matcha = new Matcha({
     environments,
     vault,
+    desk: vault,
     runners: chromiumHost({
       folder: ({ id }) => environments.folder(id),
       executablePath: process.env.MATCHA_CHROMIUM,
@@ -54,7 +54,6 @@ export async function compose(
     }),
     sheets: new FolderSheets([join(home, 'sheets'), builtInSheets]),
     timeline,
-    people: personIn(home),
     courier,
     linkFor,
   });
@@ -62,10 +61,8 @@ export async function compose(
 }
 
 /** Made once and kept beside the vault, so Matcha can restart with nobody around. */
-async function vaultKey(path: string): Promise<string> {
-  await mkdir(resolve(path, '..'), { recursive: true, mode: 0o700 });
-  const made = randomBytes(32).toString('base64url');
-  await writeFile(path, made, { flag: 'wx', mode: 0o600 }).catch((error) => {
+async function codeIn(path: string): Promise<string> {
+  await writeFile(path, newCode(), { flag: 'wx', mode: 0o600 }).catch((error) => {
     if (error.code !== 'EEXIST') throw error;
   });
   return readFile(path, 'utf8');

@@ -1,69 +1,141 @@
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Secret } from '@matcha/core';
-import { vaultContract } from '@matcha/testkit';
+import type { ItemDraft, Secret } from '@matcha/core';
+import { vaultContract, vaultStoreContract } from '@matcha/testkit';
 import { afterAll, describe, expect, it } from 'vitest';
-import { FileVault } from '../src/index.ts';
+import { codeHolder } from '../src/holders.ts';
+import { newCode, SealedVault, SqliteStore } from '../src/index.ts';
 
 const folders: string[] = [];
 afterAll(() => Promise.all(folders.map((folder) => rm(folder, { recursive: true, force: true }))));
 const newPath = async () => {
   const folder = await mkdtemp(join(tmpdir(), 'matcha-vault-'));
   folders.push(folder);
-  return join(folder, 'vault.json');
+  return join(folder, 'vault.db');
 };
-const passphrase = 'a good passphrase';
-const secret: Secret = {
+
+/** The vault as this machine has it. Another `code` is another machine. */
+const vaultAt = (path: string, code: string) =>
+  new SealedVault({
+    store: new SqliteStore(path),
+    always: codeHolder('machine', code),
+    secretKey: async () => code,
+  });
+
+vaultStoreContract('SqliteStore', async () => new SqliteStore(await newPath()));
+vaultContract('SealedVault', async () => vaultAt(await newPath(), newCode()));
+
+const work = { id: 'work' };
+const password = 'tall green kettle';
+const github: Secret = {
   name: 'github',
   kind: 'login',
   sites: ['github.com'],
   value: 'a long secret value',
 };
+const mine: ItemDraft = {
+  ...{ name: 'my-bank', kind: 'login', sites: ['bank.test'], value: 'for nobody else' },
+  ...{ only_me: true, environments: [] },
+};
 
-const put = (vault: FileVault, more: Partial<Secret> = {}, replace = false) =>
-  vault.put('local', 'work', { ...secret, ...more }, replace);
-
-vaultContract('FileVault', async () => new FileVault({ path: await newPath(), passphrase }));
-
-describe('the vault file', () => {
-  it('opens again with the right passphrase only, and shows nothing without it', async () => {
+describe('the vault on this machine', () => {
+  it('opens by itself after a restart, except for only-me secrets', async () => {
     const path = await newPath();
-    await put(new FileVault({ path, passphrase }));
-    const text = await readFile(path, 'utf8');
-    for (const word of ['github', 'long secret']) expect(text).not.toContain(word);
+    const code = newCode();
+    const before = vaultAt(path, code);
+    await before.put('local', work, github);
+    await before.choose('local', password);
+    const desk = await before.open('local', { password });
+    await desk?.save([mine]);
+    await desk?.unlock('bank', []);
+    expect(await before.everything('local')).toHaveLength(2);
+
+    const after = vaultAt(path, code);
+    expect(await after.granted('local', 'work')).toEqual([github]);
+    expect(await after.onlyMe('local')).toBe('locked');
+    expect(await after.everything('local')).toHaveLength(1);
+    expect(await (await after.open('local', { password }))?.items()).toHaveLength(2);
+  });
+
+  it('shows nothing to whoever only has the file', async () => {
+    const path = await newPath();
+    const vault = vaultAt(path, newCode());
+    await vault.put('local', work, github);
+    const { recovery } = await vault.choose('local', password);
+    await (await vault.open('local', { password }))?.save([mine]);
+    const text = await readFile(path, 'latin1');
+    expect(text).toContain('machine');
+    for (const word of ['github.com', 'long secret', 'bank.test', 'for nobody', password]) {
+      expect(text, word).not.toContain(word);
+    }
+    expect(text).not.toContain(recovery);
     expect((await stat(path)).mode & 0o777).toBe(0o600);
-    expect(await new FileVault({ path, passphrase }).granted('local', 'work')).toHaveLength(1);
-    await expect(new FileVault({ path, passphrase: 'wrong passphrase' }).check()).rejects.toThrow(
-      /Wrong passphrase/,
+
+    // Even the right password needs the code of this machine.
+    const thief = vaultAt(path, newCode());
+    await expect(thief.list('local')).rejects.toMatchObject({ code: 'LOCKED', next: 'vault' });
+    expect(await thief.open('local', { password })).toBeUndefined();
+  });
+
+  it('comes along to a new machine with the recovery code', async () => {
+    const path = await newPath();
+    const old = vaultAt(path, newCode());
+    await old.put('local', work, github);
+    const { recovery } = await old.choose('local', password);
+    await (await old.open('local', { password }))?.save([mine]);
+
+    const code = newCode();
+    const moved = vaultAt(path, code);
+    await expect(moved.granted('local', 'work')).rejects.toMatchObject({ code: 'LOCKED' });
+    expect(await moved.setPassword('local', { recovery }, 'another password')).toBe(true);
+    expect(await moved.granted('local', 'work')).toEqual([github]);
+    expect(await vaultAt(path, code).granted('local', 'work')).toEqual([github]);
+    const desk = await moved.open('local', { password: 'another password' });
+    expect(await desk?.items()).toHaveLength(2);
+  });
+
+  it('is one vault for two programs that write at the same moment', async () => {
+    const path = await newPath();
+    const code = newCode();
+    const both = [vaultAt(path, code), vaultAt(path, code)];
+    const names = Array.from({ length: 12 }, (_, at) => `login-${at}`);
+    await Promise.all(
+      names.map((name, at) => both[at % 2]?.put('local', work, { ...github, name })),
     );
+    for (const vault of both) expect(await vault.list('local')).toHaveLength(12);
+
+    // One makes new keys, and the other goes on with them.
+    await both[0]?.choose('local', password);
+    await both[0]?.renew('local', password);
+    expect(await both[1]?.list('local')).toHaveLength(12);
+    await both[1]?.put('local', work, github);
+    expect(await both[0]?.list('local')).toHaveLength(13);
   });
 
-  it('notices when the file was changed', async () => {
+  it('can be put right after a stop halfway through making new keys', async () => {
     const path = await newPath();
-    await put(new FileVault({ path, passphrase }));
-    const file = JSON.parse(await readFile(path, 'utf8'));
-    const data = Buffer.from(file.data, 'base64');
-    data[20] = (data[20] ?? 0) ^ 1;
-    await writeFile(path, JSON.stringify({ ...file, data: data.toString('base64') }));
-    await expect(new FileVault({ path, passphrase }).check()).rejects.toThrow(/was changed/);
-  });
+    const code = newCode();
+    let stopped = false;
+    const store = new SqliteStore(path);
+    const write = store.write.bind(store);
+    store.write = async (vault, change) => {
+      if (stopped && vault.endsWith('-agents')) throw new Error('The lights went out.');
+      return write(vault, change);
+    };
+    const options = { always: codeHolder('machine', code), secretKey: async () => code };
+    const vault = new SealedVault({ store, ...options });
+    await vault.put('local', work, github);
+    await vault.choose('local', password);
+    stopped = true;
+    await expect(vault.renew('local', password)).rejects.toThrow('The lights went out.');
 
-  it('sees changes made by another process', async () => {
-    const path = await newPath();
-    const [one, two] = [new FileVault({ path, passphrase }), new FileVault({ path, passphrase })];
-    await put(one);
-    await put(two, { value: 'a brand new value' }, true);
-    expect(await one.granted('local', 'work')).toMatchObject([{ value: 'a brand new value' }]);
-  });
-
-  it('refuses secrets it could not protect', async () => {
-    const vault = new FileVault({ path: await newPath(), passphrase });
-    await expect(put(vault, { value: '1234' })).rejects.toThrow(/Too short/);
-    await expect(put(vault, { sites: ['github.io'] })).rejects.toThrow(/strangers/);
-    await expect(put(vault, { sites: ['git hub'] })).rejects.toThrow(/host/);
-    await expect(put(vault, { sites: [] })).rejects.toThrow();
-    await put(vault, { sites: ['https://github.com/login'] });
-    expect(await vault.list('local')).toMatchObject([{ sites: ['github.com'] }]);
+    const after = vaultAt(path, code);
+    expect(await after.granted('local', 'work')).toEqual([github]);
+    expect(await (await after.open('local', { password }))?.items()).toHaveLength(1);
+    // The way in from one vault to the other is back, so another machine can use it.
+    const { recovery } = (await after.renew('local', password)) ?? { recovery: '' };
+    const other = vaultAt(path, newCode());
+    expect(await (await other.open('local', { recovery }))?.items()).toHaveLength(1);
   });
 });

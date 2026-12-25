@@ -18,7 +18,7 @@ about why they are the way they are.
 | Sign in            | `sign-in` `secrets` `fill`                    |
 | Keep secrets       | `secret new` `secret save` `secret share`     |
 | Use keys           | `request` `exec`                              |
-| Need a person      | `ask` `answer`                                |
+| Need a person      | `ask` `answer` `vault`                        |
 | Environments       | `env new` `env show` `env close` `env delete` |
 
 ## What makes a command good for an agent
@@ -79,16 +79,17 @@ Everything useful on a page has a ref, like `e3`.
 
 ## Errors
 
-| Code                                                  | What the agent should do                    |
-| ----------------------------------------------------- | ------------------------------------------- |
-| `REF_STALE`                                           | Look again                                  |
-| `LOGIN_EXPIRED`                                       | `sign-in`                                   |
-| `SITE_CHANGED`                                        | The shortcut is out of date. Use the page   |
-| `NEEDS_PERSON`                                        | `ask`                                       |
-| `PERSON_BUSY`                                         | A person is on this tab. Wait with `answer` |
-| `NOT_ALLOWED`                                         | This key or secret can't do that            |
-| `ENV_BUSY`                                            | Another Matcha has it open                  |
-| `NOT_FOUND`, `BAD_INPUT`, `NOT_SUPPORTED`, `INTERNAL` | As they say                                 |
+| Code                                                  | What the agent should do                                |
+| ----------------------------------------------------- | ------------------------------------------------------- |
+| `REF_STALE`                                           | Look again                                              |
+| `LOGIN_EXPIRED`                                       | `sign-in`                                               |
+| `SITE_CHANGED`                                        | The shortcut is out of date. Use the page               |
+| `NEEDS_PERSON`                                        | `ask`                                                   |
+| `PERSON_BUSY`                                         | A person is on this tab. Wait with `answer`             |
+| `LOCKED`                                              | `ask unlock`. It is only-me, so a person has to open it |
+| `NOT_ALLOWED`                                         | This key or secret can't do that                        |
+| `ENV_BUSY`                                            | Another Matcha has it open                              |
+| `NOT_FOUND`, `BAD_INPUT`, `NOT_SUPPORTED`, `INTERNAL` | As they say                                             |
 
 ## Keys
 

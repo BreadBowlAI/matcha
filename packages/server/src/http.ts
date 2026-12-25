@@ -18,6 +18,7 @@ const statuses: Record<ErrorCode, number> = {
   BAD_INPUT: 400,
   NOT_ALLOWED: 403,
   NEEDS_PERSON: 403,
+  LOCKED: 423,
   NOT_FOUND: 404,
   PERSON_BUSY: 409,
   ENV_BUSY: 409,
@@ -33,6 +34,8 @@ export interface ServerOptions {
   access: Access;
   /** Names this server answers to, besides this machine. Stops other websites reaching it. */
   hosts?: string[];
+  /** Whose vault /vault is. */
+  owner?: string;
   /** Answers programs that ask for a connection to a website. They bring their own pass. */
   connect?: (request: IncomingMessage, socket: Duplex, head: Buffer) => Promise<void>;
 }
@@ -41,17 +44,24 @@ export interface ServerOptions {
  * POST /v1/<command>   plain JSON. The command line uses this
  * POST /mcp            the same commands, for agents without a command line
  * GET  /ask/<link>     the page where a person helps
+ * GET  /vault          the vault, for the person it belongs to
  * GET  /health
  * CONNECT <site>       for programs that were started with "matcha exec"
  */
-export function matchaServer({ matcha, access, hosts = [], connect }: ServerOptions): NodeServer {
+export function matchaServer({
+  matcha,
+  access,
+  hosts = [],
+  owner = 'local',
+  connect,
+}: ServerOptions): NodeServer {
   const allowed = new Set(['localhost', '127.0.0.1', '[::1]', ...hosts]);
-  const forPerson = personRoutes(matcha.person);
+  const forPerson = personRoutes(matcha.person, owner);
 
   const handle = async (request: IncomingMessage, response: ServerResponse) => {
     const { host = '', origin } = request.headers;
     const path = (request.url ?? '').split('?')[0] ?? '';
-    const isPerson = path.startsWith('/ask/');
+    const isPerson = /^\/(ask|vault)(\/|$)/.test(path);
     // Some other website, open in the person's own browser, could try to call us.
     // Only our own page may send an Origin, and only to its own routes.
     const strange = origin !== undefined && !(isPerson && URL.parse(origin)?.host === host);

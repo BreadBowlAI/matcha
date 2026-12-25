@@ -25,6 +25,8 @@ matcha look t1 --find "comments"      # only the lines about one thing
 - **Blind mode.** If Matcha knows a site, one command gets the answer with no clicking.
 - **A person only when needed.** For a code on your phone or a real decision, the agent sends you a
   link. You help, and it carries on.
+- **Some things are only yours.** Put your bank login in the vault as _only me_. An agent has to ask, and you unlock it
+  for that one job.
 
 ## Keys and sessions
 
@@ -64,6 +66,12 @@ Put this in your agent's instructions, or copy [`skills/matcha`](skills/matcha/S
 
 That is all. The [guide](apps/cli/guide.md) is built in, so it always matches the version you have.
 
+## Your own vault
+
+`matcha vault` gives you a link to a page with everything in the vault. The first time, you pick a password. Then you can
+search, change and delete, and bring in the logins you have in your browser or another password manager.
+[More about it](docs/07-when-a-person-helps.md#the-vault-page).
+
 ## On a server
 
 Run Matcha there, and let agents reach it from elsewhere.
@@ -90,7 +98,7 @@ An agent with no command line can use MCP at `/mcp`, with the same key and the s
 | `MATCHA_ENV`                     | The environment to use when a command doesn't say       |
 | `MATCHA_HOME`                    | Where everything is kept. Normally `~/.matcha`          |
 | `MATCHA_ADDRESS`                 | How people reach this Matcha. Same as `serve --address` |
-| `MATCHA_PASSPHRASE`              | Locks the vault with your own words, not a made-up key  |
+| `MATCHA_VAULT_KEY`               | The code in `vault.key`, kept somewhere else            |
 | `MATCHA_CHROMIUM`                | Use this Chromium, not the downloaded one               |
 | `MATCHA_ALLOW_PRIVATE_NETWORK=1` | Lets agents open `localhost` and private addresses      |
 | `MATCHA_UNSAFE_NO_SANDBOX=1`     | For testing only. See [security](docs/08-security.md)   |
@@ -104,20 +112,20 @@ Then see [contributing](CONTRIBUTING.md).
 
 ## Read the design
 
-|                                                          |                                                     |
-| -------------------------------------------------------- | --------------------------------------------------- |
-| [1. What and why](docs/01-what-and-why.md)               | The idea, and the words we use                      |
-| [2. Architecture](ARCHITECTURE.md)                       | The parts and how they connect                      |
-| [3. Environments](docs/03-environments.md)               | Keys and sessions, copying, saving                  |
-| [4. Commands](docs/04-commands.md)                       | How commands are designed                           |
-| [5. Vault and hiding](docs/05-vault-and-hiding.md)       | How secrets stay secret                             |
-| [6. Blind mode](docs/06-blind-mode.md)                   | Cheat sheets and shortcuts                          |
-| [7. When a person helps](docs/07-when-a-person-helps.md) | The rare fallback                                   |
-| [8. Security](docs/08-security.md)                       | What we protect against, and what we don't          |
-| [9. Building on Matcha](docs/09-building-on-matcha.md)   | Swapping parts without forking                      |
-| [10. Roadmap](docs/10-roadmap.md)                        | What is built, what is next                         |
-| [11. Vault protocol](docs/11-vault-protocol.md)          | The password manager to come, here and in the cloud |
-| [Decisions](docs/decisions.md)                           | Every big choice, and why                           |
+|                                                          |                                             |
+| -------------------------------------------------------- | ------------------------------------------- |
+| [1. What and why](docs/01-what-and-why.md)               | The idea, and the words we use              |
+| [2. Architecture](ARCHITECTURE.md)                       | The parts and how they connect              |
+| [3. Environments](docs/03-environments.md)               | Keys and sessions, copying, saving          |
+| [4. Commands](docs/04-commands.md)                       | How commands are designed                   |
+| [5. Vault and hiding](docs/05-vault-and-hiding.md)       | How secrets stay secret                     |
+| [6. Blind mode](docs/06-blind-mode.md)                   | Cheat sheets and shortcuts                  |
+| [7. When a person helps](docs/07-when-a-person-helps.md) | The rare fallback                           |
+| [8. Security](docs/08-security.md)                       | What we protect against, and what we don't  |
+| [9. Building on Matcha](docs/09-building-on-matcha.md)   | Swapping parts without forking              |
+| [10. Roadmap](docs/10-roadmap.md)                        | What is built, what is next                 |
+| [11. Vault protocol](docs/11-vault-protocol.md)          | The password manager, here and in the cloud |
+| [Decisions](docs/decisions.md)                           | Every big choice, and why                   |
 
 ## Licence
 

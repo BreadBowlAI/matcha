@@ -33,7 +33,7 @@ If Chromium says its sandbox is blocked, read [the sandbox note](docs/08-securit
    ▼
 ┌──────────── Gateway ─────────────┐        ┌──────────────┐
 │ Is this allowed?                 │◄───────│ Person's page│  rare
-│ Start the browser. Keep a log.   │ a link │ needs a code │
+│ Start the browser. Keep a log.   │ a link │needs password│
 └───────────────┬──────────────────┘        └──────────────┘
                 │ only data with secrets hidden comes back up
 ┌───────────────▼──────────────────┐
@@ -49,11 +49,12 @@ If Chromium says its sandbox is blocked, read [the sandbox note](docs/08-securit
 
 **The most important line is the one between the runner and the gateway.** Raw page data never crosses it.
 Secrets are hidden first. The one exception is the live picture a person sees, and
-[that needs their code](docs/07-when-a-person-helps.md).
+[that needs their password](docs/07-when-a-person-helps.md).
 
 Two things are kept for the agent, and [one question](docs/03-environments.md#what-goes-where) tells them apart:
 
-- **Keys** can't be made again: passwords, passkeys, API keys. They are in the **vault**, once.
+- **Keys** can't be made again: passwords, passkeys, API keys. They are in the **vault**, once. Some of them are
+  _only-me_, and wait for their person.
 - **Sessions** come back by signing in: cookies, site data, tabs. They are in an **environment**.
 
 The other words are explained in [What and why](docs/01-what-and-why.md#words-we-use).
@@ -86,8 +87,8 @@ Most of the time goes to the website. The command itself adds about a tenth of a
 - **A program with keys** (`matcha exec`) starts in `apps/cli/src/exec.ts`. Its requests come in through
   `CONNECT` in `packages/server/src/http.ts` and go out through `packages/courier/src/programs.ts`.
 - **A copy of an environment** is `packages/browser/src/session.ts`: what is in one, and how to write it in another.
-- **A person helping** comes in by link, through `packages/server/src/person.ts` and
-  `packages/core/src/person.ts`. See [when a person helps](docs/07-when-a-person-helps.md).
+- **A person helping**, or looking into their vault, comes in through `packages/server/src/person.ts` and
+  `packages/core/src/person.ts`. The pages are `ask-page.ts` and `vault-page.ts`. See [when a person helps](docs/07-when-a-person-helps.md).
 
 ## The packages
 
@@ -103,19 +104,19 @@ apps/cli ─► server ─► core ─► shortcuts ─► protocol
     └──► client ──────────────────────────────┘
 ```
 
-| Package     | Job                                                                               | Touches the outside world? | Open first      |
-| ----------- | --------------------------------------------------------------------------------- | -------------------------- | --------------- |
-| `protocol`  | The words: every command, input, answer and error                                 | No                         | `operations.ts` |
-| `shortcuts` | Cheat sheet format, and readers for JSON and HTML                                 | No                         | `sheet.ts`      |
-| `core`      | The rules, and the list of swappable parts                                        | **No**                     | `ports.ts`      |
-| `browser`   | The runner. The only place that knows Playwright                                  | Chromium                   | `runner.ts`     |
-| `courier`   | Puts keys in requests, for `request` and for programs                             | Network                    | `programs.ts`   |
-| `vault`     | An encrypted file of secrets, and [the format to come](docs/11-vault-protocol.md) | Disk                       | `index.ts`      |
-| `local`     | Environments, keys, cheat sheets and the log, as files                            | Disk                       | `index.ts`      |
-| `server`    | Turns core into HTTP and MCP, and has the person's page                           | Network                    | `http.ts`       |
-| `client`    | A small typed client                                                              | Network                    | `index.ts`      |
-| `testkit`   | A fake website, and tests that every part must pass                               | For tests                  | `runner.ts`     |
-| `apps/cli`  | The `matcha` command, and the guide for agents                                    | All                        | `compose.ts`    |
+| Package     | Job                                                                                         | Touches the outside world? | Open first        |
+| ----------- | ------------------------------------------------------------------------------------------- | -------------------------- | ----------------- |
+| `protocol`  | The words: every command, input, answer and error                                           | No                         | `operations.ts`   |
+| `shortcuts` | Cheat sheet format, and readers for JSON and HTML                                           | No                         | `sheet.ts`        |
+| `core`      | The rules, and the list of swappable parts                                                  | **No**                     | `ports.ts`        |
+| `browser`   | The runner. The only place that knows Playwright                                            | Chromium                   | `runner.ts`       |
+| `courier`   | Puts keys in requests, for `request` and for programs                                       | Network                    | `programs.ts`     |
+| `vault`     | Secrets in closed boxes, and who holds a key. See [the protocol](docs/11-vault-protocol.md) | Disk                       | `sealed-vault.ts` |
+| `local`     | Environments, keys, cheat sheets and the log, as files                                      | Disk                       | `index.ts`        |
+| `server`    | Turns core into HTTP and MCP, and has the person's pages                                    | Network                    | `http.ts`         |
+| `client`    | A small typed client                                                                        | Network                    | `index.ts`        |
+| `testkit`   | A fake website, and tests that every part must pass                                         | For tests                  | `runner.ts`       |
+| `apps/cli`  | The `matcha` command, and the guide for agents                                              | All                        | `compose.ts`      |
 
 `core` must stay free of files, networks and Playwright. A test checks this. That rule is what lets someone
 [build on Matcha without forking it](docs/09-building-on-matcha.md).
@@ -172,15 +173,15 @@ uses for 30 minutes is saved and stopped, and starts again by itself.
 
 Everything is in `~/.matcha`, or in `MATCHA_HOME`. **Treat that folder like a password.**
 
-| File                       | What it holds                                                           |
-| -------------------------- | ----------------------------------------------------------------------- |
-| `environments/<name>/`     | The browser's own files, and `session.json`: tabs, logins and site data |
-| `vault.json`, `vault.key`  | The secrets, encrypted, and the key for them                            |
-| `sheets/`                  | Cheat sheets that agents saved                                          |
-| `log.jsonl`                | What agents did. `matcha log` shows it                                  |
-| `matcha.log`               | Matcha's own errors. **Look here when something breaks**                |
-| `keys.json`, `person.json` | Fingerprints of agent keys, and of the person's code                    |
-| `here.json`, `lock`        | Where the running Matcha is, and proof that there is one                |
+| File                    | What it holds                                                           |
+| ----------------------- | ----------------------------------------------------------------------- |
+| `environments/<name>/`  | The browser's own files, and `session.json`: tabs, logins and site data |
+| `vault.db`, `vault.key` | The secrets, encrypted, and the code that opens the agents' part        |
+| `sheets/`               | Cheat sheets that agents saved                                          |
+| `log.jsonl`             | What agents did. `matcha log` shows it                                  |
+| `matcha.log`            | Matcha's own errors. **Look here when something breaks**                |
+| `keys.json`             | Fingerprints of agent keys                                              |
+| `here.json`, `lock`     | Where the running Matcha is, and proof that there is one                |
 
 ## Tests
 

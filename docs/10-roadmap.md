@@ -2,7 +2,7 @@
 
 ## Working today
 
-- [x] 32 commands, with no setup. The browser starts and rests by itself
+- [x] 33 commands, with no setup. The browser starts and rests by itself
 - [x] Acting says what changed. Errors name the next command
 - [x] Pages shrunk to what matters, and `--find` and `--actions`
 - [x] Sign in with one command: password, one-time code and passkey, over several pages
@@ -13,20 +13,12 @@
 - [x] Hiding in pages, changes, network data, results, errors and the log
 - [x] Blind mode for **reads**, and agents can save their own sheets
 - [x] A person can help on the live tab, give a secret, look at one, or say yes or no
+- [x] A password manager for the person: search, look, change, delete, bring in logins
+- [x] Only-me secrets: locked until their person lets an agent in, for one job
 - [x] MCP and HTTP as side doors, with keys that can be read-only
 - [x] Tests that any swapped-in part must pass
 
-## Next: a password manager
-
-- [x] [The protocol](11-vault-protocol.md): items, boxes, locks and the store
-- [ ] The vault in a database of its own, and today's file moved over
-- [ ] One password for the person, and a recovery code
-- [ ] The person's page: search, look, change, delete
-- [ ] Bring in logins from another password manager
-
-_Done when: a person moves all their logins in, and an agent signs in with one of them the same minute._
-
-## Then: files and pictures
+## Next: files and pictures
 
 - [ ] Files: upload, and download to a folder
 - [ ] Screenshots for agents that can see, with secrets covered
@@ -53,5 +45,5 @@ _Done when: an agent that did something twice can do it in one command the third
 
 ## Not in this repo
 
-Accounts, billing, and running browsers for customers. The [openings for that](09-building-on-matcha.md) are
+Accounts, billing, running browsers for customers, and the vault's two cloud parts: Postgres and a key service. The [openings for that](09-building-on-matcha.md) are
 here. The service is not.
