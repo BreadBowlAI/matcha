@@ -1,5 +1,5 @@
 /** One line of a page outline, with everything inside it. */
-interface Node {
+export interface Node {
   role: string;
   name: string;
   /** Things like [e3] [checked]. */
@@ -17,7 +17,7 @@ const SEPARATOR = /^[\s"'|·•,.:;/()\u2013\u2014\p{Co}-]*$/u;
 const boxes = new Set(['generic', 'rowgroup', 'cell', 'gridcell', 'none', 'presentation', 'text']);
 const groups = new Set(['row', 'list', 'listitem', 'table', 'group', 'paragraph', 'article']);
 
-const actionable = new Set(
+export const actionable = new Set(
   `button link textbox searchbox combobox checkbox radio switch slider spinbutton option menuitem
    menuitemcheckbox menuitemradio tab treeitem`.split(/\s+/),
 );
@@ -28,6 +28,12 @@ const actionable = new Set(
  * Links to the same site as `address` become paths, like /about.
  */
 export function tidy(outline: string, address?: string): string[] {
+  return readOutline(outline)
+    .flatMap((node) => shrink(node, address))
+    .flatMap((node) => print(node, 0));
+}
+
+export function readOutline(outline: string): Node[] {
   const root: Node = { role: '', name: '', marks: '', text: '', children: [] };
   const open: { indent: number; node: Node }[] = [{ indent: -1, node: root }];
   for (const line of outline.split('\n')) {
@@ -38,7 +44,7 @@ export function tidy(outline: string, address?: string): string[] {
     open.at(-1)?.node.children.push(node);
     open.push({ indent, node });
   }
-  return root.children.flatMap((node) => shrink(node, address)).flatMap((node) => print(node, 0));
+  return root.children;
 }
 
 function readLine(line: string): Node {
@@ -115,7 +121,7 @@ function shorten(link: string, address: string | undefined): string {
   return url.origin === new URL(address).origin ? url.pathname + url.search + url.hash : url.href;
 }
 
-const unquote = (text: string) => text.replace(/^"(.*)"$/, '$1');
+export const unquote = (text: string) => text.replace(/^"(.*)"$/, '$1');
 
 const MOST_AROUND = 8;
 const depthOf = (line: string) => line.length - line.trimStart().length;

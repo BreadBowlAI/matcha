@@ -21,11 +21,13 @@ import {
   codeAt,
   compare,
   type Found,
+  findNamed,
   type Hand,
   hide,
   hideRandom,
   hideTokens,
   isBotCheck,
+  type Kind,
   type Look,
   type Moved,
   type Picture,
@@ -35,10 +37,12 @@ import {
   SHORTEST_SECRET,
   type SignedIn,
   secretInfo,
+  type Target,
   type Taught,
   type ToHide,
   tidy,
   turnAt,
+  type Use,
   type Visit,
   type WebAnswer,
   type WebRequest,
@@ -84,6 +88,12 @@ import { type Progress, signIn } from './signing-in.ts';
 import { Trail } from './trail.ts';
 
 const ACT_MS = 5_000;
+/** How long a page may take to show what it asked its site for. */
+const LATE_MS = 2_500;
+/** Lines. When more than this go away and nothing comes, the rest is still on its way. */
+const MOST_GONE = 10;
+/** Letters. More changes than this, at another address, is a new page. */
+const MOST_CHANGED = 2_000;
 const LOAD_MS = 20_000;
 /** The longest we watch a page after an action before saying what changed. */
 const SETTLE_MS = 3_000;
@@ -121,7 +131,7 @@ interface Tab {
   page: Page;
   notices: string[];
   /** What the agent last saw, and which page that was. */
-  seen?: { page: JSHandle; lines: string[] } | undefined;
+  seen?: { page: JSHandle; lines: string[]; at: string } | undefined;
   /** Hides random-looking text, because a new secret is on show. */
   private: boolean;
   status?: number | undefined;
@@ -263,7 +273,7 @@ export class ChromiumRunner implements Runner {
   async act(
     id: string,
     action: Action,
-    more: { private?: boolean; passkey?: string | undefined } = {},
+    more: { private?: boolean; passkey?: string | undefined; quick?: boolean } = {},
   ): Promise<Change> {
     const tab = this.#tab(id);
     if (more.private) tab.private = true;
@@ -274,10 +284,14 @@ export class ChromiumRunner implements Runner {
     }
     const isPrivate = passkey !== undefined || tab.private;
     const step = isPrivate ? undefined : await this.#stepFor(tab, action);
-    const change = await this.#change(id, 'ref' in action ? action.ref : undefined, () =>
-      passkey
-        ? this.#withPasskey(tab, passkey, () => this.#do(tab.page, action))
-        : this.#do(tab.page, action),
+    const change = await this.#change(
+      id,
+      'ref' in action ? action.ref : undefined,
+      () =>
+        passkey
+          ? this.#withPasskey(tab, passkey, () => this.#do(tab.page, action))
+          : this.#do(tab.page, action),
+      more.quick,
     );
     if (isPrivate || tab.private) tab.trail.end();
     else if (action.do !== 'scroll') {
@@ -292,6 +306,25 @@ export class ChromiumRunner implements Runner {
       );
     }
     return change;
+  }
+
+  async find(id: string, name: string, use: Use, ms: number): Promise<Target> {
+    const tab = this.#tab(id);
+    for (const end = Date.now() + ms; ; await sleep(100)) {
+      // Hide first. Otherwise a name that is found would tell what a secret is.
+      const outline = await outlineOf(tab.page).catch(() => '');
+      const { value } = hide(outline, await this.toHide());
+      const found = findNamed(tab.private ? hideRandom(value) : value, name, use);
+      if ('ref' in found) {
+        // It came after the last look, and only what was seen can be compared and learned.
+        if (!tab.seen?.lines.some((line) => line.includes(`[${found.ref}]`))) {
+          await this.#remember(tab);
+        }
+        const is = await (await this.#find(tab.page, found.ref)).evaluate(kindOfThing);
+        return { ...found, is };
+      }
+      if ('many' in found || Date.now() >= end) return found;
+    }
   }
 
   /** The device answers for one login only, and only while this one thing is done. */
@@ -328,14 +361,19 @@ export class ChromiumRunner implements Runner {
   }
 
   /** Does something, and says what it changed. A whole new page is shown as it is. */
-  async #change(id: string, ref: string | undefined, work: () => Promise<void>): Promise<Change> {
+  async #change(
+    id: string,
+    ref: string | undefined,
+    work: () => Promise<void>,
+    isQuick = false,
+  ): Promise<Change> {
     const tab = this.#tab(id);
     const { seen } = tab;
     const what = seen?.lines.find((line) => line.includes(`[${ref}]`));
     const done = { what: what?.trim().split(' [')[0], added: [], gone: [], hidden: [] };
     tab.loading.forget();
     await work();
-    await settle(tab);
+    if (!isQuick) await settle(tab);
     if (tab.page.isClosed()) {
       const notices = [...tab.notices.splice(0), 'The page closed this tab.'];
       return { ...done, tab: id, url: '', title: '', notices };
@@ -343,7 +381,24 @@ export class ChromiumRunner implements Runner {
     if (!seen || !(await isStillOpen(tab.page, seen.page))) {
       return { ...done, ...(await this.look(id)) };
     }
-    const { added, gone } = compare(seen.lines, await this.#remember(tab));
+    let { added, gone } = compare(seen.lines, await this.#remember(tab));
+    // It asked the site for something, but shows nothing yet, or only took the old list away. Some
+    // pages take their time for that.
+    const isHalf = () => added.length === 0 && (gone.length === 0 || gone.length > MOST_GONE);
+    for (const end = Date.now() + LATE_MS; !isQuick && tab.loading.asked && isHalf(); ) {
+      if (Date.now() >= end || tab.page.isClosed()) break;
+      await sleep(150);
+      const last = tab.seen;
+      if (!last || !(await isStillOpen(tab.page, last.page))) {
+        return { ...done, ...(await this.look(id)) };
+      }
+      ({ added, gone } = compare(seen.lines, await this.#remember(tab)));
+    }
+    // Some sites show another page without loading one. Then the page says it shorter.
+    const letters = [...added, ...gone].join('\n').length;
+    if (letters > MOST_CHANGED && placeOf(tab.page.url()) !== seen.at) {
+      return { ...done, ...(await this.look(id)) };
+    }
     return {
       ...done,
       ...(await this.#info(id)),
@@ -1132,12 +1187,12 @@ export class ChromiumRunner implements Runner {
     // Again: a password may have been filled in while we were reading.
     await this.#rememberPasswords(tab.page);
     await tab.seen?.page.dispose().catch(() => {});
-    tab.seen = { page, lines };
+    tab.seen = { page, lines, at: placeOf(tab.page.url()) };
     return lines;
   }
 
   async #read(page: Page): Promise<string[]> {
-    return tidy(await page.ariaSnapshot({ mode: 'ai', timeout: LOAD_MS }), page.url());
+    return tidy(await outlineOf(page), page.url());
   }
 
   async #visit(id: string, address: string): Promise<void> {
@@ -1265,6 +1320,23 @@ const stale = (ref: string) =>
 async function settle({ loading, notices }: Tab): Promise<void> {
   const still = 'The page was still loading, so there may be more. Look again in a moment.';
   if (!(await loading.settle(SETTLE_MS)) && !notices.includes(still)) notices.push(still);
+}
+
+const outlineOf = (page: Page) => page.ariaSnapshot({ mode: 'ai', timeout: LOAD_MS });
+
+/** Runs inside the page. */
+function kindOfThing(element: Element): Kind {
+  if (element.matches('select')) return 'list';
+  if (element.matches('input[type=checkbox], input[type=radio]')) {
+    return (element as HTMLInputElement).checked ? 'on' : 'off';
+  }
+  const checked = element.getAttribute('aria-checked');
+  if (checked !== null) return checked === 'true' ? 'on' : 'off';
+  const isField = element.matches('input:not([readonly]), textarea:not([readonly])');
+  if (isField || (element as HTMLElement).isContentEditable) return 'field';
+  return element.matches('[aria-haspopup]:not([aria-haspopup=false]), [aria-expanded]')
+    ? 'menu'
+    : 'button';
 }
 
 /** An address without what sites like to add or drop. */

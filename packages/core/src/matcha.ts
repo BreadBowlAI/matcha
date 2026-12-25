@@ -38,6 +38,7 @@ import {
   type Vault,
   type VaultDesk,
 } from './ports.ts';
+import { doSteps, named } from './steps.ts';
 
 const IDLE_MS = 30 * 60_000;
 /** After a login was refused, nobody tries it again by themselves for this long. */
@@ -229,6 +230,11 @@ export class Matcha {
     },
     wait: async (who, { env, tab, text, seconds }) =>
       (await this.#runner(who.tenant, env)).wait(tab, text, seconds * 1000),
+    do: async (who, { env, ...input }) => {
+      const done = await doSteps(await this.#runner(who.tenant, env), input);
+      const learned = await this.#blanks.watch(who, env, done);
+      return { ...done, notices: [...done.notices, ...learned] };
+    },
     click: async (who, input) => {
       // A passkey that could not be saved would lock its owner out, so check that first.
       if (input.passkey) await this.#mine(who.tenant, input.env, input.passkey);
@@ -597,7 +603,9 @@ export class Matcha {
     action: Action,
   ): Promise<OutputOf<'click'>> {
     const runner = await this.#runner(who.tenant, env);
-    const change = await runner.act(tab, action, { private: hides, passkey });
+    const change = await runner.act(tab, await named(runner, tab, action), {
+      ...{ private: hides, passkey },
+    });
     const learned = action.do === 'scroll' ? [] : await this.#blanks.watch(who, env, change);
     return changed({ ...change, notices: [...change.notices, ...learned] });
   }
@@ -814,11 +822,14 @@ function describe(name: string, request: unknown, what: string | undefined) {
   const known = isOperation(name) ? operations[name].input.shape : {};
   const env = text(input.env) ?? ('env' in known && name !== 'log' ? MAIN : undefined);
   // What comes after the "?" can hold a search, and a long random part can be a way in.
-  const url = parseAddress(finishAddress(text(input.url) ?? '', 'http://same-site.invalid'));
+  const tab = text(input.tab) ?? '';
+  const isTab = !/[.:/]/.test(tab);
+  const address = text(input.url) ?? (isTab ? '' : tab);
+  const url = parseAddress(finishAddress(address, 'http://same-site.invalid'));
   const path = url?.pathname.replace(/\/$/, '').split('/').map(hideRandom).join('/');
   const place = url?.host === 'same-site.invalid' ? path || '/' : url && url.host + path;
   const about = name === 'at' ? [`${place}:`, text(what)] : [text(what), place];
-  const target = [text(input.tab), text(input.ref), ...about, text(input.site)]
+  const target = [isTab && tab, text(input.ref), ...about, text(input.site)]
     .concat(text(input.name), text(input.secret), text(input.passkey), text(input.ask))
     .filter(Boolean)
     .join(' ');

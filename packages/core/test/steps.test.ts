@@ -1,0 +1,201 @@
+import { type Action, MatchaError } from '@matcha/protocol';
+import { describe, expect, it, vi } from 'vitest';
+import type { Use } from '../src/names.ts';
+import type { Runner, Target } from '../src/ports.ts';
+import { doSteps, readSteps } from '../src/steps.ts';
+import { agent, setup } from './setup.ts';
+
+/** A page where things are known by name. It writes down what is done to them. */
+function page(things: Record<string, Target | (() => Target)>, more: string[] = []) {
+  const text = 'Total $7';
+  const done: string[] = [];
+  const info = { tab: 't1', url: 'https://shop.example.com/', title: 'Shop' };
+  let isNew = false;
+  const look = async () => ({
+    ...{ ...info, hidden: [], notices: [] },
+    lines: ['heading "Shop"', ...done.map((one) => `did "${one}"`), `"${text}"`, ...more],
+  });
+  const runner = {
+    look: vi.fn(look),
+    open: vi.fn(look),
+    find: vi.fn(async (_tab: string, name: string, use: Use): Promise<Target> => {
+      const thing = things[`${name}, to ${use}`] ?? things[name];
+      return (typeof thing === 'function' ? thing() : thing) ?? { close: [] };
+    }),
+    act: vi.fn(async (_tab: string, action: Action) => {
+      const { do: what, ...rest } = action;
+      done.push([what, ...Object.values(rest).filter((one) => one !== false)].join(' '));
+      const lines = isNew ? (await look()).lines : undefined;
+      return { ...info, added: [], gone: [], hidden: [], notices: [], ...(lines && { lines }) };
+    }),
+    wait: vi.fn(async (_tab: string, wanted: string) => ({
+      ...info,
+      found: text.toLowerCase().includes(wanted.toLowerCase()),
+    })),
+  };
+  const run = (...steps: string[]) =>
+    doSteps(runner as unknown as Runner, { tab: 't1', steps, seconds: 0 });
+  const leads = () => {
+    isNew = true;
+  };
+  return { done, runner, run, leads };
+}
+
+const button = (ref: string): Target => ({ ref, is: 'button' });
+
+describe('reading steps', () => {
+  it('knows the four kinds', () => {
+    expect(readSteps(['Log in', 'Note=a = b', 'key:Enter', 'see: Total', 'Empty='])).toEqual([
+      { do: 'click', name: 'Log in' },
+      { do: 'set', name: 'Note', value: 'a = b' },
+      { do: 'key', key: 'Enter' },
+      { do: 'see', text: 'Total' },
+      { do: 'set', name: 'Empty', value: '' },
+    ]);
+  });
+
+  it.each([['=ada'], [''], ['key:Control+V'], ['key:']])('refuses %j', (word) => {
+    expect(() => readSteps([word])).toThrow(MatchaError);
+  });
+});
+
+describe('doing steps', () => {
+  it('does each thing the way it works, in order', async () => {
+    const { done, run } = page({
+      Name: { ref: 'e1', is: 'field' },
+      Country: { ref: 'e2', is: 'list' },
+      'I agree': { ref: 'e3', is: 'off' },
+      News: { ref: 'e4', is: 'on' },
+      Mail: { ref: 'e5', is: 'on' },
+      Continue: button('e6'),
+    });
+    const steps = ['Name=Ada', 'Country=Norway', 'I agree=on', 'News=on', 'Mail=off'];
+    const { did, problems, not_done, added } = await run(...steps, 'key:Tab', 'Continue');
+    // What is so already stays untouched.
+    expect(done.slice(0, 3)).toEqual(['type e1 Ada', 'choose e2 Norway', 'click e3']);
+    expect(done.slice(3)).toEqual(['click e5', 'press Tab', 'click e6']);
+    expect(did).toEqual(['Name', 'Country', 'I agree', 'News', 'Mail', 'Tab', 'Continue']);
+    expect({ problems, not_done }).toEqual({ problems: [], not_done: [] });
+    expect(added).toHaveLength(6);
+  });
+
+  it('picks from groups, and from lists that the site made itself', async () => {
+    const { done, run } = page({
+      'Size > Large': { ref: 'e1', is: 'off' },
+      'Speed > Fast': { ref: 'e2', is: 'on' },
+      Colour: button('e3'),
+      Green: button('e4'),
+      'Shape, to click': { ref: 'e5', is: 'menu' },
+      Round: button('e6'),
+      'Delete, to click': button('e7'),
+    });
+    await run('Size=Large', 'Speed=Fast', 'Colour=Green', 'Shape=Round');
+    expect(done).toEqual(['click e1', 'click e3', 'click e4', 'click e5', 'click e6']);
+    // Pressing a button only to see if it opens a list could do anything.
+    const { problems } = await run('Delete=Green');
+    expect(problems[0]?.problem).toContain('take two steps: "Delete" "Green"');
+    expect(done).toHaveLength(5);
+  });
+
+  it('stops at the first that does not work, and says what is left', async () => {
+    const { done, run } = page({ Name: { ref: 'e1', is: 'field' }, Send: button('e2') });
+    expect(await run('Name=Ada', 'Town=Oslo', 'Send')).toMatchObject({
+      did: ['Name'],
+      problems: [{ name: 'Town', problem: 'No field here is called "Town".' }],
+      not_done: ['Town=Oslo', 'Send'],
+      // So the agent can see what it is called.
+      page: expect.stringContaining('heading "Shop"'),
+    });
+    expect(done).toEqual(['type e1 Ada']);
+  });
+
+  it.each<[string, Target, string]>([
+    ['Add', { many: ['Pot > Add', 'Tin > Add'] }, '2 things here are called "Add". Say which one'],
+    ['Send', { off: true }, '"Send" is there, but it can\'t be used right now'],
+    ['Delete', { close: ['Delete account'] }, 'These come close: "Delete account".'],
+  ])('never guesses: %s', async (name, target, problem) => {
+    const { done, run } = page({ [name]: target });
+    const { problems } = await run(name);
+    expect(problems).toEqual([{ name, problem: expect.stringContaining(problem) }]);
+    expect(done).toEqual([]);
+  });
+
+  it('only turns things on and off that can be', async () => {
+    const { run } = page({ News: { ref: 'e1', is: 'on' } });
+    expect((await run('News=maybe')).problems[0]?.problem).toContain('on or off');
+  });
+
+  it('shows what was asked for, and then keeps the rest short', async () => {
+    const { run, leads } = page({ Pay: button('e1') }, Array(500).fill('"Something else"'));
+    leads();
+    const { seen, problems, page: rest = '', left_out } = await run('Pay', 'see:total');
+    expect(seen).toEqual([expect.stringContaining('Total $7')]);
+    expect(problems).toEqual([]);
+    expect(rest.length).toBeLessThanOrEqual(800);
+    expect(left_out).toBeGreaterThan(5000);
+    expect(await run('see:Thank you')).toMatchObject({
+      seen: [],
+      problems: [{ name: 'see:Thank you', problem: '"Thank you" did not show up.' }],
+    });
+  });
+
+  it('shows the new page when a step led to one', async () => {
+    const { run, leads } = page({ Next: button('e1') });
+    leads();
+    expect(await run('Next')).toMatchObject({ page: expect.stringContaining('Shop'), added: [] });
+  });
+
+  it('finds a thing again when the page drew it anew', async () => {
+    let at = 0;
+    const { done, runner, run } = page({ Send: () => button(`e${++at}`) });
+    const stale = new MatchaError('REF_STALE', 'Gone.');
+    runner.act.mockRejectedValueOnce(stale).mockRejectedValueOnce(stale);
+    expect(await run('Send')).toMatchObject({ did: ['Send'], problems: [] });
+    expect(done).toEqual(['click e3']);
+    runner.act.mockRejectedValue(stale);
+    expect(await run('Send')).toMatchObject({ did: [], problems: [{ problem: 'Gone.' }] });
+  });
+
+  it('opens an address first, and knows one from a typing mistake', async () => {
+    const { runner, run } = page({});
+    const at = (tab: string) =>
+      doSteps(runner as unknown as Runner, { tab, steps: ['key:Tab'], seconds: 0 });
+    expect(await at('shop.example.com')).toMatchObject({ did: ['Tab'], page: expect.anything() });
+    expect(runner.open).toHaveBeenCalledWith('shop.example.com');
+    await expect(at('Continue')).rejects.toMatchObject({ code: 'BAD_INPUT', next: 'status' });
+    await run('key:Tab');
+    expect(runner.open).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('"do" for agents', () => {
+  it('writes down what was done, but never what was typed', async () => {
+    const { matcha, browsers, log } = setup();
+    await matcha.call(agent, 'status', {});
+    const call = matcha.call(agent, 'do', { tab: 't1', steps: ['Password=hunter2222', 'Go'] });
+    const done = await call;
+    expect(done.did).toEqual(['Password', 'Go']);
+    expect(JSON.stringify([done, log])).not.toContain('hunter2222');
+    expect(log.at(-1)).toMatchObject({ call: 'do', target: 't1 Password, Go' });
+    expect(browsers[0]?.act).toHaveBeenCalledTimes(3);
+  });
+
+  it('points to "sign-in" for secrets, before it does anything', async () => {
+    const { matcha, browsers } = setup();
+    const steps = ['Name=ada', 'Password=[secret: shop]'];
+    await expect(matcha.call(agent, 'do', { tab: 't1', steps })).rejects.toMatchObject({
+      next: 'sign-in shop',
+    });
+    expect(browsers[0]?.act).not.toHaveBeenCalled();
+  });
+
+  it('lets other commands use names too', async () => {
+    const { matcha, browsers } = setup();
+    await matcha.call(agent, 'click', { tab: 't1', ref: 'Check out' });
+    const [browser] = browsers;
+    expect(browser?.act.mock.calls[0]?.slice(0, 2)).toEqual(['t1', { do: 'click', ref: 'e1' }]);
+    browser?.find.mockResolvedValueOnce({ close: ['Check out'] });
+    const wrong = matcha.call(agent, 'click', { tab: 't1', ref: 'Checkout' });
+    await expect(wrong).rejects.toMatchObject({ code: 'NOT_FOUND', next: 'look t1' });
+  });
+});

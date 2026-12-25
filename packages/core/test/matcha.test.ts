@@ -23,6 +23,7 @@ describe('who may do what', () => {
     const act = { tab: 't1', ref: 'e1' };
     for (const [name, input] of [
       ['click', act],
+      ['do', { tab: 't1', steps: ['Buy'] }],
       ['type', { ...act, text: 'hi' }],
       ['choose', { ...act, option: 'a' }],
       ['press', { tab: 't1', key: 'Enter' }],
@@ -40,7 +41,7 @@ describe('who may do what', () => {
       await expect(matcha.call(reader, name as string, input), name).rejects.toThrow(/only read/);
     }
     const writes = Object.values(operations).filter(({ kind }) => kind === 'write');
-    expect(writes).toHaveLength(14);
+    expect(writes).toHaveLength(15);
     expect(start).toHaveBeenCalledTimes(1);
   });
 

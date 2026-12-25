@@ -300,6 +300,29 @@ async function respond(
            <option>Small</option><option>Large</option></select><p id="picked"></p>
          <button disabled>Switched off</button>`,
       );
+    // A shop where everything is slow, and a list is taken away long before the next one comes.
+    case '/slow-shop': {
+      const rows = (of: string) =>
+        Array.from({ length: 12 }, (_, at) => `<li>${of} ${at + 1}</li>`).join('');
+      return page(
+        'Slow shop',
+        `<ul id="list">${rows('Tea')}</ul><p id="say"></p><div id="more"></div>
+         <script>
+           const ask = (then) => fetch('/api/people?q=').then(() => setTimeout(then, 1200));
+           const swap = () => { list.innerHTML = ''; ask(() => { list.innerHTML = '${rows('Mug')}'; }); };
+           const save = () => ask(() => { say.textContent = 'Saved'; });
+           const pick = (one) => { size.textContent = one; sizes.hidden = true; };
+           const app = () => { history.pushState(0, '', '/slow-shop/all');
+             list.innerHTML = '${rows('A rather long name for a cup, number').repeat(4)}'; };
+           setTimeout(() => { more.innerHTML = '<label>Your name <input></label>'
+             + '<label><input type="checkbox"> Gift</label>'
+             + '<button id="size" onclick="sizes.hidden = false" aria-label="Size" aria-haspopup="listbox">Size</button>'
+             + '<ul id="sizes" hidden><li><button onclick="pick(this.textContent)">Large</button></li></ul>'
+             + '<button onclick="swap()">Mugs</button><button onclick="save()">Save</button>'
+             + '<button onclick="app()">Everything</button>'; }, 700);
+         </script>`,
+      );
+    }
     // Big web apps are busy for a while after everything has arrived, and then build the page.
     case '/heavy':
       return page(
@@ -320,6 +343,12 @@ async function respond(
         'Later',
         `<p id="p">Working</p><script>setTimeout(() => { p.textContent = 'Ready now' }, 600)</script>`,
       );
+    case '/later-button':
+      return page(
+        'Later',
+        `<script>setTimeout(() => document.body.insertAdjacentHTML('beforeend',
+          '<button onclick="document.body.append(\\'Went on\\')">Go on</button>'), 900)</script>`,
+      );
     case '/new-key':
       return page(
         'Keys',
@@ -330,6 +359,8 @@ async function respond(
     // Pages for testing that secrets stay hidden and go nowhere else.
     case '/show':
       return page(`Showing ${query}`, `<p>${query}</p><p>${btoa(query)}</p>`);
+    case '/button':
+      return page('Button', `<button>${query}</button><p>${query} <button>Go</button></p>`);
     case '/reveal':
       return page(
         'Reveal',

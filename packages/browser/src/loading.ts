@@ -10,11 +10,15 @@ const QUIET = 4;
 export class Loading {
   readonly #page: Page;
   readonly #requests = new Set<Request>();
+  /** It asked for data or another page since the last "forget". */
+  asked = false;
 
   constructor(page: Page) {
     this.#page = page;
     page.on('request', (request) => {
-      if (COUNTS.includes(request.resourceType())) this.#requests.add(request);
+      const type = request.resourceType();
+      if (COUNTS.includes(type)) this.#requests.add(request);
+      if (['document', 'xhr', 'fetch'].includes(type)) this.asked = true;
     });
     page.on('requestfinished', (request) => this.#requests.delete(request));
     page.on('requestfailed', (request) => this.#requests.delete(request));
@@ -23,6 +27,7 @@ export class Loading {
   /** Stops waiting for what started before now, like a request that never ends. */
   forget(): void {
     this.#requests.clear();
+    this.asked = false;
   }
 
   /**

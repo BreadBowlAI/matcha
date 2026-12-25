@@ -12,6 +12,7 @@ import type {
   VaultItem,
 } from '@matcha/protocol';
 import type { ToHide } from './hide.ts';
+import type { Named, Use } from './names.ts';
 
 export type { CodeSeed, Passkey, Secret } from '@matcha/protocol';
 
@@ -322,6 +323,11 @@ export interface Watched {
   unsaved: Moved[];
 }
 
+/** Where something is that was asked for by name, and what kind of thing. Or why it is not found. */
+export type Target = { ref: string; is: Kind } | Exclude<Named, { ref: string }>;
+/** A `menu` is a button that opens a list. */
+export type Kind = 'field' | 'list' | 'on' | 'off' | 'menu' | 'button';
+
 /** What a person does with their mouse and keyboard. Places are in the picture's own pixels. */
 export type Hand =
   | { do: 'click'; x: number; y: number }
@@ -355,8 +361,11 @@ export interface Runner {
   act(
     tab: string,
     action: Action,
-    more?: { private?: boolean; passkey?: string | undefined },
+    /** `quick` does not wait for the page to finish, because the next step will. */
+    more?: { private?: boolean; passkey?: string | undefined; quick?: boolean },
   ): Promise<Change>;
+  /** Finds something by its name, and waits this long for it to show up. */
+  find(tab: string, name: string, use: Use, ms: number): Promise<Target>;
   /** Must check the secret's allowed sites against the page AND the field's frame. */
   fill(
     tab: string,

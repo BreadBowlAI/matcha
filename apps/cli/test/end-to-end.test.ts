@@ -402,6 +402,26 @@ describe('matcha, from end to end', () => {
     shop.close().closeAllConnections();
   });
 
+  it('does a whole form in one command, and stops where it does not work', async () => {
+    const shop = `${site.origin}/slow-shop`;
+    const steps = ['Your name=Ada', 'Gift=on', 'Size=Large', 'Save', 'see:Saved'];
+    const done = await matcha('do', shop, ...steps);
+    expect(done).toContain('Did: Your name, Gift, Size, Save, see:Saved.');
+    expect(done).toMatch(/textbox "Your name".*: Ada/);
+    expect(done).toMatch(/checkbox "Gift".*\[checked\]/);
+    const tab = /^(t\d+) {2}Slow shop/m.exec(done)?.[1] ?? '';
+
+    const stuck = await run(['do', tab, 'Mugs', 'Buy', 'Save', '--seconds', '1']);
+    expect(stuck).toMatchObject({ code: 1, err: '' });
+    expect(stuck.out).toContain('Did: Mugs.\n? Nothing to press here is called "Buy".');
+    expect(stuck.out).toContain('Not done: Buy Save');
+    expect(stuck.out).toContain('Mug 12');
+    expect(await matcha('log')).toContain(`do ${tab} Mugs`);
+    // A name also works where a ref does.
+    expect(await matcha('click', tab, 'Save')).toContain('Nothing changed on the page.');
+    await matcha('close', tab);
+  });
+
   it('gives exact data with --json, and useful errors', async () => {
     expect(JSON.parse(await matcha('status', '--json')).environments).toMatchObject([
       { env: 'main', open: true },

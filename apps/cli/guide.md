@@ -60,6 +60,31 @@ matcha learn t1 price=                                   # forgets it, for when 
 - **The site looks different now?** Matcha finds the blanks again by itself.
 - A change that did not work is never tried again by itself. Look at the tab first.
 
+## Several steps in one command
+
+**Call things by the name the page shows.** Then a whole form, or a whole order, is one command, and you
+don't have to look in between:
+
+```sh
+matcha do t1 "First name=Ada" Country=Norway "I agree=on" Continue
+matcha do shop.example.com "Tea pot > Add to cart" Cart "Check out" see:Total
+matcha do t1 "Search=green tea" key:Enter see:results
+```
+
+| Write                     | What it does                                                    |
+| ------------------------- | --------------------------------------------------------------- |
+| `Continue`                | presses it                                                      |
+| `Country=Norway`          | fills in, or picks from a list. `on` and `off` are for switches |
+| `"Tea pot > Add to cart"` | the one near those words, when several have the same name       |
+| `key:Enter`               | presses a key                                                   |
+| `see:Total`               | waits for that text, and shows the lines around it              |
+
+- **Each step waits** up to 5 seconds until its thing is there, also on a new page. `--seconds 20` for slow sites.
+- **It never guesses.** If nothing or more than one thing has that name, it stops, says what is there, and
+  what is not done yet. Carry on from that step, and don't repeat the ones before it.
+- **Names work everywhere a ref does**: `matcha click t1 "Check out"`.
+- This is for doing. To only read, or to make something so without doing it twice, see "In one command".
+
 ## Signing in
 
 You never see a password. You use a login by its name, and Matcha does the rest.

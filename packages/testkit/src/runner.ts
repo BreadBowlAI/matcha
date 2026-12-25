@@ -140,6 +140,60 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         expect(await runner.wait(tab, 'never', 100)).toMatchObject({ found: false });
       });
 
+      it('finds things by name, also when they show up later', async ({ runner }) => {
+        const { tab } = await runner.open(`${site.origin}/list`);
+        const kind = async (name: string, use: 'click' | 'set') => {
+          const target = await runner.find(tab, name, use, 0);
+          return 'is' in target ? target.is : target;
+        };
+        expect(await kind('swap', 'click')).toBe('button');
+        expect(await kind('Size', 'set')).toBe('list');
+        expect(await kind('Switched off', 'click')).toEqual({ off: true });
+        expect(await kind('Swap', 'set')).toMatchObject({ close: [] });
+
+        const slow = (await runner.open(`${site.origin}/later-button`)).tab;
+        expect(await runner.find(slow, 'Go on', 'click', 0)).toEqual({ close: [] });
+        const found = await runner.find(slow, 'Go on', 'click', 5000);
+        // What was found can be used right away, though nobody looked again.
+        if (!('ref' in found)) throw new Error('It was not found.');
+        expect(await runner.act(slow, click(found.ref))).toMatchObject({
+          what: 'button "Go on"',
+          added: [expect.stringContaining('Went on')],
+        });
+      });
+
+      it('knows what is on, what is off, and what opens a list', async ({ runner }) => {
+        const { tab } = await runner.open(`${site.origin}/slow-shop`);
+        const gift = await runner.find(tab, 'Gift', 'set', 5000);
+        expect(gift).toMatchObject({ is: 'off' });
+        await runner.act(tab, click('ref' in gift ? gift.ref : ''));
+        expect(await runner.find(tab, 'Gift', 'set', 0)).toMatchObject({ is: 'on' });
+        expect(await runner.find(tab, 'Your name', 'set', 0)).toMatchObject({ is: 'field' });
+        expect(await runner.find(tab, 'Size', 'click', 0)).toMatchObject({ is: 'menu' });
+      });
+
+      it('waits for what an action asked the site for', async ({ runner }) => {
+        const { tab } = await runner.open(`${site.origin}/slow-shop`);
+        const press = async (name: string) => {
+          const found = await runner.find(tab, name, 'click', 5000);
+          return runner.act(tab, click('ref' in found ? found.ref : ''));
+        };
+        expect((await press('Save')).added.join()).toContain('Saved');
+        // The old list goes away at once, and that is only half of it.
+        const { added, gone } = await press('Mugs');
+        expect(added.join()).toContain('Mug 12');
+        expect(gone.join()).toContain('Tea 12');
+      });
+
+      it('shows a page as new when a site put it there without loading one', async ({ runner }) => {
+        const { tab } = await runner.open(`${site.origin}/slow-shop`);
+        const all = await runner.find(tab, 'Everything', 'click', 5000);
+        const { lines, url, added } = await runner.act(tab, click('ref' in all ? all.ref : ''));
+        expect(url).toBe(`${site.origin}/slow-shop/all`);
+        expect(lines?.join()).toContain('a cup, number 12');
+        expect(added).toEqual([]);
+      });
+
       it('goes back, and says what the site answered', async ({ runner }) => {
         const { tab, status, notices } = await runner.open(site.origin);
         expect({ status, notices }).toEqual({ status: 200, notices: [] });
@@ -233,6 +287,12 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         for (const guess of ['correct', password]) {
           expect(await runner.wait(tab, guess, 0)).toMatchObject({ found: false });
         }
+        // A right guess gets the same answer as a wrong one.
+        const buttons = (await runner.open(`${site.origin}/button?q=${password}`)).tab;
+        const ask = (name: string) => runner.find(buttons, name, 'click', 0);
+        expect(await ask(password)).toEqual(await ask('wrong donkey'));
+        expect(await ask(`${password} > Go`)).toEqual(await ask('wrong donkey > Go'));
+        expect(await ask('Go')).toHaveProperty('ref');
       });
 
       it('shows that a field is filled, but not with what', async ({ runner }) => {

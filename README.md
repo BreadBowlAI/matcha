@@ -11,7 +11,13 @@ matcha click t1 e19                   # says what changed, or shows the new page
 matcha look t1 --find "comments"      # only the lines about one thing
 ```
 
-Or in one command, without looking at the page:
+A whole form or order in one command, with the names that the page shows:
+
+```sh
+matcha do shop.example.com "Tea pot > Add to cart" Cart "First name=Ada" "Check out" see:Total
+```
+
+And to read or change one page, without looking at it:
 
 ```sh
 matcha github.com/nodejs/node/issues/58000 title state     # name a blank to read it

@@ -14,7 +14,7 @@ about why they are the way they are.
 | In one command     | `<url> <blanks>` `learn` `map`                |
 | Tabs               | `open` `go` `back` `close`                    |
 | See                | `look` `wait` `network` `html`                |
-| Do                 | `click` `type` `choose` `press` `scroll`      |
+| Do                 | `do` `click` `type` `choose` `press` `scroll` |
 | Sign in            | `sign-in` `secrets` `fill`                    |
 | Keep secrets       | `secret new` `secret save` `secret share`     |
 | Use keys           | `request` `exec`                              |
@@ -59,7 +59,11 @@ follow what an agent did.
 so already? Then nothing happens. An agent that isn't sure whether something worked can just say it again.
 
 **8. One job, one command.** `sign-in github t1` signs in, also when the site asks for the user name, the
-password and a code on three different pages. With `fill` and `click`, that took seven.
+password and a code on three different pages. With `fill` and `click`, that took seven. `do` is the same for
+everything else: `matcha do t1 "First name=Ada" Country=Norway Continue` is a whole form.
+
+Every command costs an agent a turn, and a turn takes seconds of thinking. A page takes milliseconds. So the way to
+be fast is to need fewer turns.
 
 We found most of this by watching. [We give new agents a task and nothing else](../CONTRIBUTING.md), and fix
 what they trip over.
@@ -71,6 +75,12 @@ Everything useful on a page has a ref, like `e3`.
 - A ref belongs to the page the agent **last saw**. If a new page is open, old refs are refused with
   `REF_STALE`. So an agent can never click the wrong thing by accident.
 - Lines that show up after `+` can be used at once.
+- A name works in place of a ref: `matcha click t1 "Check out"`. It is the name that `look` shows, so an agent can
+  say what it wants before it has seen the page.
+- **Names are never guessed.** "Delete" is not "Delete account". When two things have the name, the answer lists
+  both, with words to tell them apart: `"Tea pot > Add to cart"`.
+- `do` is not part of `matcha <url> <blanks>`, though they look alike. There, a bare word like `star` reads. Here, it
+  presses. One word must never mean both.
 
 ## What is missing on purpose
 

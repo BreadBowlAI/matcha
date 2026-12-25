@@ -14,6 +14,7 @@ import {
   type Secret,
   type SignedIn,
   secretInfo,
+  type Target,
   type Taught,
   type TimelineEvent,
   type Vault,
@@ -149,6 +150,8 @@ export function setup(readings: Found[] = [], more: Partial<Parts> = {}, map?: S
       go: vi.fn(look),
       look: vi.fn(look),
       act: vi.fn(act),
+      find: vi.fn(async (): Promise<Target> => ({ ref: 'e1', is: 'button' })),
+      wait: vi.fn(async () => ({ ...tab, found: true })),
       fill: vi.fn(act),
       signIn: vi.fn(
         async (): Promise<SignedIn> => ({ ...(await look()), signed_in: true, did: [] }),

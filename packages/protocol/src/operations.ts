@@ -10,7 +10,9 @@ export const MAIN = 'main';
 
 const env = environmentId.default(MAIN).describe('Which environment');
 const tab = z.string().describe('A tab, like t1');
-const ref = z.string().describe('A ref from the last look, like e3');
+const ref = z
+  .string()
+  .describe('A ref from the last look, like e3, or its name there, like "Check out"');
 const why = z.string().max(200).optional().describe('Your reason, in a few words, for the log');
 const enter = z.boolean().default(false).describe('Press Enter afterwards');
 const site = z.string().describe('A host, like en.wikipedia.org');
@@ -249,6 +251,35 @@ export const operations = {
       seconds: z.number().min(0).max(300).default(30).describe('How long to wait'),
     }),
     output: tabInfo.extend({ found: z.boolean() }),
+  }),
+  do: operation({
+    usage: 'do <tab> <steps>...',
+    about:
+      'Do several things in one command, like a whole form. Call things by the name that the page shows: Name=value fills in, picks or switches, and just Name presses. Each step waits until its thing is there, and it stops at the first that does not work.',
+    kind: 'write',
+    input: z.object({
+      env,
+      tab: z.string().describe('A tab, like t1, or an address to open'),
+      steps: z
+        .array(z.string())
+        .min(1)
+        .describe(
+          'Like "First name=Ada", Country=Norway, "I agree=on" or Continue. "Tea pot > Add to cart" is the one near those words. key:Enter presses a key, and see:Total waits for that text and shows it',
+        ),
+      seconds: z
+        .number()
+        .min(0)
+        .max(300)
+        .default(5)
+        .describe('How long each step may wait for its thing to show up'),
+    }),
+    output: changed.extend({
+      did: z.array(z.string()).describe('The steps that worked. Never what was typed'),
+      seen: z.array(z.string()).describe('What was there for each see: step'),
+      problems: z.array(z.object({ name: z.string(), problem: z.string() })),
+      not_done: z.array(z.string()).describe('The steps that are left'),
+      next: z.string().optional().describe('A command that may help'),
+    }),
   }),
   click: operation({
     usage: 'click <tab> <ref>',

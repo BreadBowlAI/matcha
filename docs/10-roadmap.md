@@ -2,8 +2,9 @@
 
 ## Working today
 
-- [x] 33 commands, with no setup. The browser starts and rests by itself
+- [x] 34 commands, with no setup. The browser starts and rests by itself
 - [x] Acting says what changed. Errors name the next command
+- [x] A whole form in one command, with the names the page shows
 - [x] Pages shrunk to what matters, and `--find` and `--actions`
 - [x] Sign in with one command: password, one-time code and passkey, over several pages
 - [x] Secrets: make them, save them off a page, share them between environments. All unseen
