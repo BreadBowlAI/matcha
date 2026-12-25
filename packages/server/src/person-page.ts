@@ -26,6 +26,7 @@ main.wide { max-width: 82rem; padding-top: 1.25rem; }
 h1 { font-size: 1.5rem; line-height: 1.3; margin: 0 0 .5rem; text-wrap: balance; overflow-wrap: anywhere; }
 p { margin: 0 0 1rem; }
 .soft { color: var(--soft); font-size: 1rem; }
+input + .soft, #secret-promise { margin-top: .6rem; }
 .stop { color: var(--stop); min-height: 1.5em; }
 label { display: block; font-weight: 600; margin: 1rem 0 .35rem; }
 input, textarea {
@@ -82,13 +83,13 @@ const body = `
     <label for="secret-user">User name or email</label>
     <input id="secret-user" autocomplete="off">
     <label for="secret-value" id="secret-name"></label>
-    <input id="secret-value" type="password" autocomplete="off">
+    <input id="secret-value" type="password" autocomplete="off" aria-describedby="secret-promise">
     <div id="secret-code">
       <label for="secret-seed">Setup key for one-time codes</label>
       <input id="secret-seed" type="password" autocomplete="off" aria-describedby="secret-seed-say">
       <p class="soft" id="secret-seed-say">Only if this login asks for a code from an app. The site shows this key when you add an app, under "can't scan the QR code?".</p>
     </div>
-    <p class="soft">The agent can use this, but never see it.</p>
+    <p class="soft" id="secret-promise">The agent can use this, but never see it.</p>
     <p class="stop" role="alert"></p>
     <div class="row"><button class="main">Save</button><button type="button" data-finish="no">No</button></div>
   </form>
@@ -175,19 +176,19 @@ async function open() {
   if (now.kind === 'secret') {
     const { name, kind, sites, username } = now.secret;
     $('secret-name').textContent = kind === 'login' ? 'Password' : 'Key';
-    $('secret-code').hidden = kind !== 'login';
+    for (const part of [$('secret-code'), $('secret-user'), $('secret-user').labels[0]]) part.hidden = kind !== 'login';
     $('secret-user').value = username ?? '';
     $('secret-say').textContent = 'It will be saved as "' + name + '", and only works on ' + sites.join(', ') + '.';
-    $('secret-value').focus();
+    $(kind === 'login' && !username ? 'secret-user' : 'secret-value').focus();
   }
   if (now.kind === 'help') { tabs(now); watch(); }
 }
 
-async function reveal({ name, sites }) {
+async function reveal({ name, kind, sites }) {
   const { username, value, code, passkeys } = await data('show');
   $('show-say').textContent = 'Saved as "' + name + '", for ' + sites.join(', ') + '. Only you see this.' +
     (passkeys ? ' It also has a passkey, which stays in Matcha.' : '');
-  const rows = [['User name', username], ['Password or key', value], ['Code right now', code]];
+  const rows = [['User name', username], [kind === 'login' ? 'Password' : 'Key', value], ['Code right now', code]];
   $('show-list').replaceChildren(...rows.filter(([, text]) => text).flatMap(([label, text], at) => {
     const title = document.createElement('label'), row = document.createElement('div'), field = document.createElement('input'), copy = document.createElement('button');
     title.textContent = label;
@@ -196,7 +197,7 @@ async function reveal({ name, sites }) {
     field.value = text;
     copy.textContent = 'Copy';
     copy.setAttribute('aria-label', 'Copy ' + label.toLowerCase());
-    copy.onclick = async () => { field.select(); await navigator.clipboard.writeText(text); copy.textContent = 'Copied'; };
+    copy.onclick = async () => { field.select(); copy.textContent = await navigator.clipboard?.writeText(text).then(() => 'Copied', () => null) ?? 'Selected'; };
     row.className = 'row tight';
     row.append(field, copy);
     return [title, row];

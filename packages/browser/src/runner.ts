@@ -443,7 +443,9 @@ export class ChromiumRunner implements Runner {
     let progress: Progress | undefined;
     if (login.passkeys?.length) {
       const touched = await (await tab.device).touch(login.passkeys, async (answered) => {
-        progress = await signIn({ ...parts, answered });
+        // Making a passkey is not signing in.
+        const used = async (ms: number) => (await answered(ms)) === 'used';
+        progress = await signIn({ ...parts, answered: used });
       });
       if (touched) await this.#keepPasskey(name, login, touched);
     } else {
@@ -921,16 +923,20 @@ function explain(
     if (did.some((step) => step !== 'user name')) return {};
     return { problem: `The page took the user name of ${name}, but then asked for nothing.` };
   }
-  const { asks, why } = stopped;
-  if (why === 'new password') {
+  if (stopped.why === 'new password') {
     return { problem: 'This page is for making an account or a new password, not for signing in.' };
   }
-  if (why === 'refused') {
+  if (stopped.why !== 'missing') {
+    const what =
+      stopped.why === 'says no'
+        ? 'The page seems to say that it did not work. Read it first.'
+        : `The page asks for the ${stopped.asks} again, so it was not accepted.`;
     return {
-      problem: `The page asks for the ${asks} again, so it was not accepted. Do not keep trying: sites lock accounts for that.`,
+      problem: `${what} Do not keep trying: sites lock accounts for that.`,
       next: `ask help "Sign in to ${name}" --tab ${tab}`,
     };
   }
+  const { asks } = stopped;
   const next: Record<string, string> = {
     code: `ask help "Type the code for ${name}" --tab ${tab}`,
     password: `ask secret "The password for ${name}" --name ${name} --site ${sites[0]}`,

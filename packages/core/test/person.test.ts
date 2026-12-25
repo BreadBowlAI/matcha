@@ -58,6 +58,24 @@ describe('asking a person', () => {
     expect(all).not.toMatch(/their own password|jbsw/i);
   });
 
+  it('knows a key for an API from a login', async () => {
+    const { matcha, secrets } = setup();
+    const { person } = matcha;
+    const give = async (more: object) => {
+      const wanted = { kind: 'secret', about: 'x', name: 'stripe', site: ['stripe.com'], ...more };
+      const { link } = await matcha.call(agent, 'ask', wanted as RequestOf<'ask'>);
+      const token = link.split('/').at(-1) ?? '';
+      const { pass } = await person.enter(token, code);
+      await person.giveSecret(token, pass, { value: `value ${Object.keys(more)}` });
+    };
+    await give({});
+    expect(secrets[0]).toMatchObject({ kind: 'login' });
+    await give({ as: 'key' });
+    expect(secrets).toMatchObject([{ kind: 'api_key', value: 'value as' }]);
+    await give({});
+    expect(secrets).toMatchObject([{ kind: 'api_key', value: 'value ' }]);
+  });
+
   it('shows someone their own secret, and lets them delete it', async () => {
     const { matcha, secrets, log } = setup();
     const { person } = matcha;

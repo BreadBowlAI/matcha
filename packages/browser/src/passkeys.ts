@@ -45,11 +45,12 @@ export class PasskeyDevice {
 
   /**
    * Answers for one login while `work` runs. `work` can wait for the answer: it gets a function
-   * that says whether a passkey was made or used, within some time.
+   * that says what was done with a passkey, if anything, within some time. The tab comes to the front
+   * for it: Chromium refuses passkeys to pages behind another one.
    */
   async touch(
     passkeys: Passkey[],
-    work: (answered: (ms: number) => Promise<boolean>) => Promise<void>,
+    work: (answered: (ms: number) => Promise<'made' | 'used' | undefined>) => Promise<void>,
   ): Promise<Touched | undefined> {
     const authenticatorId = this.#id;
     let last: { id: string; made: boolean } | undefined;
@@ -71,12 +72,13 @@ export class PasskeyDevice {
           };
         });
       }
-      return last !== undefined;
+      return last && (last.made ? 'made' : 'used');
     };
     const touching = (enabled: boolean) =>
       this.#session.send('WebAuthn.setAutomaticPresenceSimulation', { authenticatorId, enabled });
 
     try {
+      await this.#session.send('Page.bringToFront');
       for (const { id, site, key, user, count } of passkeys) {
         await this.#session.send('WebAuthn.addCredential', {
           authenticatorId,

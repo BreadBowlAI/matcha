@@ -322,6 +322,24 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         });
       });
 
+      it('fills in a form that wants the code too, and hears a no', async ({ runner, vault }) => {
+        const { tab } = await runner.open(`${site.origin}/enter-once`);
+        expect(await runner.signIn('site-login', tab)).toMatchObject({
+          title: 'Sorry',
+          signed_in: false,
+          problem: expect.stringContaining('did not work'),
+        });
+        expect(vault[0]).not.toHaveProperty('page');
+
+        Object.assign(vault[0] ?? {}, { code: codeSeed });
+        await runner.go(tab, `${site.origin}/enter-once`);
+        expect(await runner.signIn('site-login', tab)).toMatchObject({
+          title: 'Your account',
+          signed_in: true,
+          did: ['user name', 'password', 'code'],
+        });
+      });
+
       it('works on pages that only listen to their button', async ({ runner }) => {
         const { tab } = await runner.open(`${site.origin}/enter-app`);
         expect(await runner.signIn('site-login', tab)).toMatchObject({
@@ -394,6 +412,8 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
 
         await runner.go(tab, `${site.named}/passkeys`);
         const page = await see(runner, tab);
+        // Browsers refuse passkeys to a tab that is not in front.
+        await runner.open(`${site.origin}/list`);
         const more = { passkey: 'named' };
         const made = await runner.act(tab, click(page.ref('Make a passkey')), more);
         expect(made.added.join()).toContain('Passkey added');
@@ -416,6 +436,9 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         const opened = await second.open(`${site.named}/passkeys`);
         const done = await second.signIn('named', opened.tab);
         expect(done).toMatchObject({ title: 'Your account', signed_in: true, did: ['passkey'] });
+        // Some pages only ask when they open, which is before the agent can say so.
+        await second.go(opened.tab, `${site.named}/passkeys?auto`);
+        expect(await second.signIn('named', opened.tab)).toMatchObject({ did: ['passkey'] });
         // The site wants to see the counter go up, so what was used has to be saved.
         await second.go(opened.tab, `${site.named}/passkeys`);
         expect(await second.signIn('named', opened.tab)).toMatchObject({ signed_in: true });

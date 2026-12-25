@@ -40,8 +40,8 @@ describe('reading a command', () => {
     [['click', '--tab', 't1', 'e1'], { tab: 't1', ref: 'e1' }],
     [['sign-in', 'github', 't1'], { secret: 'github', tab: 't1' }],
     [
-      ['ask', 'secret', 'Login', '--name', 'x', '--secret-kind', 'api_key'],
-      { kind: 'secret', about: 'Login', name: 'x', secret_kind: 'api_key' },
+      ['ask', 'secret', 'Login', '--name', 'x', '--as', 'key'],
+      { kind: 'secret', about: 'Login', name: 'x', as: 'key' },
     ],
   ])('%j', (words, input) => {
     expect(read(words).input).toEqual(input);

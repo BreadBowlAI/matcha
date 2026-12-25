@@ -304,7 +304,7 @@ export class Matcha {
       return { ...answer, body: answer.body.slice(0, max), left_out };
     },
 
-    ask: async (who, { env, kind, about, tab, name, site, username, secret_kind }) => {
+    ask: async (who, { env, kind, about, tab, name, site, username, as }) => {
       const wanted = { tenant: who.tenant, agent: who.agent, env, kind, about };
       const known = name ? await this.#mine(who.tenant, env, name) : undefined;
       if (kind === 'help') {
@@ -326,8 +326,9 @@ export class Matcha {
         });
       }
       const isNew = kind === 'secret' && name;
+      const kindOfSecret = as ? KINDS[as] : (known?.kind ?? KINDS.login);
       const secret = isNew
-        ? { name, kind: known?.kind ?? secret_kind, sites: checkSites(site), username }
+        ? { name, kind: kindOfSecret, sites: checkSites(site), username }
         : known && { ...known, sites: kind === 'yes' ? checkSites(site) : known.sites };
       const ask = this.#asks.make({ ...wanted, tab, ...(secret && { secret }) });
       return { ask: ask.id, link: this.#parts.linkFor(ask.token) };
@@ -689,6 +690,8 @@ const usableIn = (env: string | undefined, all: Awaited<ReturnType<Vault['list']
   all
     .filter(({ environments }) => env !== undefined && environments.includes(env))
     .map(({ environments: _, ...info }): SecretInfo => info);
+
+const KINDS = { login: 'login', key: 'api_key' } as const;
 
 /** Has every kind of letter that sites like to insist on. */
 function strongPassword(length: number): string {

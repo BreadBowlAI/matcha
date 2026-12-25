@@ -18,10 +18,6 @@ const secretName = z
   .string()
   .regex(/^[a-z0-9][a-z0-9-]{0,62}$/, 'Use small letters, numbers and dashes.');
 const username = z.string().optional().describe('The user name or email, if you know it');
-const secretKind = z
-  .enum(['login', 'api_key'])
-  .default('login')
-  .describe('A login only goes in password fields');
 const hides = z
   .boolean()
   .default(false)
@@ -522,7 +518,12 @@ export const operations = {
           'For secret: where it may be used, like github.com. For yes: where else it may be used, if they agree. Can repeat',
         ),
       username,
-      secret_kind: secretKind,
+      as: z
+        .enum(['login', 'key'])
+        .optional()
+        .describe(
+          'For secret: a login goes in password fields, a key is for "request" [login, or what it was]',
+        ),
     }),
     output: z.object({ ask: z.string(), link: z.string() }),
   }),

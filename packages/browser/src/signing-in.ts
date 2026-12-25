@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Secret } from '@matcha/core';
 import type { Locator, Page } from 'playwright-core';
-import { type AskedField, findAsked } from './fields.ts';
+import { type AskedField, findAsked, saysNo } from './fields.ts';
 import type { Loading } from './loading.ts';
 
 /** How long a site may think about what it was given. */
@@ -9,9 +9,12 @@ const REACT_MS = 8_000;
 const SETTLE_MS = 10_000;
 /** A page that knows about passkeys asks for one as soon as it is there. */
 const PASSKEY_MS = 1_500;
-const PASSKEY_BUTTON = /pass.?key|security key|face or fingerprint/i;
+/** Like "Sign in with a passkey", or only "Passkey". Not "passkeys.dev". */
+export const PASSKEY_BUTTON =
+  /^(?=.*(pass.?key|security key|fingerprint))(.*\b(sign|log|login|use|try|continue|with)\b|\s*pass.?keys?\s*$)/i;
 /** The same words are on buttons for setting one up, and on links about them. */
-const NOT_SIGNING_IN = /make|create|add|register|set.?up|new|learn|what|remove|delete|manage/i;
+export const NOT_SIGNING_IN =
+  /make|create|add|register|sign.?up|set.?up|new|learn|what|how|remove|delete|manage/i;
 const NEXT_BUTTON = /^\s*(sign.?in|log.?in|next|continue|submit|verify|confirm)\s*$/i;
 
 interface Parts {
@@ -30,7 +33,10 @@ export interface Progress {
   signed_in: boolean;
   did: string[];
   /** Why it stopped, and what the page wants. */
-  stopped?: { asks: AskedField['asks']; why: 'missing' | 'refused' | 'new password' } | undefined;
+  stopped?:
+    | { why: 'missing' | 'refused' | 'new password'; asks: AskedField['asks'] }
+    | { why: 'says no' }
+    | undefined;
 }
 
 /**
@@ -61,16 +67,26 @@ export async function signIn(parts: Parts): Promise<Progress> {
       .or(page.getByRole('link', { name: PASSKEY_BUTTON }))
       .filter({ visible: true, hasNotText: NOT_SIGNING_IN });
     if (await clicked(button.first())) await usedPasskey(REACT_MS);
+    else if ((await page.locator('input[autocomplete~=webauthn]').count()) > 0) {
+      // This page asked when it opened, and there was nothing to answer with yet.
+      await page.reload({ waitUntil: 'commit', timeout: SETTLE_MS }).catch(() => {});
+      await settle();
+      await usedPasskey(PASSKEY_MS);
+    }
   }
 
   let asked = await next();
   while (asked) {
-    const { asks, field, user } = asked;
+    const { asks, field, user, code } = asked;
     if (asks === 'new password') return { signed_in: false, did, stopped: { asks, why: asks } };
     if (did.includes(asks)) {
       // Never leave a password behind in a field that did not want it.
       if (asks === 'password') await field.fill('').catch(() => {});
-      return { signed_in: false, did, stopped: { asks, why: 'refused' } };
+      const stopped =
+        code && !login.code
+          ? ({ asks: 'code', why: 'missing' } as const)
+          : ({ asks, why: 'refused' } as const);
+      return { signed_in: false, did, stopped };
     }
     if (user && login.username && !did.includes('user name')) {
       await user.fill(login.username);
@@ -81,10 +97,18 @@ export async function signIn(parts: Parts): Promise<Progress> {
     else if (asks === 'code' && login.code) await parts.put(field, asks);
     else return { signed_in: false, did, stopped: { asks, why: 'missing' } };
     did.push(asks);
+    if (code && login.code) {
+      await parts.put(code, 'code');
+      did.push('code');
+    }
     await submit(parts, field);
     asked = await reaction(asked, settle, next, () => usedPasskey(0));
   }
   if (did.length > 0) await usedPasskey(PASSKEY_MS);
+  // Asking for nothing more is not a yes: some sites say no on a page of its own.
+  if (did.length > 0 && (await saysNo(page))) {
+    return { signed_in: false, did, stopped: { why: 'says no' } };
+  }
   return { signed_in: did.some((step) => step !== 'user name'), did };
 }
 

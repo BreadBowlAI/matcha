@@ -21,8 +21,9 @@ export interface Facts {
 export interface AskedField {
   asks: Asked;
   field: ElementHandle<HTMLInputElement>;
-  /** The user name's field, when it is on the same page. */
+  /** The fields for the user name and the code, when the password's form has them too. */
   user?: ElementHandle<HTMLInputElement> | undefined;
+  code?: ElementHandle<HTMLInputElement> | undefined;
 }
 
 const CODE =
@@ -45,14 +46,23 @@ export function kindOf({ type, autocomplete, words }: Omit<Facts, 'usable' | 'fo
 }
 
 /** Picks what a page asks for right now, out of all its fields. */
-export function pick(facts: Facts[]): { asks: Asked; at: number; user?: number } | undefined {
+export function pick(
+  facts: Facts[],
+): { asks: Asked; at: number; user?: number; code?: number } | undefined {
   const kinds = facts.map((field) => (field.usable ? kindOf(field) : undefined));
-  const fresh = kinds.indexOf('new password');
-  const at = kinds.indexOf('password');
-  // Two passwords on one page is how you make an account, or change a password.
-  if (fresh >= 0 || (at >= 0 && at !== kinds.lastIndexOf('password'))) {
-    return { asks: 'new password', at: Math.max(fresh, at) };
-  }
+  const isPassword = (kind?: Asked) => kind === 'password' || kind === 'new password';
+  // Two passwords in one form is how you make an account, or change a password. Some pages
+  // have a form for that next to the one for signing in.
+  const at = kinds.findIndex(
+    (kind, index) =>
+      kind === 'password' &&
+      kinds.every(
+        (other, there) =>
+          there === index || !isPassword(other) || facts[there]?.form !== facts[index]?.form,
+      ),
+  );
+  const fresh = at < 0 ? kinds.findLastIndex(isPassword) : -1;
+  if (fresh >= 0) return { asks: 'new password', at: fresh };
   if (at >= 0) {
     const before = facts.slice(0, at).map((field, index) => ({ field, kind: kinds[index], index }));
     const user =
@@ -61,7 +71,10 @@ export function pick(facts: Facts[]): { asks: Asked; at: number; user?: number }
         ({ field }) =>
           field.usable && field.form === facts[at]?.form && ['text', 'email'].includes(field.type),
       );
-    return { asks: 'password', at, ...(user && { user: user.index }) };
+    const code = kinds.findIndex(
+      (kind, index) => kind === 'code' && facts[index]?.form === facts[at]?.form,
+    );
+    return { asks: 'password', at, ...(user && { user: user.index }), ...(code >= 0 && { code }) };
   }
   const code = kinds.indexOf('code');
   if (code >= 0) return { asks: 'code', at: code };
@@ -86,17 +99,33 @@ export async function findAsked(page: Page, sites: string[]): Promise<AskedField
     const facts = await inputs.evaluateAll(readFacts).catch(() => []);
     const picked = pick(facts);
     if (!picked) continue;
-    const hold = (at: number) =>
-      inputs
-        .nth(at)
-        .elementHandle({ timeout: 1000 })
-        .catch(() => null) as Promise<ElementHandle<HTMLInputElement> | null>;
-    const field = await hold(picked.at);
-    const user = picked.user === undefined ? undefined : await hold(picked.user);
-    if (field) found.push({ asks: picked.asks, field, ...(user && { user }) });
+    const hold = (at = -1) =>
+      at < 0
+        ? undefined
+        : (inputs
+            .nth(at)
+            .elementHandle({ timeout: 1000 })
+            .catch(() => undefined) as Promise<ElementHandle<HTMLInputElement> | undefined>);
+    const [field, user, code] = await Promise.all(
+      [picked.at, picked.user, picked.code].map((at) => hold(at)),
+    );
+    if (field) found.push({ asks: picked.asks, field, user, code });
   }
   const order: Asked[] = ['password', 'new password', 'code', 'user name'];
   return found.sort((a, b) => order.indexOf(a.asks) - order.indexOf(b.asks))[0];
+}
+
+const NO =
+  /(log.?in|sign.?in|logged|authenticat|password|credential|user.?name|code).{0,40}(fail|incorrect|invalid|wrong|unsuccessful|denied|not match|expired)|(fail|incorrect|invalid|wrong|unsuccessful|unable|could ?n.t|not successful).{0,40}(log|sign|authenticat|password|credential|user.?name|code)/i;
+
+/** True when the page's title, a heading or an alert says that signing in did not work. */
+export async function saysNo(page: Page): Promise<boolean> {
+  const loud = await page
+    .locator('h1, h2, h3, [role=alert]')
+    .filter({ visible: true })
+    .allInnerTexts()
+    .catch(() => []);
+  return [await page.title().catch(() => ''), ...loud].some((text) => NO.test(text));
 }
 
 /** Runs inside the page. */

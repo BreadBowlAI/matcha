@@ -43,7 +43,9 @@ export async function askApi(
       });
     }
     if (secret.kind === 'login' || !secret.value) {
-      throw new MatchaError('NOT_ALLOWED', `${name} is a login. Only keys can be used here.`);
+      throw new MatchaError('NOT_ALLOWED', `${name} is a login. Only keys can be used here.`, {
+        next: `ask secret "An API key for ${secret.sites[0]}" --name ${name}-key --site ${secret.sites[0]} --as key`,
+      });
     }
     if (!secret.sites.some((site) => siteCovers(site, place))) {
       const { hostname } = new URL(place);

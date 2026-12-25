@@ -78,6 +78,8 @@ const passkeyPage = `
   <p id="say"></p>
   <script>
     const text = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer)));
+    const isAuto = location.search === '?auto';
+    if (isAuto) document.body.insertAdjacentHTML('beforeend', '<input autocomplete="username webauthn">');
     const send = async (path, sent) => (await fetch(path, { method: 'POST', body: JSON.stringify(sent) })).ok;
     const challenge = new Uint8Array(32);
     make.onclick = async () => {
@@ -87,13 +89,16 @@ const passkeyPage = `
       await send('/passkeys/make', { id: made.id, key: text(made.response.getPublicKey()) });
       say.textContent = 'Passkey added';
     };
-    use.onclick = async () => {
+    use.onclick = async (event) => {
       say.textContent = 'Waiting for your passkey';
-      const { id, response } = await navigator.credentials.get({ publicKey: { challenge } });
+      const mediation = event ? 'optional' : 'conditional';
+      const { id, response } = await navigator.credentials.get({ mediation, publicKey: { challenge } });
       const ok = await send('/passkeys/use', { id, data: text(response.authenticatorData),
         client: text(response.clientDataJSON), signature: text(response.signature) });
       if (ok) location = '/account'; else say.textContent = 'That passkey is not right';
     };
+    // Asks as soon as it opens, and has no button for it.
+    if (isAuto) { use.onclick(); use.remove(); }
   </script>`;
 
 async function respond(
@@ -161,6 +166,23 @@ async function respond(
         return redirect('/account', welcome);
       }
       return ask('Sign in', '<input name="email" autocomplete="username" aria-label="Email">');
+    }
+    // Everything in one form, and a page of its own to say no.
+    case '/enter-once': {
+      if (request.method !== 'POST') {
+        return page(
+          'Sign in',
+          `<form method="post"><input name="email" aria-label="Email">
+           <input name="password" type="password" aria-label="Password">
+           <input name="mfa" aria-label="Enter your MFA code"><button>Log in</button></form>`,
+        );
+      }
+      const form = new URLSearchParams(await sent());
+      const now = Date.now();
+      const codes = await Promise.all([0, 1].map((ago) => codeAt(codeSeed, now - ago * 2000)));
+      return form.get('password') === 'correct horse' && codes.includes(form.get('mfa') ?? '')
+        ? redirect('/account', welcome)
+        : page('Sorry', '<h1>Login failure</h1><p>Try again later.</p>');
     }
     // A web app that only listens to its button, and says no without leaving the page.
     case '/enter-app':
