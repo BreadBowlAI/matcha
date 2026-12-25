@@ -114,8 +114,8 @@ export class Reader {
           lines = await look();
         }
       }
-      const title = await page.title().catch(() => '');
-      return { url: page.url(), title, status, lines };
+      const url = await this.#options.hideText(page.url());
+      return { url, title: await this.#titleOf(page), status, lines };
     });
   }
 
@@ -229,7 +229,7 @@ export class Reader {
     const all = readAll(first);
     const best = Math.max(0, all.findIndex(isWhole));
     const reading = all[best] ?? readBlanks(first, {}, visit.names);
-    const title = await page.title().catch(() => '');
+    const title = await this.#titleOf(page);
     // Sent to a sign-in page? Its heading is not the title of anything.
     const isNothing = Object.keys(reading.missing).length === visit.names.length;
     const asks = (isNothing || !fits(first.address)) && (await page.locator(SIGN_IN).count()) > 0;
@@ -321,6 +321,8 @@ export class Reader {
       return undefined;
     }
   }
+
+  #titleOf = async (page: Page) => this.#options.hideText(await page.title().catch(() => ''));
 
   #check = (address: string) => checkAddress(address, this.#options.allowPrivate);
 

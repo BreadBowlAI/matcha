@@ -94,7 +94,8 @@ node pay.js  ───────────── every other site: passed th
 
 - Matcha never gives the program the key, so nothing it prints, logs or crashes with has it. What a site sends back is
   searched for the key as well. A site that sends it back in a form nobody knows could still show it.
-- The program gets a pass for this one run. It ends with the program, or when you take back its agent's key.
+- The program gets a pass for this one run. It ends with the program, or when you take back its agent's key. After a
+  crash, it ends when nobody used it for a day.
 - It works because programs know how to use a proxy. Matcha tells the program where the proxy is, and gives it
   a certificate made for this one run. Nothing else on the machine trusts that certificate.
 - Keys go in headers and addresses, not in the body. In a body, a key could end up in a comment.

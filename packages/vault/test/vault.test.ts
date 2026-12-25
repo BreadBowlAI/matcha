@@ -62,7 +62,7 @@ describe('the vault on this machine', () => {
     expect(await before.everything('local')).toHaveLength(2);
 
     const after = vaultAt(path, code);
-    expect(await after.granted('local', 'work')).toEqual([github]);
+    expect(await after.granted('local', { id: 'work' })).toEqual([github]);
     expect(await after.onlyMe('local')).toBe('locked');
     expect(await after.everything('local')).toHaveLength(1);
     expect(await (await after.open('local', { password }))?.items()).toHaveLength(2);
@@ -97,10 +97,10 @@ describe('the vault on this machine', () => {
 
     const code = newCode();
     const moved = vaultAt(path, code);
-    await expect(moved.granted('local', 'work')).rejects.toMatchObject({ code: 'LOCKED' });
+    await expect(moved.granted('local', { id: 'work' })).rejects.toMatchObject({ code: 'LOCKED' });
     expect(await moved.setPassword('local', { recovery }, 'another password')).toBe(true);
-    expect(await moved.granted('local', 'work')).toEqual([github]);
-    expect(await vaultAt(path, code).granted('local', 'work')).toEqual([github]);
+    expect(await moved.granted('local', { id: 'work' })).toEqual([github]);
+    expect(await vaultAt(path, code).granted('local', { id: 'work' })).toEqual([github]);
     const desk = await moved.open('local', { password: 'another password' });
     expect(await desk?.items()).toHaveLength(2);
   });
@@ -141,7 +141,7 @@ describe('the vault on this machine', () => {
     await expect(vault.renew('local', password)).rejects.toThrow('The lights went out.');
 
     const after = vaultAt(path, code);
-    expect(await after.granted('local', 'work')).toEqual([github]);
+    expect(await after.granted('local', { id: 'work' })).toEqual([github]);
     expect(await (await after.open('local', { password }))?.items()).toHaveLength(1);
     // The way in from one vault to the other is back, so another machine can use it.
     const { recovery } = (await after.renew('local', password)) ?? { recovery: '' };

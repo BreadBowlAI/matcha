@@ -129,7 +129,9 @@ export class PersonDoor {
       chosen = await desk.choose(tenant, password);
       this.#first.delete(tenant);
     }
-    const open = await this.#guarded(tenant, () => desk.open(tenant, { password }));
+    // Someone who just picked it is not guessing, and must get to see the recovery code.
+    const opened = () => desk.open(tenant, { password });
+    const open = chosen ? await opened() : await this.#guarded(tenant, opened);
     if (!open) throw new MatchaError('NOT_ALLOWED', 'That is not the password.');
     const pass = randomId(32);
     this.#visits.set(pass, { tenant, desk: open, leave: this.#leaveLater(pass) });

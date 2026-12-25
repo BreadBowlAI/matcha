@@ -370,6 +370,20 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         await expect(asked).rejects.toMatchObject({ code: 'NOT_FOUND' });
       });
 
+      it('hides a new token in addresses, links and titles', async ({ runner }) => {
+        const start = `${site.origin}/tokens`;
+        const opened = await runner.open(start);
+        const names = ['title'];
+        const read = await runner.read({ address: start, kinds: [], values: {}, names });
+        const all = [opened, await runner.glance(start, ['Welcome']), read, await runner.tabs()];
+        for (const seen of all) {
+          expect(JSON.stringify(seen)).toContain('access_token=[hidden: 20 letters]');
+          expect(JSON.stringify(seen)).not.toContain(newKey);
+        }
+        expect(opened.lines.join()).toContain('reset_token=[hidden: 20 letters]');
+        expect(opened.lines.join()).toContain('/list?page=2');
+      });
+
       it('does not help anyone guess one', async ({ runner }) => {
         const { tab } = await runner.open(`${site.origin}/show?q=${password}`);
         for (const guess of ['correct', password]) {

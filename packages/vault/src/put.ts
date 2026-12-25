@@ -14,8 +14,10 @@ export function putIn(
   const sites = checkSites(secret.sites);
   if (old && !replace) refuseChanges(old, secret);
   // A tricked agent could ask for "the setup key" on a site of its own, under the name of a login
-  // that is there already. The password must not come along.
-  const kept = old && staysOn(old.sites, sites) ? old : undefined;
+  // that is there already. The password must not come along. Nor may it turn into a key, because an
+  // agent can put those in more places.
+  const isSame = old && old.kind === secret.kind && staysOn(old.sites, sites);
+  const kept = isSame ? old : undefined;
   const passkeys = merge(kept?.passkeys, secret.passkeys);
   return finish(old, {
     ...kept,

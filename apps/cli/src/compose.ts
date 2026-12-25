@@ -47,7 +47,7 @@ export async function compose(
   const courier = new LocalCourier({
     // Asked for each connection, because a key can be taken back, and a vault can be locked.
     secrets: async (program) => {
-      if (!program.is_local && !(await keys.allows(program.agent, program.env))) {
+      if (!program.is_local && !(await keys.allows(program.key, program.env))) {
         throw new MatchaError('NOT_ALLOWED', 'The key of this agent was taken back.');
       }
       return matcha.secretsFor(program);

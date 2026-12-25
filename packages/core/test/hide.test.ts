@@ -30,6 +30,15 @@ describe('hide', () => {
     ['in the address of a form that was sent', `?${new URLSearchParams({ p: value })}`],
     ['in an address in an address', `?to=${encodeURIComponent(encodeURIComponent(value))}`],
     ['in HTML with numbers', 'p&#38;ss &#x22;w0rd&#x22;&#x2F;&lt;1&gt;&#43;&#233;'],
+    ['in HTML in an address', encodeURIComponent('p&amp;ss &quot;w0rd&quot;&#47;&lt;1&gt;+é')],
+    ['with nicer quotes', 'p&ss “w0rd”/<1>+é'],
+    ['in HTML with other names', 'p&amp;ss &quot;w0rd&quot;&sol;&lt;1&gt;&plus;&#233;'],
+    ['in HTML without the ";"', 'p&ampss &quotw0rd&quot/&lt1&gt+&#233'],
+    ['in JSON in an address', `?v=${encodeURIComponent(JSON.stringify({ value }))}`],
+    ['in newer code', 'p\\u{26}ss \\u{22}w0rd\\u{22}\\u{2f}\\u{3c}1\\u{3E}\\u{2b}\\u{e9}'],
+    ['in a style sheet', 'p\\26 ss \\22 w0rd\\22 \\2f \\3c 1\\3e \\2b \\e9 '],
+    ['in a login with a user name', `Basic ${Buffer.from(`sam:${value}`).toString('base64')}`],
+    ['in the middle of base64', Buffer.from(`ab${value}cd`).toString('base64')],
     ['in base64', Buffer.from(value).toString('base64')],
     ['in base64url', Buffer.from(value).toString('base64url')],
   ])('finds a secret %s', (_, text) => {
@@ -52,11 +61,27 @@ describe('hide', () => {
     ['many names', '&token'.repeat(200_000)],
     ['many quotes', '"token'.repeat(200_000)],
     ['many halves of a login token', '-eyJaaaaaaaaaa'.repeat(80_000)],
-    ['many backslashes', '\\'.repeat(1_000_000)],
+    ['many backslashes', `token${'\\'.repeat(1_000_000)}`],
+    ['many packed backslashes', `token${'%5C'.repeat(300_000)}`],
+    ['many halves of a letter', 'token&#0'.repeat(100_000)],
     ['many groups of letters', 'abcd '.repeat(200_000)],
   ])('is not kept busy by %s', (_, text) => {
     const started = performance.now();
     hideRandom(hideTokens(hide(text, [...secrets, { name: 'odd', value: '!!token!!' }]).value));
+    expect(performance.now() - started).toBeLessThan(1500);
+  });
+
+  it('is quick, also with many secrets and many lines', () => {
+    const lines = Array.from(
+      { length: 3000 },
+      (_, at) => `link "The price of item ${at}" [e${at}]`,
+    );
+    const many = Array.from({ length: 100 }, (_, at) => ({
+      name: `s${at}`,
+      value: `price-fox-${at}`,
+    }));
+    const started = performance.now();
+    expect(hide([...lines, 'price-fox-7'], many).names).toEqual(['s7']);
     expect(performance.now() - started).toBeLessThan(1500);
   });
 

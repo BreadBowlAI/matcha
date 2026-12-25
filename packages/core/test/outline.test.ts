@@ -389,6 +389,12 @@ describe('linesWith', () => {
     expect(found).toContain('    link "1.29"');
     expect(found.length).toBeLessThan(15);
   });
+
+  it.each(['(', '[', '(a [b '])('is not kept busy by a page full of %j', (part) => {
+    const started = performance.now();
+    linesWith([`price ${part.repeat(300_000)}`, 'price: 7'], ['price']);
+    expect(performance.now() - started).toBeLessThan(1500);
+  });
 });
 
 describe('startOf', () => {

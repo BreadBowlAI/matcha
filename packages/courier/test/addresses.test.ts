@@ -16,6 +16,8 @@ describe('addresses', () => {
     'http://router',
     'http://printer.local./',
     'http://app.localhost',
+    'http://localhost.localdomain',
+    'http://ip6-localhost./',
   ])('blocks %s', (address) => {
     expect(() => checkAddress(address, false)).toThrow(/Private network/);
     expect(checkAddress(address, true)).toMatch(/^http/);
@@ -24,6 +26,9 @@ describe('addresses', () => {
   it('allows public pages, and nothing that is not a web page', () => {
     expect(checkAddress('https://example.com', false)).toBe('https://example.com/');
     expect(checkAddress('http://8.8.8.8/', false)).toBe('http://8.8.8.8/');
+    for (const site of ['http://10.example.com/', 'http://mylocal.test/']) {
+      expect(checkAddress(site, false)).toBe(site);
+    }
     for (const address of ['file:///etc/passwd', 'data:text/html,hi', 'view-source:https://a.b']) {
       expect(() => checkAddress(address, true)).toThrow(/Only http/);
     }

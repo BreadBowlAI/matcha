@@ -278,9 +278,14 @@ describe('their vault', () => {
       link: `https://matcha.test/vault#first=${first}`,
     });
     await expect(person.enter('local', 'tea', first)).rejects.toThrow(/Too short/);
+    // Someone who only makes trouble can't keep the recovery code from its person.
+    for (let time = 0; time < 7; time++) {
+      const guess = person.setPassword('local', { password: `guess ${time}` }, 'another one');
+      await expect(guess).rejects.toBeDefined();
+    }
     expect(await person.enter('local', password, first)).toMatchObject({ recovery: 'THE-PAPER' });
     expect((await matcha.call(owner, 'vault', {})).link).toBe('https://matcha.test/vault');
-    await expect(person.enter('local', 'another one', first)).rejects.toThrow(/not the password/);
+    await expect(person.enter('local', 'another one', first)).rejects.toThrow(/Too many/);
   });
 
   it('lets them back in with the recovery code', async () => {
@@ -499,6 +504,40 @@ describe('only-me environments', () => {
       await unlock('my-bank');
       expect(await names('trip')).toEqual([]);
     }
+  });
+
+  it('are never for an ordinary environment that takes over the name', async () => {
+    const { matcha, unlock, names, vault, secrets, person, pass } = await start();
+    await unlock('my-bank');
+    // Thrown away while the vault is locked, so the secret still lists it.
+    await vault.lock('local');
+    await matcha.call(owner, 'env.delete', { env: 'bank' });
+    await matcha.call(owner, 'env.new', { env: 'bank' });
+    expect(secrets.find(({ name }) => name === 'my-bank')?.environments).toEqual(['bank']);
+
+    await matcha.call(owner, 'env.new', { env: 'trip', only_me: true });
+    const asked = { kind: 'unlock', about: 'x', env: 'trip' } as const;
+    const { link } = await matcha.call(owner, 'ask', asked as RequestOf<'ask'>);
+    await person.unlock(link.split('/').at(-1) ?? '', pass, []);
+    expect(await vault.onlyMe('local')).toBe('open');
+    expect(await names('bank')).toEqual([]);
+    expect(await matcha.secretsFor({ tenant: 'local', agent: 'a', env: 'bank' })).toEqual([]);
+    for (const [name, input] of [
+      ['fill', { tab: 't1', ref: 'e1', secret: 'my-bank' }],
+      ['secret.share', { name: 'my-bank' }],
+      ['ask', { kind: 'show', about: 'x', name: 'my-bank' }],
+    ] as const) {
+      const call = matcha.call(owner, name as string, { ...input, env: 'bank' });
+      await expect(call, name).rejects.toMatchObject({ code: 'NOT_ALLOWED' });
+    }
+  });
+
+  it('are locked again when their browser crashes', async () => {
+    const { matcha, unlock, names, browsers } = await start();
+    await unlock('my-bank');
+    await matcha.call(owner, 'open', { env: 'bank', url: 'https://bank.test' });
+    await browsers.at(-1)?.stop();
+    await expect.poll(() => names('bank').catch(({ code }) => code)).toBe('LOCKED');
   });
 
   it('say nothing at all while their browser is stopping', async () => {

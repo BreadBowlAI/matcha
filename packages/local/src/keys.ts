@@ -26,13 +26,14 @@ export class FileKeys implements Access {
     const found = (await this.#read()).find((item) => sameHash(item.hash, hash));
     if (!found) return undefined;
     const { agent, environments, may } = found;
-    return { tenant: 'local', agent, environments, may };
+    return { tenant: 'local', agent, environments, may, key: hash };
   }
 
-  /** Is there still a key for this agent, that opens this environment? */
-  async allows(agent: string, env: string): Promise<boolean> {
-    const found = (await this.#read()).find((item) => item.agent === agent);
-    return found?.environments === 'all' || found?.environments.includes(env) === true;
+  /** Is this key still there, and may it act in this environment? A new one of the same name is not it. */
+  async allows(key: string | undefined, env: string): Promise<boolean> {
+    const found = (await this.#read()).find(({ hash }) => hash === key);
+    if (found?.may !== 'act') return false;
+    return found.environments === 'all' || found.environments.includes(env);
   }
 
   async list(): Promise<KeyInfo[]> {

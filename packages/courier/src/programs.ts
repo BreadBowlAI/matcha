@@ -62,13 +62,18 @@ export class LocalCourier implements Courier {
   }
 
   async admit(program: Program): Promise<{ pass: string; certificate: string }> {
-    for (const [pass, { usedAt }] of this.#known) {
-      if (Date.now() - usedAt > FORGOTTEN_AFTER_MS) this.#known.delete(pass);
-    }
+    this.#forgetOld();
     const pass = randomId(32);
     const authority = new Authority();
     this.#known.set(pass, { program, authority, usedAt: Date.now(), used: new Set() });
     return { pass, certificate: authority.certificate };
+  }
+
+  /** Of programs that were killed before they could say that they were done. */
+  #forgetOld(): void {
+    for (const [pass, { usedAt }] of this.#known) {
+      if (Date.now() - usedAt > FORGOTTEN_AFTER_MS) this.#known.delete(pass);
+    }
   }
 
   /** Answers a program that asks for a connection to a site. */
@@ -80,6 +85,7 @@ export class LocalCourier implements Courier {
         `${[`HTTP/1.1 ${status}`, ...more, 'Content-Length: 0', 'Connection: close'].join('\r\n')}\r\n\r\n`,
       );
     const pass = passIn(request.headers['proxy-authorization']);
+    this.#forgetOld();
     const known = this.#known.get(pass);
     if (!known) {
       // Some programs, like git, only send their pass after this answer.

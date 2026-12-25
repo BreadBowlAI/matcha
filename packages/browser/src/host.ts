@@ -1,7 +1,8 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { type Environment, type Runner, type RunnerHost, sealed } from '@matcha/core';
-import { privateHostRules } from '@matcha/courier';
+import { isPrivate, privateHostRules } from '@matcha/courier';
 import { MatchaError } from '@matcha/protocol';
 import { chromium } from 'playwright-core';
 import { ChromiumRunner } from './runner.ts';
@@ -28,6 +29,7 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
       const profile = join(folder, 'profile');
       await switchOffHelpers(profile);
       const { locale, timezone, screen } = environment.settings;
+      const { env, rules } = wayOut(process.env);
       const context = await chromium
         .launchPersistentContext(profile, {
           headless: true,
@@ -42,9 +44,12 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
           ...(options.executablePath
             ? { executablePath: options.executablePath }
             : { channel: 'chromium' }),
-          args: options.allowPrivateNetwork
-            ? []
-            : [`--host-resolver-rules=${privateHostRules(proxies())}`],
+          ...(!options.allowPrivateNetwork && {
+            args: [
+              `--host-resolver-rules=${[...rules, privateHostRules(await ownNames())].join(', ')}`,
+            ],
+            env,
+          }),
           ...(locale && { locale }),
           ...(timezone && { timezoneId: timezone }),
         })
@@ -78,11 +83,40 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
 }
 
 /** Where Chromium looks for the way out, when a network has only one. */
-const proxies = () =>
-  ['http_proxy', 'https_proxy', 'all_proxy'].flatMap((name) => [
-    process.env[name],
-    process.env[name.toUpperCase()],
-  ]);
+const PROXIES = ['http_proxy', 'https_proxy', 'all_proxy'].flatMap((name) => [
+  name,
+  name.toUpperCase(),
+]);
+
+/**
+ * That way can be on this machine or network, where nothing may lead. Then it gets a name that only
+ * the browser knows, so that it is found, and what else is there is not.
+ */
+export function wayOut(given: NodeJS.ProcessEnv): { env: NodeJS.ProcessEnv; rules: string[] } {
+  const env = { ...given };
+  const rules: string[] = [];
+  for (const name of PROXIES) {
+    const text = env[name];
+    const proxy = text && URL.parse(text.includes('://') ? text : `http://${text}`);
+    if (!proxy || !isPrivate(proxy.hostname)) continue;
+    const known = `way-out-${rules.length}.invalid`;
+    rules.push(`MAP ${known} ${proxy.hostname}`);
+    proxy.hostname = known;
+    env[name] = proxy.href;
+  }
+  return { env, rules };
+}
+
+/** What this machine calls itself, and others on its network, without asking anyone. */
+async function ownNames(): Promise<string[]> {
+  const text = await readFile('/etc/hosts', 'utf8').catch(() => '');
+  const names = text.split('\n').flatMap((line) => {
+    const [address = '', ...those] = line.replace(/#.*/, '').trim().split(/\s+/);
+    // Some people keep a long list of ads here, that lead nowhere.
+    return address !== '0.0.0.0' && isPrivate(address) ? those : [];
+  });
+  return [hostname(), ...names.slice(0, 200)];
+}
 
 /**
  * Chromium wants to help with passwords and forms. It asks Google whether a password was leaked,

@@ -1343,7 +1343,7 @@ export class ChromiumRunner implements Runner {
   async #info(id: string): Promise<TabInfo> {
     const tab = this.#tab(id);
     const { page, status } = tab;
-    const title = quietIn(tab)(await page.title().catch(() => ''));
+    const title = quietIn(tab)(hideTokens(await page.title().catch(() => '')));
     const url = quietAddress(tab, page.url());
     return { tab: id, url, title, ...(status !== undefined && { status }) };
   }
@@ -1378,7 +1378,7 @@ export class ChromiumRunner implements Runner {
   }
 
   async #read(page: Page): Promise<string[]> {
-    return tidy(await outlineOf(page), page.url());
+    return tidy(hideTokens(await outlineOf(page)), page.url());
   }
 
   async #visit(id: string, address: string): Promise<void> {

@@ -29,6 +29,8 @@ export interface Principal {
   may: 'read' | 'act';
   /** Runs on the machine itself. Only its links let a person pick the first password. */
   is_local?: boolean | undefined;
+  /** Which key it came with, so that whatever it starts can end with that key. Not the key itself. */
+  key?: string | undefined;
 }
 
 /** Turns a key into a caller. */
@@ -94,8 +96,11 @@ export type Kept = SecretInfo & { environments: string[]; only_me: boolean };
 export interface Vault {
   /** All of them, safe to show, with who may use them. */
   list(tenant: string): Promise<Kept[]>;
-  /** Real values, for one environment. */
-  granted(tenant: string, environment: string): Promise<Secret[]>;
+  /**
+   * Real values, for one environment. Never an only-me secret for an ordinary one, also not when
+   * it lists that name: it may be left from an only-me environment that was thrown away.
+   */
+  granted(tenant: string, environment: Place): Promise<Secret[]>;
   /** Real values of all of them, and what they were before. Only to know what to hide. */
   everything(tenant: string): Promise<Secret[]>;
   /**
@@ -438,6 +443,7 @@ export interface Program {
   env: string;
   /** Started by the agent on this machine, and not by one with a key that can be taken back. */
   is_local?: boolean | undefined;
+  key?: string | undefined;
 }
 
 /**

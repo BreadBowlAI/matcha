@@ -421,6 +421,15 @@ async function respond(
          <input id="shown" readonly aria-label="Key">`,
       );
 
+    // Sends on to an address with a login in it, and has more of those in its links.
+    case '/tokens':
+      if (!query) return redirect(`/tokens?q=1&access_token=${newKey}`);
+      return page(
+        `Welcome to /?token=${newKey}`,
+        `<h1>Welcome</h1><a href="/reset?reset_token=${newKey}">Pick a new password</a>
+         <a href="/list?page=2">Next</a><iframe src="/show?q=1&token=${newKey}"></iframe>`,
+      );
+
     // Shows a new key in every other place that a page can write to, and one more line of its own.
     case '/loud-key':
       return page(

@@ -40,8 +40,8 @@ web page ─║ Chromium sandbox ║─ runner ─║ hiding ║─ gateway ─�
 | The password      | A link alone opens nothing: not the live picture, and not the vault         |
 | The first link    | Only one made on Matcha's own machine lets someone pick the first password  |
 | Two vaults        | What is only-me can't be opened by Matcha itself, until its person does     |
-| One unlock        | Opens one environment. Closing it locks that one again                      |
-| A program's pass  | Ends with the program, or when its agent's key is taken back                |
+| One unlock        | Opens one environment. When its browser stops or crashes, that one locks    |
+| A program's pass  | Ends with the program, or with the key of its agent                         |
 | Proof             | The command line sends nothing before Matcha proves that it is the real one |
 | This machine only | The server listens on `127.0.0.1` unless told otherwise                     |
 | Blocked addresses | No `file:` or `chrome:` pages. No private network addresses, unless you     |
@@ -76,8 +76,10 @@ Please read this part.
 - **New secrets nobody warned us about.** See [hiding](05-vault-and-hiding.md#how-secrets-are-spotted).
 - **A site map from someone you don't trust.** It can only point to its own site, but it could call the wrong
   button "status". Use maps you made, or that you can check.
-- **Names that lead to your own network.** We refuse private addresses, but not a public name whose DNS points to
-  one. The same goes for `request` and `exec`. On a shared network, block this at the network level too.
+- **Names that lead to your own network.** We refuse private addresses and the names this machine knows, but not a public
+  name whose DNS points to one. A page can also send the browser to a name without a dot, like `http://router/`. The same
+  goes for `request` and `exec`. On a shared network, block this at the network level too. Behind a proxy, the proxy
+  decides what can be reached.
 - **Someone who keeps guessing.** Five wrong passwords lock the page for five minutes, for the right person too. Whoever
   can open the page can do that again and again. So keep it on a network of your own, like Tailscale.
 

@@ -62,20 +62,22 @@ describe('keys', () => {
   it('works once created, stops once removed, and is never stored', async () => {
     const path = join(await newFolder(), 'keys.json');
     const keys = new FileKeys(path);
-    const key = await keys.create({ agent: 'claude', environments: ['work'], may: 'read' });
-    expect(await keys.authenticate(key)).toEqual({
-      tenant: 'local',
-      agent: 'claude',
-      environments: ['work'],
-      may: 'read',
-    });
+    const wanted = { agent: 'claude', environments: ['work'], may: 'act' } as const;
+    const key = await keys.create({ ...wanted, environments: ['work'] });
+    const who = await keys.authenticate(key);
+    expect(who).toEqual({ tenant: 'local', ...wanted, key: expect.any(String) });
+    expect(who?.key).not.toContain(key);
     expect(await readFile(path, 'utf8')).not.toContain(key);
     expect(await keys.authenticate(`${key}x`)).toBeUndefined();
-    expect(await keys.allows('claude', 'work')).toBe(true);
-    expect(await keys.allows('claude', 'home')).toBe(false);
+    expect(await keys.allows(who?.key, 'work')).toBe(true);
+    expect(await keys.allows(who?.key, 'home')).toBe(false);
+    expect(await keys.allows(undefined, 'work')).toBe(false);
     await keys.remove('claude');
     expect(await keys.authenticate(key)).toBeUndefined();
-    expect(await keys.allows('claude', 'work')).toBe(false);
+    // Another key with the same name is another key. And only one that may act can start programs.
+    const reads = await keys.create({ ...wanted, environments: 'all', may: 'read' });
+    expect(await keys.allows(who?.key, 'work')).toBe(false);
+    expect(await keys.allows((await keys.authenticate(reads))?.key, 'work')).toBe(false);
   });
 });
 

@@ -101,7 +101,7 @@ export function vaultContract(name: string, make: () => Promise<Vault & VaultDes
       const has = ['password', 'code', 'passkey'];
       const list = await vault.list('local');
       expect(list).toEqual([{ ...info, has, environments: ['work'], only_me: false }]);
-      expect(await vault.granted('local', 'work')).toEqual([full]);
+      expect(await vault.granted('local', { id: 'work' })).toEqual([full]);
       expect(await vault.list('someone-else')).toEqual([]);
     });
 
@@ -109,30 +109,30 @@ export function vaultContract(name: string, make: () => Promise<Vault & VaultDes
       const vault = await make();
       await vault.put('local', work, github);
       await vault.put('someone-else', work, { ...github, value: 'their own value' });
-      expect(await vault.granted('local', 'work')).toEqual([github]);
-      expect(await vault.granted('local', 'home')).toEqual([]);
+      expect(await vault.granted('local', { id: 'work' })).toEqual([github]);
+      expect(await vault.granted('local', { id: 'home' })).toEqual([]);
       // Nobody may see it anywhere, so hiding needs all of them.
       expect(await vault.everything('local')).toEqual([github]);
 
       await vault.share('local', 'github', 'home');
-      expect(await vault.granted('local', 'home')).toEqual([github]);
+      expect(await vault.granted('local', { id: 'home' })).toEqual([github]);
       await expect(vault.share('local', 'gitlab', 'home')).rejects.toMatchObject({
         code: 'NOT_FOUND',
       });
       // One secret, so what is added is there everywhere.
       const { value: _, ...more } = github;
       await vault.put('local', home, { ...more, code });
-      expect(await vault.granted('local', 'work')).toEqual([{ ...github, code }]);
+      expect(await vault.granted('local', { id: 'work' })).toEqual([{ ...github, code }]);
     });
 
     it('keeps a secret when its last environment is gone', async () => {
       const vault = await make();
       await vault.put('local', work, github);
       await vault.leave('local', 'work');
-      expect(await vault.granted('local', 'work')).toEqual([]);
+      expect(await vault.granted('local', { id: 'work' })).toEqual([]);
       expect(await vault.list('local')).toMatchObject([{ name: 'github', environments: [] }]);
       await vault.share('local', 'github', 'home');
-      expect(await vault.granted('local', 'home')).toEqual([github]);
+      expect(await vault.granted('local', { id: 'home' })).toEqual([github]);
     });
 
     it('lets an environment add to a login, but never change what is there', async () => {
@@ -145,7 +145,7 @@ export function vaultContract(name: string, make: () => Promise<Vault & VaultDes
       const used = { ...passkey, key: 'b3RoZXI=', count: 5 };
       await vault.put('local', work, { ...more, passkeys: [used] });
       const full = { ...github, code, page, passkeys: [{ ...passkey, count: 5 }] };
-      expect(await vault.granted('local', 'work')).toEqual([full]);
+      expect(await vault.granted('local', { id: 'work' })).toEqual([full]);
 
       for (const change of [
         { value: 'a different value' },
@@ -157,11 +157,13 @@ export function vaultContract(name: string, make: () => Promise<Vault & VaultDes
         const wrong = vault.put('local', work, { ...more, ...change });
         await expect(wrong, Object.keys(change)[0]).rejects.toMatchObject({ code: 'NEEDS_PERSON' });
       }
-      expect(await vault.granted('local', 'work')).toEqual([full]);
+      expect(await vault.granted('local', { id: 'work' })).toEqual([full]);
 
       // A person can, and what they did not mention stays.
       await (await opened(vault)).put(work, { ...more, value: 'from a person' });
-      expect(await vault.granted('local', 'work')).toEqual([{ ...full, value: 'from a person' }]);
+      expect(await vault.granted('local', { id: 'work' })).toEqual([
+        { ...full, value: 'from a person' },
+      ]);
     });
 
     it('never takes an old password along to another site', async () => {
@@ -172,10 +174,20 @@ export function vaultContract(name: string, make: () => Promise<Vault & VaultDes
       // Someone was talked into giving only the setup key, for a site that is not theirs.
       const elsewhere = { name: github.name, kind: github.kind, sites: ['evil.test'], code };
       await desk.put(work, elsewhere);
-      expect(await vault.granted('local', 'work')).toEqual([elsewhere]);
+      expect(await vault.granted('local', { id: 'work' })).toEqual([elsewhere]);
       const [item] = await desk.items();
       // But its person still finds it.
       expect((await desk.item(item?.id ?? ''))?.past[0]?.value).toBe(github.value);
+    });
+
+    it('never turns a password into a key, which works in more places', async () => {
+      const vault = await make();
+      await vault.put('local', work, github);
+      const desk = await opened(vault);
+      const { name, sites } = github;
+      const key = { name, sites, kind: 'api_key', code } as const;
+      await desk.put(work, key);
+      expect(await vault.granted('local', work)).toEqual([key]);
     });
 
     it('does not let one environment touch what only another may use', async () => {
@@ -188,7 +200,7 @@ export function vaultContract(name: string, make: () => Promise<Vault & VaultDes
       ]) {
         await expect(side()).rejects.toMatchObject({ code: 'NOT_ALLOWED' });
       }
-      expect(await vault.granted('local', 'work')).toEqual([github]);
+      expect(await vault.granted('local', { id: 'work' })).toEqual([github]);
     });
 
     it('refuses what it could not hide, or what is not one site', async () => {
@@ -262,7 +274,7 @@ export function vaultContract(name: string, make: () => Promise<Vault & VaultDes
       // Whoever was looking has to come in again. Agents go on, but not with only-me secrets.
       await expect(before.items()).rejects.toMatchObject({ code: 'LOCKED' });
       expect(await vault.onlyMe('local')).toBe('locked');
-      expect(await vault.granted('local', 'work')).toEqual([github]);
+      expect(await vault.granted('local', { id: 'work' })).toEqual([github]);
       expect(await (await opened(vault)).items()).toHaveLength(2);
     });
 
@@ -277,7 +289,7 @@ export function vaultContract(name: string, make: () => Promise<Vault & VaultDes
       const nothing = async () => {
         expect(await vault.list('local')).toEqual([]);
         expect(await vault.everything('local')).toEqual([]);
-        expect(await vault.granted('local', 'bank')).toEqual([]);
+        expect(await vault.granted('local', bank)).toEqual([]);
       };
       await nothing();
       await expect(vault.put('local', bank, github)).rejects.toMatchObject({ code: 'LOCKED' });
@@ -286,8 +298,11 @@ export function vaultContract(name: string, make: () => Promise<Vault & VaultDes
       expect(await vault.onlyMe('local')).toBe('open');
       expect(await vault.onlyMe('someone-else')).toBe('none');
       const mine = { name: 'my-bank', value: draft.value };
-      expect(await vault.granted('local', 'bank')).toMatchObject([mine]);
-      expect(await vault.granted('local', 'work')).toEqual([]);
+      expect(await vault.granted('local', bank)).toMatchObject([mine]);
+      // Also not for an ordinary environment that has the same name by now.
+      for (const id of ['work', 'bank']) expect(await vault.granted('local', { id })).toEqual([]);
+      const taking = vault.put('local', { id: 'bank' }, { ...github, name: 'my-bank' });
+      await expect(taking).rejects.toMatchObject({ code: 'NOT_ALLOWED' });
       expect(await vault.everything('local')).toHaveLength(2);
       const all = await vault.list('local');
       expect(all).toMatchObject([
@@ -306,7 +321,7 @@ export function vaultContract(name: string, make: () => Promise<Vault & VaultDes
       await nothing();
       // The next time, they pick again.
       await desk.unlock('bank', []);
-      expect(await vault.granted('local', 'bank')).toEqual([]);
+      expect(await vault.granted('local', bank)).toEqual([]);
     });
 
     it('is a password manager: add, look, change, move, delete', async () => {
@@ -330,7 +345,9 @@ export function vaultContract(name: string, make: () => Promise<Vault & VaultDes
       expect(await desk.item(id)).toMatchObject({ ...now, code, note: 'Old laptop' });
       // Old ones may still show somewhere.
       expect((await vault.everything('local')).map((one) => one.value)).toContain(value);
-      expect(JSON.stringify(await vault.granted('local', 'work'))).not.toContain('Old laptop');
+      expect(JSON.stringify(await vault.granted('local', { id: 'work' }))).not.toContain(
+        'Old laptop',
+      );
 
       await desk.save([{ ...changed, only_me: true, environments: [], code: 'none' }]);
       expect(await vault.list('local')).toEqual([]);

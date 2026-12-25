@@ -11,8 +11,10 @@ import {
   type Parts,
   type Principal,
   type Runner,
+  type RunnerHost,
   type Secret,
   type SignedIn,
+  sealed,
   secretInfo,
   type Target,
   type Taught,
@@ -93,9 +95,9 @@ function fakeVault() {
         const { id: _, ...kept } = keptOf(item);
         return kept;
       }),
-    granted: async (_tenant, env) =>
+    granted: async (_tenant, { id, only_me }) =>
       forAgents()
-        .filter(({ environments }) => environments.includes(env))
+        .filter((item) => item.environments.includes(id) && (only_me || !item.only_me))
         .map(secretOf),
     everything: async () => forAgents().map(secretOf),
     put: async (_tenant, place, secret) => {
@@ -104,7 +106,8 @@ function fakeVault() {
     },
     share: async (_tenant, name, env) => void named(name)?.environments.push(env),
     leave: async (_tenant, env) => {
-      for (const item of secrets) item.environments = item.environments.filter((id) => id !== env);
+      const here = forAgents();
+      for (const item of here) item.environments = item.environments.filter((id) => id !== env);
     },
     onlyMe: async () =>
       isOpen ? 'open' : secrets.some(({ only_me }) => only_me) ? 'locked' : 'none',
@@ -204,10 +207,10 @@ export function setup(readings: Found[] = [], more: Partial<Parts> = {}, map?: S
       }),
     };
   };
-  const start = vi.fn(async () => {
+  const start = vi.fn(async ({ toHide }: Parameters<RunnerHost['start']>[0]) => {
     const made = browser();
     browsers.push(made);
-    return made as unknown as Runner;
+    return sealed(made as unknown as Runner, toHide);
   });
 
   const admit = vi.fn(async () => ({ pass: 'a pass', certificate: 'PEM' }));

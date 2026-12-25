@@ -118,6 +118,16 @@ describe('a program that uses keys', () => {
     expect((await tunnel(DONE, 'a guess')).status).toBe(407);
     expect((await tunnel(home)).status).toBe(200);
 
+    // One that was killed could not say that it was done.
+    const { pass: killed } = await courier.admit(program);
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 25 * 3_600_000 });
+    try {
+      expect((await tunnel(home, killed)).status).toBe(407);
+    } finally {
+      vi.useRealTimers();
+    }
+    ({ pass, certificate: trusted } = await courier.admit(program));
+
     const { pass: gone } = await courier.admit({ ...program, agent: 'gone' });
     expect((await tunnel(home, gone)).status).toBe(403);
   });

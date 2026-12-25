@@ -416,7 +416,10 @@ function shorten(link: string, address: string | undefined): string {
   if (!url || !address) return link;
   // A place on this same page. Its address is often long, and says nothing new.
   if (url.hash && url.href.startsWith(`${address.split('#')[0]}#`)) return url.hash;
-  return url.origin === new URL(address).origin ? url.pathname + url.search + url.hash : url.href;
+  const isHere = url.origin === new URL(address).origin;
+  const short = isHere ? url.pathname + url.search + url.hash : url.href;
+  // What was hidden before this keeps its spaces.
+  return short.replaceAll(/\[(?:hidden|secret):[^\][]*\]/g, (one) => one.replaceAll('%20', ' '));
 }
 
 export const unquote = (text: string) => text.replace(/^"(.*)"$/s, '$1');
@@ -638,7 +641,7 @@ export function linesWith(lines: string[], words: string[]): string[] {
     const best = found.toSorted((a, b) => (said[a]?.length ?? 0) - (said[b]?.length ?? 0));
     for (const index of best.slice(0, MOST_LINES)) {
       const plain = (said[index] ?? '').replace(/^[\w-]+(?= "|: )/, '').toLowerCase();
-      const alone = plain.replaceAll(/\[[^\]]*\]|\([^)]*\)/g, '');
+      const alone = plain.replaceAll(/\[[^[\]]*\]|\([^()]*\)/g, '');
       const rest = alone.replace(wanted, '').replaceAll(/[^\p{L}\p{N}]/gu, '');
       // Only the word itself, or "versions" for "version".
       keep(index, rest.length <= 2 && !/\d/.test(rest));

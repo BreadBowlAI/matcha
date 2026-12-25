@@ -54,27 +54,34 @@ export const putIn = (text: string, value: (name: string) => string): string =>
 /** Swaps secrets for their names, in any plain data. */
 export function hide<T>(data: T, secrets: ToHide[]): Hidden<T> {
   const names = new Set<string>();
-  const known = new Map<string, Known>();
-  for (const { name, value } of secrets) {
+  const known = new Map<string, ToHide>();
+  for (const secret of secrets) {
+    const { value } = secret;
     // The first name wins, so a vault secret keeps its own name.
-    if (value.length >= SHORTEST_SECRET && !known.has(value))
-      known.set(value, knownAs(name, value));
+    if (value.length >= SHORTEST_SECRET && !known.has(value)) known.set(value, secret);
   }
+  // Nearly always there is nothing to hide, and looking once is quicker than line by line.
+  const everything = textsIn(data).join('\n').replaceAll(CONTROL, '');
   // Longest first, so a secret inside a longer one can't leave the rest showing.
-  const all = [...known.values()].sort((a, b) => b.value.length - a.value.length);
+  const signs = [...known.values()]
+    .sort((a, b) => b.value.length - a.value.length)
+    .flatMap(signsOf)
+    .filter(({ sign }) => everything.includes(sign));
+  /** Making one takes longer than using it, and pages have thousands of lines. */
+  const patterns = new Map<string, RegExp>();
 
   const text = (given: string): string => {
     const input = given.replaceAll(CONTROL, '');
     let output = input;
-    const found = all.flatMap(({ name, value, start, packed }) => {
-      const ways = packed.filter((one) => input.includes(one)).map(literally);
-      if (input.includes(start)) ways.unshift([...value].map(waysToWrite).join(''));
-      return ways.length > 0 ? [{ name, way: `(${ways.join('|')})` }] : [];
-    });
+    const found = [...signs.entries()].filter(([, { sign }]) => input.includes(sign));
     if (found.length > 0) {
-      const any = new RegExp(found.map(({ way }) => way).join('|'), 'g');
+      const key = found.map(([at]) => at).join();
+      const any =
+        patterns.get(key) ?? new RegExp(found.map(([, { way }]) => `(${way()})`).join('|'), 'g');
+      patterns.set(key, any);
       output = output.replace(any, (_, ...ways: unknown[]) => {
-        const { name = 'secret' } = found[ways.findIndex((way) => way !== undefined)] ?? {};
+        const [, { name = 'secret' } = {}] =
+          found[ways.findIndex((way) => way !== undefined)] ?? [];
         names.add(name);
         return `[secret: ${name}]`;
       });
@@ -102,24 +109,47 @@ export function hide<T>(data: T, secrets: ToHide[]): Hidden<T> {
   return { value: walk(data) as T, names: [...names] };
 }
 
+function textsIn(data: unknown): string[] {
+  if (typeof data === 'string') return [data];
+  if (typeof data !== 'object' || data === null) return [];
+  return [
+    ...(Array.isArray(data) ? [] : Object.keys(data)),
+    ...Object.values(data).flatMap(textsIn),
+  ];
+}
+
 const literally = (text: string) => text.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-interface Known extends ToHide {
-  /** The longest part that is the same in every way of writing it. Quick to look for. */
-  start: string;
-  /** Packed up as a whole, so that no letter stays the same. */
-  packed: string[];
+interface Sign {
+  name: string;
+  /** Quick to look for. Without it, the secret is not there. */
+  sign: string;
+  /** The pattern to look for when it is. */
+  way: () => string;
 }
 
-function knownAs(name: string, value: string): Known {
+function signsOf({ name, value }: ToHide): Sign[] {
+  // The longest part that is the same in every way of writing it.
   const parts = value.split(/[^A-Za-z0-9]+/);
-  const start = parts.reduce((best, part) => (part.length > best.length ? part : best), '');
-  return { name, value, start, packed: packed(value) };
+  const sign = parts.reduce((best, part) => (part.length > best.length ? part : best), '');
+  return [
+    { name, sign, way: () => [...value].map(waysToWrite).join('') },
+    ...packed(value).map((one) => ({ name, sign: one, way: () => literally(one) })),
+  ];
 }
 
+/**
+ * In base64 no letter stays the same. It packs three at a time, so when something comes first, like
+ * the user name in "Basic" logins, there are two more ways. Those leave out what the neighbours share.
+ */
 function packed(value: string): string[] {
-  const base64 = btoa(String.fromCharCode(...new TextEncoder().encode(value))).replace(/=+$/, '');
-  return [...new Set([base64, base64.replaceAll('+', '-').replaceAll('/', '_')])];
+  const bytes = new TextEncoder().encode(value);
+  const pack = (before: number) =>
+    btoa('-'.repeat(before) + String.fromCharCode(...bytes)).replace(/=+$/, '');
+  const inside = (before: number) =>
+    pack(before).slice(Math.ceil((before * 8) / 6), Math.floor(((before + bytes.length) * 8) / 6));
+  const all = [pack(0), ...[0, 1, 2].map(inside)];
+  return [...new Set(all.flatMap((one) => [one, one.replaceAll('+', '-').replaceAll('/', '_')]))];
 }
 
 /** How a key may come back from an API, for where only fixed texts can be looked for. */
@@ -127,7 +157,17 @@ export const writtenAs = (value: string): string[] => [
   ...new Set([value, value.replaceAll('/', '\\/'), encodeURIComponent(value), ...packed(value)]),
 ];
 
-const HTML: Record<string, string> = { '&': 'amp', '<': 'lt', '>': 'gt', '"': 'quot', "'": 'apos' };
+/** What HTML calls them. */
+const HTML = new Map(
+  [
+    ...['&amp', '<lt', '>gt', '"quot', "'apos", '/sol', '\\bsol', '+plus', '=equals', '-hyphen'],
+    ...['_lowbar', '#num', '$dollar', '%percnt', '*ast', '!excl', '?quest', '@commat', ':colon'],
+    ...[';semi', ',comma', '.period', '(lpar', ')rpar', '[lsqb', ']rsqb', '{lcub', '}rcub'],
+    ...['|verbar', '^Hat', '`grave', ' nbsp'],
+  ].map((one) => [one.slice(0, 1), one.slice(1)]),
+);
+/** What a site that cares about looks makes of them. */
+const CURLED: Record<string, string> = { "'": '[‘’]', '"': '[“”]' };
 const IN_CODE: Record<string, string> = { '\n': 'n', '\r': 'r', '\t': 't' };
 
 /**
@@ -141,17 +181,25 @@ function waysToWrite(letter: string): string {
       .map((digit) => (/\d/.test(digit) ? digit : `[${digit}${digit.toUpperCase()}]`))
       .join('');
   const point = letter.codePointAt(0) ?? 0;
-  const escaped = '\\\\{1,8}';
+  // What is around a letter can be written as "%5C" and so on, when it ends up in an address.
+  const mark = (sign: string, code: string) => `(?:${sign}|%(?:25){0,3}${code})`;
+  const [slash, and, end] = [mark('\\\\', '5[cC]'), mark('&', '26'), mark(';', '3[bB]')];
+  const escaped = `${slash}{1,16}`;
   const units = letter.split('').map((unit) => `${escaped}u${hex(unit.charCodeAt(0), 4)}`);
   const bytes = [...new TextEncoder().encode(letter)].map((byte) => `%(?:25){0,3}${hex(byte, 2)}`);
-  const html = [`#0{0,6}${point}`, `#[xX]0{0,6}${hex(point)}`, HTML[letter]].filter(Boolean);
+  const number = mark('#', '23');
+  const html = [`${number}0{0,6}${point}`, `${number}[xX]0{0,6}${hex(point)}`, HTML.get(letter)];
   const ways = [
-    `\\\\{0,8}${literally(letter)}`,
+    `${slash}{0,16}(?:${literally(letter)}|${bytes.join('')})`,
     units.join(''),
-    bytes.join(''),
-    `&(?:amp;){0,3}(?:${html.join('|')});`,
+    `${and}(?:amp${end}){0,3}(?:${html.filter(Boolean).join('|')})${end}?`,
+    `${escaped}u\\{0{0,6}${hex(point)}\\}`,
     point < 256 && `${escaped}x${hex(point, 2)}`,
+    // The way of style sheets, and of older code.
+    point < 256 && `${escaped}0{0,4}${hex(point)} ?`,
+    point < 256 && `${escaped}0{0,2}${point.toString(8)}`,
     letter === ' ' && '\\+',
+    CURLED[letter],
     IN_CODE[letter] && escaped + IN_CODE[letter],
   ];
   return `(?:${ways.filter(Boolean).join('|')})`;
@@ -190,6 +238,8 @@ export function sealed(runner: Runner, toHide: () => Promise<ToHide[]>): Runner 
   const seal = async <T>(work: () => Promise<T>): Promise<Hidden<T>> => {
     try {
       const result = await work();
+      // After `stop`, for example. By then an only-me vault can be locked.
+      if (result === undefined) return { value: result, names: [] };
       return hide(result, await toHide());
     } catch (error) {
       const known = error instanceof MatchaError;

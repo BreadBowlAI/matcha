@@ -53,9 +53,10 @@ export class SealedVault implements Vault, VaultDesk {
     return keptIn(await this.#now(tenant)).map(({ id: _, ...kept }) => kept);
   }
 
-  async granted(tenant: string, environment: string): Promise<Secret[]> {
-    return itemsOf(await this.#now(tenant))
-      .filter(({ environments }) => environments.includes(environment))
+  async granted(tenant: string, { id, only_me }: Place): Promise<Secret[]> {
+    const { agents, onlyMe } = await this.#now(tenant);
+    return itemsOf(only_me ? { agents, onlyMe } : { agents })
+      .filter(({ environments }) => environments.includes(id))
       .map(secretOf);
   }
 
@@ -359,7 +360,8 @@ async function put(
   if (!vault) throw lockedAgain();
   await vault.change((items) => {
     const old = items.find(isNamed);
-    if (old && !old.environments.includes(environment.id)) {
+    const isElsewhere = vault === onlyMe && !environment.only_me;
+    if (old && (isElsewhere || !old.environments.includes(environment.id))) {
       throw new MatchaError(
         'NOT_ALLOWED',
         `There is a secret called ${old.name}, but it is not shared with ${environment.id}. Pick another name, or share that one.`,
