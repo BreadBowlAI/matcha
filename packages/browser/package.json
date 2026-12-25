@@ -23,7 +23,7 @@
     "@matcha/core": "workspace:*",
     "@matcha/courier": "workspace:*",
     "@matcha/protocol": "workspace:*",
-    "@matcha/shortcuts": "workspace:*",
+    "@matcha/blanks": "workspace:*",
     "playwright-core": "catalog:"
   },
   "devDependencies": {

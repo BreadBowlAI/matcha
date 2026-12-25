@@ -117,12 +117,17 @@ function shorten(link: string, address: string | undefined): string {
 
 const unquote = (text: string) => text.replace(/^"(.*)"$/, '$1');
 
+const MOST_AROUND = 8;
 const depthOf = (line: string) => line.length - line.trimStart().length;
 
 /** Keeps the lines that match, what they are inside of, and the lines right around them. */
-export function narrow(lines: string[], options: { find?: string | undefined; actions?: boolean }) {
-  if (!options.find && !options.actions) return lines;
-  const find = options.find?.toLowerCase();
+export function narrow(
+  lines: string[],
+  options: { find?: string | string[] | undefined; actions?: boolean },
+) {
+  const find = [options.find ?? []].flat().map((one) => one.toLowerCase());
+  if (find.length === 0 && !options.actions) return lines;
+  const isFound = (line: string) => find.some((one) => line.toLowerCase().includes(one));
   const kept = new Set<number>();
   const inside: number[] = [];
   for (const [index, line] of lines.entries()) {
@@ -131,11 +136,18 @@ export function narrow(lines: string[], options: { find?: string | undefined; ac
     }
     const role = /^\s*([\w-]+)/.exec(line)?.[1] ?? '';
     const matches =
-      (!options.actions || actionable.has(role)) && (!find || line.toLowerCase().includes(find));
-    // The words "Your name" and the field they belong to are often separate lines.
-    const around = options.actions ? [] : [index - 1, index + 1];
+      (!options.actions || actionable.has(role)) && (find.length === 0 || isFound(line));
+    // The words "Your name" and the field they belong to are often separate lines. So are the
+    // word "Color" and the buttons under it.
+    const next = [index + 1];
+    for (let at = index + 2; at < lines.length && next.length < MOST_AROUND; at++) {
+      if (depthOf(lines[at] ?? '') <= depthOf(lines[index + 1] ?? '')) break;
+      next.push(at);
+    }
+    const around = options.actions ? [] : [index - 1, ...next];
     // With only --actions, the boxes around a button add little.
-    if (matches) for (const at of find ? [...inside, ...around, index] : [index]) kept.add(at);
+    if (matches)
+      for (const at of find.length > 0 ? [...inside, ...around, index] : [index]) kept.add(at);
     inside.push(index);
   }
   return lines.filter((_, index) => kept.has(index));

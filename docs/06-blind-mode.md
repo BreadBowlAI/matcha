@@ -2,166 +2,128 @@
 
 **Blind mode means getting the answer without looking at the page.**
 
-Slow way: open the site, find the search box, click, type, press enter, look, read.
-Blind mode: `matcha run example.com search_people name=jane`.
+Slow way: open the site, find the search box, click, type, press Enter, look, read.
+Blind mode: `matcha en.wikipedia.org words="green tea" title link`.
 
 The big saving is **AI steps**, not page loads.
 
-## Cheat sheets
+## The idea: a page is a form with blanks
 
-One file per site. Plain data, never code.
+Every issue on GitHub looks the same. Only a few words differ: the title, the author, the state. So a page is
+**fixed text with blanks in it**. That is all Matcha has to know about a site, and one idea does everything:
 
-```
-sheets/
-└── google.com/
-    ├── _shared.yaml          rules for all of google.com
-    ├── mail.google.com.yaml
-    └── docs.google.com.yaml
-```
+> **Name a blank to read it. Give it a value to change it.**
 
-Subdomains get their own file because they are often different apps.
+| Doing      | As blanks                                      | Like                                           |
+| ---------- | ---------------------------------------------- | ---------------------------------------------- |
+| **Read**   | Say what is in the blank                       | `matcha github.com/a/b/issues/7 title`         |
+| **Go**     | An address has blanks too. Fill them in        | `matcha en.wikipedia.org words="tea" title`    |
+| **Change** | Make the blank say this                        | `matcha github.com/a/b/issues/7 status=Closed` |
+| **Check**  | Read the blank again                           | Done after every change                        |
+| **Learn**  | See where a known value is                     | `matcha learn t1 title="Door squeaks"`         |
+| **Repair** | Look for old answers in a new design           | By itself                                      |
+| **Data**   | A site's private API is fixed text with blanks | By itself                                      |
 
-```yaml
-version: 1
-site: example.com
-signed_out: # how to tell we are logged out
-  url_includes: /login
+Nobody writes selectors, scripts or files.
 
-shortcuts:
-  search_people:
-    about: Find people by name
-    kind: read
-    inputs:
-      name: { about: A full or partial name }
-    ways:
-      - via: request # try this first
-        get: /api/search?q={name}
-        read:
-          from: json
-          rows: results
-          fields: { name: name, link: url }
+## Learning where a blank is
 
-      - via: page # then this
-        open: /search?q={name}
-        read:
-          from: html
-          rows: .result
-          empty: .no-results
-          fields: { name: .name, link: a@href }
-```
+The agent says what is true on a page it can see. Matcha finds those words, and writes down **many ways** to
+get there. We call them spots:
 
-## Try the best way first
+| A spot says                     | Survives                            |
+| ------------------------------- | ----------------------------------- |
+| `h1.title < main#issue`         | Other words on the page             |
+| `the 3rd td in this tr`         | Random class names                  |
+| `after the words "Reported by"` | A new design                        |
+| `between "edited on " and ","`  | A value in the middle of a sentence |
 
-```
-matcha run
-   │
-   ▼
-way 1 ── works ──► checked? ──► answer
-   │ breaks
-   ▼
-way 2 ── works ──► checked? ──► answer
-   │ breaks
-   ▼
-SITE_CHANGED ──► the agent uses the page itself
-```
+Later the spots **vote**. Two thirds of those that say something have to agree. Otherwise the answer is
+"not sure", with the guesses. A wrong answer is worse than none.
 
-| Way                                                            | Speed   | Breaks when                      |
-| -------------------------------------------------------------- | ------- | -------------------------------- |
-| `request`: ask the site for the data                           | Fastest | The site changes its private API |
-| `page`: open an address, maybe click a known button, then read | Fast    | The design changes               |
-| The agent looks and clicks                                     | Slow    | Rarely                           |
+- **One page can mislead.** On a second page, spots that were right by luck drop out. On the real pages we
+  tried, one lesson gave 246 right answers and 4 wrong ones out of 260. After two lessons it was 195 out of 195.
+- **Two rows teach a list.** What the rows share is what a row looks like. Things that a site spreads over
+  several rows, like a title and then its author, are put together.
+- **A choice is read from its group.** The word "Dark" is on a settings page whether it is picked or not. So Matcha
+  reads what is picked, and not that the word is there.
+- **Taught it wrong?** `matcha learn t1 price=` forgets it.
+- **A page nobody taught** may be read like one that looks alike. Then the answer says that it is a guess, and
+  nothing is ever changed on a guess.
 
-Sheet authors choose the order. When both work, prefer what the site's own address bar supports. It lasts longer.
-
-## Data or web page? Both work
-
-Sites answer in different forms. The `read` part hides the difference, so the agent always gets the same clean rows.
-
-| `from` | Use it when                    |
-| ------ | ------------------------------ |
-| `json` | The site sends data            |
-| `html` | The site sends a finished page |
-
-With `via: page`, Matcha reads the page **after** the browser has built it. So sites that load data late work too.
-
-## Did it really work?
-
-"200 OK" proves nothing. A login page also says 200. So Matcha checks:
-
-1. Did we end up on the login page? → `LOGIN_EXPIRED`
-2. Are there rows, with the fields filled in? → done
-3. No rows, but the "no results" marker is there? → zero rows, and that is the true answer
-4. No rows and no marker? → this way is broken, try the next
-5. Is there a next page? → read it too, or say that rows are missing. Never leave some out in silence
-6. Did we click something first? → wait until the page is quiet, so old rows can't pass for the answer
-
-## Requests come from the browser itself
-
-Matcha does not copy cookies into a separate program. It sends the request **from inside the same browser** that signed in. The site sees one browser, because there is only one.
-
-## Rules every sheet must follow
-
-- **Its own site only.** A sheet for `example.com` can't send anything anywhere else, even by redirect.
-- **No secrets, cookies or personal data** in the file.
-- **No code.** Data only.
-- **Writes are never retried blindly.**
-
-## Agents write the sheets
-
-The agent that just did something the slow way knows best how to do it fast. So it can write the sheet
-itself:
+## Three ways to read, fastest first
 
 ```
-matcha network t1                which request brought the data?
-matcha html t1 e12               or: what does one result look like in the page?
-matcha shortcuts save my.yaml    checked, saved, and ready to run
+the site's own data ── has it all? ──► answer
+   │ no
+the page as the site sends it ── has it all? ──► answer
+   │ no
+the page as the browser draws it ──► answer, or "not sure"
 ```
 
-A saved sheet is kept on this machine, and wins over the built-in one for the same host. A sheet can only
-read from its own site, so a bad one can be wrong but can't do harm. [How to write one](../apps/cli/sheets.md)
-lists every key and step. Agents read it with `matcha docs sheets`.
+**The page teaches Matcha the private API.** While the agent teaches a page, Matcha looks for the same words in
+the data that the page loaded. Its address must follow from the page's own address, and asked a second time it
+has to say the same. Data is then read exactly like a page: with spots that vote. It is used only for blanks that are
+sure. And if it ever stops working, the page itself is still there.
 
-## Writes (planned)
+**What is filled in or picked is only read from the drawn page.** In the page as the site sends it, every field still
+has the value it starts with.
 
-Buying, sending and posting need more care. Four steps:
+Matcha does not copy cookies into a separate program. It asks **from inside the same browser** that signed in.
 
-```
-1. check     right account? right target?
-2. approve   if it costs money or can't be undone, ask a person
-3. send      ONCE
-4. verify    look, and confirm it happened
-```
-
-If step 3 has no clear answer, the result is `unknown`. Matcha checks whether it happened before anything else is tried. Falling back to clicking could buy the thing twice.
-
-Reads can run side by side. Writes go **one at a time per environment**.
-
-## Drafting sheets from examples (planned)
+## Changing something
 
 ```
-Record    the agent searches for "cats", then "dogs"
-   ▼
-Compare   "cats" → "dogs"   that is the input
-          random text       a token, must be fetched fresh
-          the rest          keep as it is
-   ▼
-Find      which answer contained the text we saw on screen?
-          in JSON → request   in the page → page
-   ▼
-Test      try "birds"   (reads only, never writes)
-   ▼
-Draft     a cheat sheet for the agent to check and save
+1. read       already so? Then nothing is pressed
+2. do         what was seen to work before, ONCE
+3. look       on a fresh page: does it say so now?
+      yes ──► done
+      no  ──► say what was pressed, and leave the tab open. Never try again by itself
 ```
 
-Recordings contain cookies and private data. They **stay on this machine**. Only the cleaned sheet can be shared.
+**Nobody teaches this. Matcha watches.** Right before a `click` or `type` it notes what the page says. After it,
+it looks whether a known blank changed, and whether that lasted. Then it knows how, and tells the agent the one
+command for next time.
 
-## Self-repair (planned)
+- A value that was typed or picked works for any value: `title="Something else"`.
+- A button works for what was seen: from Open to Closed.
+- **It learns only from what an agent was really asked to do.** It never presses a button to find out what it does.
+- Words typed for anything else are never kept.
+- When a change is gone on a fresh page, the agent hears that. Often a Save button was missed.
+- A way that did not work is forgotten.
 
-Each way keeps a health note: last worked, recent failures.
-When a way breaks, the agent finishes the job on the page, and Matcha drafts a fix from what it saw.
+Matcha can't know what is hard to undo. For something that costs money, the agent should [ask](07-when-a-person-helps.md) first.
+
+## When the site changes
+
+Matcha keeps a few answers that were true. When a blank can't be found any more, it opens those pages again and
+looks for the old answers. Where two pages agree, that is the new place. The agent gets its answer, and one line that says so.
+
+If the old answers are still where they were, then this page just has none. That is remembered for an hour, so
+Matcha does not keep looking.
+
+## What is kept, and where
+
+One file per host, `~/.matcha/maps/<site>/<host>.json`. A few public sites [come along](../maps/README.md). Yours win.
+
+- **Data only, never code.** It can only point to its own site.
+- **Secrets are hidden first.** Learning sees what the agent sees, and never more.
+- **Old answers stay in your file.** `matcha map` shows names, and never what a page said.
+- **Nothing is learned in an only-me environment**, because every agent here can use what is known.
+
+## Limits today
+
+- Lists can be read, not changed.
+- Two lists on one page are asked for one at a time.
+- Things in a page inside a page are not learned.
+- Adding something new, like a comment, is not a blank. Saying it twice would do it twice, so use the page.
+- Changing things was tried on test sites, and on a display setting of a real one: after one click by hand and two
+  lessons, one command sets it on every page there. Real signed-in sites still have to follow.
 
 ## Playing fair
 
-Many sites limit automation in their rules, and some close accounts for it. Blind mode doesn't change that. Matcha doesn't try to get past bot checks.
+Many sites limit automation in their rules, and some close accounts for it. Blind mode doesn't change that.
+Matcha doesn't try to get past bot checks. It asks for less than a normal visit does: often one address and no pictures.
 
-When a site says "slow down", the agent sees it: `[the site answered 429]`. When a site wants a person, the agent [asks one](07-when-a-person-helps.md).
+When a site says "slow down", the agent sees it: `[the site answered 429]`. When a site wants a person, the
+agent [asks one](07-when-a-person-helps.md).

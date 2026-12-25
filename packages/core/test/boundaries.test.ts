@@ -7,8 +7,8 @@ const packages = resolve(import.meta.dirname, '../..');
 /** These packages hold the rules. Keeping them pure is what lets people swap the rest. */
 const mayImport: Record<string, string[]> = {
   protocol: ['tldts', 'zod'],
-  shortcuts: ['@matcha/protocol', 'node-html-parser', 'yaml', 'zod'],
-  core: ['@matcha/protocol', '@matcha/shortcuts'],
+  blanks: ['@matcha/protocol', 'zod'],
+  core: ['@matcha/protocol', '@matcha/blanks'],
 };
 
 it.each(Object.entries(mayImport))('%s touches nothing outside', (name, allowed) => {

@@ -22,7 +22,7 @@
   "dependencies": {
     "@matcha/core": "workspace:*",
     "@matcha/protocol": "workspace:*",
-    "@matcha/shortcuts": "workspace:*",
+    "@matcha/blanks": "workspace:*",
     "vitest": "catalog:"
   }
 }

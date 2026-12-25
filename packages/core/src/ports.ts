@@ -1,3 +1,4 @@
+import type { PageKind, Reading, SiteMap, Step } from '@matcha/blanks';
 import type {
   Action,
   Box,
@@ -10,7 +11,6 @@ import type {
   VaultHead,
   VaultItem,
 } from '@matcha/protocol';
-import type { PagesResult, Sheet } from '@matcha/shortcuts';
 import type { ToHide } from './hide.ts';
 
 export type { CodeSeed, Passkey, Secret } from '@matcha/protocol';
@@ -256,6 +256,72 @@ export interface WebAnswer {
   body: string;
 }
 
+/** A page to read blanks from. */
+export interface Visit {
+  address: string;
+  /** What kind of page it is, or could be. Best first. */
+  kinds: PageKind[];
+  /** The blanks in its address. */
+  values: Record<string, string>;
+  names: string[];
+  /** For lists: read on to the next pages, until there are this many. */
+  limit?: number | undefined;
+}
+
+export interface Found extends Reading {
+  url: string;
+  title?: string;
+  status?: number | undefined;
+  /** For lists: there may be more on pages after this one. */
+  more: boolean;
+  notices: string[];
+  /** The site's own data, the page as it was sent, or the page as the browser draws it. */
+  by: 'data' | 'finished' | 'page';
+  /** Which of the kinds it was. */
+  kind: number;
+  /** It wants a login, and shows nothing else. */
+  signed_out?: boolean;
+}
+
+/** A blank that was changed. */
+export interface Moved {
+  name: string;
+  from: string;
+  to: string;
+}
+
+export interface Taught {
+  /** The kind of page this is, with what was learned. */
+  kind: PageKind;
+  /** The address it was known by before, if that changed. */
+  old?: string | undefined;
+  learned: string[];
+  /** How many pages each one was shown on. */
+  lessons: Record<string, number>;
+  /** Not on the page. */
+  absent: string[];
+  /** Several things here are on, or off. */
+  vague: string[];
+  /** Lists, of which only one value was given. */
+  few: string[];
+  /** Choices, but another one is picked. */
+  unpicked: string[];
+  /** What the page says for each. Lists are left out. */
+  values: Record<string, string>;
+  /** What was changed in this tab before, and can be changed the same way from now on. */
+  moves: Moved[];
+}
+
+export interface Watched {
+  /** The kind of page this is, with how it was changed. */
+  kind: PageKind;
+  moves: Moved[];
+  /** These changed too, but nobody could do that again from what was seen. */
+  unclear: string[];
+  /** These say `to` now, but a fresh page still says `from`. */
+  unsaved: Moved[];
+}
+
 /** What a person does with their mouse and keyboard. Places are in the picture's own pixels. */
 export type Hand =
   | { do: 'click'; x: number; y: number }
@@ -313,14 +379,16 @@ export interface Runner {
   html(tab: string, ref: string): Promise<{ inside: string[]; html: string }>;
   requests(tab: string): Promise<RequestInfo[]>;
   body(tab: string, request: string): Promise<string>;
-  /** Tries one way of a shortcut, without touching the agent's tabs. */
-  tryWay(
-    sheet: Sheet,
-    shortcut: string,
-    way: number,
-    inputs: Record<string, string>,
-    limit: number,
-  ): Promise<PagesResult>;
+  /** Reads blanks the quickest way it knows, without touching the agent's tabs. */
+  read(visit: Visit): Promise<Found>;
+  /** Learns where these are on a tab. A value like "@e3" points at something. */
+  teach(tab: string, map: SiteMap, told: Record<string, string[]>): Promise<Taught>;
+  /** Looks up known answers, to find blanks again after a new design. Nothing when none moved. */
+  findAgain(kind: PageKind, names: string[], origin: string): Promise<PageKind | undefined>;
+  /** Did what the agent just did in this tab change a blank, for good? Then this is how. */
+  watch(tab: string, map: SiteMap): Promise<Watched | undefined>;
+  /** Does these steps, each one once. It stops at the first that does not work. */
+  perform(tab: string, steps: Step[]): Promise<{ did: string[]; problem?: string }>;
   /** For a person only. Secrets are NOT hidden in it. */
   picture(tab: string): Promise<Picture>;
   hand(tab: string, input: Hand): Promise<void>;
@@ -346,11 +414,15 @@ export interface Courier {
   admit(program: Program): Promise<{ pass: string; certificate: string }>;
 }
 
-export interface SheetSource {
-  /** Sheets for a host: its own first, then the shared one for the site. */
-  find(tenant: string, host: string): Promise<{ own?: Sheet; shared?: Sheet }>;
-  /** Keeps an agent's own sheet. It wins over any other for the same host. */
-  save(tenant: string, sheet: Sheet): Promise<void>;
+/** What is known about websites: one map for each host. */
+export interface SiteMaps {
+  find(tenant: string, host: string): Promise<SiteMap | undefined>;
+  /** Changes what this tenant knows. One at a time, so nothing gets lost. */
+  change(
+    tenant: string,
+    host: string,
+    change: (map: SiteMap | undefined) => SiteMap | undefined,
+  ): Promise<void>;
 }
 
 /** One line in the log. Never holds typed text, inputs, secrets, or more of a page than a button's name. */

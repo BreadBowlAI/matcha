@@ -48,9 +48,9 @@ Use these words the same way everywhere: code, docs and errors.
 | **Secret**      | A login or a key in the vault. Agents only know its name     |
 | **Login**       | One account: user name, password, code setup key, passkeys   |
 | **Key**         | One API key                                                  |
-| **Cheat sheet** | A file of shortcuts for one site                             |
-| **Shortcut**    | One goal on that site, like `search_people`                  |
-| **Way**         | One method of doing a shortcut. A shortcut can have several  |
+| **Blank**       | One thing a page says that differs, like `title` or `state`  |
+| **Spot**        | One way to find a blank on a page. A blank has many          |
+| **Map**         | What Matcha knows about one site: its pages and their blanks |
 | **Ask**         | Something an agent needs from a person. It has a link        |
 | **Runner**      | The part that drives the browser. One per open environment   |
 | **Courier**     | The part that puts keys in, on the way to their own site     |

@@ -11,6 +11,13 @@ matcha click t1 e19                   # says what changed, or shows the new page
 matcha look t1 --find "comments"      # only the lines about one thing
 ```
 
+Or in one command, without looking at the page:
+
+```sh
+matcha github.com/nodejs/node/issues/58000 title state     # name a blank to read it
+matcha github.com/me/shop/issues/7 state=Closed            # give it a value to change it
+```
+
 ## The idea
 
 **The agent is in charge.** People almost never touch Matcha, so nothing in it waits for a person.
@@ -22,7 +29,8 @@ matcha look t1 --find "comments"      # only the lines about one thing
   passkey. The agent never sees any of them.
 - **A fresh browser per job.** One command gives a job its own browser, signed in to the sites it needs and
   nothing else.
-- **Blind mode.** If Matcha knows a site, one command gets the answer with no clicking.
+- **Blind mode.** A page is a form with blanks. Say once what a page says, and Matcha reads every page like it,
+  often from the site's own data. It sees how you change something, and does it for you next time.
 - **A person only when needed.** For a code on your phone or a real decision, the agent sends you a
   link. You help, and it carries on.
 - **Some things are only yours.** Put your bank login in the vault as _only me_. An agent has to ask, and you unlock it
@@ -105,6 +113,8 @@ An agent with no command line can use MCP at `/mcp`, with the same key and the s
 
 The last five are for Matcha itself. Set them before it starts, or run `matcha stop` first.
 
+After an update, run `matcha stop` once. The next command starts the new Matcha.
+
 ## Work on Matcha
 
 **Start with [the architecture](ARCHITECTURE.md).** It shows how the parts fit, and walks you through a first change.
@@ -119,7 +129,7 @@ Then see [contributing](CONTRIBUTING.md).
 | [3. Environments](docs/03-environments.md)               | Keys and sessions, copying, saving          |
 | [4. Commands](docs/04-commands.md)                       | How commands are designed                   |
 | [5. Vault and hiding](docs/05-vault-and-hiding.md)       | How secrets stay secret                     |
-| [6. Blind mode](docs/06-blind-mode.md)                   | Cheat sheets and shortcuts                  |
+| [6. Blind mode](docs/06-blind-mode.md)                   | Pages as forms with blanks                  |
 | [7. When a person helps](docs/07-when-a-person-helps.md) | The rare fallback                           |
 | [8. Security](docs/08-security.md)                       | What we protect against, and what we don't  |
 | [9. Building on Matcha](docs/09-building-on-matcha.md)   | Swapping parts without forking              |

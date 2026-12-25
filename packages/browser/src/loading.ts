@@ -30,11 +30,11 @@ export class Loading {
    * pages never do. A busy page answers late, so asking for its size also waits for its code.
    * Says if it did go quiet.
    */
-  async settle(ms: number): Promise<boolean> {
+  async settle(ms: number, checks = QUIET): Promise<boolean> {
     const deadline = Date.now() + ms;
     let quiet = 0;
     let before: number | undefined;
-    while (quiet < QUIET && Date.now() < deadline && !this.#page.isClosed()) {
+    while (quiet < checks && Date.now() < deadline && !this.#page.isClosed()) {
       await sleep(75);
       const size = await Promise.race([
         this.#size(),
@@ -45,7 +45,7 @@ export class Loading {
     }
     const timeout = Math.max(1, deadline - Date.now());
     await this.#page.waitForLoadState('domcontentloaded', { timeout }).catch(() => {});
-    return quiet === QUIET || this.#page.isClosed();
+    return quiet === checks || this.#page.isClosed();
   }
 
   /** How many elements there are. Nothing while it is moving to another page. */

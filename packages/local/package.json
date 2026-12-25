@@ -2,7 +2,7 @@
   "name": "@matcha/local",
   "version": "0.0.0",
   "private": true,
-  "description": "Environments, keys, sheets and logs as files.",
+  "description": "Environments, keys, site maps and logs as files.",
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
@@ -22,7 +22,7 @@
   "dependencies": {
     "@matcha/core": "workspace:*",
     "@matcha/protocol": "workspace:*",
-    "@matcha/shortcuts": "workspace:*",
+    "@matcha/blanks": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {

@@ -1,9 +1,6 @@
 import { MatchaError, operations, type RequestOf } from '@matcha/protocol';
-import type { PagesResult } from '@matcha/shortcuts';
 import { describe, expect, it, vi } from 'vitest';
-import { agent, owner, rowsOf, setup } from './setup.ts';
-
-const find = { env: 'work', site: 'www.example.com', name: 'find', inputs: { q: 'jane' } };
+import { agent, owner, setup } from './setup.ts';
 
 describe('who may do what', () => {
   it('shows and uses only the environments a key covers', async () => {
@@ -32,7 +29,7 @@ describe('who may do what', () => {
       ['fill', { ...act, secret: 's' }],
       ['secret.new', { name: 's', site: ['example.com'] }],
       ['secret.save', { ...act, name: 's' }],
-      ['shortcuts.save', { sheet: '' }],
+      ['learn', { tab: 't1', blanks: ['a=b'] }],
       ['sign-in', { secret: 's' }],
       ['secret.share', { name: 's' }],
       ['request', { url: 'https://api.example.com' }],
@@ -381,95 +378,12 @@ describe('environments', () => {
   });
 });
 
-describe('shortcuts', () => {
-  const signedOut: PagesResult = { ok: false, reason: 'signed_out', problem: 'Signed out.' };
-
-  it('sign in again by themselves when the login is there', async () => {
-    const { matcha, browsers } = setup([signedOut, rowsOf('Jane')]);
-    const login = { env: 'work', name: 'example', site: ['www.example.com'] };
-    await matcha.call(agent, 'secret.new', login);
-    expect(await matcha.call(agent, 'run', find)).toMatchObject({
-      rows: [{ name: 'Jane' }],
-      notices: ['Signed in again with example.'],
-    });
-    expect(browsers[0]?.close).toHaveBeenCalledWith('t1');
-  });
-
-  it('do not keep trying a login that is refused', async () => {
-    const { matcha, browsers } = setup([signedOut, signedOut]);
-    const login = { env: 'work', name: 'example', site: ['www.example.com'] };
-    await matcha.call(agent, 'secret.new', login);
-    await matcha.call(agent, 'look', { env: 'work', tab: 't1' });
-    const [browser] = browsers;
-    const refused = { ...(await browser?.signIn()), signed_in: false } as never;
-    browser?.signIn.mockClear().mockResolvedValue(refused);
-    for (let turn = 0; turn < 2; turn++) {
-      await expect(matcha.call(agent, 'run', find)).rejects.toMatchObject({
-        code: 'LOGIN_EXPIRED',
-        next: 'sign-in example --env work',
-      });
-    }
-    expect(browser?.signIn).toHaveBeenCalledTimes(1);
-  });
-
-  const brokenWay: PagesResult = { ok: false, reason: 'broken', problem: 'changed' };
-
-  it('falls back to the next way, and says so', async () => {
-    const { matcha } = setup([brokenWay, { ...rowsOf('Jane'), more: true, notices: ['Page 2'] }]);
-    expect(await matcha.call(agent, 'run', find)).toEqual({
-      rows: [{ name: 'Jane' }],
-      more: true,
-      notices: ['Page 2'],
-      used: 'page',
-      tried: [{ way: 'request', problem: 'changed' }],
-    });
-  });
-
-  it('gives up honestly when every way is broken, and says what to do instead', async () => {
-    const { matcha } = setup([brokenWay, brokenWay]);
-    await expect(matcha.call(agent, 'run', find)).rejects.toMatchObject({
-      code: 'SITE_CHANGED',
-      next: 'open https://www.example.com --env work',
-    });
-  });
-
-  it('blames the input, not the site, when nothing says it', async () => {
-    const missing: PagesResult = { ok: false, reason: 'not_found', problem: 'Nothing says "tee".' };
-    const { matcha } = setup([brokenWay, missing]);
-    await expect(matcha.call(agent, 'run', find)).rejects.toMatchObject({ code: 'NOT_FOUND' });
-  });
-
-  it('stops at once when signed out, instead of trying other ways', async () => {
-    const { matcha, browsers } = setup([{ ok: false, reason: 'signed_out', problem: 'sign in' }]);
-    await expect(matcha.call(agent, 'run', find)).rejects.toMatchObject({ code: 'LOGIN_EXPIRED' });
-    expect(browsers[0]?.tryWay).toHaveBeenCalledTimes(1);
-  });
-
-  it('never runs a shortcut that changes things', async () => {
-    const { matcha, start } = setup();
-    const buy = { ...find, name: 'buy', inputs: {} };
-    await expect(matcha.call(agent, 'run', buy)).rejects.toMatchObject({ code: 'NOT_SUPPORTED' });
-    expect(start).not.toHaveBeenCalled();
-  });
-
-  it('gives back a whole sheet that can be saved again', async () => {
-    const { matcha } = setup();
-    const { sheet } = await matcha.call(agent, 'shortcuts', { site: find.site, sheet: true });
-    expect(await matcha.call(agent, 'shortcuts.save', { sheet: sheet ?? '' })).toMatchObject({
-      site: 'www.example.com',
-      shortcuts: [{ name: 'find', inputs: { q: { about: 'Words' } } }, { name: 'buy' }],
-    });
-    await expect(matcha.call(agent, 'shortcuts.save', { sheet: 'a: [' })).rejects.toMatchObject({
-      code: 'BAD_INPUT',
-    });
-  });
-});
-
 it('logs what happened and why, but never what was typed or searched', async () => {
   const { matcha, log } = setup();
   const why = 'Signing up';
   await matcha.call(agent, 'type', { tab: 't1', ref: 'e1', text: 'private words', why });
-  await matcha.call(agent, 'run', { ...find, inputs: { q: 'private person' } });
+  const blanks = ['title', 'note=private words'];
+  await matcha.call(agent, 'at', { env: 'work', url: 'a.test/tea?q=private', blanks });
   await matcha.call(agent, 'open', { url: 'https://a.test/tea/kX7pQ2mN9rT4vW8zB3cD?private=1' });
   await matcha.call(agent, 'go', { tab: 't1', url: '//b.test/coffee' });
   await matcha.call(agent, 'go', { tab: 't1', url: '/coffee?private=1' });
@@ -478,7 +392,7 @@ it('logs what happened and why, but never what was typed or searched', async () 
     log.map((event) => [event.call, event.env, event.target, event.why, event.result]),
   ).toEqual([
     ['type', 'main', 't1 e1 button "Buy"', why, 'ok'],
-    ['run', 'work', 'www.example.com find', undefined, 'ok'],
+    ['at', 'work', 'a.test/tea: title, note', undefined, 'ok'],
     ['open', 'main', 'a.test/tea/[hidden: 20 letters]', undefined, 'ok'],
     ['go', 'main', 't1 b.test/coffee', undefined, 'ok'],
     ['go', 'main', 't1 /coffee', undefined, 'ok'],
@@ -486,7 +400,7 @@ it('logs what happened and why, but never what was typed or searched', async () 
   ]);
   expect(JSON.stringify(log)).not.toContain('private');
   const work = await matcha.call(agent, 'log', { env: 'work' });
-  expect(work.events.map(({ call }) => call)).toEqual(['run']);
+  expect(work.events.map(({ call }) => call)).toEqual(['at']);
   const { events, more } = await matcha.call(agent, 'log', { count: 2 });
   expect(events.map(({ call }) => call)).toEqual(['go', 'log']);
   expect(more).toBe(true);

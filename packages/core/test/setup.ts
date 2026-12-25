@@ -1,9 +1,10 @@
+import { type PageKind, type SiteMap, type Step, say } from '@matcha/blanks';
 import { MatchaError } from '@matcha/protocol';
-import { type PagesResult, parseSheet } from '@matcha/shortcuts';
 import { vi } from 'vitest';
 import {
   type Change,
   type Environment,
+  type Found,
   type Look,
   Matcha,
   type OpenDesk,
@@ -13,9 +14,11 @@ import {
   type Secret,
   type SignedIn,
   secretInfo,
+  type Taught,
   type TimelineEvent,
   type Vault,
   type VaultDesk,
+  type Visit,
 } from '../src/index.ts';
 
 export const agent: Principal = {
@@ -26,28 +29,10 @@ export const agent: Principal = {
 };
 export const owner: Principal = { ...agent, environments: 'all' };
 
-const sheet = parseSheet(`
-version: 1
-site: www.example.com
-shortcuts:
-  find:
-    about: Find
-    kind: read
-    inputs: { q: { about: Words } }
-    ways:
-      - { via: request, get: '/a?q={q}', read: { from: json, rows: '.', fields: { name: n } } }
-      - { via: page, open: '/b?q={q}', read: { from: html, rows: a, fields: { name: b } } }
-  buy:
-    about: Buy
-    kind: write
-    ways: [{ via: page, open: /c, read: { from: html, rows: a, fields: { name: b } } }]
-`);
-
-export const rowsOf = (...names: string[]): PagesResult & { ok: true } => ({
-  ok: true,
-  rows: names.map((name) => ({ name })),
-  more: false,
-  notices: [],
+/** What reading a page gives, when everything went well. */
+export const found = (values: Record<string, string>, more: Partial<Found> = {}): Found => ({
+  ...{ values, rows: [], missing: {}, apart: [], more: false, notices: [], kind: 0 },
+  ...{ url: 'https://www.example.com/tea/7', by: 'page', ...more },
 });
 
 type Held = Secret & { id: string; environments: string[]; only_me: boolean };
@@ -142,7 +127,8 @@ function fakeVault() {
 }
 
 /** A Matcha with everything around it faked, so these tests need no browser and no files. */
-export function setup(outcomes: PagesResult[] = [], more: Partial<Parts> = {}) {
+export function setup(readings: Found[] = [], more: Partial<Parts> = {}, map?: SiteMap) {
+  const maps = new Map(map && [[map.site, map]]);
   const log: TimelineEvent[] = [];
   const released = vi.fn();
   const tab = { tab: 't1', url: 'https://www.example.com/', title: 'Example' };
@@ -180,7 +166,15 @@ export function setup(outcomes: PagesResult[] = [], more: Partial<Parts> = {}) {
         })),
       ),
       body: vi.fn(async () => 'x'.repeat(1000)),
-      tryWay: vi.fn(async () => outcomes.shift() ?? rowsOf('default')),
+      read: vi.fn(async (_visit: Visit) => readings.shift() ?? found({})),
+      findAgain: vi.fn(async (): Promise<PageKind | undefined> => undefined),
+      teach: vi.fn(async (): Promise<Taught> => {
+        throw new Error('Not in this test.');
+      }),
+      watch: vi.fn(async (): Promise<Awaited<ReturnType<Runner['watch']>>> => undefined),
+      perform: vi.fn(async (_tab: string, steps: Step[]) => ({
+        ...{ did: steps.map(say), problem: undefined as string | undefined },
+      })),
       picture: vi.fn(async () => ({ data: '', width: 1280, height: 800 })),
       hand: vi.fn(async () => {}),
       stop: vi.fn(async () => gone()),
@@ -220,9 +214,12 @@ export function setup(outcomes: PagesResult[] = [], more: Partial<Parts> = {}) {
     courier: { admit },
     vault,
     desk: vault,
-    sheets: {
-      find: async (_tenant, host) => (host === 'www.example.com' ? { own: sheet } : {}),
-      save: async () => {},
+    maps: {
+      find: async (_tenant, host) => maps.get(host),
+      change: async (_tenant, host, change) => {
+        const next = change(maps.get(host));
+        if (next) maps.set(host, next);
+      },
     },
     timeline: {
       add: async (event) => void log.push(event),
@@ -232,5 +229,6 @@ export function setup(outcomes: PagesResult[] = [], more: Partial<Parts> = {}) {
     linkFor: (path) => `https://matcha.test${path}`,
     ...more,
   });
-  return { matcha, vault, browsers, start, copy, admit, released, log, secrets, environments };
+  const state = { log, secrets, environments, maps };
+  return { matcha, vault, browsers, start, copy, admit, released, ...state };
 }

@@ -1,8 +1,8 @@
 {
-  "name": "@matcha/shortcuts",
+  "name": "@matcha/blanks",
   "version": "0.0.0",
   "private": true,
-  "description": "Cheat sheets: the format, and readers for JSON and HTML.",
+  "description": "Blanks: finds the named parts of a page, learns them from examples, and knows how to change them.",
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
@@ -21,8 +21,6 @@
   },
   "dependencies": {
     "@matcha/protocol": "workspace:*",
-    "node-html-parser": "catalog:",
-    "yaml": "catalog:",
     "zod": "catalog:"
   }
 }

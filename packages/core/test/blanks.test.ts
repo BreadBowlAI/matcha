@@ -1,0 +1,367 @@
+import type { Move, PageKind, SiteMap } from '@matcha/blanks';
+import type { RequestOf } from '@matcha/protocol';
+import { describe, expect, it, vi } from 'vitest';
+import { agent, found, owner, setup } from './setup.ts';
+
+const blank = (more = {}) => ({
+  ...{ spots: [{ way: 'own' as const, place: 'h1' }], lessons: 2, on: '2026-01-01', ...more },
+});
+const press: Move = {
+  ...{ from: 'Open', to: 'Closed' },
+  steps: [{ do: 'click', on: { role: 'button', name: 'Close {title}' } }],
+};
+const tea: PageKind = {
+  address: '/tea/{number}',
+  finished: false,
+  blanks: { title: blank(), state: blank({ moves: [press] }), note: blank() },
+  examples: [
+    { address: '/tea/1', values: { title: ['Green'] } },
+    { address: '/tea/2', values: { title: ['Black'] } },
+  ],
+};
+const map: SiteMap = { version: 1, site: 'www.example.com', pages: [tea] };
+const url = 'www.example.com/tea/7';
+const at = (blanks: string[]): RequestOf<'at'> => ({ env: 'work', url, blanks });
+
+describe('reading blanks', () => {
+  it('reads what is asked for, and what the address says already', async () => {
+    const { matcha, browsers } = setup([found({ title: 'Sencha' })], {}, map);
+    expect(await matcha.call(agent, 'at', at(['title', 'number']))).toMatchObject({
+      values: { title: 'Sencha', number: '7' },
+      problems: [],
+      by: 'page',
+    });
+    expect(browsers[0]?.read).toHaveBeenCalledWith({
+      ...{ address: 'https://www.example.com/tea/7', kinds: [tea], names: ['title'] },
+      ...{ values: { number: '7' }, limit: undefined },
+    });
+    expect(browsers[0]?.open).not.toHaveBeenCalled();
+  });
+
+  it('reads everything it knows when nothing is named', async () => {
+    const { matcha, browsers } = setup([found({ title: 'Sencha' })], {}, map);
+    await matcha.call(agent, 'at', at([]));
+    expect(browsers[0]?.read.mock.calls[0]?.[0].names).toEqual(['title', 'state', 'note']);
+  });
+
+  it('just opens a page that it knows nothing about', async () => {
+    const { matcha } = setup();
+    expect(await matcha.call(agent, 'at', { url: 'a.test/new' })).toMatchObject({
+      ...{ problems: [], notices: [expect.stringContaining('knows nothing')] },
+      ...{ look: { tab: 't1' }, next: 'learn t1 title="<what it says>"' },
+    });
+  });
+
+  it('shows the page and how to teach it, when it does not know', async () => {
+    const { matcha, browsers } = setup([], {}, map);
+    const answer = await matcha.call(agent, 'at', at(['price']));
+    expect(answer).toMatchObject({
+      values: {},
+      problems: [{ name: 'price', teach: true }],
+      look: { tab: 't1', page: expect.stringContaining('Line 0') },
+      next: 'learn t1 price="<what it says>"',
+    });
+    expect(browsers[0]?.read).not.toHaveBeenCalled();
+  });
+
+  it('shows just the part of the page that has it, when there is one', async () => {
+    const { matcha } = setup([], {}, map);
+    const { look } = await matcha.call(agent, 'at', at(['line_7']));
+    expect(look?.page).toMatch(/^.*Line 6.*\n.*Line 7/);
+    expect(look?.page).not.toContain('Line 0');
+    expect(look?.left_out).toBeGreaterThan(0);
+  });
+
+  it('says how to teach a change that it does not know', async () => {
+    const { matcha } = setup([], {}, map);
+    const { problems, next } = await matcha.call(agent, 'at', at(['price=$5']));
+    expect(problems[0]?.problem).toContain('Say what it is now, and then change it by hand');
+    expect(next).toBe('learn t1 price="<what it is now>"');
+  });
+
+  it('does not take a check for robots for the page', async () => {
+    const { matcha, browsers } = setup([], {}, map);
+    await matcha.call(agent, 'look', { env: 'work', tab: 't1' });
+    const check = { tab: 't1', url: `https://${url}`, title: 'Just a moment...' };
+    const lines = ['heading "Checking"'];
+    browsers[0]?.open.mockResolvedValue({ ...check, lines, hidden: [], notices: [] });
+    const { problems, next } = await matcha.call(agent, 'at', at(['price', 'size']));
+    expect(problems).toEqual([
+      {
+        name: 'price',
+        teach: false,
+        problem: expect.stringMatching(/^This is a check for robots/),
+      },
+    ]);
+    expect(next).toMatch(/^ask help /);
+  });
+
+  it('gives its guesses when it is not sure', async () => {
+    const unsure = found({}, { missing: { title: ['Green', 'Sencha'] } });
+    const { matcha } = setup([unsure], {}, map);
+    const { problems, values } = await matcha.call(agent, 'at', at(['title']));
+    expect(values).toEqual({});
+    expect(problems[0]?.problem).toBe('Not sure about title. It could be "Green" or "Sencha".');
+  });
+
+  it('says when it learned something from one page only', async () => {
+    const once = { ...tea, blanks: { title: blank({ lessons: 1 }) } };
+    const { matcha } = setup([found({ title: 'Sencha' })], {}, { ...map, pages: [once] });
+    const { notices } = await matcha.call(agent, 'at', at(['title']));
+    expect(notices).toEqual([expect.stringContaining('one page only: title')]);
+  });
+
+  it('refuses names that are not names', async () => {
+    const { matcha } = setup();
+    await expect(matcha.call(agent, 'at', at(['The Title']))).rejects.toMatchObject({
+      code: 'BAD_INPUT',
+    });
+  });
+});
+
+describe('a page that nobody taught', () => {
+  const cup = 'www.example.com/cup/blue';
+  const url = `https://${cup}`;
+
+  it('is read like one that looks like it, and called a guess', async () => {
+    const { matcha } = setup([found({ title: 'Blue' }, { url })], {}, map);
+    expect(await matcha.call(agent, 'at', { url: cup, blanks: ['title'] })).toMatchObject({
+      values: { title: 'Blue' },
+      notices: [expect.stringMatching(/^A guess: .* read like www.example.com\/tea\/{number}/)],
+    });
+  });
+
+  it('is never changed on a guess', async () => {
+    const { matcha, browsers } = setup([found({ state: 'Open' }, { url })], {}, map);
+    const { problems } = await matcha.call(agent, 'at', { url: cup, blanks: ['state=Closed'] });
+    expect(problems[0]?.problem).toContain('Teach it here first');
+    expect(browsers[0]?.perform).not.toHaveBeenCalled();
+  });
+
+  it('is followed when the site sends us to a page that is known', async () => {
+    const other: PageKind = { ...tea, address: '/pot/{id}', blanks: { title: blank() } };
+    const url = 'https://www.example.com/pot/7';
+    const lost = found({}, { url, missing: { title: [] } });
+    const both = { ...map, pages: [tea, other] };
+    const { matcha, browsers } = setup([lost, found({ title: 'Pot' }, { url })], {}, both);
+    expect(await matcha.call(agent, 'at', at(['title']))).toMatchObject({
+      ...{ url, values: { title: 'Pot' }, problems: [], notices: [] },
+    });
+    expect(browsers[0]?.read.mock.calls[1]?.[0]).toMatchObject({ address: url, kinds: [other] });
+    expect(browsers[0]?.findAgain).not.toHaveBeenCalled();
+  });
+});
+
+describe('when the site changed', () => {
+  const lost = () => found({}, { missing: { title: [] } });
+
+  it('finds the blanks again by itself, and remembers', async () => {
+    const { matcha, browsers, maps } = setup([lost(), found({ title: 'Sencha' })], {}, map);
+    await matcha.call(agent, 'look', { env: 'work', tab: 't1' });
+    const again = { ...tea, blanks: { ...tea.blanks, title: blank({ on: '2026-12-01' }) } };
+    browsers[0]?.findAgain.mockResolvedValue(again);
+    expect(await matcha.call(agent, 'at', at(['title']))).toMatchObject({
+      values: { title: 'Sencha' },
+      problems: [],
+      notices: ['This site looks different now. Matcha found title again by itself.'],
+    });
+    expect(maps.get('www.example.com')?.pages[0]?.blanks.title?.on).toBe('2026-12-01');
+  });
+
+  it('does not look again and again on a page that just has none', async () => {
+    const { matcha, browsers } = setup([lost(), lost()], {}, map);
+    for (let turn = 0; turn < 2; turn++) await matcha.call(agent, 'at', at(['title']));
+    expect(browsers[0]?.findAgain).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('signing in', () => {
+  const out = () => found({}, { missing: { title: [] }, signed_out: true });
+  const login = { env: 'work', name: 'example', site: ['www.example.com'] };
+
+  it('does it again by itself when the login is there', async () => {
+    const { matcha } = setup([out(), found({ title: 'Sencha' })], {}, map);
+    await matcha.call(agent, 'secret.new', login);
+    expect(await matcha.call(agent, 'at', at(['title']))).toMatchObject({
+      values: { title: 'Sencha' },
+      notices: ['Signed in again with example.'],
+    });
+  });
+
+  it('does not keep trying a login that is refused', async () => {
+    const { matcha, browsers } = setup([out(), out()], {}, map);
+    await matcha.call(agent, 'secret.new', login);
+    await matcha.call(agent, 'look', { env: 'work', tab: 't1' });
+    const [browser] = browsers;
+    const refused = { ...(await browser?.signIn()), signed_in: false } as never;
+    browser?.signIn.mockClear().mockResolvedValue(refused);
+    for (let turn = 0; turn < 2; turn++) {
+      await expect(matcha.call(agent, 'at', at(['title']))).rejects.toMatchObject({
+        code: 'LOGIN_EXPIRED',
+        next: 'sign-in example --env work',
+      });
+    }
+    expect(browser?.signIn).toHaveBeenCalledTimes(1);
+    expect(browser?.findAgain).not.toHaveBeenCalled();
+  });
+});
+
+describe('changing blanks', () => {
+  const open = () => found({ state: 'Open' });
+
+  it('does nothing when it is so already', async () => {
+    const { matcha, browsers } = setup([found({ state: 'Closed' })], {}, map);
+    expect(await matcha.call(agent, 'at', at(['state=closed']))).toMatchObject({
+      ...{ values: { state: 'Closed' }, already: ['state'], changed: [], problems: [] },
+    });
+    expect(browsers[0]?.perform).not.toHaveBeenCalled();
+  });
+
+  it('does what was seen before, and checks it on a fresh page', async () => {
+    const readings = [open(), found({ title: 'Sencha' }), found({ state: 'Closed' })];
+    const { matcha, browsers, log } = setup(readings, {}, map);
+    expect(await matcha.call(agent, 'at', at(['state=closed']))).toMatchObject({
+      values: { state: 'Closed' },
+      changed: [{ name: 'state', from: 'Open', to: 'Closed' }],
+      problems: [],
+    });
+    const button = { role: 'button', name: 'Close Sencha' };
+    expect(browsers[0]?.perform.mock.calls).toEqual([['t1', [{ do: 'click', on: button }]]]);
+    expect(browsers[0]?.close).toHaveBeenCalledWith('t1');
+    expect(log.at(-1)?.target).toBe('www.example.com/tea/7: state, click button "Close Sencha"');
+  });
+
+  it('never tries twice, and forgets a way that did not work', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    try {
+      const readings = [open(), found({ title: 'Sencha' }), open(), open(), open()];
+      const { matcha, browsers, maps } = setup(readings, {}, map);
+      const asked = matcha.call(agent, 'at', at(['state=closed']));
+      await vi.runAllTimersAsync();
+      const { problems, changed, look } = await asked;
+      expect(changed).toEqual([]);
+      expect(problems[0]?.problem).toContain('But the page says "Open"');
+      expect(problems[0]?.problem).toContain('before you try again');
+      expect(look?.tab).toBe('t1');
+      expect(browsers[0]?.perform).toHaveBeenCalledTimes(1);
+      expect(browsers[0]?.close).not.toHaveBeenCalled();
+      expect(maps.get('www.example.com')?.pages[0]?.blanks.state?.moves).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('asks to be shown once when it does not know how', async () => {
+    const { matcha, browsers } = setup([found({ note: 'Old' })], {}, map);
+    const { problems, look, next } = await matcha.call(agent, 'at', at(['note=New']));
+    expect(problems[0]?.problem).toContain('note is "Old" now');
+    expect(problems[0]?.problem).toContain('Do it once in this tab');
+    expect(look?.tab).toBe('t1');
+    expect(next).toBeUndefined();
+    expect(browsers[0]?.perform).not.toHaveBeenCalled();
+  });
+
+  it('changes nothing for a key that can only read', async () => {
+    const { matcha, start } = setup([], {}, map);
+    const reader = { ...agent, may: 'read' } as const;
+    await expect(matcha.call(reader, 'at', at(['state=closed']))).rejects.toThrow(/only read/);
+    expect(start).not.toHaveBeenCalled();
+    // What fits in the address is not a change.
+    await matcha.call(reader, 'at', { url: 'www.example.com', blanks: ['number=8', 'title'] });
+  });
+});
+
+describe('learning', () => {
+  const lesson = { kind: tea, learned: ['title'], lessons: { title: 1 }, moves: [] };
+  const none = { absent: [], vague: [], few: [], unpicked: [], values: {} };
+
+  it('keeps what was taught, for the whole site', async () => {
+    const { matcha, browsers, maps } = setup();
+    await matcha.call(agent, 'look', { tab: 't1' });
+    browsers[0]?.teach.mockResolvedValue({ ...lesson, ...none, absent: ['price'] });
+    const blanks = ['title=Sencha = green', 'price=$4', 'price=$5'];
+    expect(await matcha.call(agent, 'learn', { tab: 't1', blanks })).toEqual({
+      page: 'www.example.com/tea/{number}',
+      learned: [{ name: 'title', pages: 1, sure: true }],
+      forgotten: [],
+      moves: [],
+      problems: [{ name: 'price', problem: expect.stringContaining('"$4, $5"') }],
+    });
+    expect(browsers[0]?.teach.mock.calls[0]).toEqual([
+      't1',
+      { version: 1, site: 'www.example.com', pages: [] },
+      { title: ['Sencha = green'], price: ['$4', '$5'] },
+    ]);
+    expect(maps.get('www.example.com')?.pages).toEqual([tea]);
+  });
+
+  it('says what something is when it was only pointed at', async () => {
+    const { matcha, browsers } = setup();
+    await matcha.call(agent, 'look', { tab: 't1' });
+    const [values, unpicked] = [{ title: 'Green' }, ['color']];
+    browsers[0]?.teach.mockResolvedValue({ ...lesson, ...none, values, unpicked });
+    const told = { tab: 't1', blanks: ['title=@e3', 'color=Dark'] };
+    expect(await matcha.call(agent, 'learn', told)).toMatchObject({
+      learned: [{ name: 'title', is: 'Green' }],
+      problems: [{ name: 'color', problem: expect.stringMatching(/^Dark is a choice here, but/) }],
+    });
+  });
+
+  it('forgets what was taught wrong', async () => {
+    const { matcha, maps, browsers } = setup([], {}, map);
+    await matcha.call(agent, 'look', { tab: 't1' });
+    browsers[0]?.tabs.mockResolvedValue([{ tab: 't1', url: `https://${url}`, title: 'Tea' }]);
+    const told = { tab: 't1', blanks: ['title='] };
+    expect(await matcha.call(agent, 'learn', told)).toMatchObject({
+      ...{ forgotten: ['title'], learned: [] },
+    });
+    const [page] = maps.get('www.example.com')?.pages ?? [];
+    expect(Object.keys(page?.blanks ?? {})).toEqual(['state', 'note']);
+  });
+
+  it('learns from an ordinary click, and says so', async () => {
+    const { matcha, browsers, maps } = setup([], {}, map);
+    await matcha.call(agent, 'look', { tab: 't1' });
+    const seen = { ...tea, address: '/seen' };
+    const moves = [{ name: 'state', from: 'Open', to: 'In progress' }];
+    const unsaved = [{ name: 'note', from: 'Old', to: 'New' }];
+    browsers[0]?.watch.mockResolvedValue({ kind: seen, moves, unclear: ['title'], unsaved });
+    const { notices } = await matcha.call(agent, 'click', { tab: 't1', ref: 'e1' });
+    expect(notices).toEqual([
+      expect.stringMatching(/matcha www.example.com\/ state="In progress"$/),
+      expect.stringContaining('saw title change, but not clearly enough'),
+      expect.stringContaining('note is "New" here now, but a fresh page still says "Old"'),
+    ]);
+    expect(maps.get('www.example.com')?.pages[0]).toEqual(seen);
+  });
+
+  it('never lets watching get in the way of a click', async () => {
+    const { matcha, browsers } = setup([], {}, map);
+    await matcha.call(agent, 'look', { tab: 't1' });
+    browsers[0]?.watch.mockRejectedValue(new Error('The page is gone.'));
+    await matcha.call(agent, 'click', { tab: 't1', ref: 'e1' });
+  });
+
+  it('learns nothing where the person keeps something to themselves', async () => {
+    const { matcha, environments, vault } = setup([], {}, map);
+    environments.push({ tenant: 'local', id: 'bank', settings: {}, only_me: true });
+    vi.spyOn(vault, 'onlyMe').mockResolvedValue('open');
+    const told = { env: 'bank', tab: 't1', blanks: ['title=Balance'] };
+    await expect(matcha.call(owner, 'learn', told)).rejects.toMatchObject({ code: 'NOT_ALLOWED' });
+  });
+
+  it('shows what it knows about a site, but never what its pages said', async () => {
+    const { matcha } = setup([], {}, map);
+    const known = await matcha.call(agent, 'map', { site: 'https://www.example.com/x' });
+    expect(known).toMatchObject({
+      site: 'www.example.com',
+      pages: [{ address: '/tea/{number}', in_address: ['number'] }],
+    });
+    expect(known.pages[0]?.blanks).toEqual([
+      { name: 'title', list: false, pages: 2, sure: true, on: '2026-01-01', can_be: [] },
+      { name: 'state', list: false, pages: 2, sure: true, on: '2026-01-01', can_be: ['Closed'] },
+      { name: 'note', list: false, pages: 2, sure: true, on: '2026-01-01', can_be: [] },
+    ]);
+    expect(JSON.stringify(known)).not.toContain('Green');
+  });
+});

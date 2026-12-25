@@ -11,10 +11,10 @@ about why they are the way they are.
 | For                | Commands                                      |
 | ------------------ | --------------------------------------------- |
 | Know where you are | `status` `log`                                |
+| In one command     | `<url> <blanks>` `learn` `map`                |
 | Tabs               | `open` `go` `back` `close`                    |
 | See                | `look` `wait` `network` `html`                |
 | Do                 | `click` `type` `choose` `press` `scroll`      |
-| Skip the clicking  | `shortcuts` `run` `shortcuts save`            |
 | Sign in            | `sign-in` `secrets` `fill`                    |
 | Keep secrets       | `secret new` `secret save` `secret share`     |
 | Use keys           | `request` `exec`                              |
@@ -55,7 +55,10 @@ means it did not work. 2 means it was typed wrong.
 **6. It says why, for people.** `--why "Comparing prices"` goes in the log. That is how a person can later
 follow what an agent did.
 
-**7. One job, one command.** `sign-in github t1` signs in, also when the site asks for the user name, the
+**7. It can be said twice.** `matcha <url> status=Closed` says how things should be, not which button to press. Is it
+so already? Then nothing happens. An agent that isn't sure whether something worked can just say it again.
+
+**8. One job, one command.** `sign-in github t1` signs in, also when the site asks for the user name, the
 password and a code on three different pages. With `fill` and `click`, that took seven.
 
 We found most of this by watching. [We give new agents a task and nothing else](../CONTRIBUTING.md), and fix
@@ -83,7 +86,7 @@ Everything useful on a page has a ref, like `e3`.
 | ----------------------------------------------------- | ------------------------------------------------------- |
 | `REF_STALE`                                           | Look again                                              |
 | `LOGIN_EXPIRED`                                       | `sign-in`                                               |
-| `SITE_CHANGED`                                        | The shortcut is out of date. Use the page               |
+| `SITE_CHANGED`                                        | The site did not answer the way it should. Look first   |
 | `NEEDS_PERSON`                                        | `ask`                                                   |
 | `PERSON_BUSY`                                         | A person is on this tab. Wait with `answer`             |
 | `LOCKED`                                              | `ask unlock`. It is only-me, so a person has to open it |

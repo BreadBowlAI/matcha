@@ -1,0 +1,690 @@
+{
+  "version": 1,
+  "site": "crates.io",
+  "pages": [
+    {
+      "address": "/crates/{name}",
+      "blanks": {
+        "version": {
+          "spots": [
+            {
+              "way": "path",
+              "place": "small.svelte < h1.heading.svelte < div.title-row < div.header.svelte < div.inner-main.width-limit.svelte < main.main.svelte",
+              "start": "v"
+            },
+            {
+              "way": "near",
+              "place": "small.svelte < h1.heading.svelte < div.title-row",
+              "start": "v"
+            },
+            {
+              "way": "close",
+              "place": "small.svelte < h1.heading.svelte",
+              "start": "v"
+            },
+            {
+              "way": "own",
+              "place": "small.svelte",
+              "start": "v"
+            },
+            {
+              "way": "inside",
+              "place": "small < h1.heading.svelte < div.title-row",
+              "start": "v"
+            },
+            {
+              "way": "shape",
+              "place": "small 1 < h1 1 < div 1 < div 1 < div 1 < main 1 < div 1 < body 1",
+              "start": "v"
+            },
+            {
+              "way": "order",
+              "place": "small.svelte < h1.heading.svelte #1",
+              "start": "v"
+            },
+            {
+              "way": "path",
+              "place": "button.trigger.svelte < small.svelte < h1.heading.svelte < div.title-row < div.header.svelte < div.inner-main.width-limit.svelte",
+              "start": "v"
+            },
+            {
+              "way": "near",
+              "place": "button.trigger.svelte < small.svelte < h1.heading.svelte",
+              "start": "v"
+            },
+            {
+              "way": "close",
+              "place": "button.trigger.svelte < small.svelte",
+              "start": "v"
+            },
+            {
+              "way": "own",
+              "place": "button.trigger.svelte",
+              "start": "v"
+            },
+            {
+              "way": "inside",
+              "place": "button < small.svelte < h1.heading.svelte",
+              "start": "v"
+            },
+            {
+              "way": "shape",
+              "place": "button 1 < small 1 < h1 1 < div 1 < div 1 < div 1 < main 1 < div 1",
+              "start": "v"
+            },
+            {
+              "way": "order",
+              "place": "button.trigger.svelte < small.svelte #1",
+              "start": "v"
+            }
+          ],
+          "lessons": 2,
+          "on": "2026-12-25"
+        },
+        "description": {
+          "spots": [
+            {
+              "way": "path",
+              "place": "div.description.svelte < div.header.svelte < div.inner-main.width-limit.svelte < main.main.svelte < div < body"
+            },
+            {
+              "way": "near",
+              "place": "div.description.svelte < div.header.svelte < div.inner-main.width-limit.svelte"
+            },
+            {
+              "way": "close",
+              "place": "div.description.svelte < div.header.svelte"
+            },
+            {
+              "way": "own",
+              "place": "div.description.svelte"
+            },
+            {
+              "way": "shape",
+              "place": "div 2 < div 1 < div 1 < main 1 < div 1 < body 1"
+            },
+            {
+              "way": "order",
+              "place": "div.description.svelte < div.header.svelte #2"
+            }
+          ],
+          "lessons": 2,
+          "on": "2026-12-25"
+        },
+        "downloads": {
+          "spots": [
+            {
+              "way": "shape",
+              "place": "span 1 < div 2 < div 1 < div 3 < div 1 < main 1 < div 1 < body 1"
+            },
+            {
+              "way": "said",
+              "place": "span.num.svelte < div.stat.svelte after \"Recent downloads\""
+            },
+            {
+              "way": "label",
+              "place": "span after \"Recent downloads\""
+            },
+            {
+              "way": "shape",
+              "place": "span 2 < span 1 < div 2 < div 1 < div 3 < div 1 < main 1 < div 1"
+            },
+            {
+              "way": "said",
+              "place": "span.num__align < span.num.svelte after \"Recent downloads\""
+            },
+            {
+              "way": "path",
+              "place": "div.stat.svelte < div.stats.svelte < div.crate-downloads.svelte < div.inner-main.width-limit.svelte < main.main.svelte < div",
+              "end": " Downloads all time"
+            },
+            {
+              "way": "path",
+              "place": "div.stat.svelte < div.stats.svelte < div.crate-downloads.svelte < div.inner-main.width-limit.svelte < main.main.svelte < div",
+              "end": " Download",
+              "open": true
+            },
+            {
+              "way": "near",
+              "place": "div.stat.svelte < div.stats.svelte < div.crate-downloads.svelte",
+              "end": " Downloads all time"
+            },
+            {
+              "way": "near",
+              "place": "div.stat.svelte < div.stats.svelte < div.crate-downloads.svelte",
+              "end": " Download",
+              "open": true
+            },
+            {
+              "way": "close",
+              "place": "div.stat.svelte < div.stats.svelte",
+              "end": " Downloads all time"
+            },
+            {
+              "way": "close",
+              "place": "div.stat.svelte < div.stats.svelte",
+              "end": " Download",
+              "open": true
+            },
+            {
+              "way": "own",
+              "place": "div.stat.svelte",
+              "end": " Downloads all time"
+            },
+            {
+              "way": "own",
+              "place": "div.stat.svelte",
+              "end": " Download",
+              "open": true
+            },
+            {
+              "way": "inside",
+              "place": "div < div.stats.svelte < div.crate-downloads.svelte",
+              "end": " Downloads all time"
+            },
+            {
+              "way": "inside",
+              "place": "div < div.stats.svelte < div.crate-downloads.svelte",
+              "end": " Download",
+              "open": true
+            },
+            {
+              "way": "shape",
+              "place": "div 2 < div 1 < div 3 < div 1 < main 1 < div 1 < body 1",
+              "end": " Downloads all time"
+            },
+            {
+              "way": "shape",
+              "place": "div 2 < div 1 < div 3 < div 1 < main 1 < div 1 < body 1",
+              "end": " Download",
+              "open": true
+            },
+            {
+              "way": "order",
+              "place": "div.stat.svelte < div.stats.svelte #2",
+              "end": " Downloads all time"
+            },
+            {
+              "way": "order",
+              "place": "div.stat.svelte < div.stats.svelte #2",
+              "end": " Download",
+              "open": true
+            },
+            {
+              "way": "said",
+              "place": "div.stat.svelte < div.stats.svelte after \"Recent downloads\"",
+              "end": " Downloads all time"
+            },
+            {
+              "way": "said",
+              "place": "div.stat.svelte < div.stats.svelte after \"Recent downloads\"",
+              "end": " Download",
+              "open": true
+            },
+            {
+              "way": "label",
+              "place": "div after \"Recent downloads\"",
+              "end": " Downloads all time"
+            },
+            {
+              "way": "label",
+              "place": "div after \"Recent downloads\"",
+              "end": " Download",
+              "open": true
+            }
+          ],
+          "lessons": 3,
+          "on": "2026-12-25"
+        },
+        "name": {
+          "spots": [
+            {
+              "way": "path",
+              "place": "span < h1.heading.svelte < div.title-row < div.header.svelte < div.inner-main.width-limit.svelte < main.main.svelte"
+            },
+            {
+              "way": "near",
+              "place": "span < h1.heading.svelte < div.title-row"
+            },
+            {
+              "way": "close",
+              "place": "span < h1.heading.svelte"
+            },
+            {
+              "way": "inside",
+              "place": "span < h1.heading.svelte < div.title-row"
+            },
+            {
+              "way": "shape",
+              "place": "span 1 < h1 1 < div 1 < div 1 < div 1 < main 1 < div 1 < body 1"
+            },
+            {
+              "way": "order",
+              "place": "span < h1.heading.svelte #1"
+            },
+            {
+              "way": "said",
+              "place": "span < h1.heading.svelte after \"Menu\""
+            },
+            {
+              "way": "label",
+              "place": "span after \"Menu\""
+            },
+            {
+              "way": "said",
+              "place": "span < span.line after \"use\""
+            },
+            {
+              "way": "label",
+              "place": "span after \"use\""
+            },
+            {
+              "way": "path",
+              "place": "div.content.svelte < div.svelte < div.links.svelte < section.sidebar.svelte < div.sidebar.svelte < div.crate-info.svelte",
+              "end": ".rs"
+            },
+            {
+              "way": "near",
+              "place": "div.content.svelte < div.svelte < div.links.svelte",
+              "end": ".rs"
+            },
+            {
+              "way": "close",
+              "place": "div.content.svelte < div.svelte",
+              "end": ".rs"
+            },
+            {
+              "way": "own",
+              "place": "div.content.svelte",
+              "end": ".rs"
+            },
+            {
+              "way": "inside",
+              "place": "div < div.svelte < div.links.svelte",
+              "end": ".rs"
+            },
+            {
+              "way": "shape",
+              "place": "div 1 < div 1 < div 3 < section 1 < div 2 < div 2 < div 1 < main 1",
+              "end": ".rs"
+            },
+            {
+              "way": "shape",
+              "place": "div 1 < div 1 < div 3 < section 1 < div 2 < div 2 < div 1 < main 1",
+              "end": ".",
+              "open": true
+            },
+            {
+              "way": "order",
+              "place": "div.content.svelte < div.svelte #1",
+              "end": ".rs"
+            },
+            {
+              "way": "said",
+              "place": "div.content.svelte < div.svelte after \"Homepage\"",
+              "end": ".rs"
+            },
+            {
+              "way": "said",
+              "place": "div.content.svelte < div.svelte after \"Homepage\"",
+              "end": ".",
+              "open": true
+            },
+            {
+              "way": "label",
+              "place": "div after \"Homepage\"",
+              "end": ".rs"
+            },
+            {
+              "way": "label",
+              "place": "div after \"Homepage\"",
+              "end": ".",
+              "open": true
+            },
+            {
+              "way": "path",
+              "place": "a.link.svelte < div.content.svelte < div.svelte < div.links.svelte < section.sidebar.svelte < div.sidebar.svelte",
+              "end": ".rs"
+            },
+            {
+              "way": "near",
+              "place": "a.link.svelte < div.content.svelte < div.svelte",
+              "end": ".rs"
+            }
+          ],
+          "lessons": 2,
+          "on": "2026-12-25"
+        }
+      },
+      "finished": false,
+      "examples": [
+        {
+          "address": "/crates/tokio",
+          "values": {
+            "version": ["1.55.0"],
+            "downloads": ["1,406,311,546"],
+            "name": ["tokio"],
+            "description": [
+              "An event-driven, non-blocking I/O platform for writing asynchronous I/O backed applications."
+            ]
+          }
+        },
+        {
+          "address": "/crates/rand",
+          "values": {
+            "version": ["0.10.5"],
+            "downloads": ["2,618,312,356"]
+          }
+        },
+        {
+          "address": "/crates/serde",
+          "values": {
+            "version": ["1.0.230"],
+            "description": ["A generic serialization/deserialization framework"],
+            "downloads": ["2,015,444,472"],
+            "name": ["serde"]
+          }
+        }
+      ],
+      "data": {
+        "address": "/api/v1/crates/{name}?include=keywords%2Ccategories%2Cdownloads%2Cdefault_version",
+        "blanks": {
+          "version": {
+            "spots": [
+              {
+                "way": "path",
+                "place": "default_version < crate < data"
+              },
+              {
+                "way": "near",
+                "place": "default_version < crate < data"
+              },
+              {
+                "way": "close",
+                "place": "default_version < crate"
+              },
+              {
+                "way": "own",
+                "place": "default_version"
+              },
+              {
+                "way": "inside",
+                "place": "default_version < crate < data"
+              },
+              {
+                "way": "shape",
+                "place": "default_version 1 < crate 1 < data 1"
+              },
+              {
+                "way": "order",
+                "place": "default_version < crate #1"
+              },
+              {
+                "way": "path",
+                "place": "max_version < crate < data"
+              },
+              {
+                "way": "near",
+                "place": "max_version < crate < data"
+              },
+              {
+                "way": "close",
+                "place": "max_version < crate"
+              },
+              {
+                "way": "own",
+                "place": "max_version"
+              },
+              {
+                "way": "inside",
+                "place": "max_version < crate < data"
+              },
+              {
+                "way": "shape",
+                "place": "max_version 1 < crate 1 < data 1"
+              },
+              {
+                "way": "order",
+                "place": "max_version < crate #1"
+              },
+              {
+                "way": "said",
+                "place": "max_version < crate after \"false\""
+              },
+              {
+                "way": "label",
+                "place": "max_version after \"false\""
+              },
+              {
+                "way": "path",
+                "place": "newest_version < crate < data"
+              },
+              {
+                "way": "near",
+                "place": "newest_version < crate < data"
+              },
+              {
+                "way": "close",
+                "place": "newest_version < crate"
+              },
+              {
+                "way": "own",
+                "place": "newest_version"
+              },
+              {
+                "way": "inside",
+                "place": "newest_version < crate < data"
+              },
+              {
+                "way": "shape",
+                "place": "newest_version 1 < crate 1 < data 1"
+              },
+              {
+                "way": "order",
+                "place": "newest_version < crate #1"
+              },
+              {
+                "way": "path",
+                "place": "max_stable_version < crate < data"
+              }
+            ],
+            "lessons": 7,
+            "on": "2026-12-25"
+          },
+          "description": {
+            "spots": [
+              {
+                "way": "path",
+                "place": "description < crate < data"
+              },
+              {
+                "way": "near",
+                "place": "description < crate < data"
+              },
+              {
+                "way": "close",
+                "place": "description < crate"
+              },
+              {
+                "way": "inside",
+                "place": "description < crate < data"
+              },
+              {
+                "way": "shape",
+                "place": "description 1 < crate 1 < data 1"
+              },
+              {
+                "way": "order",
+                "place": "description < crate #1"
+              },
+              {
+                "way": "path",
+                "place": "description < item < versions < data"
+              },
+              {
+                "way": "near",
+                "place": "description < item < versions"
+              },
+              {
+                "way": "inside",
+                "place": "description < item < versions"
+              },
+              {
+                "way": "shape",
+                "place": "description 1 < item 1 < versions 1 < data 1"
+              },
+              {
+                "way": "said",
+                "place": "description < item after \"2021\""
+              },
+              {
+                "way": "label",
+                "place": "description after \"2021\""
+              }
+            ],
+            "lessons": 5,
+            "on": "2026-12-25"
+          },
+          "name": {
+            "spots": [
+              {
+                "way": "path",
+                "place": "id < crate < data"
+              },
+              {
+                "way": "near",
+                "place": "id < crate < data"
+              },
+              {
+                "way": "close",
+                "place": "id < crate"
+              },
+              {
+                "way": "inside",
+                "place": "id < crate < data"
+              },
+              {
+                "way": "shape",
+                "place": "id 1 < crate 1 < data 1"
+              },
+              {
+                "way": "order",
+                "place": "id < crate #1"
+              },
+              {
+                "way": "path",
+                "place": "name < crate < data"
+              },
+              {
+                "way": "near",
+                "place": "name < crate < data"
+              },
+              {
+                "way": "close",
+                "place": "name < crate"
+              },
+              {
+                "way": "inside",
+                "place": "name < crate < data"
+              },
+              {
+                "way": "shape",
+                "place": "name 1 < crate 1 < data 1"
+              },
+              {
+                "way": "order",
+                "place": "name < crate #1"
+              },
+              {
+                "way": "path",
+                "place": "crate < item < versions < data"
+              },
+              {
+                "way": "near",
+                "place": "crate < item < versions"
+              },
+              {
+                "way": "close",
+                "place": "crate < item"
+              },
+              {
+                "way": "own",
+                "place": "crate"
+              },
+              {
+                "way": "inside",
+                "place": "crate < item < versions"
+              },
+              {
+                "way": "shape",
+                "place": "crate 1 < item 1 < versions 1 < data 1"
+              },
+              {
+                "way": "order",
+                "place": "crate < item #1"
+              },
+              {
+                "way": "path",
+                "place": "name < lib < notable_files < item < versions < data"
+              },
+              {
+                "way": "near",
+                "place": "name < lib < notable_files"
+              },
+              {
+                "way": "close",
+                "place": "name < lib"
+              },
+              {
+                "way": "inside",
+                "place": "name < lib < notable_files"
+              },
+              {
+                "way": "shape",
+                "place": "name 1 < lib 1 < notable_files 1 < item 1 < versions 1 < data 1"
+              }
+            ],
+            "lessons": 6,
+            "on": "2026-12-25"
+          },
+          "downloads": {
+            "spots": [
+              {
+                "way": "path",
+                "place": "downloads < crate < data",
+                "commas": true
+              },
+              {
+                "way": "near",
+                "place": "downloads < crate < data",
+                "commas": true
+              },
+              {
+                "way": "close",
+                "place": "downloads < crate",
+                "commas": true
+              },
+              {
+                "way": "inside",
+                "place": "downloads < crate < data",
+                "commas": true
+              },
+              {
+                "way": "shape",
+                "place": "downloads 1 < crate 1 < data 1",
+                "commas": true
+              },
+              {
+                "way": "order",
+                "place": "downloads < crate #1",
+                "commas": true
+              }
+            ],
+            "lessons": 3,
+            "on": "2026-12-25"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -80,4 +80,4 @@ never a growing delay.
 ## Later
 
 - A page to watch what agents did, with replay.
-- `ask yes` for shortcuts that buy or send, so the exact action is what gets approved.
+- `ask yes` for a change that buys or sends, so the exact action is what gets approved.

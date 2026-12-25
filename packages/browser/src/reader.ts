@@ -1,0 +1,314 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+import {
+  dataPage,
+  type Example,
+  fillIn,
+  findAgain,
+  isConfirmed,
+  isFilledIn,
+  type PageKind,
+  Page as Pieces,
+  type Reading,
+  readBlanks,
+  stillReads,
+  valuesIn,
+} from '@matcha/blanks';
+import type { Found, Visit } from '@matcha/core';
+import { checkAddress } from '@matcha/courier';
+import { sameSite } from '@matcha/protocol';
+import type { BrowserContext, ElementHandle, Page } from 'playwright-core';
+import { Loading } from './loading.ts';
+import { type Taken, takePieces } from './pieces.ts';
+import { openBlank } from './session.ts';
+
+const LOAD_MS = 20_000;
+/** Longer than for an agent's own tab: nobody is looking, so half a page would pass for all of it. */
+const SETTLE_MS = 10_000;
+/** Some sites load the main part last. */
+const LATE_MS = 3_000;
+/** When it is all there, but the page says two things, waiting rarely helps. */
+const DOUBT_MS = 600;
+const BIGGEST_BODY = 10_000_000;
+/** Enough for long lists, without hammering a site. */
+const MOST_PAGES = 10;
+const NEXT = /^(next( page)?|older( posts)?|more)?\s*[›»→>]?$/i;
+
+const SIGN_IN = 'input[type=password]:visible, input[autocomplete~=username]:visible';
+
+interface Options {
+  context: BrowserContext;
+  /** Takes the secrets out of a page, or out of text. Nothing is read before that. */
+  hidePieces: (pieces: Pieces['pieces'], isPrivate?: boolean) => Promise<Pieces['pieces']>;
+  hideText: (text: string) => Promise<string>;
+  allowPrivate: boolean;
+}
+
+/** Reads blanks, in pages of its own that the agent never sees. */
+export class Reader {
+  readonly #options: Options;
+
+  constructor(options: Options) {
+    this.#options = options;
+  }
+
+  /** Turns a page that is open into pieces. */
+  async take(page: Page, marked: ElementHandle[] = [], isPrivate = false) {
+    const taken = await page.evaluate(takePieces, { marked } as never);
+    return { page: await this.#piecesOf(taken, isPrivate), marked: taken.marked };
+  }
+
+  /** Addresses hold secrets now and then, and what is in them can be learned too. */
+  async #piecesOf({ url, pieces }: Pick<Taken, 'url' | 'pieces'>, isPrivate = false) {
+    const [safe, address] = await Promise.all([
+      this.#options.hidePieces(pieces, isPrivate),
+      this.#options.hideText(url),
+    ]);
+    return new Pieces(plainAddress(URL.canParse(address) ? address : new URL(url).origin), safe);
+  }
+
+  /**
+   * The quickest way that gives everything: the site's own data, then the page as the site sends
+   * it, then the page as the browser draws it. The last one always counts.
+   */
+  async read(visit: Visit): Promise<Found> {
+    return this.#inPage(async (page) => {
+      const [kind] = visit.kinds;
+      const isForm = visit.names.some((name) => {
+        const blank = kind?.blanks[name];
+        return blank && isFilledIn(blank);
+      });
+      if (isForm) return this.#drawn(page, visit);
+      const quick = kind && (await this.#fromData(page, kind, visit).catch(() => undefined));
+      if (quick) return quick;
+      const sent =
+        kind?.finished && (await this.#fromSent(page, kind, visit).catch(() => undefined));
+      return sent || this.#drawn(page, visit);
+    });
+  }
+
+  /** Is what a page says also in what the site sends? For learning which way is quickest. */
+  async sent(address: string, check: (page: Pieces) => boolean): Promise<boolean> {
+    return this.#inPage(async (page) => {
+      await openBlank(page, address, LOAD_MS);
+      const { found } = await this.#fetchPage(page, address);
+      return found !== undefined && check(found);
+    }).catch(() => false);
+  }
+
+  async data(from: string, address: string): Promise<Pieces | undefined> {
+    return this.#inPage(async (page) => {
+      await openBlank(page, from, LOAD_MS);
+      return this.#fetchData(page, address);
+    }).catch(() => undefined);
+  }
+
+  /** Looks up known answers, to find where a new design put them. */
+  async findAgain(kind: PageKind, names: string[], origin: string): Promise<PageKind | undefined> {
+    const known = kind.examples.filter(({ values }) => names.some((name) => values[name]));
+    const pages = await Promise.all(
+      known.slice(0, 2).map((example) => this.#drawExample(example, origin).catch(() => undefined)),
+    );
+    const good = pages.filter((one) => one !== undefined);
+    const lost = names.filter((name) =>
+      good.every(({ page, example }) => !stillReads(kind, page, example, name)),
+    );
+    if (lost.length === 0) return undefined;
+    return findAgain(kind, lost, good, new Date().toISOString().slice(0, 10));
+  }
+
+  async #drawExample(example: Example, origin: string) {
+    return this.#inPage(async (page) => {
+      const loading = new Loading(page);
+      await page.goto(this.#check(origin + example.address), {
+        waitUntil: 'domcontentloaded',
+        timeout: LOAD_MS,
+      });
+      await loading.settle(SETTLE_MS);
+      return { page: (await this.take(page)).page, example };
+    });
+  }
+
+  async #fromData(page: Page, kind: PageKind, visit: Visit): Promise<Found | undefined> {
+    const { data } = kind;
+    if (!data || !visit.names.every((name) => isConfirmed(data.blanks[name]))) return undefined;
+    const place = fillIn(data.address, visit.values);
+    const { protocol, host } = new URL(visit.address);
+    if (!place || (data.host && !sameSite(data.host, host))) return undefined;
+    await openBlank(page, visit.address, LOAD_MS);
+    const found = await this.#fetchData(page, `${protocol}//${data.host ?? host}${place}`);
+    const reading = found && readBlanks(found, data.blanks, visit.names);
+    if (!reading || !isWhole(reading) || reading.apart.length > 0) return undefined;
+    // Data doesn't say if there are more pages, so a long list has to come from the pages.
+    if (visit.limit !== undefined && reading.rows.length < visit.limit) return undefined;
+    const rows = reading.rows.slice(0, visit.limit);
+    const more = reading.rows.length > 0;
+    return { ...reading, rows, more, notices: [], url: visit.address, by: 'data', kind: 0 };
+  }
+
+  async #fromSent(page: Page, kind: PageKind, visit: Visit): Promise<Found | undefined> {
+    await openBlank(page, visit.address, LOAD_MS);
+    const get = async (address: string) => (await this.#fetchPage(page, address)).found;
+    const first = await get(this.#check(visit.address));
+    const reading = first && readBlanks(first, kind.blanks, visit.names);
+    if (!reading || !isWhole(reading)) return undefined;
+    const list = await this.#readOn(first, reading, kind, visit, get);
+    return { ...reading, ...list, url: first.address, by: 'finished', kind: 0 };
+  }
+
+  async #drawn(page: Page, visit: Visit): Promise<Found> {
+    const loading = new Loading(page);
+    let status: number | undefined;
+    const fits = (url: string) => visit.kinds.some(({ address }) => valuesIn(address, url));
+    const isDoubt = (now: Pieces) =>
+      readAll(now).some(({ missing }) => Object.values(missing).every(({ length }) => length > 0));
+    const draw = async (address: string, isDone: (page: Pieces) => boolean) => {
+      loading.forget();
+      const answer = await page.goto(this.#check(address), {
+        waitUntil: 'domcontentloaded',
+        timeout: LOAD_MS,
+      });
+      status = answer?.status();
+      // Everything there already? Then there is no need to wait for the last picture.
+      await loading.settle(SETTLE_MS, 2);
+      let now = (await this.take(page)).page;
+      if (isDone(now)) return now;
+      await loading.settle(SETTLE_MS);
+      // Sent on to some other page? Then nothing more is coming.
+      const late = !fits(now.address) ? 0 : isDoubt(now) ? DOUBT_MS : LATE_MS;
+      for (const end = Date.now() + late; ; await sleep(300)) {
+        now = (await this.take(page)).page;
+        if (isDone(now) || Date.now() >= end) return now;
+      }
+    };
+    const isHere = ({ address }: Pieces) =>
+      sameSite(new URL(address).host, new URL(visit.address).host);
+    // Another site's words are not an answer about this one.
+    const readAll = (now: Pieces) =>
+      visit.kinds.map(({ blanks }) => readBlanks(now, isHere(now) ? blanks : {}, visit.names));
+    const first = await draw(visit.address, (now) => readAll(now).some(isWhole));
+    const all = readAll(first);
+    const best = Math.max(0, all.findIndex(isWhole));
+    const reading = all[best] ?? readBlanks(first, {}, visit.names);
+    const title = await page.title().catch(() => '');
+    // Sent to a sign-in page? Its heading is not the title of anything.
+    const isNothing = Object.keys(reading.missing).length === visit.names.length;
+    const asks = (isNothing || !fits(first.address)) && (await page.locator(SIGN_IN).count()) > 0;
+    const signed_out = asks || status === 401;
+    if (signed_out) {
+      const missing = Object.fromEntries(visit.names.map((name) => [name, []]));
+      const nothing = { values: {}, rows: [], missing, apart: [], more: false, notices: [] };
+      return { ...nothing, url: first.address, title, status, by: 'page', kind: best, signed_out };
+    }
+    const found = {
+      ...reading,
+      url: first.address,
+      title,
+      status,
+      by: 'page' as const,
+      kind: best,
+    };
+    if (!isWhole(reading)) {
+      return { ...found, more: false, notices: [] };
+    }
+    const kind = visit.kinds[best];
+    if (!kind) return { ...found, more: false, notices: [] };
+    const isDone = (now: Pieces) => isWhole(readBlanks(now, kind.blanks, visit.names));
+    return {
+      ...found,
+      ...(await this.#readOn(first, reading, kind, visit, (address) => draw(address, isDone))),
+    };
+  }
+
+  /** Reads the pages after this one, until there are enough rows. */
+  async #readOn(
+    first: Pieces,
+    reading: Reading,
+    kind: PageKind,
+    { names, limit }: Visit,
+    get: (address: string) => Promise<Pieces | undefined>,
+  ): Promise<Pick<Found, 'rows' | 'more' | 'notices'>> {
+    const { rows } = reading;
+    if (rows.length === 0) return { rows, more: false, notices: [] };
+    const seen = new Set([first.address]);
+    let next = nextPage(first, kind, seen);
+    if (limit === undefined) return { rows, more: next.isThere, notices: [] };
+    while (next.link && rows.length < limit && seen.size < MOST_PAGES) {
+      const { link } = next;
+      seen.add(link);
+      const page = await get(link).catch(() => undefined);
+      const more = page && readBlanks(page, kind.blanks, names).rows;
+      if (!page || !more?.length) {
+        const notices = [`The page after row ${rows.length} could not be read: ${link}`];
+        return { rows, more: true, notices };
+      }
+      rows.push(...more);
+      next = nextPage(page, kind, seen);
+    }
+    const isShort = rows.length < limit && next.isThere;
+    const notices = isShort ? ['There is a next page, but this is as far as Matcha reads.'] : [];
+    return { rows: rows.slice(0, limit), more: rows.length > limit || next.isThere, notices };
+  }
+
+  async #fetchPage(page: Page, address: string) {
+    const asked = { fetch: { address, timeout: LOAD_MS, biggest: BIGGEST_BODY } };
+    const taken = await page.evaluate(takePieces, asked);
+    const [wanted, got] = [new URL(address), new URL(taken.url)];
+    const isSame = got.host === wanted.host && got.pathname === wanted.pathname;
+    if (taken.status !== 200 || !isSame) return { found: undefined };
+    return { found: await this.#piecesOf(taken) };
+  }
+
+  async #fetchData(page: Page, address: string): Promise<Pieces | undefined> {
+    const body = await page.evaluate(
+      async ({ address, timeout, biggest }) => {
+        const signal = AbortSignal.timeout(timeout);
+        const headers = { accept: 'application/json, text/plain, */*' };
+        const options = { headers, credentials: 'include', cache: 'no-store', signal } as const;
+        const response = await fetch(address, options);
+        const text = response.ok ? await response.text() : '';
+        return text.length > biggest ? '' : text;
+      },
+      { address: this.#check(address), timeout: LOAD_MS, biggest: BIGGEST_BODY },
+    );
+    return body ? this.readData(address, body) : undefined;
+  }
+
+  async readData(address: string, body: string): Promise<Pieces | undefined> {
+    try {
+      return dataPage(address, JSON.parse(await this.#options.hideText(body)));
+    } catch {
+      return undefined;
+    }
+  }
+
+  #check = (address: string) => checkAddress(address, this.#options.allowPrivate);
+
+  async #inPage<T>(work: (page: Page) => Promise<T>): Promise<T> {
+    const page = await this.#options.context.newPage();
+    try {
+      return await work(page);
+    } finally {
+      await page.close().catch(() => {});
+    }
+  }
+}
+
+/** Without the place on the page. Some web apps keep the whole address there, and then it stays. */
+export const plainAddress = (address: string) => address.replace(/#(?!!?\/).*$/, '');
+
+const isWhole = ({ missing }: Reading) => Object.keys(missing).length === 0;
+
+/** Only a page of the same kind. Otherwise a "next picture" button would do. */
+function nextPage(page: Pieces, kind: PageKind, seen: Set<string>) {
+  const plain = (address: string) => new URL(address).pathname.replaceAll(/\d+/g, '');
+  const links = page.pieces.filter(
+    ({ name, text = '', link }) =>
+      link &&
+      !seen.has(link) &&
+      (/\[rel=[^\]]*\bnext\b/.test(name) || /\.next\b/.test(name) || (text && NEXT.test(text))),
+  );
+  const isKin = ({ link = '' }) =>
+    new URL(link).host === new URL(page.address).host &&
+    (plain(link) === plain(page.address) || valuesIn(kind.address, link) !== undefined);
+  return { link: links.find(isKin)?.link, isThere: links.length > 0 };
+}

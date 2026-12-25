@@ -1,0 +1,1232 @@
+{
+  "version": 1,
+  "site": "github.com",
+  "pages": [
+    {
+      "address": "/{owner}/{repo}/issues/{number}",
+      "blanks": {
+        "owner": {
+          "spots": [
+            {
+              "way": "shape",
+              "place": "li 1 < ol 1 < nav 1 < div 1 < div 1 < header 1 < div 1 < react-partial 1"
+            },
+            {
+              "way": "order",
+              "place": "li.prc-Breadcrumbs-ItemWrapper < ol.prc-Breadcrumbs-BreadcrumbsList-BKjpe #1"
+            },
+            {
+              "way": "said",
+              "place": "li.prc-Breadcrumbs-ItemWrapper < ol.prc-Breadcrumbs-BreadcrumbsList-BKjpe after \"to refresh your session.\""
+            },
+            {
+              "way": "label",
+              "place": "li after \"to refresh your session.\""
+            },
+            {
+              "way": "shape",
+              "place": "a 1 < li 1 < ol 1 < nav 1 < div 1 < div 1 < header 1 < div 1"
+            },
+            {
+              "way": "said",
+              "place": "a.contextCrumb.prc-Breadcrumbs-Item < li.prc-Breadcrumbs-ItemWrapper after \"to refresh your session.\""
+            },
+            {
+              "way": "label",
+              "place": "a after \"to refresh your session.\""
+            },
+            {
+              "way": "path",
+              "place": "span < a.contextCrumb.prc-Breadcrumbs-Item < li.prc-Breadcrumbs-ItemWrapper < ol.prc-Breadcrumbs-BreadcrumbsList-BKjpe < nav < div.center.withLocalNavigation.loggedOut__--dPuC[data-testid=top-nav-center]"
+            },
+            {
+              "way": "near",
+              "place": "span < a.contextCrumb.prc-Breadcrumbs-Item < li.prc-Breadcrumbs-ItemWrapper"
+            },
+            {
+              "way": "close",
+              "place": "span < a.contextCrumb.prc-Breadcrumbs-Item"
+            },
+            {
+              "way": "shape",
+              "place": "span 1 < a 1 < li 1 < ol 1 < nav 1 < div 1 < div 1 < header 1"
+            },
+            {
+              "way": "order",
+              "place": "span < a.contextCrumb.prc-Breadcrumbs-Item #1"
+            },
+            {
+              "way": "said",
+              "place": "span < a.contextCrumb.prc-Breadcrumbs-Item after \"to refresh your session.\""
+            }
+          ],
+          "lessons": 2,
+          "on": "2026-12-25"
+        },
+        "repo": {
+          "spots": [
+            {
+              "way": "shape",
+              "place": "li 2 < ol 1 < nav 1 < div 1 < div 1 < header 1 < div 1 < react-partial 1"
+            },
+            {
+              "way": "order",
+              "place": "li.prc-Breadcrumbs-ItemWrapper < ol.prc-Breadcrumbs-BreadcrumbsList-BKjpe #2"
+            },
+            {
+              "way": "shape",
+              "place": "a 1 < li 2 < ol 1 < nav 1 < div 1 < div 1 < header 1 < div 1"
+            },
+            {
+              "way": "path",
+              "place": "span.contextCrumbLast < a.contextCrumb.prc-Breadcrumbs-Item < li.prc-Breadcrumbs-ItemWrapper < ol.prc-Breadcrumbs-BreadcrumbsList-BKjpe < nav < div.center.withLocalNavigation.loggedOut__--dPuC[data-testid=top-nav-center]"
+            },
+            {
+              "way": "near",
+              "place": "span.contextCrumbLast < a.contextCrumb.prc-Breadcrumbs-Item < li.prc-Breadcrumbs-ItemWrapper"
+            },
+            {
+              "way": "close",
+              "place": "span.contextCrumbLast < a.contextCrumb.prc-Breadcrumbs-Item"
+            },
+            {
+              "way": "own",
+              "place": "span.contextCrumbLast"
+            },
+            {
+              "way": "shape",
+              "place": "span 1 < a 1 < li 2 < ol 1 < nav 1 < div 1 < div 1 < header 1"
+            },
+            {
+              "way": "order",
+              "place": "span.contextCrumbLast < a.contextCrumb.prc-Breadcrumbs-Item #1"
+            }
+          ],
+          "lessons": 2,
+          "on": "2026-12-25"
+        },
+        "number": {
+          "spots": [
+            {
+              "way": "path",
+              "place": "span.d-inline-flex.flex-items-center.gap-1 < h1.prc-PageHeader-Title.PageHeader.prc-Heading-Heading < div.prc-PageHeader-TitleArea.PageHeader < div.prc-PageHeader-PageHeader.headerContainer < div.headerRegion[data-testid=issue-header][role=region] < div",
+              "start": "#"
+            },
+            {
+              "way": "near",
+              "place": "span.d-inline-flex.flex-items-center.gap-1 < h1.prc-PageHeader-Title.PageHeader.prc-Heading-Heading < div.prc-PageHeader-TitleArea.PageHeader",
+              "start": "#"
+            },
+            {
+              "way": "close",
+              "place": "span.d-inline-flex.flex-items-center.gap-1 < h1.prc-PageHeader-Title.PageHeader.prc-Heading-Heading",
+              "start": "#"
+            },
+            {
+              "way": "own",
+              "place": "span.d-inline-flex.flex-items-center.gap-1",
+              "start": "#"
+            },
+            {
+              "way": "inside",
+              "place": "span < h1.prc-PageHeader-Title.PageHeader.prc-Heading-Heading < div.prc-PageHeader-TitleArea.PageHeader",
+              "start": "#"
+            },
+            {
+              "way": "shape",
+              "place": "span 1 < h1 1 < div 1 < div 1 < div 1 < div 1 < div 1 < div 1",
+              "start": "#"
+            },
+            {
+              "way": "order",
+              "place": "span.d-inline-flex.flex-items-center.gap-1 < h1.prc-PageHeader-Title.PageHeader.prc-Heading-Heading #1",
+              "start": "#"
+            },
+            {
+              "way": "path",
+              "place": "span.issueNumberText__ZPJKLj < span.d-inline-flex.flex-items-center.gap-1 < h1.prc-PageHeader-Title.PageHeader.prc-Heading-Heading < div.prc-PageHeader-TitleArea.PageHeader < div.prc-PageHeader-PageHeader.headerContainer < div.headerRegion[data-testid=issue-header][role=region]",
+              "start": "#"
+            },
+            {
+              "way": "near",
+              "place": "span.issueNumberText__ZPJKLj < span.d-inline-flex.flex-items-center.gap-1 < h1.prc-PageHeader-Title.PageHeader.prc-Heading-Heading",
+              "start": "#"
+            },
+            {
+              "way": "close",
+              "place": "span.issueNumberText__ZPJKLj < span.d-inline-flex.flex-items-center.gap-1",
+              "start": "#"
+            },
+            {
+              "way": "own",
+              "place": "span.issueNumberText__ZPJKLj",
+              "start": "#"
+            },
+            {
+              "way": "inside",
+              "place": "span < span.d-inline-flex.flex-items-center.gap-1 < h1.prc-PageHeader-Title.PageHeader.prc-Heading-Heading",
+              "start": "#"
+            },
+            {
+              "way": "shape",
+              "place": "span 1 < span 1 < h1 1 < div 1 < div 1 < div 1 < div 1 < div 1",
+              "start": "#"
+            },
+            {
+              "way": "order",
+              "place": "span.issueNumberText__ZPJKLj < span.d-inline-flex.flex-items-center.gap-1 #1",
+              "start": "#"
+            },
+            {
+              "way": "path",
+              "place": "span.issueNumberText < div.stickyTitleContainer < div.titleAndMetadata < div.stickyContent < div < div#issue-viewer-sticky-header.stickyContainer.stickyContainerHidden[data-testid=issue-metadata-sticky]",
+              "start": "#"
+            },
+            {
+              "way": "near",
+              "place": "span.issueNumberText < div.stickyTitleContainer < div.titleAndMetadata",
+              "start": "#"
+            },
+            {
+              "way": "close",
+              "place": "span.issueNumberText < div.stickyTitleContainer",
+              "start": "#"
+            },
+            {
+              "way": "own",
+              "place": "span.issueNumberText",
+              "start": "#"
+            },
+            {
+              "way": "inside",
+              "place": "span < div.stickyTitleContainer < div.titleAndMetadata",
+              "start": "#"
+            },
+            {
+              "way": "shape",
+              "place": "span 1 < div 1 < div 2 < div 1 < div 1 < div#issue-viewer-sticky-header.stickyContainer.stickyContainerHidden[data-testid=issue-metadata-sticky]",
+              "start": "#"
+            },
+            {
+              "way": "order",
+              "place": "span.issueNumberText < div.stickyTitleContainer #1",
+              "start": "#"
+            }
+          ],
+          "lessons": 2,
+          "on": "2026-12-25"
+        },
+        "title": {
+          "spots": [
+            {
+              "way": "path",
+              "place": "bdi.markdown-title.issueTitle[data-testid=issue-title] < h1.prc-PageHeader-Title.PageHeader.prc-Heading-Heading < div.prc-PageHeader-TitleArea.PageHeader < div.prc-PageHeader-PageHeader.headerContainer < div.headerRegion[data-testid=issue-header][role=region] < div"
+            },
+            {
+              "way": "near",
+              "place": "bdi.markdown-title.issueTitle[data-testid=issue-title] < h1.prc-PageHeader-Title.PageHeader.prc-Heading-Heading < div.prc-PageHeader-TitleArea.PageHeader"
+            },
+            {
+              "way": "close",
+              "place": "bdi.markdown-title.issueTitle[data-testid=issue-title] < h1.prc-PageHeader-Title.PageHeader.prc-Heading-Heading"
+            },
+            {
+              "way": "own",
+              "place": "bdi.markdown-title.issueTitle[data-testid=issue-title]"
+            },
+            {
+              "way": "inside",
+              "place": "bdi < h1.prc-PageHeader-Title.PageHeader.prc-Heading-Heading < div.prc-PageHeader-TitleArea.PageHeader"
+            },
+            {
+              "way": "shape",
+              "place": "bdi 1 < h1 1 < div 1 < div 1 < div 1 < div 1 < div 1 < div 1"
+            },
+            {
+              "way": "order",
+              "place": "bdi.markdown-title.issueTitle[data-testid=issue-title] < h1.prc-PageHeader-Title.PageHeader.prc-Heading-Heading #1"
+            },
+            {
+              "way": "said",
+              "place": "bdi.markdown-title.issueTitle[data-testid=issue-title] < h1.prc-PageHeader-Title.PageHeader.prc-Heading-Heading after \"items\""
+            },
+            {
+              "way": "label",
+              "place": "bdi after \"items\""
+            },
+            {
+              "way": "path",
+              "place": "a.stickyTitleLink.prc-Link-Link < div.stickyTitleContainer < div.titleAndMetadata < div.stickyContent < div < div#issue-viewer-sticky-header.stickyContainer.stickyContainerHidden[data-testid=issue-metadata-sticky]"
+            },
+            {
+              "way": "near",
+              "place": "a.stickyTitleLink.prc-Link-Link < div.stickyTitleContainer < div.titleAndMetadata"
+            },
+            {
+              "way": "close",
+              "place": "a.stickyTitleLink.prc-Link-Link < div.stickyTitleContainer"
+            },
+            {
+              "way": "own",
+              "place": "a.stickyTitleLink.prc-Link-Link"
+            },
+            {
+              "way": "inside",
+              "place": "a < div.stickyTitleContainer < div.titleAndMetadata"
+            },
+            {
+              "way": "shape",
+              "place": "a 1 < div 1 < div 2 < div 1 < div 1 < div#issue-viewer-sticky-header.stickyContainer.stickyContainerHidden[data-testid=issue-metadata-sticky]"
+            },
+            {
+              "way": "order",
+              "place": "a.stickyTitleLink.prc-Link-Link < div.stickyTitleContainer #1"
+            },
+            {
+              "way": "path",
+              "place": "bdi.markdown-title[data-testid=issue-title-sticky] < a.stickyTitleLink.prc-Link-Link < div.stickyTitleContainer < div.titleAndMetadata < div.stickyContent < div"
+            },
+            {
+              "way": "near",
+              "place": "bdi.markdown-title[data-testid=issue-title-sticky] < a.stickyTitleLink.prc-Link-Link < div.stickyTitleContainer"
+            },
+            {
+              "way": "close",
+              "place": "bdi.markdown-title[data-testid=issue-title-sticky] < a.stickyTitleLink.prc-Link-Link"
+            },
+            {
+              "way": "own",
+              "place": "bdi.markdown-title[data-testid=issue-title-sticky]"
+            },
+            {
+              "way": "inside",
+              "place": "bdi < a.stickyTitleLink.prc-Link-Link < div.stickyTitleContainer"
+            },
+            {
+              "way": "shape",
+              "place": "bdi 1 < a 1 < div 1 < div 2 < div 1 < div 1 < div#issue-viewer-sticky-header.stickyContainer.stickyContainerHidden[data-testid=issue-metadata-sticky]"
+            },
+            {
+              "way": "order",
+              "place": "bdi.markdown-title[data-testid=issue-title-sticky] < a.stickyTitleLink.prc-Link-Link #1"
+            },
+            {
+              "way": "path",
+              "place": "div.titleAndMetadata < div.stickyContent < div < div#issue-viewer-sticky-header.stickyContainer.stickyContainerHidden[data-testid=issue-metadata-sticky] < div.IssueContent < div.prc-PageLayout-Content-xWL-A",
+              "end": "#",
+              "open": true
+            }
+          ],
+          "lessons": 2,
+          "on": "2026-12-25"
+        },
+        "author": {
+          "spots": [
+            {
+              "way": "path",
+              "place": "div.titleSection__PUvpxr < div.narrowViewportWrapper.narrowViewportWrapper__Uis-SQ < div.activityHeader.activityHeaderWrapper < div.IssueBodyHeaderContainer.viewerDidNotAuthor < div.commentBorder < div.headerRow"
+            },
+            {
+              "way": "near",
+              "place": "div.titleSection__PUvpxr < div.narrowViewportWrapper.narrowViewportWrapper__Uis-SQ < div.activityHeader.activityHeaderWrapper"
+            },
+            {
+              "way": "close",
+              "place": "div.titleSection__PUvpxr < div.narrowViewportWrapper.narrowViewportWrapper__Uis-SQ"
+            },
+            {
+              "way": "own",
+              "place": "div.titleSection__PUvpxr"
+            },
+            {
+              "way": "order",
+              "place": "div.titleSection__PUvpxr < div.narrowViewportWrapper.narrowViewportWrapper__Uis-SQ #1"
+            },
+            {
+              "way": "said",
+              "place": "div.titleSection__PUvpxr < div.narrowViewportWrapper.narrowViewportWrapper__Uis-SQ after \"Description\""
+            },
+            {
+              "way": "path",
+              "place": "a.authorLoginLink.prc-Link-Link[data-testid=issue-body-header-author] < div.titleSection__PUvpxr < div.narrowViewportWrapper.narrowViewportWrapper__Uis-SQ < div.activityHeader.activityHeaderWrapper < div.IssueBodyHeaderContainer.viewerDidNotAuthor < div.commentBorder"
+            },
+            {
+              "way": "near",
+              "place": "a.authorLoginLink.prc-Link-Link[data-testid=issue-body-header-author] < div.titleSection__PUvpxr < div.narrowViewportWrapper.narrowViewportWrapper__Uis-SQ"
+            },
+            {
+              "way": "close",
+              "place": "a.authorLoginLink.prc-Link-Link[data-testid=issue-body-header-author] < div.titleSection__PUvpxr"
+            },
+            {
+              "way": "own",
+              "place": "a.authorLoginLink.prc-Link-Link[data-testid=issue-body-header-author]"
+            },
+            {
+              "way": "inside",
+              "place": "a < div.titleSection__PUvpxr < div.narrowViewportWrapper.narrowViewportWrapper__Uis-SQ"
+            },
+            {
+              "way": "shape",
+              "place": "a 1 < div 1 < div 2 < div 1 < div 1 < div 1 < div 1 < div 1"
+            },
+            {
+              "way": "order",
+              "place": "a.authorLoginLink.prc-Link-Link[data-testid=issue-body-header-author] < div.titleSection__PUvpxr #1"
+            },
+            {
+              "way": "said",
+              "place": "a.authorLoginLink.prc-Link-Link[data-testid=issue-body-header-author] < div.titleSection__PUvpxr after \"Description\""
+            },
+            {
+              "way": "label",
+              "place": "a after \"Description\""
+            },
+            {
+              "way": "path",
+              "place": "div.narrowViewportWrapper.narrowViewportWrapper__Uis-SQ < div.activityHeader.activityHeaderWrapper < div.IssueBodyHeaderContainer.viewerDidNotAuthor < div.commentBorder < div.headerRow < div.react-issue-body.innerContainer[data-testid=issue-body]",
+              "end": " opened",
+              "open": true
+            },
+            {
+              "way": "near",
+              "place": "div.narrowViewportWrapper.narrowViewportWrapper__Uis-SQ < div.activityHeader.activityHeaderWrapper < div.IssueBodyHeaderContainer.viewerDidNotAuthor",
+              "end": " opened",
+              "open": true
+            },
+            {
+              "way": "close",
+              "place": "div.narrowViewportWrapper.narrowViewportWrapper__Uis-SQ < div.activityHeader.activityHeaderWrapper",
+              "end": " opened",
+              "open": true
+            },
+            {
+              "way": "own",
+              "place": "div.narrowViewportWrapper.narrowViewportWrapper__Uis-SQ",
+              "end": " opened",
+              "open": true
+            },
+            {
+              "way": "inside",
+              "place": "div < div.activityHeader.activityHeaderWrapper < div.IssueBodyHeaderContainer.viewerDidNotAuthor",
+              "end": " opened",
+              "open": true
+            },
+            {
+              "way": "shape",
+              "place": "div 2 < div 1 < div 1 < div 1 < div 1 < div 1 < div 1 < div 1",
+              "end": " opened",
+              "open": true
+            },
+            {
+              "way": "order",
+              "place": "div.narrowViewportWrapper.narrowViewportWrapper__Uis-SQ < div.activityHeader.activityHeaderWrapper #2",
+              "end": " opened",
+              "open": true
+            },
+            {
+              "way": "said",
+              "place": "div.narrowViewportWrapper.narrowViewportWrapper__Uis-SQ < div.activityHeader.activityHeaderWrapper after \"Description\"",
+              "end": " opened",
+              "open": true
+            },
+            {
+              "way": "label",
+              "place": "div after \"Description\"",
+              "end": " opened",
+              "open": true
+            }
+          ],
+          "lessons": 2,
+          "on": "2026-12-25"
+        },
+        "state": {
+          "spots": [
+            {
+              "way": "order",
+              "place": "div < div.IssueContent #2"
+            },
+            {
+              "way": "path",
+              "place": "div.metadataContainer[data-testid=issue-metadata-fixed] < div < div.IssueContent < div.prc-PageLayout-Content-xWL-A < div.prc-PageLayout-ContentWrapper.Content < div.prc-PageLayout-PageLayoutContent"
+            },
+            {
+              "way": "near",
+              "place": "div.metadataContainer[data-testid=issue-metadata-fixed] < div < div.IssueContent"
+            },
+            {
+              "way": "close",
+              "place": "div.metadataContainer[data-testid=issue-metadata-fixed] < div"
+            },
+            {
+              "way": "own",
+              "place": "div.metadataContainer[data-testid=issue-metadata-fixed]"
+            },
+            {
+              "way": "order",
+              "place": "div.metadataContainer[data-testid=issue-metadata-fixed] < div #1"
+            },
+            {
+              "way": "said",
+              "place": "div.metadataContainer[data-testid=issue-metadata-fixed] < div after \"Open activity panel\""
+            },
+            {
+              "way": "path",
+              "place": "div.metadataBorder < div.metadataContainer[data-testid=issue-metadata-fixed] < div < div.IssueContent < div.prc-PageLayout-Content-xWL-A < div.prc-PageLayout-ContentWrapper.Content"
+            },
+            {
+              "way": "near",
+              "place": "div.metadataBorder < div.metadataContainer[data-testid=issue-metadata-fixed] < div"
+            },
+            {
+              "way": "close",
+              "place": "div.metadataBorder < div.metadataContainer[data-testid=issue-metadata-fixed]"
+            },
+            {
+              "way": "own",
+              "place": "div.metadataBorder"
+            },
+            {
+              "way": "inside",
+              "place": "div < div.metadataContainer[data-testid=issue-metadata-fixed] < div"
+            },
+            {
+              "way": "shape",
+              "place": "div 1 < div 1 < div 2 < div 1 < div 1 < div 1 < div 1 < div 2"
+            },
+            {
+              "way": "order",
+              "place": "div.metadataBorder < div.metadataContainer[data-testid=issue-metadata-fixed] #1"
+            },
+            {
+              "way": "said",
+              "place": "div.metadataBorder < div.metadataContainer[data-testid=issue-metadata-fixed] after \"Open activity panel\""
+            },
+            {
+              "way": "path",
+              "place": "div.metadataContent < div.metadataBorder < div.metadataContainer[data-testid=issue-metadata-fixed] < div < div.IssueContent < div.prc-PageLayout-Content-xWL-A"
+            },
+            {
+              "way": "near",
+              "place": "div.metadataContent < div.metadataBorder < div.metadataContainer[data-testid=issue-metadata-fixed]"
+            },
+            {
+              "way": "close",
+              "place": "div.metadataContent < div.metadataBorder"
+            },
+            {
+              "way": "own",
+              "place": "div.metadataContent"
+            },
+            {
+              "way": "inside",
+              "place": "div < div.metadataBorder < div.metadataContainer[data-testid=issue-metadata-fixed]"
+            },
+            {
+              "way": "order",
+              "place": "div.metadataContent < div.metadataBorder #1"
+            },
+            {
+              "way": "said",
+              "place": "div.metadataContent < div.metadataBorder after \"Open activity panel\""
+            },
+            {
+              "way": "path",
+              "place": "div < div.metadataContent < div.metadataBorder < div.metadataContainer[data-testid=issue-metadata-fixed] < div < div.IssueContent"
+            },
+            {
+              "way": "near",
+              "place": "div < div.metadataContent < div.metadataBorder"
+            }
+          ],
+          "lessons": 2,
+          "on": "2026-12-25"
+        }
+      },
+      "finished": true,
+      "examples": [
+        {
+          "address": "/rust-lang/rust/issues/100000",
+          "values": {
+            "owner": ["rust-lang"],
+            "repo": ["rust"],
+            "number": ["100000"],
+            "title": ["Rust is Beautiful"],
+            "state": ["Closed as not planned"]
+          }
+        },
+        {
+          "address": "/nodejs/node/issues/58000",
+          "values": {
+            "owner": ["nodejs"],
+            "repo": ["node"],
+            "number": ["58000"],
+            "title": [
+              "Example code in 'Understanding process.nextTick()' page have un-clear explanation for output"
+            ],
+            "state": ["Closed"]
+          }
+        }
+      ]
+    },
+    {
+      "address": "/{owner}/{repo}/pull/{number}",
+      "blanks": {
+        "title": {
+          "spots": [
+            {
+              "way": "path",
+              "place": "span.f1.text-normal.markdownTitle < h1.lh-condensed.inlineTitle.prc-Heading-Heading < div.titleWithAction < div.prc-PageHeader-TitleArea < div.prc-PageHeader-PageHeader.flex-items-center.actionsAboveTitleOnNarrow < div"
+            },
+            {
+              "way": "near",
+              "place": "span.f1.text-normal.markdownTitle < h1.lh-condensed.inlineTitle.prc-Heading-Heading < div.titleWithAction"
+            },
+            {
+              "way": "close",
+              "place": "span.f1.text-normal.markdownTitle < h1.lh-condensed.inlineTitle.prc-Heading-Heading"
+            },
+            {
+              "way": "own",
+              "place": "span.f1.text-normal.markdownTitle"
+            },
+            {
+              "way": "shape",
+              "place": "span 1 < h1 1 < div 1 < div 1 < div 1 < div 3 < div 1 < header 1"
+            },
+            {
+              "way": "order",
+              "place": "span.f1.text-normal.markdownTitle < h1.lh-condensed.inlineTitle.prc-Heading-Heading #1"
+            },
+            {
+              "way": "said",
+              "place": "span.f1.text-normal.markdownTitle < h1.lh-condensed.inlineTitle.prc-Heading-Heading after \"items\""
+            },
+            {
+              "way": "label",
+              "place": "span after \"items\""
+            },
+            {
+              "way": "path",
+              "place": "a.d-flex.min-width-0.overflow-hidden < div.d-flex.flex-items-baseline.flex-nowrap < h2.prc-PageHeader-Title.flex-1.min-width-0 < div.prc-PageHeader-TitleArea.flex-items-center.justify-center < div.prc-PageHeader-PageHeader.stickyHeader.prHeader < div.prc-PageLayout-HeaderContent"
+            },
+            {
+              "way": "near",
+              "place": "a.d-flex.min-width-0.overflow-hidden < div.d-flex.flex-items-baseline.flex-nowrap < h2.prc-PageHeader-Title.flex-1.min-width-0"
+            },
+            {
+              "way": "close",
+              "place": "a.d-flex.min-width-0.overflow-hidden < div.d-flex.flex-items-baseline.flex-nowrap"
+            },
+            {
+              "way": "own",
+              "place": "a.d-flex.min-width-0.overflow-hidden"
+            },
+            {
+              "way": "inside",
+              "place": "a < div.d-flex.flex-items-baseline.flex-nowrap < h2.prc-PageHeader-Title.flex-1.min-width-0"
+            },
+            {
+              "way": "shape",
+              "place": "a 1 < div 1 < h2 1 < div 1 < div 4 < div 1 < header 1 < div 2"
+            },
+            {
+              "way": "order",
+              "place": "a.d-flex.min-width-0.overflow-hidden < div.d-flex.flex-items-baseline.flex-nowrap #1"
+            },
+            {
+              "way": "path",
+              "place": "span.overflow-hidden.no-wrap.textEllipsis < a.d-flex.min-width-0.overflow-hidden < div.d-flex.flex-items-baseline.flex-nowrap < h2.prc-PageHeader-Title.flex-1.min-width-0 < div.prc-PageHeader-TitleArea.flex-items-center.justify-center < div.prc-PageHeader-PageHeader.stickyHeader.prHeader"
+            },
+            {
+              "way": "near",
+              "place": "span.overflow-hidden.no-wrap.textEllipsis < a.d-flex.min-width-0.overflow-hidden < div.d-flex.flex-items-baseline.flex-nowrap"
+            },
+            {
+              "way": "close",
+              "place": "span.overflow-hidden.no-wrap.textEllipsis < a.d-flex.min-width-0.overflow-hidden"
+            },
+            {
+              "way": "own",
+              "place": "span.overflow-hidden.no-wrap.textEllipsis"
+            },
+            {
+              "way": "inside",
+              "place": "span < a.d-flex.min-width-0.overflow-hidden < div.d-flex.flex-items-baseline.flex-nowrap"
+            },
+            {
+              "way": "shape",
+              "place": "span 1 < a 1 < div 1 < h2 1 < div 1 < div 4 < div 1 < header 1"
+            },
+            {
+              "way": "order",
+              "place": "span.overflow-hidden.no-wrap.textEllipsis < a.d-flex.min-width-0.overflow-hidden #1"
+            },
+            {
+              "way": "path",
+              "place": "code < div.pr-1.flex-auto.min-width-0 < div.d-flex.flex-auto < div.d-flex.flex-md-row.flex-column < div.js-details-container.Details.js-socket-channel < div.TimelineItem-body"
+            },
+            {
+              "way": "near",
+              "place": "code < div.pr-1.flex-auto.min-width-0 < div.d-flex.flex-auto"
+            }
+          ],
+          "lessons": 2,
+          "on": "2026-12-25"
+        },
+        "author": {
+          "spots": [
+            {
+              "way": "path",
+              "place": "strong < div.d-flex.flex-items-center.flex-wrap < h3.f5.text-normal.py-2 < div.timeline-comment-header.clearfix.d-flex < div.timeline-comment-group.js-minimizable-comment-group.js-targetable-element < div.timeline-comment-group.js-minimizable-comment-group.js-targetable-element"
+            },
+            {
+              "way": "shape",
+              "place": "strong 1 < div 1 < h3 1 < div 1 < div 1 < div 1 < div 1 < rails-partial 1"
+            },
+            {
+              "way": "said",
+              "place": "strong < div.d-flex.flex-items-center.flex-wrap after \"Conversation\""
+            },
+            {
+              "way": "label",
+              "place": "strong after \"Conversation\""
+            },
+            {
+              "way": "said",
+              "place": "a.author.Link--primary.text-bold < strong after \"Conversation\""
+            },
+            {
+              "way": "label",
+              "place": "a after \"Conversation\""
+            },
+            {
+              "way": "path",
+              "place": "h3.f5.text-normal.py-2 < div.timeline-comment-header.clearfix.d-flex < div.timeline-comment-group.js-minimizable-comment-group.js-targetable-element < div.timeline-comment-group.js-minimizable-comment-group.js-targetable-element < div.TimelineItem.TimelineItem--condensed.pt-0 < rails-partial.d",
+              "end": " commented",
+              "open": true
+            },
+            {
+              "way": "near",
+              "place": "h3.f5.text-normal.py-2 < div.timeline-comment-header.clearfix.d-flex < div.timeline-comment-group.js-minimizable-comment-group.js-targetable-element",
+              "end": " commented",
+              "open": true
+            },
+            {
+              "way": "inside",
+              "place": "h3 < div.timeline-comment-header.clearfix.d-flex < div.timeline-comment-group.js-minimizable-comment-group.js-targetable-element",
+              "end": " commented",
+              "open": true
+            },
+            {
+              "way": "shape",
+              "place": "h3 1 < div 1 < div 1 < div 1 < div 1 < rails-partial 1 < div 1 < div 1",
+              "end": " commented",
+              "open": true
+            },
+            {
+              "way": "said",
+              "place": "h3.f5.text-normal.py-2 < div.timeline-comment-header.clearfix.d-flex after \"Conversation\"",
+              "end": " commented",
+              "open": true
+            },
+            {
+              "way": "label",
+              "place": "h3 after \"Conversation\"",
+              "end": " commented",
+              "open": true
+            },
+            {
+              "way": "path",
+              "place": "div.d-flex.flex-items-center.flex-wrap < h3.f5.text-normal.py-2 < div.timeline-comment-header.clearfix.d-flex < div.timeline-comment-group.js-minimizable-comment-group.js-targetable-element < div.timeline-comment-group.js-minimizable-comment-group.js-targetable-element < div.TimelineItem.TimelineItem--condensed.pt-0",
+              "end": " commented",
+              "open": true
+            }
+          ],
+          "lessons": 3,
+          "on": "2026-12-25"
+        },
+        "number": {
+          "spots": [
+            {
+              "way": "path",
+              "place": "span.titleSuffix < div.titleWithAction < div.prc-PageHeader-TitleArea < div.prc-PageHeader-PageHeader.flex-items-center.actionsAboveTitleOnNarrow < div < div.prc-PageLayout-HeaderContent",
+              "start": "#"
+            },
+            {
+              "way": "near",
+              "place": "span.titleSuffix < div.titleWithAction < div.prc-PageHeader-TitleArea",
+              "start": "#"
+            },
+            {
+              "way": "close",
+              "place": "span.titleSuffix < div.titleWithAction",
+              "start": "#"
+            },
+            {
+              "way": "own",
+              "place": "span.titleSuffix",
+              "start": "#"
+            },
+            {
+              "way": "inside",
+              "place": "span < div.titleWithAction < div.prc-PageHeader-TitleArea",
+              "start": "#"
+            },
+            {
+              "way": "shape",
+              "place": "span 1 < div 1 < div 1 < div 1 < div 3 < div 1 < header 1 < div 2",
+              "start": "#"
+            },
+            {
+              "way": "order",
+              "place": "span.titleSuffix < div.titleWithAction #1",
+              "start": "#"
+            },
+            {
+              "way": "path",
+              "place": "span.pl-2.fgColor-muted.f1-light < span.titleSuffix < div.titleWithAction < div.prc-PageHeader-TitleArea < div.prc-PageHeader-PageHeader.flex-items-center.actionsAboveTitleOnNarrow < div",
+              "start": "#"
+            },
+            {
+              "way": "near",
+              "place": "span.pl-2.fgColor-muted.f1-light < span.titleSuffix < div.titleWithAction",
+              "start": "#"
+            },
+            {
+              "way": "close",
+              "place": "span.pl-2.fgColor-muted.f1-light < span.titleSuffix",
+              "start": "#"
+            },
+            {
+              "way": "own",
+              "place": "span.pl-2.fgColor-muted.f1-light",
+              "start": "#"
+            },
+            {
+              "way": "inside",
+              "place": "span < span.titleSuffix < div.titleWithAction",
+              "start": "#"
+            },
+            {
+              "way": "shape",
+              "place": "span 1 < span 1 < div 1 < div 1 < div 1 < div 3 < div 1 < header 1",
+              "start": "#"
+            },
+            {
+              "way": "order",
+              "place": "span.pl-2.fgColor-muted.f1-light < span.titleSuffix #1",
+              "start": "#"
+            },
+            {
+              "way": "path",
+              "place": "span.flex-shrink-0.f5.text-normal < div.d-flex.flex-items-baseline.flex-nowrap < h2.prc-PageHeader-Title.flex-1.min-width-0 < div.prc-PageHeader-TitleArea.flex-items-center.justify-center < div.prc-PageHeader-PageHeader.stickyHeader.prHeader < div.prc-PageLayout-HeaderContent",
+              "start": "#"
+            },
+            {
+              "way": "near",
+              "place": "span.flex-shrink-0.f5.text-normal < div.d-flex.flex-items-baseline.flex-nowrap < h2.prc-PageHeader-Title.flex-1.min-width-0",
+              "start": "#"
+            },
+            {
+              "way": "close",
+              "place": "span.flex-shrink-0.f5.text-normal < div.d-flex.flex-items-baseline.flex-nowrap",
+              "start": "#"
+            },
+            {
+              "way": "own",
+              "place": "span.flex-shrink-0.f5.text-normal",
+              "start": "#"
+            },
+            {
+              "way": "inside",
+              "place": "span < div.d-flex.flex-items-baseline.flex-nowrap < h2.prc-PageHeader-Title.flex-1.min-width-0",
+              "start": "#"
+            },
+            {
+              "way": "shape",
+              "place": "span 1 < div 1 < h2 1 < div 1 < div 4 < div 1 < header 1 < div 2",
+              "start": "#"
+            },
+            {
+              "way": "order",
+              "place": "span.flex-shrink-0.f5.text-normal < div.d-flex.flex-items-baseline.flex-nowrap #1",
+              "start": "#"
+            },
+            {
+              "way": "path",
+              "place": "span.sr-only < h1.lh-condensed.inlineTitle.prc-Heading-Heading < div.titleWithAction < div.prc-PageHeader-TitleArea < div.prc-PageHeader-PageHeader.flex-items-center.actionsAboveTitleOnNarrow < div",
+              "start": "- #"
+            },
+            {
+              "way": "near",
+              "place": "span.sr-only < h1.lh-condensed.inlineTitle.prc-Heading-Heading < div.titleWithAction",
+              "start": "- #"
+            },
+            {
+              "way": "close",
+              "place": "span.sr-only < h1.lh-condensed.inlineTitle.prc-Heading-Heading",
+              "start": "- #"
+            }
+          ],
+          "lessons": 2,
+          "on": "2026-12-25"
+        },
+        "state": {
+          "spots": [
+            {
+              "way": "path",
+              "place": "div.d-flex.flex-items-center.gap-2 < div.d-flex.width-full.flex-items-start < div.prc-PageHeader-Description-w-ejP.d-flex.flex-column < div.prc-PageHeader-PageHeader.flex-items-center.actionsAboveTitleOnNarrow < div < div.prc-PageLayout-HeaderContent"
+            },
+            {
+              "way": "near",
+              "place": "div.d-flex.flex-items-center.gap-2 < div.d-flex.width-full.flex-items-start < div.prc-PageHeader-Description-w-ejP.d-flex.flex-column"
+            },
+            {
+              "way": "close",
+              "place": "div.d-flex.flex-items-center.gap-2 < div.d-flex.width-full.flex-items-start"
+            },
+            {
+              "way": "own",
+              "place": "div.d-flex.flex-items-center.gap-2"
+            },
+            {
+              "way": "shape",
+              "place": "div 1 < div 1 < div 3 < div 1 < div 3 < div 1 < header 1 < div 2"
+            },
+            {
+              "way": "order",
+              "place": "div.d-flex.flex-items-center.gap-2 < div.d-flex.width-full.flex-items-start #1"
+            },
+            {
+              "way": "path",
+              "place": "span.prc-StateLabel-StateLabel-Iawzp < div.d-flex.flex-items-center.gap-2 < div.d-flex.width-full.flex-items-start < div.prc-PageHeader-Description-w-ejP.d-flex.flex-column < div.prc-PageHeader-PageHeader.flex-items-center.actionsAboveTitleOnNarrow < div"
+            },
+            {
+              "way": "near",
+              "place": "span.prc-StateLabel-StateLabel-Iawzp < div.d-flex.flex-items-center.gap-2 < div.d-flex.width-full.flex-items-start"
+            },
+            {
+              "way": "close",
+              "place": "span.prc-StateLabel-StateLabel-Iawzp < div.d-flex.flex-items-center.gap-2"
+            },
+            {
+              "way": "own",
+              "place": "span.prc-StateLabel-StateLabel-Iawzp"
+            },
+            {
+              "way": "inside",
+              "place": "span < div.d-flex.flex-items-center.gap-2 < div.d-flex.width-full.flex-items-start"
+            },
+            {
+              "way": "shape",
+              "place": "span 1 < div 1 < div 1 < div 3 < div 1 < div 3 < div 1 < header 1"
+            },
+            {
+              "way": "order",
+              "place": "span.prc-StateLabel-StateLabel-Iawzp < div.d-flex.flex-items-center.gap-2 #1"
+            },
+            {
+              "way": "path",
+              "place": "div.prc-PageHeader-LeadingVisual-njece < div.prc-PageHeader-TitleArea.flex-items-center.justify-center < div.prc-PageHeader-PageHeader.stickyHeader.prHeader < div.prc-PageLayout-HeaderContent < header < div.prc-PageLayout-PageLayoutWrapper"
+            },
+            {
+              "way": "near",
+              "place": "div.prc-PageHeader-LeadingVisual-njece < div.prc-PageHeader-TitleArea.flex-items-center.justify-center < div.prc-PageHeader-PageHeader.stickyHeader.prHeader"
+            },
+            {
+              "way": "close",
+              "place": "div.prc-PageHeader-LeadingVisual-njece < div.prc-PageHeader-TitleArea.flex-items-center.justify-center"
+            },
+            {
+              "way": "own",
+              "place": "div.prc-PageHeader-LeadingVisual-njece"
+            },
+            {
+              "way": "inside",
+              "place": "div < div.prc-PageHeader-TitleArea.flex-items-center.justify-center < div.prc-PageHeader-PageHeader.stickyHeader.prHeader"
+            },
+            {
+              "way": "shape",
+              "place": "div 1 < div 1 < div 4 < div 1 < header 1 < div 2 < div 1 < div#diff-comparison-viewer-container.Container.tmp-mt-4.container-xl"
+            },
+            {
+              "way": "order",
+              "place": "div.prc-PageHeader-LeadingVisual-njece < div.prc-PageHeader-TitleArea.flex-items-center.justify-center #1"
+            },
+            {
+              "way": "said",
+              "place": "div.prc-PageHeader-LeadingVisual-njece < div.prc-PageHeader-TitleArea.flex-items-center.justify-center after \")\""
+            },
+            {
+              "way": "path",
+              "place": "span.prc-StateLabel-StateLabel-Iawzp < div.prc-PageHeader-LeadingVisual-njece < div.prc-PageHeader-TitleArea.flex-items-center.justify-center < div.prc-PageHeader-PageHeader.stickyHeader.prHeader < div.prc-PageLayout-HeaderContent < header"
+            },
+            {
+              "way": "near",
+              "place": "span.prc-StateLabel-StateLabel-Iawzp < div.prc-PageHeader-LeadingVisual-njece < div.prc-PageHeader-TitleArea.flex-items-center.justify-center"
+            },
+            {
+              "way": "close",
+              "place": "span.prc-StateLabel-StateLabel-Iawzp < div.prc-PageHeader-LeadingVisual-njece"
+            }
+          ],
+          "lessons": 2,
+          "on": "2026-12-25"
+        },
+        "owner": {
+          "spots": [
+            {
+              "way": "shape",
+              "place": "li 1 < ol 1 < nav 1 < div 1 < div 1 < header 1 < div 1 < react-partial 1"
+            },
+            {
+              "way": "order",
+              "place": "li.prc-Breadcrumbs-ItemWrapper < ol.prc-Breadcrumbs-BreadcrumbsList-BKjpe #1"
+            },
+            {
+              "way": "said",
+              "place": "li.prc-Breadcrumbs-ItemWrapper < ol.prc-Breadcrumbs-BreadcrumbsList-BKjpe after \"to refresh your session.\""
+            },
+            {
+              "way": "label",
+              "place": "li after \"to refresh your session.\""
+            },
+            {
+              "way": "shape",
+              "place": "a 1 < li 1 < ol 1 < nav 1 < div 1 < div 1 < header 1 < div 1"
+            },
+            {
+              "way": "said",
+              "place": "a.contextCrumb.prc-Breadcrumbs-Item < li.prc-Breadcrumbs-ItemWrapper after \"to refresh your session.\""
+            },
+            {
+              "way": "label",
+              "place": "a after \"to refresh your session.\""
+            },
+            {
+              "way": "path",
+              "place": "span < a.contextCrumb.prc-Breadcrumbs-Item < li.prc-Breadcrumbs-ItemWrapper < ol.prc-Breadcrumbs-BreadcrumbsList-BKjpe < nav < div.center.withLocalNavigation.loggedOut__--dPuC[data-testid=top-nav-center]"
+            },
+            {
+              "way": "near",
+              "place": "span < a.contextCrumb.prc-Breadcrumbs-Item < li.prc-Breadcrumbs-ItemWrapper"
+            },
+            {
+              "way": "close",
+              "place": "span < a.contextCrumb.prc-Breadcrumbs-Item"
+            },
+            {
+              "way": "shape",
+              "place": "span 1 < a 1 < li 1 < ol 1 < nav 1 < div 1 < div 1 < header 1"
+            },
+            {
+              "way": "order",
+              "place": "span < a.contextCrumb.prc-Breadcrumbs-Item #1"
+            },
+            {
+              "way": "said",
+              "place": "span < a.contextCrumb.prc-Breadcrumbs-Item after \"to refresh your session.\""
+            },
+            {
+              "way": "path",
+              "place": "div.prc-Stack-Stack < header.GlobalNav.appHeader.prc-Stack-Stack < div < react-partial.loaded < main#js-repo-pjax-container < div",
+              "end": " node"
+            },
+            {
+              "way": "path",
+              "place": "div.prc-Stack-Stack < header.GlobalNav.appHeader.prc-Stack-Stack < div < react-partial.loaded < main#js-repo-pjax-container < div",
+              "end": " node",
+              "open": true
+            },
+            {
+              "way": "near",
+              "place": "div.prc-Stack-Stack < header.GlobalNav.appHeader.prc-Stack-Stack < div",
+              "end": " node"
+            },
+            {
+              "way": "near",
+              "place": "div.prc-Stack-Stack < header.GlobalNav.appHeader.prc-Stack-Stack < div",
+              "end": " node",
+              "open": true
+            },
+            {
+              "way": "close",
+              "place": "div.prc-Stack-Stack < header.GlobalNav.appHeader.prc-Stack-Stack",
+              "end": " node"
+            },
+            {
+              "way": "close",
+              "place": "div.prc-Stack-Stack < header.GlobalNav.appHeader.prc-Stack-Stack",
+              "end": " node",
+              "open": true
+            },
+            {
+              "way": "own",
+              "place": "div.prc-Stack-Stack",
+              "end": " node"
+            },
+            {
+              "way": "own",
+              "place": "div.prc-Stack-Stack",
+              "end": " node",
+              "open": true
+            },
+            {
+              "way": "inside",
+              "place": "div < header.GlobalNav.appHeader.prc-Stack-Stack < div",
+              "end": " node"
+            },
+            {
+              "way": "inside",
+              "place": "div < header.GlobalNav.appHeader.prc-Stack-Stack < div",
+              "end": " node",
+              "open": true
+            },
+            {
+              "way": "shape",
+              "place": "div 1 < header 1 < div 1 < react-partial 1 < main#js-repo-pjax-container",
+              "end": " node"
+            }
+          ],
+          "lessons": 1,
+          "on": "2026-12-25"
+        },
+        "repo": {
+          "spots": [
+            {
+              "way": "shape",
+              "place": "li 2 < ol 1 < nav 1 < div 1 < div 1 < header 1 < div 1 < react-partial 1"
+            },
+            {
+              "way": "order",
+              "place": "li.prc-Breadcrumbs-ItemWrapper < ol.prc-Breadcrumbs-BreadcrumbsList-BKjpe #2"
+            },
+            {
+              "way": "said",
+              "place": "li.prc-Breadcrumbs-ItemWrapper < ol.prc-Breadcrumbs-BreadcrumbsList-BKjpe after \"nodejs\""
+            },
+            {
+              "way": "label",
+              "place": "li after \"nodejs\""
+            },
+            {
+              "way": "shape",
+              "place": "a 1 < li 2 < ol 1 < nav 1 < div 1 < div 1 < header 1 < div 1"
+            },
+            {
+              "way": "said",
+              "place": "a.contextCrumb.prc-Breadcrumbs-Item < li.prc-Breadcrumbs-ItemWrapper after \"nodejs\""
+            },
+            {
+              "way": "label",
+              "place": "a after \"nodejs\""
+            },
+            {
+              "way": "path",
+              "place": "span.contextCrumbLast < a.contextCrumb.prc-Breadcrumbs-Item < li.prc-Breadcrumbs-ItemWrapper < ol.prc-Breadcrumbs-BreadcrumbsList-BKjpe < nav < div.center.withLocalNavigation.loggedOut__--dPuC[data-testid=top-nav-center]"
+            },
+            {
+              "way": "near",
+              "place": "span.contextCrumbLast < a.contextCrumb.prc-Breadcrumbs-Item < li.prc-Breadcrumbs-ItemWrapper"
+            },
+            {
+              "way": "close",
+              "place": "span.contextCrumbLast < a.contextCrumb.prc-Breadcrumbs-Item"
+            },
+            {
+              "way": "own",
+              "place": "span.contextCrumbLast"
+            },
+            {
+              "way": "shape",
+              "place": "span 1 < a 1 < li 2 < ol 1 < nav 1 < div 1 < div 1 < header 1"
+            },
+            {
+              "way": "order",
+              "place": "span.contextCrumbLast < a.contextCrumb.prc-Breadcrumbs-Item #1"
+            },
+            {
+              "way": "said",
+              "place": "span.contextCrumbLast < a.contextCrumb.prc-Breadcrumbs-Item after \"nodejs\""
+            },
+            {
+              "way": "label",
+              "place": "span after \"nodejs\""
+            },
+            {
+              "way": "path",
+              "place": "div.prc-Stack-Stack < header.GlobalNav.appHeader.prc-Stack-Stack < div < react-partial.loaded < main#js-repo-pjax-container < div",
+              "start": "nodejs "
+            },
+            {
+              "way": "near",
+              "place": "div.prc-Stack-Stack < header.GlobalNav.appHeader.prc-Stack-Stack < div",
+              "start": "nodejs "
+            },
+            {
+              "way": "close",
+              "place": "div.prc-Stack-Stack < header.GlobalNav.appHeader.prc-Stack-Stack",
+              "start": "nodejs "
+            },
+            {
+              "way": "own",
+              "place": "div.prc-Stack-Stack",
+              "start": "nodejs "
+            },
+            {
+              "way": "inside",
+              "place": "div < header.GlobalNav.appHeader.prc-Stack-Stack < div",
+              "start": "nodejs "
+            },
+            {
+              "way": "shape",
+              "place": "div 1 < header 1 < div 1 < react-partial 1 < main#js-repo-pjax-container",
+              "start": "nodejs "
+            },
+            {
+              "way": "order",
+              "place": "div.prc-Stack-Stack < header.GlobalNav.appHeader.prc-Stack-Stack #1",
+              "start": "nodejs "
+            },
+            {
+              "way": "said",
+              "place": "div.prc-Stack-Stack < header.GlobalNav.appHeader.prc-Stack-Stack after \"to refresh your session.\"",
+              "start": "nodejs "
+            },
+            {
+              "way": "path",
+              "place": "div.center.withLocalNavigation.loggedOut__--dPuC[data-testid=top-nav-center] < div.prc-Stack-Stack < header.GlobalNav.appHeader.prc-Stack-Stack < div < react-partial.loaded < main#js-repo-pjax-container",
+              "start": "nodejs "
+            }
+          ],
+          "lessons": 1,
+          "on": "2026-12-25"
+        }
+      },
+      "finished": true,
+      "examples": [
+        {
+          "address": "/nodejs/node/pull/64306",
+          "values": {
+            "title": ["repl: reject --watch without script"],
+            "number": ["64306"],
+            "state": ["Closed"],
+            "owner": ["nodejs"],
+            "repo": ["node"]
+          }
+        },
+        {
+          "address": "/nodejs/node/pull/65061",
+          "values": {
+            "title": ["vm: preserve global function declaration restrictions"],
+            "number": ["65061"],
+            "state": ["Open"],
+            "owner": ["nodejs"],
+            "repo": ["node"]
+          }
+        }
+      ]
+    }
+  ]
+}

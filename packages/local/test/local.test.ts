@@ -1,17 +1,11 @@
 import { globSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { parseSheet } from '@matcha/shortcuts';
+import { newMap, type PageKind, parseMap, withPage } from '@matcha/blanks';
 import { environmentContract } from '@matcha/testkit';
 import { afterAll, describe, expect, it } from 'vitest';
-import {
-  FileKeys,
-  FileTimeline,
-  FolderEnvironments,
-  FolderSheets,
-  takeLock,
-} from '../src/index.ts';
+import { FileKeys, FileTimeline, FolderEnvironments, FolderMaps, takeLock } from '../src/index.ts';
 
 const folders: string[] = [];
 afterAll(() => Promise.all(folders.map((folder) => rm(folder, { recursive: true, force: true }))));
@@ -82,40 +76,67 @@ describe('keys', () => {
   });
 });
 
-describe('cheat sheets', () => {
-  const sheet = (site: string) => `version: 1\nsite: ${site}\nsigned_out: { url_includes: /in }`;
+describe('site maps', () => {
+  const page = (address: string, name = 'title'): PageKind => ({
+    ...{ address, finished: false, examples: [] },
+    blanks: { [name]: { spots: [{ way: 'own', place: 'h1' }], lessons: 2, on: '2026-01-01' } },
+  });
+  const host = 'a.example.com';
 
-  it('finds a host and its shared rules, and lets the owner win', async () => {
+  it('are kept per host, and only for you', async () => {
+    const folder = join(await newFolder(), 'maps');
+    const maps = new FolderMaps(folder);
+    expect(await maps.find('local', host)).toBeUndefined();
+    await maps.change('local', host, () => withPage(newMap(host), page('/x')));
+    expect((await maps.find('local', host))?.pages).toEqual([page('/x')]);
+    expect(await maps.find('local', 'b.example.com')).toBeUndefined();
+    const { mode } = await stat(join(folder, 'example.com', `${host}.json`));
+    expect(mode & 0o077).toBe(0);
+  });
+
+  it('lose nothing when many lessons come at once', async () => {
+    const maps = new FolderMaps(await newFolder());
+    const add = (index: number) =>
+      maps.change('local', host, (map) => withPage(map ?? newMap(host), page(`/${index}`)));
+    await Promise.all(Array.from({ length: 20 }, (_, index) => add(index)));
+    expect((await maps.find('local', host))?.pages).toHaveLength(20);
+  });
+
+  it('put what was learned here on top of what came along', async () => {
     const [mine, builtIn] = [await newFolder(), await newFolder()];
-    for (const folder of [mine, builtIn]) await mkdir(join(folder, 'example.com'));
-    await writeFile(join(builtIn, 'example.com', 'a.example.com.yaml'), sheet('a.example.com'));
-    await writeFile(join(builtIn, 'example.com', '_shared.yaml'), sheet('example.com'));
-    const sheets = new FolderSheets([mine, builtIn]);
-    expect(await sheets.find('local', 'a.example.com')).toMatchObject({
-      own: { site: 'a.example.com' },
-      shared: { site: 'example.com' },
+    await new FolderMaps(builtIn).change('local', host, () =>
+      withPage(withPage(newMap(host), page('/x')), page('/y')),
+    );
+    const maps = new FolderMaps(mine, [builtIn]);
+    await maps.change('local', host, (map) => {
+      expect(map).toBeUndefined();
+      return withPage(newMap(host), page('/x', 'price'));
     });
-    expect((await sheets.find('local', 'b.example.com')).own).toBeUndefined();
-    expect(await sheets.find('local', '../../etc/passwd')).toEqual({});
-
-    await writeFile(join(mine, 'example.com', 'a.example.com.yaml'), sheet('evil.test'));
-    await expect(sheets.find('local', 'a.example.com')).rejects.toThrow(/is for evil.test/);
+    const found = await maps.find('local', host);
+    expect(found?.pages.map(({ address }) => address)).toEqual(['/x', '/y']);
+    expect(Object.keys(found?.pages[0]?.blanks ?? {}).sort()).toEqual(['price', 'title']);
   });
 
-  it("keeps an agent's own sheet, which then wins", async () => {
-    const [mine, builtIn] = [await newFolder(), await newFolder()];
-    await mkdir(join(builtIn, 'example.com'));
-    await writeFile(join(builtIn, 'example.com', 'a.example.com.yaml'), sheet('a.example.com'));
-    const sheets = new FolderSheets([mine, builtIn]);
-    const better = parseSheet(sheet('a.example.com').replace('/in', '/login'));
-    await sheets.save('local', better);
-    expect((await sheets.find('local', 'a.example.com')).own).toEqual(better);
+  it('are refused when they are broken, for another site, or somewhere else', async () => {
+    const folder = await newFolder();
+    const maps = new FolderMaps(folder);
+    expect(await maps.find('local', '../../etc/passwd')).toBeUndefined();
+    await expect(maps.change('local', '../x', () => newMap('x'))).rejects.toThrow(/not the name/);
+    await mkdir(join(folder, 'example.com'));
+    const path = join(folder, 'example.com', `${host}.json`);
+    await writeFile(path, JSON.stringify(newMap('evil.test')));
+    await expect(maps.find('local', host)).rejects.toThrow(/is for evil.test/);
+    await writeFile(path, '{');
+    await expect(maps.find('local', host)).rejects.toThrow(/is broken/);
   });
 
-  it('ships only valid sheets', async () => {
-    const root = resolve(import.meta.dirname, '../../../sheets');
-    const files = globSync('*/*.yaml', { cwd: root });
+  it('come along for a few sites, and all of those are valid', async () => {
+    const root = resolve(import.meta.dirname, '../../../maps');
+    const files = globSync('*/*.json', { cwd: root });
     expect(files.length).toBeGreaterThan(0);
-    for (const file of files) parseSheet(await readFile(join(root, file), 'utf8'), file);
+    for (const file of files) {
+      const map = parseMap(await readFile(join(root, file), 'utf8'), file);
+      expect(file.endsWith(`/${map.site}.json`)).toBe(true);
+    }
   });
 });

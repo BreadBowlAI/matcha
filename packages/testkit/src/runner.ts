@@ -6,7 +6,6 @@ import {
   type Secret,
   toHideOf,
 } from '@matcha/core';
-import { parseSheet } from '@matcha/shortcuts';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { codeSeed, newKey, startTestSite, type TestSite } from './site.ts';
 
@@ -178,7 +177,7 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         });
       });
 
-      it('shows the HTML of one thing, for writing a sheet', async ({ runner }) => {
+      it('shows the HTML of one thing', async ({ runner }) => {
         const { tab, lines } = await runner.open(`${site.origin}/search?q=jane`);
         const ref = /link "Jane Doe" \[(\w+)\]/.exec(lines.join('\n'))?.[1] ?? '';
         const { inside, html } = await runner.html(tab, ref);
@@ -636,107 +635,6 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
       const { tab, notices } = await runner.open(`${site.origin}/endless`);
       expect(notices).toEqual([expect.stringMatching(/still loading/)]);
       expect((await runner.look(tab)).notices).toEqual([]);
-    });
-
-    describe('shortcuts', () => {
-      const sheet = (ways: object[]) =>
-        parseSheet(
-          JSON.stringify({
-            version: 1,
-            site: site.host,
-            signed_out: { url_includes: '/login' },
-            shortcuts: {
-              find: { about: 'Find', kind: 'read', inputs: { q: { about: 'Name' } }, ways },
-            },
-          }),
-        );
-      const html = { from: 'html', rows: '.hit', empty: '.none', fields: { name: 'a' } };
-      const json = { from: 'json', rows: 'results', fields: { name: 'name' } };
-      const rowsOf = (...names: string[]) => ({
-        ok: true,
-        rows: names.map((name) => ({ name })),
-        more: false,
-        notices: [],
-      });
-      const jane = rowsOf('Jane Doe', 'Janet Roe');
-
-      it('gives the same rows from data, a finished page, and a web app', async ({ runner }) => {
-        const ways = sheet([
-          { via: 'request', get: '/api/people?q={q}', read: json },
-          { via: 'request', get: '/search?q={q}', read: html },
-          { via: 'page', open: '/app?q={q}', read: html },
-          { via: 'page', open: '/pick', steps: [{ click_text: '{q}' }], read: html },
-        ]);
-        for (const way of [0, 1, 2, 3]) {
-          expect(await runner.tryWay(ways, 'find', way, { q: 'jan' }, 50)).toEqual(jane);
-          expect(await runner.tryWay(ways, 'find', way, { q: 'zzz' }, 50)).toEqual(rowsOf());
-        }
-        expect(await runner.tabs()).toEqual([]);
-      });
-
-      it('reads on to the next pages, until there are enough rows', async ({ runner }) => {
-        const read = { ...html, next: '[rel=next]@href' };
-        const ways = sheet([
-          { via: 'request', get: '/pages', read },
-          { via: 'page', open: '/pages', read },
-        ]);
-        for (const way of [0, 1]) {
-          expect(await runner.tryWay(ways, 'find', way, {}, 50)).toEqual(
-            rowsOf('Jane Doe', 'Janet Roe', 'Sam Poe'),
-          );
-          expect(await runner.tryWay(ways, 'find', way, {}, 2)).toEqual({ ...jane, more: true });
-        }
-      });
-
-      it('never reads the old rows while new ones are on their way', async ({ runner }) => {
-        const steps = [{ click_text: '{q}' }];
-        const ways = sheet([{ via: 'page', open: '/slow', steps, read: html }]);
-        for (const q of ['Go there', 'Load it']) {
-          expect(await runner.tryWay(ways, 'find', 0, { q }, 50), q).toEqual(rowsOf('Jane Doe'));
-        }
-      });
-
-      it('says so when nothing on the page says what to click', async ({ runner }) => {
-        const ways = sheet([
-          { via: 'page', open: '/pick', steps: [{ click_text: '{q}' }], read: html },
-        ]);
-        expect(await runner.tryWay(ways, 'find', 0, { q: 'j.n' }, 50)).toEqual({
-          ok: false,
-          reason: 'not_found',
-          problem: 'Nothing on the page says "j.n".',
-        });
-      });
-
-      it('uses the real login, and says when there is none', async ({ runner }) => {
-        const ways = sheet([{ via: 'request', get: '/api/private', read: json }]);
-        expect(await runner.tryWay(ways, 'find', 0, {}, 50)).toMatchObject({
-          reason: 'signed_out',
-        });
-        await signIn(runner);
-        expect(await runner.tryWay(ways, 'find', 0, {}, 50)).toEqual(rowsOf('Only for you'));
-      });
-
-      it('gives nothing back when the site sends us somewhere else', async ({ runner }) => {
-        const to = `/away?to=${other.origin}/search?q=jane`;
-        const ways = sheet([
-          { via: 'request', get: to, read: html },
-          { via: 'page', open: to, read: html },
-        ]);
-        for (const way of [0, 1]) {
-          expect(await runner.tryWay(ways, 'find', way, {}, 50)).toMatchObject({
-            reason: 'broken',
-          });
-        }
-      });
-
-      it('hides secrets in results', async ({ runner }) => {
-        const read = { from: 'html', rows: 'p', fields: { text: '.' } };
-        const ways = sheet([{ via: 'request', get: '/show?q={q}', read }]);
-        const result = JSON.stringify(await runner.tryWay(ways, 'find', 0, { q: password }, 50));
-        expect(result).toContain('[secret: site-login]');
-        expect(result).not.toContain(password);
-        expect(result).not.toContain(btoa(password));
-      });
     });
 
     it('can be stopped twice', async ({ runner }) => {

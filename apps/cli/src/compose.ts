@@ -3,10 +3,10 @@ import { join, resolve } from 'node:path';
 import { chromiumHost } from '@matcha/browser';
 import { Matcha } from '@matcha/core';
 import { LocalCourier } from '@matcha/courier';
-import { FileKeys, FileTimeline, FolderEnvironments, FolderSheets } from '@matcha/local';
+import { FileKeys, FileTimeline, FolderEnvironments, FolderMaps } from '@matcha/local';
 import { codeHolder, newCode, SealedVault, SqliteStore } from '@matcha/vault';
 
-const builtInSheets = resolve(import.meta.dirname, '../../../sheets');
+const builtInMaps = resolve(import.meta.dirname, '../../../maps');
 
 export const keysIn = (home: string) => new FileKeys(join(home, 'keys.json'));
 
@@ -52,7 +52,7 @@ export async function compose(
       allowPrivateNetwork: allowPrivate,
       unsafeNoSandbox: process.env.MATCHA_UNSAFE_NO_SANDBOX === '1',
     }),
-    sheets: new FolderSheets([join(home, 'sheets'), builtInSheets]),
+    maps: new FolderMaps(join(home, 'maps'), [builtInMaps]),
     timeline,
     courier,
     linkFor,

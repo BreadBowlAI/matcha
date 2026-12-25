@@ -1,9 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { type OperationName, operations } from '@matcha/protocol';
-import { parseSheet, sheetSchema } from '@matcha/shortcuts';
 import { describe, expect, it } from 'vitest';
-import { z } from 'zod';
 import { print } from '../src/print.ts';
 import { findCommand, groupOf, helpFor, helpForAll, listed, readWords } from '../src/words.ts';
 
@@ -28,9 +26,17 @@ describe('reading a command', () => {
     [['network', 't1'], { tab: 't1' }],
     [['network', 't1', 'r4'], { tab: 't1', request: 'r4' }],
     [
-      ['run', 'a.test', 'find', 'q=x=y', 'n=2', '--limit', '3'],
-      { site: 'a.test', name: 'find', inputs: { q: 'x=y', n: '2' }, limit: 3 },
+      ['a.test/tea?x=1', 'title', 'note=x = y', '--limit', '3'],
+      { url: 'a.test/tea?x=1', blanks: ['title', 'note=x = y'], limit: 3 },
     ],
+    [['a.test'], { url: 'a.test' }],
+    [
+      ['localhost:3000', '--env', 'job', 'title'],
+      { url: 'localhost:3000', env: 'job', blanks: ['title'] },
+    ],
+    [['at', 'a.test', 'title'], { url: 'a.test', blanks: ['title'] }],
+    [['learn', 't1', 'a=1', 'a=2'], { tab: 't1', blanks: ['a=1', 'a=2'] }],
+    [['map', 'a.test'], { site: 'a.test' }],
     [
       ['secret', 'new', 'shop', '--site', 'a.com', '--site', 'b.com'],
       { name: 'shop', site: ['a.com', 'b.com'] },
@@ -57,13 +63,6 @@ describe('reading a command', () => {
     expect(read(line, '{}').input).toMatchObject({ body: '{}', header: ['X: -'] });
   });
 
-  it('reads a cheat sheet from its file', () => {
-    expect(read(['shortcuts', 'save', 'my.yaml']).input).toEqual({
-      sheet: 'what is in my.yaml',
-    });
-    expect(read(['shortcuts', 'save', '-'], 'site: a').input).toEqual({ sheet: 'site: a' });
-  });
-
   it('takes a reason with every command', () => {
     for (const line of [['status'], ['ask', 'yes', 'Now?'], ['answer', 'a1']]) {
       expect(read([...line, '--why', 'Because']).input).toMatchObject({ why: 'Because' });
@@ -76,11 +75,10 @@ describe('reading a command', () => {
     [['click', 't1'], /<ref> is missing/, 'help click'],
     [['click', 't1', 'e1', 'e2'], /Too many words: e2/, 'help click'],
     [['click', 't1', 'e1', '--fast'], /no --fast/, 'help click'],
-    [['run', 'a.test', 'find', '--inputs', 'q=tea'], /no --inputs/, 'help run'],
+    [['learn', 't1'], /<blanks> is missing/, 'help learn'],
     [['look', 't1', '--max', 'lots'], /needs a number/, 'help look'],
     [['look', 't1', '--find'], /needs a value/, 'help look'],
     [['look', 't1', '--actions=no'], /takes no value/, 'help look'],
-    [['run', 'a.test', 'find', 'tea'], /name=value/, 'help run'],
   ])('explains what is wrong with %j', (words, message, next) => {
     try {
       read(words);
@@ -143,6 +141,45 @@ describe('an answer', () => {
     expect(print('ask', far, 'main')).not.toContain('this computer');
   });
 
+  it('shows blanks one per line, and what became of them', () => {
+    const answer = {
+      ...{ url: 'https://a.test/7', values: { title: 'Tea', state: 'Closed', note: 'x' } },
+      ...{ more: true, already: ['note'], problems: [], notices: ['Careful.'] },
+      changed: [{ name: 'state', from: 'Open', to: 'Closed', did: ['click button "Close"'] }],
+      rows: [{ name: 'Cup', price: null }],
+    };
+    expect(print('at', answer, 'main').split('\n')).toEqual([
+      'title: Tea',
+      'state: Closed  (was Open. Did: click button "Close")',
+      'note: x  (already so, nothing was done)',
+      '1. name: Cup',
+      '   price: -',
+      '1 row.',
+      'There may be more: --limit 20',
+      '! Careful.',
+      'https://a.test/7',
+    ]);
+  });
+
+  it('shows a map with the exact words to type', () => {
+    const blank = { list: false, pages: 2, sure: true, on: '2026-01-01' };
+    const page = {
+      ...{ address: '/p/{id}', in_address: ['id'], leads_to: ['/s/{seller}'] },
+      blanks: [
+        { ...blank, name: 'title', can_be: 'any' as const },
+        { ...blank, name: 'state', can_be: ['Closed', 'In progress'] },
+        { ...blank, name: 'seller', can_be: [], pages: 1, sure: false },
+      ],
+    };
+    expect(print('map', { site: 'a.test', pages: [page] }, 'main').split('\n')).toEqual([
+      'a.test/p/{id}',
+      '  title  change it: title=…',
+      '  state  change it: state=Closed, state="In progress"',
+      '  seller  seen on one page only',
+      '  leads to /s/{seller}',
+    ]);
+  });
+
   it('says that closing also locked', () => {
     const closed = print('env.close', { temporary: false, locked: true }, 'bank');
     expect(closed).toBe('Closed and locked. Its logins and tabs are saved for next time.');
@@ -151,8 +188,7 @@ describe('an answer', () => {
 
 describe('the guide', () => {
   const file = (name: string) => readFileSync(resolve(import.meta.dirname, '..', name), 'utf8');
-  const sheets = file('sheets.md');
-  const lines = [...`${file('guide.md')}\n${sheets}`.matchAll(/(?:^|`)matcha ([^`\n]+)/gm)]
+  const lines = [...file('guide.md').matchAll(/(?:^|`)matcha ([^`\n]+)/gm)]
     .map(([, line = '']) => line.replace(/\s+#.*$/, '').replace(/ < \S+$/, ''))
     // These are not in the list, or take words that are not for Matcha.
     .filter((line) => !/^(help|docs|exec)\b/.test(line));
@@ -166,17 +202,5 @@ describe('the guide', () => {
       const { name, input } = read(words, 'text');
       expect(operations[name].input.safeParse(input), line).toMatchObject({ success: true });
     }
-  });
-
-  it('shows a cheat sheet that works, and explains every key', () => {
-    const [, sheet = ''] = /```yaml\n([\s\S]*?)```/.exec(sheets) ?? [];
-    expect(Object.keys(parseSheet(sheet).shortcuts)).toEqual(['search']);
-    const keys = new Set<string>();
-    JSON.stringify(z.toJSONSchema(sheetSchema, { io: 'input' }), (key, value) => {
-      if (key === 'properties') for (const name of Object.keys(value)) keys.add(name);
-      return value;
-    });
-    expect(keys.size).toBeGreaterThan(20);
-    for (const key of keys) expect(sheets).toMatch(new RegExp(`(\\| |\\{ |: |, )${key}( |:)`));
   });
 });

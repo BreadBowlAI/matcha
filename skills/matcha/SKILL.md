@@ -8,8 +8,10 @@ description: Use the web through a real browser that stays signed in. For openin
 `matcha` is a web browser you drive with commands. Nothing to set up.
 
 1. Run `matcha docs` once. It is short, and it matches the version you have.
-2. Try `matcha shortcuts <site>` before clicking around.
-3. Otherwise: `matcha open <url>` shows the page, and `matcha click t1 e3` uses a ref from it.
+2. Try one command first: `matcha <url> title price` reads things by name, and `matcha <url> status=closed`
+   changes one. `matcha map <site>` shows what it knows.
+3. Otherwise: `matcha open <url>` shows the page, and `matcha click t1 e3` uses a ref from it. Then
+   `matcha learn t1 price="$20"`, and next time it is one command.
 
 Things to remember:
 

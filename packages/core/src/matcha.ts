@@ -2,7 +2,6 @@ import {
   type Action,
   checkSites,
   commandIn,
-  type ErrorCode,
   finishAddress,
   type InputOf,
   isOperation,
@@ -18,8 +17,8 @@ import {
   sameSite,
   siteCovers,
 } from '@matcha/protocol';
-import { checkInputs, parseSheet, type Sheet, writeSheet } from '@matcha/shortcuts';
 import { Asks, infoOf, randomId } from './asks.ts';
+import { Blanks } from './blanks.ts';
 import { hideRandom, namesIn, type ToHide, toHideOf } from './hide.ts';
 import { cut, narrow } from './outline.ts';
 import { PersonDoor } from './person.ts';
@@ -33,7 +32,7 @@ import {
   type Principal,
   type Runner,
   type RunnerHost,
-  type SheetSource,
+  type SiteMaps,
   secretInfo,
   type Timeline,
   type Vault,
@@ -54,7 +53,7 @@ export interface Parts {
   vault: Vault;
   /** The same vault, for the person it belongs to. */
   desk: VaultDesk;
-  sheets: SheetSource;
+  maps: SiteMaps;
   timeline: Timeline;
   courier: Courier;
   /** Turns a path, like /vault, into an address that a person can open. */
@@ -79,6 +78,7 @@ export class Matcha {
   /** The other way in, for the rare moment a person has to help. */
   readonly person: PersonDoor;
   readonly #parts: Parts;
+  readonly #blanks: Blanks;
   readonly #asks = new Asks();
   readonly #live = new Map<string, Promise<Live>>();
   readonly #idle = new Map<string, ReturnType<typeof setTimeout>>();
@@ -89,6 +89,13 @@ export class Matcha {
 
   constructor(parts: Parts) {
     this.#parts = parts;
+    this.#blanks = new Blanks({
+      maps: parts.maps,
+      runner: (tenant, env) => this.#runner(tenant, env),
+      isOnlyMe: async (tenant, env) => (await this.#find(tenant, env))?.only_me === true,
+      signInAgain: (...args) => this.#signInAgain(...args),
+      loginFor: (...args) => this.#loginFor(...args),
+    });
     this.person = new PersonDoor({
       asks: this.#asks,
       desk: parts.desk,
@@ -261,20 +268,9 @@ export class Matcha {
       return { requests: requests.slice(-100), left_out: Math.max(0, requests.length - 100) };
     },
 
-    shortcuts: async (who, { site, sheet: whole }) => {
-      const sheet = await this.#sheet(who.tenant, site);
-      return {
-        site,
-        shortcuts: listShortcuts(sheet),
-        ...(whole && sheet && { sheet: writeSheet(sheet) }),
-      };
-    },
-    'shortcuts.save': async (who, { sheet: text }) => {
-      const sheet = parseSheet(text, 'The cheat sheet');
-      await this.#parts.sheets.save(who.tenant, sheet);
-      return { site: sheet.site, shortcuts: listShortcuts(sheet) };
-    },
-    run: (who, input) => this.#runShortcut(who, input),
+    at: (who, input) => this.#blanks.at(who, input),
+    learn: (who, input) => this.#blanks.learn(who, input),
+    map: (who, input) => this.#blanks.map(who, input),
 
     secrets: async (who, { env }) => {
       const { vault } = this.#parts;
@@ -601,52 +597,9 @@ export class Matcha {
     action: Action,
   ): Promise<OutputOf<'click'>> {
     const runner = await this.#runner(who.tenant, env);
-    return changed(await runner.act(tab, action, { private: hides, passkey }));
-  }
-
-  async #runShortcut(
-    who: Principal,
-    { env, site, name, inputs, limit }: InputOf<'run'>,
-  ): Promise<OutputOf<'run'>> {
-    const sheet = await this.#sheet(who.tenant, site);
-    const shortcut = sheet && Object.hasOwn(sheet.shortcuts, name) && sheet.shortcuts[name];
-    if (!sheet || !shortcut) {
-      throw new MatchaError('NOT_FOUND', `There is no shortcut ${name} for ${site}.`, {
-        next: `shortcuts ${site}`,
-      });
-    }
-    if (shortcut.kind === 'write') {
-      throw new MatchaError('NOT_SUPPORTED', "Shortcuts that change things aren't built yet.");
-    }
-    checkInputs(shortcut, inputs);
-    const runner = await this.#runner(who.tenant, env);
-    const next = `open https://${site}`;
-    const tried: { way: string; problem: string }[] = [];
-    let code: ErrorCode = 'SITE_CHANGED';
-    let again: string | undefined;
-    for (const [index, way] of shortcut.ways.entries()) {
-      let outcome = await runner.tryWay(sheet, name, index, inputs, limit);
-      if (!outcome.ok && outcome.reason === 'signed_out' && !again) {
-        again = await this.#signInAgain(who.tenant, env, site, runner);
-        if (again) outcome = await runner.tryWay(sheet, name, index, inputs, limit);
-      }
-      if (outcome.ok) {
-        const { rows, more } = outcome;
-        const notices = [...outcome.notices, ...(again ? [`Signed in again with ${again}.`] : [])];
-        return { rows, more, notices, used: way.via, tried };
-      }
-      if (outcome.reason === 'signed_out') {
-        const login = await this.#loginFor(who.tenant, env, site);
-        throw new MatchaError('LOGIN_EXPIRED', outcome.problem, {
-          next: login ? `sign-in ${login.name}` : next,
-        });
-      }
-      // An input that isn't on the page is not the site's fault.
-      if (outcome.reason === 'not_found') code = 'NOT_FOUND';
-      tried.push({ way: way.via, problem: outcome.problem });
-    }
-    const reasons = tried.map(({ way, problem }) => `${way}: ${problem}`).join(' ');
-    throw new MatchaError(code, `The shortcut did not work. ${reasons}`, { next });
+    const change = await runner.act(tab, action, { private: hides, passkey });
+    const learned = action.do === 'scroll' ? [] : await this.#blanks.watch(who, env, change);
+    return changed({ ...change, notices: [...change.notices, ...learned] });
   }
 
   async #loginFor(tenant: string, env: string, site: string): Promise<SecretInfo | undefined> {
@@ -678,14 +631,6 @@ export class Matcha {
     if (done.signed_in) return login.name;
     this.#refused.set(key, Date.now());
     return undefined;
-  }
-
-  /** The sheet for a host, with the site's shared rules filled in. */
-  async #sheet(tenant: string, host: string): Promise<Sheet | undefined> {
-    const { own, shared } = await this.#parts.sheets.find(tenant, host.toLowerCase());
-    if (!own) return undefined;
-    const signedOut = own.signed_out ?? shared?.signed_out;
-    return signedOut ? { ...own, signed_out: signedOut } : own;
   }
 
   /**
@@ -803,14 +748,6 @@ function changed({ lines, added, gone, ...rest }: Change): OutputOf<'click'> {
   };
 }
 
-const listShortcuts = (sheet: Sheet | undefined): OutputOf<'shortcuts'>['shortcuts'] =>
-  Object.entries(sheet?.shortcuts ?? {}).map(([name, { about, kind, inputs }]) => ({
-    name,
-    about,
-    kind,
-    inputs,
-  }));
-
 const keyOf = (tenant: string, env: string) => JSON.stringify([tenant, env]);
 
 const mayUse = (who: Principal, env: string) =>
@@ -880,7 +817,8 @@ function describe(name: string, request: unknown, what: string | undefined) {
   const url = parseAddress(finishAddress(text(input.url) ?? '', 'http://same-site.invalid'));
   const path = url?.pathname.replace(/\/$/, '').split('/').map(hideRandom).join('/');
   const place = url?.host === 'same-site.invalid' ? path || '/' : url && url.host + path;
-  const target = [text(input.tab), text(input.ref), text(what), place, text(input.site)]
+  const about = name === 'at' ? [`${place}:`, text(what)] : [text(what), place];
+  const target = [text(input.tab), text(input.ref), ...about, text(input.site)]
     .concat(text(input.name), text(input.secret), text(input.passkey), text(input.ask))
     .filter(Boolean)
     .join(' ');

@@ -11,14 +11,11 @@ import { findCommand, groupOf, helpFor, helpForAll, readWords, UsageError } from
 
 const docsHelp = `matcha docs [<part>]
 
-The guide. Or one part of it: matcha docs environments
-How to write a cheat sheet: matcha docs sheets`;
+The guide. Or one part of it: matcha docs environments`;
 
-/** The guide, one part of it, or how to write a sheet: "matcha docs sheets". */
+/** The guide, or one part of it: "matcha docs environments". */
 function docs(part?: string): string {
-  const read = (file: string) => readFileSync(join(import.meta.dirname, '..', file), 'utf8').trim();
-  if (part === 'sheets') return read('sheets.md');
-  const guide = read('guide.md');
+  const guide = readFileSync(join(import.meta.dirname, '../guide.md'), 'utf8').trim();
   if (!part) return guide;
   const found = guide
     .split(/^(?=## )/m)
@@ -32,6 +29,7 @@ function help(words: string[]): string {
   const [one = ''] = words;
   if (Object.hasOwn(setup, one)) return setupHelp;
   if (one === 'docs') return docsHelp;
+  if (/^<?url>?$/.test(one)) return helpFor('at');
   const group = words.length === 1 ? groupOf(one) : [];
   return group.length > 0 ? group.map(helpFor).join('\n\n') : helpFor(findCommand(words).name);
 }
@@ -69,6 +67,8 @@ async function main(words: string[]): Promise<void> {
   const output = await connect(await reach()).call(command.name, input as never);
   const { env = MAIN } = input as { env?: string };
   console.log(wantsJson ? JSON.stringify(output) : print(command.name, output, env));
+  // Scripts look at this: 0 has to mean that it is really so.
+  if ('problems' in output && output.problems.length > 0) process.exitCode = 1;
 }
 
 // "matcha look t1 | head" closes the pipe early. That is not an error.

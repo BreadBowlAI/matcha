@@ -2,6 +2,7 @@ import { createHash, createPublicKey, verify } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { type CodeSeed, codeAt } from '@matcha/core';
+import { answerDesk, type Desk, newDesk } from './blank-pages.ts';
 
 const people = ['Jane Doe', 'Janet Roe', 'Sam Poe'];
 
@@ -23,6 +24,8 @@ export interface TestSite {
   named: string;
   /** Every request it got, as "GET /path". */
   seen: string[];
+  /** Tickets that can be changed, and a switch that makes them look different. */
+  desk: Desk;
   close(): Promise<void>;
 }
 
@@ -32,7 +35,7 @@ export interface TestSite {
  */
 export async function startTestSite(): Promise<TestSite> {
   const seen: string[] = [];
-  const known: Known = { passkeys: new Map(), usedCodes: new Set() };
+  const known: Known = { passkeys: new Map(), usedCodes: new Set(), desk: newDesk() };
   const server = createServer((request, response) => {
     seen.push(`${request.method} ${request.url}`);
     respond(request, response, known).catch(() => response.destroy());
@@ -45,6 +48,7 @@ export async function startTestSite(): Promise<TestSite> {
     host,
     named: `http://localhost:${port}`,
     seen,
+    desk: known.desk,
     close: () =>
       new Promise((resolve) => {
         server.closeAllConnections();
@@ -57,6 +61,7 @@ export async function startTestSite(): Promise<TestSite> {
 interface Known {
   passkeys: Map<string, { key: Buffer; count: number }>;
   usedCodes: Set<string>;
+  desk: Desk;
 }
 
 /** Checks a passkey the way a real site does: the signature, and that the counter went up. */
@@ -129,6 +134,14 @@ async function respond(
     return text;
   };
   const welcome = { 'set-cookie': 'session=yes; Path=/; HttpOnly' };
+
+  const method = request.method ?? 'GET';
+  const answer = await answerDesk({ url, method, signedIn, sent }, known.desk);
+  if (answer) {
+    if ('to' in answer) return redirect(answer.to);
+    if ('json' in answer) return json(answer.status, answer.json);
+    return page(answer.title, answer.body);
+  }
 
   switch (url.pathname) {
     case '/login': {
@@ -287,28 +300,6 @@ async function respond(
            <option>Small</option><option>Large</option></select><p id="picked"></p>
          <button disabled>Switched off</button>`,
       );
-    // A menu, for a step that clicks what it says.
-    case '/pick':
-      return page(
-        'Pick',
-        '<i hidden>jan</i><a href="/search?q=jan"> Jan </a> <a href="/search?q=zzz">zzz</a>',
-      );
-    // Old rows are there already, and the new ones take a while.
-    case '/slow':
-      if (url.searchParams.has('q')) await new Promise((resolve) => setTimeout(resolve, 400));
-      return page(
-        'Slow',
-        `<div class="hit"><a href="/p">${query ? found[0] : 'Old row'}</a></div>
-         <a href="/slow?q=jan">Go there</a>
-         <button onclick="fetch('/slow?q=jan').then((r) => r.text()).then((text) => {
-           document.querySelector('.hit a').textContent = /Jane Doe/.exec(text)[0]; })">Load it</button>`,
-      );
-    // One person per page.
-    case '/pages': {
-      const at = Number(url.searchParams.get('at') ?? 0);
-      const next = people[at + 1] ? `<a rel="next" href="/pages?at=${at + 1}">Next</a>` : '';
-      return page('Pages', `<div class="hit"><a href="/p">${people[at]}</a></div>${next}`);
-    }
     // Big web apps are busy for a while after everything has arrived, and then build the page.
     case '/heavy':
       return page(

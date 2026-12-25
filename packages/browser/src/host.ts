@@ -56,6 +56,7 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
         sessionFile: sessionFile(folder),
         allowPrivate: options.allowPrivateNetwork ?? false,
         saveEveryMs: options.saveEveryMs ?? 15_000,
+        learns: !environment.only_me,
       });
       await runner.restore();
       const door = sealed(runner, () => runner.toHide());

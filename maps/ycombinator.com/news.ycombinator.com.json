@@ -1,0 +1,585 @@
+{
+  "version": 1,
+  "site": "news.ycombinator.com",
+  "pages": [
+    {
+      "address": "/",
+      "finished": true,
+      "blanks": {
+        "title": {
+          "spots": [
+            {
+              "way": "path",
+              "place": "a < span.titleline < td.title"
+            },
+            {
+              "way": "near",
+              "place": "a < span.titleline < td.title"
+            },
+            {
+              "way": "close",
+              "place": "a < span.titleline"
+            },
+            {
+              "way": "inside",
+              "place": "a < span.titleline < td.title"
+            },
+            {
+              "way": "shape",
+              "place": "a 1 < span 1 < td 3"
+            },
+            {
+              "way": "order",
+              "place": "a < span.titleline #1"
+            },
+            {
+              "way": "path",
+              "place": "td.title",
+              "end": " (",
+              "open": true
+            },
+            {
+              "way": "near",
+              "place": "td.title",
+              "end": " (",
+              "open": true
+            },
+            {
+              "way": "close",
+              "place": "td.title",
+              "end": " (",
+              "open": true
+            },
+            {
+              "way": "own",
+              "place": "td.title",
+              "end": " (",
+              "open": true
+            },
+            {
+              "way": "inside",
+              "place": "td < row",
+              "end": " (",
+              "open": true
+            },
+            {
+              "way": "shape",
+              "place": "td 3",
+              "end": " (",
+              "open": true
+            },
+            {
+              "way": "order",
+              "place": "td.title #3",
+              "end": " (",
+              "open": true
+            },
+            {
+              "way": "path",
+              "place": "span.titleline < td.title",
+              "end": " (",
+              "open": true
+            },
+            {
+              "way": "near",
+              "place": "span.titleline < td.title",
+              "end": " (",
+              "open": true
+            },
+            {
+              "way": "close",
+              "place": "span.titleline < td.title",
+              "end": " (",
+              "open": true
+            },
+            {
+              "way": "own",
+              "place": "span.titleline",
+              "end": " (",
+              "open": true
+            },
+            {
+              "way": "inside",
+              "place": "span < td.title",
+              "end": " (",
+              "open": true
+            },
+            {
+              "way": "shape",
+              "place": "span 1 < td 3",
+              "end": " (",
+              "open": true
+            },
+            {
+              "way": "order",
+              "place": "span.titleline < td.title #1",
+              "end": " (",
+              "open": true
+            }
+          ],
+          "lessons": 1,
+          "on": "2026-12-25",
+          "rows": [
+            "tr.athing.submission < tbody < table",
+            "tr.athing.submission < tbody",
+            "tr.athing.submission"
+          ]
+        },
+        "link": {
+          "spots": [
+            {
+              "way": "path",
+              "place": "a < span.titleline < td.title",
+              "read": "link"
+            },
+            {
+              "way": "near",
+              "place": "a < span.titleline < td.title",
+              "read": "link"
+            },
+            {
+              "way": "close",
+              "place": "a < span.titleline",
+              "read": "link"
+            },
+            {
+              "way": "inside",
+              "place": "a < span.titleline < td.title",
+              "read": "link"
+            },
+            {
+              "way": "shape",
+              "place": "a 1 < span 1 < td 3",
+              "read": "link"
+            },
+            {
+              "way": "order",
+              "place": "a < span.titleline #1",
+              "read": "link"
+            }
+          ],
+          "lessons": 1,
+          "on": "2026-12-25",
+          "rows": [
+            "tr.athing.submission < tbody < table",
+            "tr.athing.submission < tbody",
+            "tr.athing.submission"
+          ]
+        },
+        "points": {
+          "spots": [
+            {
+              "way": "path",
+              "place": "span.score < span.subline < td.subtext",
+              "end": " points"
+            },
+            {
+              "way": "path",
+              "place": "span.score < span.subline < td.subtext",
+              "end": " point",
+              "open": true
+            },
+            {
+              "way": "near",
+              "place": "span.score < span.subline < td.subtext",
+              "end": " points"
+            },
+            {
+              "way": "near",
+              "place": "span.score < span.subline < td.subtext",
+              "end": " point",
+              "open": true
+            },
+            {
+              "way": "close",
+              "place": "span.score < span.subline",
+              "end": " points"
+            },
+            {
+              "way": "close",
+              "place": "span.score < span.subline",
+              "end": " point",
+              "open": true
+            },
+            {
+              "way": "own",
+              "place": "span.score",
+              "end": " points"
+            },
+            {
+              "way": "own",
+              "place": "span.score",
+              "end": " point",
+              "open": true
+            },
+            {
+              "way": "inside",
+              "place": "span < span.subline < td.subtext",
+              "end": " points"
+            },
+            {
+              "way": "inside",
+              "place": "span < span.subline < td.subtext",
+              "end": " point",
+              "open": true
+            },
+            {
+              "way": "shape",
+              "place": "span 1 < span 1 < td 2",
+              "end": " points"
+            },
+            {
+              "way": "shape",
+              "place": "span 1 < span 1 < td 2",
+              "end": " point",
+              "open": true
+            },
+            {
+              "way": "order",
+              "place": "span.score < span.subline #1",
+              "end": " points"
+            },
+            {
+              "way": "order",
+              "place": "span.score < span.subline #1",
+              "end": " point",
+              "open": true
+            },
+            {
+              "way": "said",
+              "place": "span.score < span.subline after \")\"",
+              "end": " points"
+            },
+            {
+              "way": "said",
+              "place": "span.score < span.subline after \")\"",
+              "end": " point",
+              "open": true
+            },
+            {
+              "way": "label",
+              "place": "span after \")\"",
+              "end": " points"
+            },
+            {
+              "way": "label",
+              "place": "span after \")\"",
+              "end": " point",
+              "open": true
+            },
+            {
+              "way": "path",
+              "place": "row",
+              "end": " point",
+              "open": true
+            },
+            {
+              "way": "said",
+              "place": "row after \")\"",
+              "end": " point",
+              "open": true
+            },
+            {
+              "way": "label",
+              "place": "tr after \")\"",
+              "end": " point",
+              "open": true
+            },
+            {
+              "way": "path",
+              "place": "td.subtext",
+              "end": " point",
+              "open": true
+            },
+            {
+              "way": "near",
+              "place": "td.subtext",
+              "end": " point",
+              "open": true
+            },
+            {
+              "way": "close",
+              "place": "td.subtext",
+              "end": " point",
+              "open": true
+            },
+            {
+              "way": "own",
+              "place": "td.subtext",
+              "end": " point",
+              "open": true
+            },
+            {
+              "way": "inside",
+              "place": "td < row",
+              "end": " point",
+              "open": true
+            },
+            {
+              "way": "shape",
+              "place": "td 2",
+              "end": " point",
+              "open": true
+            },
+            {
+              "way": "order",
+              "place": "td.subtext #2",
+              "end": " point",
+              "open": true
+            },
+            {
+              "way": "said",
+              "place": "td.subtext after \")\"",
+              "end": " point",
+              "open": true
+            },
+            {
+              "way": "label",
+              "place": "td after \")\"",
+              "end": " point",
+              "open": true
+            },
+            {
+              "way": "path",
+              "place": "span.subline < td.subtext",
+              "end": " point",
+              "open": true
+            },
+            {
+              "way": "near",
+              "place": "span.subline < td.subtext",
+              "end": " point",
+              "open": true
+            },
+            {
+              "way": "close",
+              "place": "span.subline < td.subtext",
+              "end": " point",
+              "open": true
+            },
+            {
+              "way": "own",
+              "place": "span.subline",
+              "end": " point",
+              "open": true
+            },
+            {
+              "way": "inside",
+              "place": "span < td.subtext",
+              "end": " point",
+              "open": true
+            },
+            {
+              "way": "shape",
+              "place": "span 1 < td 2",
+              "end": " point",
+              "open": true
+            },
+            {
+              "way": "order",
+              "place": "span.subline < td.subtext #1",
+              "end": " point",
+              "open": true
+            },
+            {
+              "way": "said",
+              "place": "span.subline < td.subtext after \")\"",
+              "end": " point",
+              "open": true
+            }
+          ],
+          "lessons": 1,
+          "on": "2026-12-25",
+          "rows": ["tr < tbody < table", "tr < tbody"]
+        },
+        "author": {
+          "spots": [
+            {
+              "way": "shape",
+              "place": "a 1 < span 1 < td 2"
+            },
+            {
+              "way": "order",
+              "place": "a < span.subline #1"
+            },
+            {
+              "way": "said",
+              "place": "a < span.subline after \"by\""
+            },
+            {
+              "way": "label",
+              "place": "a after \"by\""
+            }
+          ],
+          "lessons": 1,
+          "on": "2026-12-25",
+          "rows": ["tr < tbody < table", "tr < tbody"]
+        },
+        "comments": {
+          "spots": [
+            {
+              "way": "path",
+              "place": "a < span.subline < td.subtext",
+              "end": " comments"
+            },
+            {
+              "way": "path",
+              "place": "a < span.subline < td.subtext",
+              "end": " comment",
+              "open": true
+            },
+            {
+              "way": "near",
+              "place": "a < span.subline < td.subtext",
+              "end": " comments"
+            },
+            {
+              "way": "near",
+              "place": "a < span.subline < td.subtext",
+              "end": " comment",
+              "open": true
+            },
+            {
+              "way": "close",
+              "place": "a < span.subline",
+              "end": " comments"
+            },
+            {
+              "way": "close",
+              "place": "a < span.subline",
+              "end": " comment",
+              "open": true
+            },
+            {
+              "way": "own",
+              "place": "a",
+              "end": " comments"
+            },
+            {
+              "way": "own",
+              "place": "a",
+              "end": " comment",
+              "open": true
+            },
+            {
+              "way": "inside",
+              "place": "a < span.subline < td.subtext",
+              "end": " comments"
+            },
+            {
+              "way": "inside",
+              "place": "a < span.subline < td.subtext",
+              "end": " comment",
+              "open": true
+            },
+            {
+              "way": "shape",
+              "place": "a 2 < span 1 < td 2",
+              "end": " comments"
+            },
+            {
+              "way": "shape",
+              "place": "a 2 < span 1 < td 2",
+              "end": " comment",
+              "open": true
+            },
+            {
+              "way": "order",
+              "place": "a < span.subline #2",
+              "end": " comments"
+            },
+            {
+              "way": "order",
+              "place": "a < span.subline #2",
+              "end": " comment",
+              "open": true
+            },
+            {
+              "way": "said",
+              "place": "a < span.subline after \"|\"",
+              "end": " comments"
+            },
+            {
+              "way": "said",
+              "place": "a < span.subline after \"|\"",
+              "end": " comment",
+              "open": true
+            },
+            {
+              "way": "label",
+              "place": "a after \"|\"",
+              "end": " comments"
+            },
+            {
+              "way": "label",
+              "place": "a after \"|\"",
+              "end": " comment",
+              "open": true
+            }
+          ],
+          "lessons": 1,
+          "on": "2026-12-25",
+          "rows": ["tr < tbody < table", "tr < tbody"]
+        },
+        "discussion": {
+          "spots": [
+            {
+              "way": "path",
+              "place": "a < span.age < span.subline < td.subtext",
+              "read": "link"
+            },
+            {
+              "way": "near",
+              "place": "a < span.age < span.subline",
+              "read": "link"
+            },
+            {
+              "way": "close",
+              "place": "a < span.age",
+              "read": "link"
+            },
+            {
+              "way": "inside",
+              "place": "a < span.age < span.subline",
+              "read": "link"
+            },
+            {
+              "way": "shape",
+              "place": "a 1 < span 2 < span 1 < td 2",
+              "read": "link"
+            },
+            {
+              "way": "order",
+              "place": "a < span.age #1",
+              "read": "link"
+            },
+            {
+              "way": "shape",
+              "place": "a 2 < span 1 < td 2",
+              "read": "link"
+            },
+            {
+              "way": "order",
+              "place": "a < span.subline #2",
+              "read": "link"
+            },
+            {
+              "way": "said",
+              "place": "a < span.subline after \"|\"",
+              "read": "link"
+            },
+            {
+              "way": "label",
+              "place": "a after \"|\"",
+              "read": "link"
+            }
+          ],
+          "lessons": 1,
+          "on": "2026-12-25",
+          "rows": ["tr < tbody < table", "tr < tbody"]
+        }
+      },
+      "examples": []
+    }
+  ]
+}

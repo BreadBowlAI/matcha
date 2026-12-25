@@ -1,0 +1,466 @@
+import {
+  blankName,
+  fillSteps,
+  isConfirmed,
+  isSame,
+  kindAt,
+  leadsTo,
+  type Move,
+  moveFor,
+  namesIn,
+  namesInSteps,
+  newMap,
+  type PageKind,
+  type Visit as Place,
+  type SiteMap,
+  settable,
+  valuesIn,
+  visitFor,
+  withoutBlank,
+  withoutMove,
+  withPage,
+} from '@matcha/blanks';
+import {
+  finishAddress,
+  type InputOf,
+  MatchaError,
+  type OutputOf,
+  originOf,
+  parseAddress,
+  type SecretInfo,
+} from '@matcha/protocol';
+import { BOT_CHECK, isBotCheck } from './bots.ts';
+import { cut, narrow } from './outline.ts';
+import type { Found, Look, Moved, Principal, Runner, SiteMaps } from './ports.ts';
+
+/** A page that did not move is not looked up again for this long. */
+const SAME_MS = 60 * 60_000;
+const START_OF_PAGE = 4000;
+/** Sites need a moment before a change shows for everyone. */
+const CHECKS = [0, 700, 2000];
+const NO_LESSON = { learned: [], moves: [], problems: [] };
+
+export interface Needs {
+  maps: SiteMaps;
+  runner: (tenant: string, env: string) => Promise<Runner>;
+  /** Only-me environments leave nothing behind for others to read. */
+  isOnlyMe: (tenant: string, env: string) => Promise<boolean>;
+  signInAgain: (
+    tenant: string,
+    env: string,
+    site: string,
+    runner: Runner,
+  ) => Promise<string | undefined>;
+  loginFor: (tenant: string, env: string, site: string) => Promise<SecretInfo | undefined>;
+}
+
+type At = OutputOf<'at'>;
+interface Here {
+  who: Principal;
+  env: string;
+  host: string;
+  origin: string;
+  runner: Runner;
+}
+
+/** Pages as forms with blanks: name one to read it, give it a value to change it. */
+export class Blanks {
+  readonly #needs: Needs;
+  readonly #same = new Map<string, number>();
+
+  constructor(needs: Needs) {
+    this.#needs = needs;
+  }
+
+  async at(who: Principal, { env, url, blanks, limit }: InputOf<'at'>) {
+    const { wanted, given } = readWords(blanks);
+    const target = parseAddress(finishAddress(url));
+    if (!target?.host) throw new MatchaError('BAD_INPUT', `${url} is not an address.`);
+    const { host, origin } = target;
+    const map = (await this.#needs.maps.find(who.tenant, host)) ?? newMap(host);
+    const place = visitFor(map, target.href, given, wanted);
+    const changes = Object.entries(place.changes);
+    if (changes.length > 0 && who.may !== 'act') {
+      throw new MatchaError('NOT_ALLOWED', 'This key can only read.');
+    }
+    const here = { who, env, host, origin, runner: await this.#needs.runner(who.tenant, env) };
+    const asked = [...new Set([...wanted, ...Object.keys(place.changes)])];
+    // With only an address, everything that is known there.
+    const names = asked.length > 0 ? asked : Object.keys(place.kinds[0]?.blanks ?? {});
+    const answer = await this.#read(here, { ...place, map }, names, limit);
+
+    const { kind } = answer;
+    for (const [name, value] of changes) {
+      const from = answer.values[name];
+      if (answer.problems.length > 0 || !kind || from === undefined) break;
+      if (isSame(from, value)) answer.already.push(name);
+      else if (!valuesIn(kind.address, answer.url)) {
+        const problem = `${name} is "${from}", if this page is like ${host}${kind.address}. Teach it here first, and then it can be changed.`;
+        answer.problems.push({ name, problem, teach: true });
+      } else await this.#change(here, answer, kind, { name, from, to: value });
+    }
+    const { kind: _, ...output } = answer;
+    const isNew = names.length === 0;
+    if (isNew) output.notices.push('Matcha knows nothing on this page yet.');
+    const teachable = output.problems.filter(({ teach }) => teach).map(({ name }) => name);
+    if (isNew || output.problems.length > 0) {
+      output.look ??= start(await here.runner.open(answer.url), teachable);
+    }
+    if (output.look && isBotCheck(output.look.title)) {
+      const problems = output.problems.slice(0, 1).map(({ name }) => ({ name, teach: false }));
+      return {
+        ...{
+          ...output,
+          look: { ...output.look, notices: [] },
+          notices: [],
+          what: names.join(', '),
+        },
+        problems: problems.map((one) => ({ ...one, problem: BOT_CHECK })),
+        next: `ask help "Show ${here.host} that you are a person" --tab ${output.look.tab}`,
+      };
+    }
+    const words = (isNew ? ['title'] : teachable)
+      .map(
+        (name) => `${name}="<what it ${Object.hasOwn(place.changes, name) ? 'is now' : 'says'}>"`,
+      )
+      .join(' ');
+    return {
+      ...output,
+      ...(output.look && words && { next: `learn ${output.look.tab} ${words}` }),
+      what: [...names, ...output.changed.flatMap(({ did }) => did)].join(', '),
+    };
+  }
+
+  /** Reads what is known, and explains what is not. */
+  async #read(
+    here: Here,
+    place: Place & { map: SiteMap },
+    names: string[],
+    limit: number | undefined,
+  ) {
+    const { runner, origin } = here;
+    const address = origin + place.address;
+    const isKnown = (name: string) => place.kinds.some(({ blanks }) => Object.hasOwn(blanks, name));
+    const fromAddress = names.filter((name) => Object.hasOwn(place.values, name));
+    const toRead = names.filter((name) => !fromAddress.includes(name) && isKnown(name));
+    const strange = names.filter((name) => !fromAddress.includes(name) && !isKnown(name));
+    const values = Object.fromEntries(fromAddress.map((name) => [name, place.values[name] ?? '']));
+    const answer: At & { kind?: PageKind | undefined } = {
+      ...{ url: address, values, more: false, changed: [], already: [], notices: [] },
+      problems: strange.map((name) => ({
+        ...{ name, teach: true },
+        problem: `Matcha does not know ${name} on this page yet.${
+          Object.hasOwn(place.changes, name)
+            ? ' Say what it is now, and then change it by hand in that tab. Next time it is one command.'
+            : ''
+        }`,
+      })),
+    };
+    if (toRead.length === 0) return answer;
+
+    const visit = { address, kinds: place.kinds, values: place.values, names: toRead, limit };
+    let found = await runner.read(visit);
+    if (found.signed_out) {
+      const again = await this.#needs.signInAgain(here.who.tenant, here.env, here.host, runner);
+      if (again) {
+        found = await runner.read(visit);
+        answer.notices.push(`Signed in again with ${again}.`);
+      }
+      if (found.signed_out) await this.#mustSignIn(here);
+    }
+    // Some addresses lead to a page of another kind, and that may be known as well.
+    const other = Object.keys(found.missing).length > 0 && kindAt(place.map, found.url);
+    if (other && !place.kinds.includes(other)) {
+      const better = await runner.read({ ...visit, address: found.url, kinds: [other] });
+      if (Object.keys(better.missing).length < Object.keys(found.missing).length) {
+        found = better;
+        answer.kind = other;
+      }
+    } else if (Object.keys(found.missing).length > 0) {
+      const again = await this.#findAgain(here, place, found);
+      if (again) {
+        const better = await runner.read({ ...visit, kinds: [again] });
+        const lost = Object.keys(found.missing).filter((name) => !better.missing[name]);
+        if (lost.length > 0) {
+          await this.#save(here, again);
+          answer.notices.push(
+            `This site looks different now. Matcha found ${lost.join(', ')} again by itself.`,
+          );
+          found = better;
+          answer.kind = again;
+        }
+      }
+    }
+    answer.kind ??= place.kinds[found.kind];
+    answer.url = found.url;
+    answer.more = found.more;
+    answer.notices.push(...found.notices);
+    Object.assign(answer.values, found.values);
+    if (found.rows.length > 0) answer.rows = found.rows;
+    answer.by = found.by;
+    answer.problems.push(...problemsWith(found));
+    if (found.apart.length > 0) {
+      const names = found.apart.join(', ');
+      answer.notices.push(`Another list on this page has ${names}. Ask for that by name, alone.`);
+    }
+    answer.notices.push(...doubts(answer.kind, found));
+    return answer;
+  }
+
+  async #mustSignIn({ who, env, host }: Here): Promise<never> {
+    const login = await this.#needs.loginFor(who.tenant, env, host);
+    throw new MatchaError('LOGIN_EXPIRED', `${host} wants you to sign in.`, {
+      next: login ? `sign-in ${login.name}` : `open ${originOf(host)}`,
+    });
+  }
+
+  /** Only when it is worth it: most of the time a page just doesn't have what was asked for. */
+  async #findAgain(here: Here, { kinds }: Place, found: Found): Promise<PageKind | undefined> {
+    const kind = kinds[found.kind];
+    if (!kind || kind.examples.length < 2 || !valuesIn(kind.address, found.url)) return undefined;
+    const names = Object.keys(found.missing);
+    const key = JSON.stringify([here.who.tenant, here.host, kind.address, names]);
+    if (Date.now() - (this.#same.get(key) ?? 0) < SAME_MS) return undefined;
+    const again = await here.runner.findAgain(kind, names, here.origin).catch(() => undefined);
+    if (!again) this.#same.set(key, Date.now());
+    return again;
+  }
+
+  /** Does what was seen to work before, once, and then looks if it is true now. */
+  async #change(here: Here, answer: At, kind: PageKind, { name, from, to }: Moved) {
+    const { runner } = here;
+    const blank = kind.blanks[name];
+    const move = moveFor(blank?.moves ?? [], from, to);
+    if (!move) {
+      answer.problems.push({ name, problem: unmoved(name, from, blank?.moves), teach: false });
+      return;
+    }
+    const others = namesInSteps(move.steps);
+    const look = await runner.open(answer.url);
+    const visit = { address: answer.url, kinds: [kind], values: {}, names: [name] };
+    const extra = others.filter((one) => answer.values[one] === undefined);
+    const more = extra.length > 0 ? await runner.read({ ...visit, names: extra }) : undefined;
+    const known = { ...more?.values, ...answer.values };
+    const { did, problem } = await runner.perform(look.tab, fillSteps(move.steps, to, known));
+    let now: string | undefined;
+    for (const wait of did.length > 0 ? CHECKS : []) {
+      if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+      now = (await runner.read(visit).catch(() => undefined))?.values[name];
+      if (now !== undefined && isSame(now, to)) {
+        answer.values[name] = now;
+        answer.changed.push({ name, from, to: now, did });
+        await runner.close(look.tab).catch(() => {});
+        return;
+      }
+    }
+    // It led nowhere, so nobody should be sent there again.
+    await this.#save(here, withoutMove(kind, name, move));
+    const done = did.length > 0 ? `Did this: ${did.join(', ')}. ` : '';
+    const why = problem ?? `But the page says ${now === undefined ? 'nothing' : `"${now}"`}.`;
+    answer.look = start(await runner.look(look.tab));
+    answer.problems.push({
+      name,
+      teach: false,
+      problem: `${done}${why} Look at ${look.tab} before you try again. Finish it there by hand, and Matcha remembers the new way.`,
+    });
+  }
+
+  async learn(who: Principal, { env, tab, blanks }: InputOf<'learn'>) {
+    if (await this.#needs.isOnlyMe(who.tenant, env)) {
+      throw new MatchaError(
+        'NOT_ALLOWED',
+        'Matcha learns nothing in an only-me environment, because other agents can use what it knows.',
+        { next: `look ${tab}` },
+      );
+    }
+    const { told, forget } = readLesson(blanks);
+    const runner = await this.#needs.runner(who.tenant, env);
+    const info = (await runner.tabs()).find((one) => one.tab === tab);
+    if (!info) throw new MatchaError('NOT_FOUND', `There is no tab ${tab}.`, { next: 'status' });
+    const url = parseAddress(info.url);
+    if (!url?.host) throw new MatchaError('BAD_INPUT', `${tab} is not on a website.`);
+    const { host, origin } = url;
+    const map = (await this.#needs.maps.find(who.tenant, host)) ?? newMap(host);
+    const known = kindAt(map, info.url);
+    const forgotten = forget.filter((name) => known && Object.hasOwn(known.blanks, name));
+    const less = known && forgotten.reduce(withoutBlank, known);
+    const here = { who, env, host, origin, runner };
+    if (less && forgotten.length > 0) await this.#save(here, less);
+    if (Object.keys(told).length === 0) {
+      const page = host + (known?.address ?? url.pathname);
+      return { ...{ what: forgotten.join(', '), page, forgotten }, ...NO_LESSON };
+    }
+    const taught = await runner.teach(tab, less ? withPage(map, less) : map, told);
+    const { kind, old, learned, lessons, moves, values, ...problems } = taught;
+    if (learned.length > 0) await this.#save(here, kind, old);
+    const { absent, vague, few, unpicked } = problems;
+    return {
+      what: [...learned, ...forgotten].join(', '),
+      page: host + kind.address,
+      forgotten,
+      learned: learned.map((name) => {
+        const blank = kind.blanks[name];
+        const isPointed = told[name]?.[0]?.startsWith('@') && values[name] !== undefined;
+        return {
+          ...{ name, pages: lessons[name] ?? 0, sure: !blank || isConfirmed(blank) },
+          ...(isPointed && { is: values[name] }),
+        };
+      }),
+      moves: moves.map(({ name, from, to }) => ({ name, from, to })),
+      problems: [
+        ...absent.map((name) => ({
+          name,
+          problem: `Can't find ${JSON.stringify(told[name]?.join(', '))} in ${tab}. Write it exactly as the page shows it, or point at it: ${name}=@e3`,
+        })),
+        ...vague.map((name) => ({
+          name,
+          problem: `Several things here are ${told[name]?.[0]}. Point at the one you mean: ${name}=@e3`,
+        })),
+        ...unpicked.map((name) => ({
+          name,
+          problem: `${told[name]?.[0]} is a choice here, but another one is picked. Say the one that is picked now, or point at the group: ${name}=@e3`,
+        })),
+        ...few.map((name) => ({
+          name,
+          problem: `${name} is a list here. Give two of its values: ${name}="…" ${name}="…"`,
+        })),
+      ],
+    };
+  }
+
+  /** What is known about a site. Never what its pages said. */
+  async map(who: Principal, { site }: InputOf<'map'>): Promise<OutputOf<'map'>> {
+    const host = parseAddress(finishAddress(site.toLowerCase()))?.host ?? site;
+    const map = await this.#needs.maps.find(who.tenant, host);
+    return {
+      site: host,
+      pages: (map?.pages ?? []).map((page) => ({
+        address: page.address,
+        in_address: namesIn(page.address),
+        blanks: Object.entries(page.blanks).map(([name, blank]) => ({
+          ...{ name, list: blank.rows !== undefined, pages: blank.lessons, on: blank.on },
+          ...{ sure: isConfirmed(blank), can_be: settable(blank.moves) },
+        })),
+        leads_to: leadsTo(map ?? newMap(host), page),
+      })),
+    };
+  }
+
+  /** Learns from what the agent does anyway. It never gets in the way: no answer is fine too. */
+  async watch(who: Principal, env: string, { tab, url }: Look | { tab: string; url: string }) {
+    const { host, origin } = parseAddress(url) ?? {};
+    if (!host || !origin) return [];
+    try {
+      const map = await this.#needs.maps.find(who.tenant, host);
+      if (!map || (await this.#needs.isOnlyMe(who.tenant, env))) return [];
+      const runner = await this.#needs.runner(who.tenant, env);
+      const seen = await runner.watch(tab, map);
+      if (!seen) return [];
+      if (seen.moves.length > 0) await this.#save({ who, env, host, origin, runner }, seen.kind);
+      const page = host + new URL(url).pathname;
+      return [
+        ...seen.moves.map(
+          ({ name, to }) =>
+            `Matcha saw how you changed ${name}. Next time, in one command: matcha ${page} ${name}=${JSON.stringify(to)}`,
+        ),
+        ...seen.unclear.map(
+          (name) =>
+            `Matcha saw ${name} change, but not clearly enough to do it by itself. So change that one by hand.`,
+        ),
+        ...seen.unsaved.map(
+          ({ name, from, to }) =>
+            `${name} is "${to}" here now, but a fresh page still says "${from}". Is there something like a Save button?`,
+        ),
+      ];
+    } catch {
+      return [];
+    }
+  }
+
+  async #save({ who, env, host }: Here, kind: PageKind, old?: string): Promise<void> {
+    if (await this.#needs.isOnlyMe(who.tenant, env)) return;
+    const change = (map: SiteMap | undefined) => withPage(map ?? newMap(host), kind, old);
+    await this.#needs.maps.change(who.tenant, host, change);
+  }
+}
+
+/** Splits the words after an address: `title` asks, and `status=closed` says what has to be true. */
+function readWords(words: string[]) {
+  const wanted: string[] = [];
+  const given: Record<string, string> = {};
+  for (const word of words) {
+    const { name, value } = split(word);
+    if (value === undefined) wanted.push(name);
+    else given[name] = value;
+  }
+  return { wanted, given };
+}
+
+/**
+ * The same words, but about how things are now. Two values for one name make it a list, and
+ * nothing after the "=" forgets it.
+ */
+function readLesson(words: string[]) {
+  const told: Record<string, string[]> = {};
+  const forget: string[] = [];
+  for (const word of words) {
+    const { name, value } = split(word);
+    if (value === undefined) {
+      throw new MatchaError('BAD_INPUT', `Say what ${name} is on this page: ${name}="…"`);
+    }
+    if (value) told[name] = [...(told[name] ?? []), value];
+    else forget.push(name);
+  }
+  return { told, forget };
+}
+
+function split(word: string): { name: string; value?: string } {
+  const [name = '', ...value] = word.split('=');
+  const parsed = blankName.safeParse(name);
+  if (!parsed.success) {
+    throw new MatchaError('BAD_INPUT', `${name}: ${parsed.error.issues[0]?.message}`);
+  }
+  return value.length > 0 ? { name, value: value.join('=').trim() } : { name };
+}
+
+const problemsWith = ({ missing }: Found): At['problems'] =>
+  Object.entries(missing).map(([name, guesses]) => ({
+    ...{ name, teach: true },
+    problem:
+      guesses.length > 0
+        ? `Not sure about ${name}. It could be ${guesses.map((one) => JSON.stringify(one)).join(' or ')}.`
+        : `This page does not seem to have ${name}.`,
+  }));
+
+/** Whatever is less than sure, the agent hears it. */
+function doubts(kind: PageKind | undefined, { url, values, rows, by }: Found): string[] {
+  const names = [...Object.keys(values), ...Object.keys(rows[0] ?? {})];
+  if (!kind || names.length === 0) return [];
+  if (!valuesIn(kind.address, url)) {
+    const like = parseAddress(url)?.host + kind.address;
+    return [
+      `A guess: nobody taught this page, and it was read like ${like}. Look if it is right, and "learn" it there. Then it is no guess any more.`,
+    ];
+  }
+  const { blanks } = (by === 'data' && kind.data) || kind;
+  const once = names.filter((name) => blanks[name] && !isConfirmed(blanks[name]));
+  if (once.length === 0) return [];
+  return [
+    `Learned from one page only: ${once.join(', ')}. "learn" it on a second page, and it is sure.`,
+  ];
+}
+
+function unmoved(name: string, from: string, moves: Move[] | undefined): string {
+  const known = (moves ?? []).map((one) => `from "${one.from}" to "${one.to}"`);
+  const seen = known.length > 0 ? ` It has only seen it go ${known.join(', and ')}.` : '';
+  return `${name} is "${from}" now, and Matcha does not know how to change that yet.${seen} Do it once in this tab, and it remembers how.`;
+}
+
+/** The start of a page. Or just the part with these words, when they are all there. */
+function start({ lines, ...seen }: Look, words: string[] = []) {
+  const plain = words.map((word) => word.replaceAll('_', ' '));
+  const isThere = (word: string) => lines.some((line) => line.toLowerCase().includes(word));
+  const isShort = plain.length > 0 && plain.every(isThere);
+  const { text } = cut(isShort ? narrow(lines, { find: plain }) : lines, START_OF_PAGE);
+  return { ...seen, page: text, left_out: lines.join('\n').length - text.length };
+}

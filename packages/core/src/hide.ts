@@ -186,7 +186,11 @@ export function sealed(runner: Runner, toHide: () => Promise<ToHide[]>): Runner 
     html: (tab, ref) => door(() => runner.html(tab, ref)),
     requests: (tab) => door(() => runner.requests(tab)),
     body: (tab, request) => door(() => runner.body(tab, request)),
-    tryWay: (...args) => door(() => runner.tryWay(...args)),
+    read: (visit) => door(() => runner.read(visit)),
+    teach: (...args) => door(() => runner.teach(...args)),
+    findAgain: (...args) => door(() => runner.findAgain(...args)),
+    watch: (...args) => door(() => runner.watch(...args)),
+    perform: (...args) => door(() => runner.perform(...args)),
     // The one exit that shows everything. Only a person who gave their code gets here.
     picture: (tab) => runner.picture(tab),
     hand: (tab, input) => door(() => runner.hand(tab, input)),

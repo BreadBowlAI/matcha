@@ -1,4 +1,4 @@
-import { MatchaError, type OperationName, operations } from '@matcha/protocol';
+import { isAddress, MatchaError, type OperationName, operations } from '@matcha/protocol';
 import { z } from 'zod';
 
 /** What a flag takes, from the command list. */
@@ -31,6 +31,7 @@ export function findCommand(words: string[]): { name: OperationName; rest: strin
   }
   const [one = '', ...rest] = words;
   if (names.includes(one as OperationName)) return { name: one as OperationName, rest };
+  if (isAddress(one)) return { name: 'at', rest: words };
   const close = groupOf(one).map(typed);
   if (close.length > 0) {
     throw new UsageError(`"${one}" needs one more word: ${close.join(', ')}.`, `help ${one}`);
@@ -55,7 +56,7 @@ export function readWords(
 ): Record<string, unknown> {
   const usage = operations[name].usage;
   const fields = fieldsOf(name);
-  const places = [...usage.matchAll(/<(\w+)>/g)].map(([, field]) => field ?? '');
+  const places = [...usage.matchAll(/(?<!=)<(\w+)>/g)].map(([, field]) => field ?? '');
   const optional = [...usage.matchAll(/\[<(\w+)>/g)].map(([, field]) => field ?? '');
   const input: Record<string, unknown> = {};
   const help = `help ${typed(name)}`;
@@ -74,8 +75,7 @@ export function readWords(
     const [flag = '', ...joined] = word.split('=');
     const key = Object.keys(fields).find((field) => flagOf(field) === flag);
     const field = key && fields[key];
-    if (!key || !field || field.type === 'object')
-      throw new UsageError(`${typed(name)} has no ${flag}.`, help);
+    if (!key || !field) throw new UsageError(`${typed(name)} has no ${flag}.`, help);
     if (field.type === 'boolean') {
       if (joined.length > 0) throw new UsageError(`${flag} takes no value.`, help);
       input[key] = true;
@@ -89,14 +89,11 @@ export function readWords(
 
   for (const field of places) {
     if (input[field] !== undefined) continue; // Given as a flag.
-    if (fields[field]?.type === 'object') {
-      input[field] = Object.fromEntries(
-        plain.splice(0).map((pair) => {
-          const [key = '', ...value] = pair.split('=');
-          if (value.length === 0) throw new UsageError(`Write ${pair} as name=value.`, help);
-          return [key, value.join('=')];
-        }),
-      );
+    if (fields[field]?.type === 'array') {
+      if (plain.length > 0) input[field] = plain.splice(0);
+      else if (!optional.includes(field)) {
+        throw new UsageError(`<${field}> is missing. Usage: matcha ${usage}`, help);
+      }
       continue;
     }
     const word = plain.shift();
@@ -138,9 +135,7 @@ export function helpFor(name: OperationName): string {
       const some =
         choices && !description.includes(choices[0] ?? '') ? ` (${choices.join(', ')})` : '';
       const usual =
-        normal === undefined || normal === false || type === 'array' || type === 'object'
-          ? ''
-          : ` [${String(normal)}]`;
+        normal === undefined || normal === false || type === 'array' ? '' : ` [${String(normal)}]`;
       return `  ${label.padEnd(18)} ${description}${some}${usual}`;
     },
   );
@@ -149,10 +144,10 @@ export function helpFor(name: OperationName): string {
 
 const parts: [title: string, commands: OperationName[]][] = [
   ['Know where you are', ['status', 'log']],
+  ['In one command', ['at', 'map', 'learn']],
   ['Tabs', ['open', 'go', 'back', 'close']],
   ['See', ['look', 'wait', 'network', 'html']],
   ['Do', ['click', 'type', 'choose', 'press', 'scroll']],
-  ['Skip the clicking', ['shortcuts', 'run', 'shortcuts.save']],
   ['Sign in', ['sign-in', 'secrets', 'fill']],
   ['Keep secrets', ['secret.new', 'secret.save', 'secret.share']],
   ['Use keys', ['request', 'exec']],

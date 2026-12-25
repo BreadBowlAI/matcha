@@ -167,9 +167,6 @@ catalogs:
     '@modelcontextprotocol/sdk':
       specifier: 1.32.3
       version: 1.32.3
-    node-html-parser:
-      specifier: 9.0.23
-      version: 9.0.23
     playwright-core:
       specifier: 1.66.1
       version: 1.66.1
@@ -182,9 +179,6 @@ catalogs:
     vitest:
       specifier: 5.1.2
       version: 5.1.2
-    yaml:
-      specifier: 2.9.1
-      version: 2.9.1
     zod:
       specifier: 4.6.7
       version: 4.6.7
@@ -236,9 +230,9 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
-      '@matcha/shortcuts':
+      '@matcha/blanks':
         specifier: workspace:*
-        version: link:../../packages/shortcuts
+        version: link:../../packages/blanks
       '@matcha/testkit':
         specifier: workspace:*
         version: link:../../packages/testkit
@@ -249,8 +243,20 @@ importers:
         specifier: 'catalog:'
         version: 1.66.1
 
+  packages/blanks:
+    dependencies:
+      '@matcha/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
+
   packages/browser:
     dependencies:
+      '@matcha/blanks':
+        specifier: workspace:*
+        version: link:../blanks
       '@matcha/core':
         specifier: workspace:*
         version: link:../core
@@ -260,9 +266,6 @@ importers:
       '@matcha/protocol':
         specifier: workspace:*
         version: link:../protocol
-      '@matcha/shortcuts':
-        specifier: workspace:*
-        version: link:../shortcuts
       playwright-core:
         specifier: 'catalog:'
         version: 1.66.1
@@ -279,12 +282,12 @@ importers:
 
   packages/core:
     dependencies:
+      '@matcha/blanks':
+        specifier: workspace:*
+        version: link:../blanks
       '@matcha/protocol':
         specifier: workspace:*
         version: link:../protocol
-      '@matcha/shortcuts':
-        specifier: workspace:*
-        version: link:../shortcuts
     devDependencies:
       '@matcha/testkit':
         specifier: workspace:*
@@ -301,15 +304,15 @@ importers:
 
   packages/local:
     dependencies:
+      '@matcha/blanks':
+        specifier: workspace:*
+        version: link:../blanks
       '@matcha/core':
         specifier: workspace:*
         version: link:../core
       '@matcha/protocol':
         specifier: workspace:*
         version: link:../protocol
-      '@matcha/shortcuts':
-        specifier: workspace:*
-        version: link:../shortcuts
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -342,32 +345,17 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
 
-  packages/shortcuts:
-    dependencies:
-      '@matcha/protocol':
-        specifier: workspace:*
-        version: link:../protocol
-      node-html-parser:
-        specifier: 'catalog:'
-        version: 9.0.23
-      yaml:
-        specifier: 'catalog:'
-        version: 2.9.1
-      zod:
-        specifier: 'catalog:'
-        version: 4.6.7
-
   packages/testkit:
     dependencies:
+      '@matcha/blanks':
+        specifier: workspace:*
+        version: link:../blanks
       '@matcha/core':
         specifier: workspace:*
         version: link:../core
       '@matcha/protocol':
         specifier: workspace:*
         version: link:../protocol
-      '@matcha/shortcuts':
-        specifier: workspace:*
-        version: link:../shortcuts
       vitest:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@24.19.5)(vite@8.4.5(@types/node@24.19.5)(yaml@2.9.1))
@@ -767,10 +755,6 @@ packages:
     resolution: {integrity: sha512-Ifk1KcLrxaGt1occQagQNFNNOqRt1LFuehEnHHzB8Z6cRgIxRU1TBaiIsUiCdA+gy5PL7Y1IX31DNKkRmxtXjQ==}
     engines: {node: '>=18'}
 
-  boolbase@2.0.0:
-    resolution: {integrity: sha512-DkVaaQHymRhpYEYo9x1oo7Q7B0Y6KJUsjm3c9eTyFDby4MHLBTwZ6ZDWBel5zrYxj1WsZgC5oLpiz+93MluXeA==}
-    engines: {node: '>=20.19.0'}
-
   bytes@3.1.2:
     resolution: {integrity: sha512-/Nf7TyzTx6S3yRJObOAV7956r8cr2+Oj8AC5dt8wSP3BQAoeX58NoHyCU8P8zGkNXStjTSi6fzO6F0pBdcYbEg==}
     engines: {node: '>= 0.8'}
@@ -815,14 +799,6 @@ packages:
     resolution: {integrity: sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==}
     engines: {node: '>= 8'}
 
-  css-select@7.0.0:
-    resolution: {integrity: sha512-snmjEVXy+1LnwXdxhYvTMj1d9tOh4HxkA1YmoayVBeeyR2C14Pum7fcxJIm4SswYspVy866eYNwlH6xC3/VH5g==}
-    engines: {node: '>=20.19.0'}
-
-  css-what@8.1.0:
-    resolution: {integrity: sha512-P7VMq265N8+Qgb8o6dPpyGgq4oPa8kLaLKOadQva5Tk+JwPALXRh9TIqN3U4moxXJIUFrMFbgqg9D54FuWpGgQ==}
-    engines: {node: '>=20.19.0'}
-
   debug@4.4.3:
     resolution: {integrity: sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA==}
     engines: {node: '>=6.0'}
@@ -840,22 +816,6 @@ packages:
     resolution: {integrity: sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ==}
     engines: {node: '>=8'}
 
-  dom-serializer@3.2.0:
-    resolution: {integrity: sha512-qSwy2wBIDAEcElArdIvo2TIarfWJuyKrtmNFPQ43l3ADeEdvXxTcmjFKb+Xw+1ryolATMQLCsecVnypTnFeHKg==}
-    engines: {node: '>=20.19.0'}
-
-  domelementtype@3.0.0:
-    resolution: {integrity: sha512-umCQid3jKbDmVjx8jGaW7uUykm4DEUeyV21hPxNMo2nV955DhUThwqyOIDtreepP31hl84X7G5U9ZfsWvIB3Pg==}
-    engines: {node: '>=20.19.0'}
-
-  domhandler@6.0.1:
-    resolution: {integrity: sha512-gYzvtM72ZtxQO0T048kd6HWSbbGCNOUwcnfQ01cqIJ4X2IYKFFHZ5mKvrQETcFXxsRObZulDaKmy//R7TPtsBg==}
-    engines: {node: '>=20.19.0'}
-
-  domutils@4.1.2:
-    resolution: {integrity: sha512-oSgrKh9KaGyxAsJSThQksmgAExC1H+pns6jiR63KYshmOIO96L5mt77RwcjsVT9SyRH/AyjLOVqORK49HQ+XAg==}
-    engines: {node: '>=20.19.0'}
-
   dunder-proto@1.0.1:
     resolution: {integrity: sha512-KIN/nDJBQRcXw0MLVhZE9iQHmG68qAVIBg9CqmUYjmQIhgij9U5MFvrqkUL5FbtyyzZuOeOt0zdeRe4UY7ct+A==}
     engines: {node: '>= 0.4'}
@@ -866,14 +826,6 @@ packages:
   encodeurl@2.0.3:
     resolution: {integrity: sha512-mIteYONiEfc4xWf2F1WXovh1c8npzS00vNeiUPdwFF+QlVJni+gNvpQltLMQhob8rew/bWWc/bGTuUr0EUGt0w==}
     engines: {node: '>= 0.8'}
-
-  entities@8.1.0:
-    resolution: {integrity: sha512-kxL7msIffSuh9aaFAMD7rxAIuTRMAHMeBtgHW2yUdWw732ZNh4MehkF2gdjvtdmikkaIP9bFDDJOPlsvm7avrA==}
-    engines: {node: '>=20.19.0'}
-
-  entities@9.0.0:
-    resolution: {integrity: sha512-oJFNDJg3kTPwAD1cNn2+WmUq4wFoo09npc3Ydf1D7ED4smRiWrsKnaLxykrTWgyGEcusc87P5dxlAleol9kpkg==}
-    engines: {node: '>=20.19.0'}
 
   es-define-property@1.0.1:
     resolution: {integrity: sha512-e3nRfgfUZ4rNGL232gUgX06QNyyez04KdjFrF+LTRoOXmrOgFKDg4BCdsjW8EnT69eqdYGmRpJwiPVYNrCaW3g==}
@@ -1129,13 +1081,6 @@ packages:
   negotiator@1.1.0:
     resolution: {integrity: sha512-NMPBRMJgiQHjbd8phG3Vebdx4kZ1H121rbl5IkMqeOsahptB9BKo/d7oJ3zTXqTgagn2bWlNSXkh0QUGM31RYg==}
     engines: {node: '>=18'}
-
-  node-html-parser@9.0.23:
-    resolution: {integrity: sha512-5t+g1EGzbto02ToRw0L7F1dqHunnGrhO5hoYFf8lJpPbvUApD2YhWCsX2VzEWz5GikEgFBQ0PvpLBcTnfC8F/g==}
-
-  nth-check@3.0.1:
-    resolution: {integrity: sha512-GX0gsdbGVCgnRgbeGaubfjpBXyYRWOOCVeYh08bSQvDZqxz5ndXs1OTfAt/h36G1xvI94YIspsI0sVFqAV9+RQ==}
-    engines: {node: '>=20.19.0'}
 
   object-assign@4.1.1:
     resolution: {integrity: sha512-rJgTQnkUnH1sFw8yT6VSU3zD3sWmu6sZhIseY8VX+GRu3P6F7Fu+JNDoXfklElbLJSnc3FUQHVe4cU5hj+BcUg==}
@@ -1671,8 +1616,6 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  boolbase@2.0.0: {}
-
   bytes@3.1.2: {}
 
   call-bind-apply-helpers@1.0.2:
@@ -1708,16 +1651,6 @@ snapshots:
       shebang-command: 2.0.0
       which: 2.0.2
 
-  css-select@7.0.0:
-    dependencies:
-      boolbase: 2.0.0
-      css-what: 8.1.0
-      domhandler: 6.0.1
-      domutils: 4.1.2
-      nth-check: 3.0.1
-
-  css-what@8.1.0: {}
-
   debug@4.4.3:
     dependencies:
       ms: 2.1.3
@@ -1725,24 +1658,6 @@ snapshots:
   depd@2.0.0: {}
 
   detect-libc@2.1.2: {}
-
-  dom-serializer@3.2.0:
-    dependencies:
-      domelementtype: 3.0.0
-      domhandler: 6.0.1
-      entities: 9.0.0
-
-  domelementtype@3.0.0: {}
-
-  domhandler@6.0.1:
-    dependencies:
-      domelementtype: 3.0.0
-
-  domutils@4.1.2:
-    dependencies:
-      dom-serializer: 3.2.0
-      domelementtype: 3.0.0
-      domhandler: 6.0.1
 
   dunder-proto@1.0.1:
     dependencies:
@@ -1753,10 +1668,6 @@ snapshots:
   ee-first@1.1.1: {}
 
   encodeurl@2.0.3: {}
-
-  entities@8.1.0: {}
-
-  entities@9.0.0: {}
 
   es-define-property@1.0.1: {}
 
@@ -1984,15 +1895,6 @@ snapshots:
   negotiator@1.1.0:
     dependencies:
       content-type: 2.1.0
-
-  node-html-parser@9.0.23:
-    dependencies:
-      css-select: 7.0.0
-      entities: 8.1.0
-
-  nth-check@3.0.1:
-    dependencies:
-      boolbase: 2.0.0
 
   object-assign@4.1.1: {}
 
@@ -2245,7 +2147,8 @@ snapshots:
 
   wrappy@1.0.2: {}
 
-  yaml@2.9.1: {}
+  yaml@2.9.1:
+    optional: true
 
   zod-to-json-schema@3.25.2(zod@4.6.7):
     dependencies:

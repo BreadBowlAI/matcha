@@ -87,6 +87,11 @@ describe('narrow', () => {
     expect(narrow(lines, { find: 'go', actions: true })).toEqual(['button "Go"']);
     expect(narrow(lines, {})).toEqual(lines);
   });
+
+  it('keeps the buttons that belong to a word', () => {
+    const page = ['Color', 'list', '  radio "Light" [e1]', '  radio "Dark" [e2]', 'Size'];
+    expect(narrow(page, { find: 'color' })).toEqual(page.slice(0, 4));
+  });
 });
 
 describe('compare', () => {

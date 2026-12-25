@@ -1,4 +1,5 @@
 export { randomId } from './asks.ts';
+export * from './bots.ts';
 export * from './bring-in.ts';
 export * from './codes.ts';
 export * from './hide.ts';

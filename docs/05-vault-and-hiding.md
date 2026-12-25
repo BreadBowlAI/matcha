@@ -57,7 +57,7 @@ passkey?  ──►  user name  ──►  password  ──►  code  ──► 
 - **A passkey answers only when the agent says so.** A page can ask for one at any time. Then nothing
   happens: it is a passkey device that nobody touches, until `sign-in` or `click --passkey` does.
 
-A shortcut that finds itself signed out signs in again, once, by itself.
+A one-command read or change that finds itself signed out signs in again, once, by itself.
 
 ## One place, many environments
 
@@ -144,7 +144,7 @@ refuses anything under 6 letters. One-time codes are the exception: they are hid
 | ------------------------------------ | -------------------------------------------------------------------------------- |
 | Page text, titles, addresses         | Hidden                                                                           |
 | What changed after an action         | Hidden                                                                           |
-| Shortcut results and network data    | Hidden                                                                           |
+| Blanks, site maps and network data   | Hidden                                                                           |
 | Answers to `request` and to programs | Hidden                                                                           |
 | Errors and the log                   | Hidden                                                                           |
 | `wait` and `--find`                  | They only search what is left after hiding, so nobody can guess letter by letter |

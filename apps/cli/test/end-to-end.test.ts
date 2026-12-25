@@ -329,35 +329,36 @@ describe('matcha, from end to end', () => {
     await matcha('env', 'delete', 'bank');
   });
 
-  it('writes a shortcut from what it found, and runs it', async () => {
-    const app = await matcha('open', `${site.origin}/app?q=jan`);
-    expect(app).toContain('Janet Roe');
-    const [tab = ''] = app.split(' ');
-    const [request = ''] = (await matcha('network', tab, '--find', '/api/')).split(' ');
-    expect(await matcha('network', tab, request)).toContain('"results":[{"name":"Jane Doe"}');
-    const read = 'read: { from: json, rows: results, fields: { name: name } }';
-    const sheet = `
-version: 1
-site: ${site.host}
-shortcuts:
-  find_people:
-    about: Find people by name
-    kind: read
-    inputs: { name: { about: A name } }
-    ways:
-      - { via: request, get: '/gone?q={name}', ${read} }
-      - { via: page, open: '/app?q={name}', read: { from: html, rows: .hit, fields: { name: a } } }
-`;
-    const file = join(home, 'my.yaml');
-    await writeFile(file, sheet);
-    const howToRun = `matcha run ${site.host} find_people name="<A name>"`;
-    expect(await matcha('shortcuts', 'save', file)).toContain(howToRun);
-    expect(await matcha('shortcuts', site.host)).toContain(howToRun);
-    expect(await run(['shortcuts', 'save', '-'], { input: 'site: nope' })).toMatchObject({
+  it('learns a page, and then reads and changes others like it in one command', async () => {
+    const page = (id: number) => `${site.host}/tickets/${id}`;
+    const strange = await run([page(1), 'title', 'state']);
+    expect(strange).toMatchObject({ code: 1, err: '' });
+    expect(strange.out).toContain('? Matcha does not know title on this page yet.');
+    const [, one = ''] = /Next: matcha learn (t\d+) title="<what it says>"/.exec(strange.out) ?? [];
+    expect(strange.out).toContain('Door squeaks');
+    expect(await matcha('learn', one, 'title=Door squeaks', 'state=Open')).toMatch(/One page can/);
+    const [two = ''] = (await matcha('open', page(2))).split(' ');
+    const learned = await matcha('learn', two, 'title=Lamp is broken', 'state=open');
+    expect(learned).toContain(`Learned title, from 2 pages. Now it can be read on every`);
+
+    expect(await matcha(page(3), 'title', 'state')).toBe(
+      `title: No hot water\nstate: Open\nhttp://${page(3)}`,
+    );
+    const button = refOf(await matcha('look', two, '--actions'), 'Close ticket');
+    const clicked = await matcha('click', two, button);
+    expect(clicked).toContain(`Next time, in one command: matcha ${page(2)} state="Closed"`);
+
+    const change = [page(3), 'state=closed'];
+    expect(await matcha(...change)).toContain(
+      'Closed  (was Open. Did: click button "Close ticket")',
+    );
+    expect(site.desk.tickets.get('3')?.state).toBe('Closed');
+    expect(await matcha(...change)).toContain('(already so, nothing was done)');
+    expect(await run([page(4), 'state=Sold'])).toMatchObject({
       code: 1,
+      out: expect.stringContaining('Do it once in this tab'),
     });
-    const found = await matcha('run', site.host, 'find_people', 'name=jan');
-    expect(found).toMatch(/^1\. name: Jane Doe\n2\. name: Janet Roe\n2 rows\.\n! request did not/);
+    expect(await matcha('map', site.host)).toContain('  state  change it: state=Closed');
   });
 
   it('runs a program that uses a key from the person, and never has it', async () => {

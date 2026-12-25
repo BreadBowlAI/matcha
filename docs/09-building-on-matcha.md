@@ -8,7 +8,7 @@ You may want to run Matcha your own way: for many teams, or on many machines.
    matcha (this repo)               your repo
 ┌────────────────────────┐   ┌───────────────────────┐
 │ protocol  core         │◄──│ your parts            │
-│ shortcuts browser      │   │ your sign-in, billing │
+│ blanks    browser      │   │ your sign-in, billing │
 │ testkit                │   │ your composition file │
 └────────────────────────┘   └───────────────────────┘
 ```
@@ -26,7 +26,7 @@ They are all in `packages/core/src/ports.ts`.
 | `Vault`, `VaultDesk` | `SealedVault`            | The same one, with the two parts below  |
 | `VaultStore`         | SQLite, one file         | Postgres                                |
 | `KeyHolder`          | A code in a file         | A cloud key service                     |
-| `SheetSource`        | The `sheets/` folder     | A shared library with health data       |
+| `SiteMaps`           | The `maps/` folder       | A shared library that is always fresh   |
 | `Courier`            | A proxy on this machine  | One next to each customer's agents      |
 | `Access`             | A file of keys           | Your accounts                           |
 | `Timeline`           | A log file               | Your event system, metering             |

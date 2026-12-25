@@ -12,7 +12,7 @@
 | --------------------------------- | --------------------------------------------------- |
 | **Web pages**                     | Trick the agent, or break out of the browser        |
 | **The agent, when tricked**       | Leak a secret by mistake, or because a page said so |
-| **Cheat sheets from others**      | Send your data somewhere else                       |
+| **Site maps from others**         | Send your data somewhere else                       |
 | **Other programs on the network** | Call Matcha without a key                           |
 | **Other sites in your browser**   | Call Matcha behind your back                        |
 
@@ -67,8 +67,8 @@ Please read this part.
 - **Ordinary clicks.** Matcha can't know that a button means "buy". Tell your agent when to `ask yes`, or
   give it a read-only key when reading is enough.
 - **New secrets nobody warned us about.** See [hiding](05-vault-and-hiding.md#how-secrets-are-spotted).
-- **Slow, clever guessing.** A cheat sheet's steps run on the real page. An agent determined to cheat could
-  learn a little from which steps work.
+- **A site map from someone you don't trust.** It can only point to its own site, but it could call the wrong
+  button "status". Use maps you made, or that you can check.
 - **Clever private-network tricks.** We check the address the agent asks for. A site could still redirect or
   change its DNS. The same goes for `request` and `exec`. On a shared network, block this at the network level too.
 

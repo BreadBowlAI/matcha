@@ -59,15 +59,7 @@ const changed = tabInfo.extend({
   notices,
 });
 
-const shortcutList = z.array(
-  z.object({
-    name: z.string(),
-    about: z.string(),
-    kind: z.enum(['read', 'write']),
-    inputs: z.record(z.string(), z.object({ about: z.string(), optional: z.boolean() })),
-  }),
-);
-
+const sure = z.boolean().describe('Shown on two pages, or in two rows of a list');
 const usableSites = z
   .array(z.string())
   .describe('Where it may be used, like github.com. Can repeat');
@@ -143,14 +135,14 @@ const event = z.object({
   ms: z.number(),
 });
 
-const cell = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 const nothing = z.object({});
 
 function operation<I extends z.ZodRawShape, O extends z.ZodType>(definition: {
   /** How it is typed, after "matcha". Its words fill the input fields of the same name. */
   usage: string;
   about: string;
-  kind: 'read' | 'write';
+  /** `both` reads, and only changes something when it is asked to. */
+  kind: 'read' | 'write' | 'both';
   input: z.ZodObject<I>;
   output: O;
 }) {
@@ -312,7 +304,7 @@ export const operations = {
   }),
   html: operation({
     usage: 'html <tab> <ref>',
-    about: 'The HTML of one thing, and what it is inside of. For writing a cheat sheet.',
+    about: 'The HTML of one thing, and what it is inside of. For when its text is not enough.',
     kind: 'read',
     input: z.object({
       env,
@@ -351,48 +343,118 @@ export const operations = {
     }),
   }),
 
-  shortcuts: operation({
-    usage: 'shortcuts <site>',
-    about: 'The shortcuts for a site. Try these before clicking around.',
-    kind: 'read',
-    input: z.object({
-      site,
-      sheet: z.boolean().default(false).describe('Show the whole cheat sheet, ready to edit'),
-    }),
-    output: z.object({
-      site: z.string(),
-      shortcuts: shortcutList,
-      sheet: z.string().optional(),
-    }),
-  }),
-  'shortcuts.save': operation({
-    usage: 'shortcuts save <sheet>',
-    about: 'Save a cheat sheet you wrote for a site. It replaces the one you saved before.',
-    kind: 'write',
-    input: z.object({
-      sheet: z
-        .string()
-        .describe('The YAML. When typed as a command: its file, or - for standard input'),
-    }),
-    output: z.object({ site: z.string(), shortcuts: shortcutList }),
-  }),
-  run: operation({
-    usage: 'run <site> <name> [<inputs>...]',
-    about: 'Run a shortcut. Gives clean rows, without using a tab.',
-    kind: 'read',
+  at: operation({
+    usage: '<url> [<blanks>...]',
+    about:
+      'Read or change something on a page, in one command. Name a blank to read it, like title. Give it a value to change it, like status=closed. Try this before you open a page.',
+    kind: 'both',
     input: z.object({
       env,
-      site,
-      name: z.string().describe('The shortcut'),
-      inputs: z.record(z.string(), z.string()).default({}).describe('Written as name=value'),
-      limit: z.number().int().min(1).max(500).default(50).describe('Most rows to give'),
+      url: z.string().describe('An address, or just the site when the blanks say the rest'),
+      blanks: z
+        .array(z.string())
+        .default([])
+        .describe('Names, like title, and what should be true, like status=closed or words=tea'),
+      limit: z
+        .number()
+        .int()
+        .min(1)
+        .max(500)
+        .optional()
+        .describe('For lists: read on to the next pages, until there are this many'),
     }),
     output: z.object({
-      rows: z.array(z.record(z.string(), cell)),
-      more: z.boolean().describe('A higher limit gives more'),
-      notices: z.array(z.string()).describe('What a higher limit can not give, and why'),
-      used: z.string().describe('Which way worked'),
-      tried: z.array(z.object({ way: z.string(), problem: z.string() })),
+      url: z.string(),
+      values: z.record(z.string(), z.string()),
+      rows: z.array(z.record(z.string(), z.string().nullable())).optional().describe('For lists'),
+      more: z.boolean().describe('For lists: there may be more on the pages after this one'),
+      changed: z
+        .array(
+          z.object({
+            name: z.string(),
+            from: z.string(),
+            to: z.string(),
+            did: z.array(z.string()).describe('What was pressed and filled in for that'),
+          }),
+        )
+        .describe('Changed, and then checked by looking at the page again'),
+      already: z.array(z.string()).describe('Was like that already, so nothing was pressed'),
+      problems: z.array(
+        z.object({
+          name: z.string(),
+          problem: z.string(),
+          teach: z.boolean().describe('It can be taught with "learn"'),
+        }),
+      ),
+      look: looked.optional().describe('When something is missing: the page, open in a tab'),
+      by: z
+        .enum(['data', 'finished', 'page'])
+        .optional()
+        .describe("Where it was read: the site's own data, the page as sent, or the page as drawn"),
+      notices,
+      next: z.string().optional().describe('A command that may help'),
+    }),
+  }),
+  learn: operation({
+    usage: 'learn <tab> <blanks>...',
+    about:
+      'Teach Matcha what is where: say what is true on the page in a tab. After that, one command reads it on every page like it.',
+    kind: 'write',
+    input: z.object({
+      env,
+      tab,
+      blanks: z
+        .array(z.string())
+        .min(1)
+        .describe(
+          'A name and what it is here, like price="$20". Two values for one name make it a list. price=@e3 points at something, and price= forgets it',
+        ),
+    }),
+    output: z.object({
+      page: z.string().describe('The kind of page, with blanks in its address'),
+      learned: z.array(
+        z.object({
+          name: z.string(),
+          pages: z.number().describe('On how many pages it was shown'),
+          sure,
+          is: z.string().optional().describe('What it says here, when you pointed at it'),
+        }),
+      ),
+      forgotten: z.array(z.string()),
+      moves: z
+        .array(z.object({ name: z.string(), from: z.string(), to: z.string() }))
+        .describe('What you changed here before, and Matcha can change now'),
+      problems: z.array(z.object({ name: z.string(), problem: z.string() })),
+    }),
+  }),
+  map: operation({
+    usage: 'map <site>',
+    about: 'What Matcha knows about a site: its pages, and what it can read and change there.',
+    kind: 'read',
+    input: z.object({ site }),
+    output: z.object({
+      site: z.string(),
+      pages: z.array(
+        z.object({
+          address: z.string(),
+          in_address: z.array(z.string()).describe('Blanks in the address'),
+          blanks: z.array(
+            z.object({
+              name: z.string(),
+              list: z.boolean(),
+              pages: z.number().describe('On how many pages it was shown'),
+              sure,
+              on: z.string().describe('The day it was last learned'),
+              can_be: z
+                .union([z.literal('any'), z.array(z.string())])
+                .describe('What it can be changed to'),
+            }),
+          ),
+          leads_to: z
+            .array(z.string())
+            .describe('Pages whose address you can fill in with what this one shows'),
+        }),
+      ),
     }),
   }),
 
@@ -664,7 +726,6 @@ export type EnvInfo = z.output<typeof envInfo>;
 export type RequestInfo = z.output<typeof requestInfo>;
 export type AskInfo = z.output<typeof askInfo>;
 export type LogEvent = z.output<typeof event>;
-export type Row = Record<string, z.output<typeof cell>>;
 
 /** One thing done to a tab. */
 export type Action =
@@ -676,10 +737,13 @@ export type Action =
 
 export const isOperation = (name: string): name is OperationName => Object.hasOwn(operations, name);
 
+/** An address can be typed without a command in front: matcha example.com/tea price */
+export const isAddress = (word: string) => /[.:/]/.test(word) && !word.startsWith('-');
+
 /** A command to suggest to someone who works in `env`. Without the name it would go to `main`. */
 export function commandIn(env: string, command: string): string {
   const [one = '', two] = command.split(' ');
-  const name = isOperation(one) ? one : `${one}.${two}`;
+  const name = isOperation(one) ? one : isAddress(one) ? 'at' : `${one}.${two}`;
   const takesEnv = isOperation(name) && 'env' in operations[name].input.shape;
   const isSaid = env === MAIN || one === 'env' || / --env\b/.test(command);
   return takesEnv && !isSaid ? `${command} --env ${env}` : command;

@@ -1,0 +1,621 @@
+{
+  "version": 1,
+  "site": "en.wikipedia.org",
+  "pages": [
+    {
+      "address": "/w/index.php?title=Special%3ASearch&search={words}&ns0=1&fulltext=1",
+      "finished": false,
+      "blanks": {
+        "words": {
+          "spots": [
+            {
+              "way": "path",
+              "place": "input.oo-ui-inputWidget-input[name=search][role=combobox] < div#searchText.oo-ui-widget.oo-ui-widget-enabled.oo-ui < div.oo-ui-actionFieldLayout-input < div.oo-ui-fieldLayout-field < div.oo-ui-fieldLayout-body < div.oo-ui-layout.oo-ui.oo-ui-fieldLayout-align-top",
+              "read": "filled"
+            },
+            {
+              "way": "near",
+              "place": "input.oo-ui-inputWidget-input[name=search][role=combobox] < div#searchText.oo-ui-widget.oo-ui-widget-enabled.oo-ui < div.oo-ui-actionFieldLayout-input",
+              "read": "filled"
+            },
+            {
+              "way": "close",
+              "place": "input.oo-ui-inputWidget-input[name=search][role=combobox] < div#searchText.oo-ui-widget.oo-ui-widget-enabled.oo-ui",
+              "read": "filled"
+            },
+            {
+              "way": "own",
+              "place": "input.oo-ui-inputWidget-input[name=search][role=combobox]",
+              "read": "filled"
+            },
+            {
+              "way": "inside",
+              "place": "input < div#searchText.oo-ui-widget.oo-ui-widget-enabled.oo-ui < div.oo-ui-actionFieldLayout-input",
+              "read": "filled"
+            },
+            {
+              "way": "shape",
+              "place": "input 1 < div#searchText.oo-ui-widget.oo-ui-widget-enabled.oo-ui",
+              "read": "filled"
+            },
+            {
+              "way": "order",
+              "place": "input.oo-ui-inputWidget-input[name=search][role=combobox] < div#searchText.oo-ui-widget.oo-ui-widget-enabled.oo-ui #1",
+              "read": "filled"
+            },
+            {
+              "way": "said",
+              "place": "input.oo-ui-inputWidget-input[name=search][role=combobox] < div#searchText.oo-ui-widget.oo-ui-widget-enabled.oo-ui after \"Help\"",
+              "read": "filled"
+            },
+            {
+              "way": "label",
+              "place": "input after \"Help\"",
+              "read": "filled"
+            },
+            {
+              "way": "shape",
+              "place": "div 2 < li 1 < ul 1 < div#mw-interwiki-results"
+            },
+            {
+              "way": "said",
+              "place": "div.iw-result__title < li.iw-resultset after \"Word definitions from Wiktionary\""
+            },
+            {
+              "way": "label",
+              "place": "div after \"Word definitions from Wiktionary\""
+            },
+            {
+              "way": "shape",
+              "place": "a 1 < div 2 < li 1 < ul 1 < div#mw-interwiki-results"
+            },
+            {
+              "way": "said",
+              "place": "a.extiw < div.iw-result__title after \"Word definitions from Wiktionary\""
+            },
+            {
+              "way": "label",
+              "place": "a after \"Word definitions from Wiktionary\""
+            },
+            {
+              "way": "path",
+              "place": "a.mw-redirect < span.searchalttitle < div.mw-search-result-heading < div.searchResultImage-text < div.searchResultImage < li.mw-search-result.mw-search-result-ns-0",
+              "start": "Light "
+            },
+            {
+              "way": "near",
+              "place": "a.mw-redirect < span.searchalttitle < div.mw-search-result-heading",
+              "start": "Light "
+            },
+            {
+              "way": "close",
+              "place": "a.mw-redirect < span.searchalttitle",
+              "start": "Light "
+            },
+            {
+              "way": "own",
+              "place": "a.mw-redirect",
+              "start": "Light "
+            },
+            {
+              "way": "inside",
+              "place": "a < span.searchalttitle < div.mw-search-result-heading",
+              "start": "Light "
+            },
+            {
+              "way": "shape",
+              "place": "a 1 < span 1 < div 1 < div 2 < div 1 < li 3 < ul 1 < div 4",
+              "start": "Light "
+            },
+            {
+              "way": "order",
+              "place": "a.mw-redirect < span.searchalttitle #1",
+              "start": "Light "
+            },
+            {
+              "way": "said",
+              "place": "a.mw-redirect < span.searchalttitle after \"(redirect from\"",
+              "start": "Light "
+            },
+            {
+              "way": "label",
+              "place": "a after \"(redirect from\"",
+              "start": "Light "
+            },
+            {
+              "way": "path",
+              "place": "span.searchalttitle < div.mw-search-result-heading < div.searchResultImage-text < div.searchResultImage < li.mw-search-result.mw-search-result-ns-0 < ul.mw-search-results",
+              "start": "(redirect from Light ",
+              "end": ")"
+            },
+            {
+              "way": "path",
+              "place": "span.searchalttitle < div.mw-search-result-heading < div.searchResultImage-text < div.searchResultImage < li.mw-search-result.mw-search-result-ns-0 < ul.mw-search-results",
+              "start": "(redirect from Light ",
+              "end": ")",
+              "open": true
+            },
+            {
+              "way": "near",
+              "place": "span.searchalttitle < div.mw-search-result-heading < div.searchResultImage-text",
+              "start": "(redirect from Light ",
+              "end": ")"
+            },
+            {
+              "way": "near",
+              "place": "span.searchalttitle < div.mw-search-result-heading < div.searchResultImage-text",
+              "start": "(redirect from Light ",
+              "end": ")",
+              "open": true
+            },
+            {
+              "way": "close",
+              "place": "span.searchalttitle < div.mw-search-result-heading",
+              "start": "(redirect from Light ",
+              "end": ")"
+            },
+            {
+              "way": "close",
+              "place": "span.searchalttitle < div.mw-search-result-heading",
+              "start": "(redirect from Light ",
+              "end": ")",
+              "open": true
+            },
+            {
+              "way": "own",
+              "place": "span.searchalttitle",
+              "start": "(redirect from Light ",
+              "end": ")"
+            },
+            {
+              "way": "own",
+              "place": "span.searchalttitle",
+              "start": "(redirect from Light ",
+              "end": ")",
+              "open": true
+            },
+            {
+              "way": "inside",
+              "place": "span < div.mw-search-result-heading < div.searchResultImage-text",
+              "start": "(redirect from Light ",
+              "end": ")"
+            },
+            {
+              "way": "inside",
+              "place": "span < div.mw-search-result-heading < div.searchResultImage-text",
+              "start": "(redirect from Light ",
+              "end": ")",
+              "open": true
+            },
+            {
+              "way": "shape",
+              "place": "span 1 < div 1 < div 2 < div 1 < li 3 < ul 1 < div 4 < div 2",
+              "start": "(redirect from Light ",
+              "end": ")"
+            },
+            {
+              "way": "shape",
+              "place": "span 1 < div 1 < div 2 < div 1 < li 3 < ul 1 < div 4 < div 2",
+              "start": "(redirect from Light ",
+              "end": ")",
+              "open": true
+            },
+            {
+              "way": "order",
+              "place": "span.searchalttitle < div.mw-search-result-heading #1",
+              "start": "(redirect from Light ",
+              "end": ")"
+            },
+            {
+              "way": "order",
+              "place": "span.searchalttitle < div.mw-search-result-heading #1",
+              "start": "(redirect from Light ",
+              "end": ")",
+              "open": true
+            },
+            {
+              "way": "said",
+              "place": "span.searchalttitle < div.mw-search-result-heading after \"Oolong\"",
+              "start": "(redirect from Light ",
+              "end": ")"
+            },
+            {
+              "way": "said",
+              "place": "span.searchalttitle < div.mw-search-result-heading after \"Oolong\"",
+              "start": "(redirect from Light ",
+              "end": ")",
+              "open": true
+            },
+            {
+              "way": "label",
+              "place": "span after \"Oolong\"",
+              "start": "(redirect from Light ",
+              "end": ")"
+            },
+            {
+              "way": "label",
+              "place": "span after \"Oolong\"",
+              "start": "(redirect from Light ",
+              "end": ")",
+              "open": true
+            },
+            {
+              "way": "path",
+              "place": "div.mw-search-result-heading < div.searchResultImage-text < div.searchResultImage < li.mw-search-result.mw-search-result-ns-0 < ul.mw-search-results < div.mw-search-results-container",
+              "start": "Oolong (redirect from Light ",
+              "end": ")"
+            },
+            {
+              "way": "path",
+              "place": "div.mw-search-result-heading < div.searchResultImage-text < div.searchResultImage < li.mw-search-result.mw-search-result-ns-0 < ul.mw-search-results < div.mw-search-results-container",
+              "start": "Oolong (redirect from Light ",
+              "end": ")",
+              "open": true
+            },
+            {
+              "way": "near",
+              "place": "div.mw-search-result-heading < div.searchResultImage-text < div.searchResultImage",
+              "start": "Oolong (redirect from Light ",
+              "end": ")"
+            },
+            {
+              "way": "near",
+              "place": "div.mw-search-result-heading < div.searchResultImage-text < div.searchResultImage",
+              "start": "Oolong (redirect from Light ",
+              "end": ")",
+              "open": true
+            },
+            {
+              "way": "close",
+              "place": "div.mw-search-result-heading < div.searchResultImage-text",
+              "start": "Oolong (redirect from Light ",
+              "end": ")"
+            },
+            {
+              "way": "close",
+              "place": "div.mw-search-result-heading < div.searchResultImage-text",
+              "start": "Oolong (redirect from Light ",
+              "end": ")",
+              "open": true
+            },
+            {
+              "way": "own",
+              "place": "div.mw-search-result-heading",
+              "start": "Oolong (redirect from Light ",
+              "end": ")"
+            },
+            {
+              "way": "own",
+              "place": "div.mw-search-result-heading",
+              "start": "Oolong (redirect from Light ",
+              "end": ")",
+              "open": true
+            },
+            {
+              "way": "inside",
+              "place": "div < div.searchResultImage-text < div.searchResultImage",
+              "start": "Oolong (redirect from Light ",
+              "end": ")"
+            },
+            {
+              "way": "inside",
+              "place": "div < div.searchResultImage-text < div.searchResultImage",
+              "start": "Oolong (redirect from Light ",
+              "end": ")",
+              "open": true
+            },
+            {
+              "way": "shape",
+              "place": "div 1 < div 2 < div 1 < li 3 < ul 1 < div 4 < div 2 < div#mw-content-text.mw-body-content",
+              "start": "Oolong (redirect from Light ",
+              "end": ")"
+            },
+            {
+              "way": "shape",
+              "place": "div 1 < div 2 < div 1 < li 3 < ul 1 < div 4 < div 2 < div#mw-content-text.mw-body-content",
+              "start": "Oolong (redirect from Light ",
+              "end": ")",
+              "open": true
+            },
+            {
+              "way": "order",
+              "place": "div.mw-search-result-heading < div.searchResultImage-text #1",
+              "start": "Oolong (redirect from Light ",
+              "end": ")"
+            },
+            {
+              "way": "order",
+              "place": "div.mw-search-result-heading < div.searchResultImage-text #1",
+              "start": "Oolong (redirect from Light ",
+              "end": ")",
+              "open": true
+            },
+            {
+              "way": "said",
+              "place": "div.mw-search-result-heading < div.searchResultImage-text after \"77 KB (8,565 words) – 00:57, 25 December 2026\"",
+              "start": "Oolong (redirect from Light ",
+              "end": ")"
+            },
+            {
+              "way": "said",
+              "place": "div.mw-search-result-heading < div.searchResultImage-text after \"77 KB (8,565 words) – 00:57, 25 December 2026\"",
+              "start": "Oolong (redirect from Light ",
+              "end": ")",
+              "open": true
+            },
+            {
+              "way": "label",
+              "place": "div after \"77 KB (8,565 words) – 00:57, 25 December 2026\"",
+              "start": "Oolong (redirect from Light ",
+              "end": ")"
+            },
+            {
+              "way": "label",
+              "place": "div after \"77 KB (8,565 words) – 00:57, 25 December 2026\"",
+              "start": "Oolong (redirect from Light ",
+              "end": ")",
+              "open": true
+            },
+            {
+              "way": "path",
+              "place": "div.iw-result__content < li.iw-resultset < ul.iw-results < div#mw-interwiki-results < div.searchresults.mw-searchresults-has-iw < div#mw-content-text.mw-body-content",
+              "start": "See also: Green Tea and Tea Green English Wikipedia has an article on: ",
+              "end": " Wikipedia Calque of Chinese 綠茶 / 绿茶 (lǜchá). green tea (countable and"
+            },
+            {
+              "way": "path",
+              "place": "div.iw-result__content < li.iw-resultset < ul.iw-results < div#mw-interwiki-results < div.searchresults.mw-searchresults-has-iw < div#mw-content-text.mw-body-content",
+              "start": "See also: Green Tea and Tea Green English Wikipedia has an article on: ",
+              "end": " Wikipedia",
+              "open": true
+            },
+            {
+              "way": "near",
+              "place": "div.iw-result__content < li.iw-resultset < ul.iw-results",
+              "start": "See also: Green Tea and Tea Green English Wikipedia has an article on: ",
+              "end": " Wikipedia Calque of Chinese 綠茶 / 绿茶 (lǜchá). green tea (countable and"
+            },
+            {
+              "way": "near",
+              "place": "div.iw-result__content < li.iw-resultset < ul.iw-results",
+              "start": "See also: Green Tea and Tea Green English Wikipedia has an article on: ",
+              "end": " Wikipedia",
+              "open": true
+            },
+            {
+              "way": "close",
+              "place": "div.iw-result__content < li.iw-resultset",
+              "start": "See also: Green Tea and Tea Green English Wikipedia has an article on: ",
+              "end": " Wikipedia Calque of Chinese 綠茶 / 绿茶 (lǜchá). green tea (countable and"
+            },
+            {
+              "way": "close",
+              "place": "div.iw-result__content < li.iw-resultset",
+              "start": "See also: Green Tea and Tea Green English Wikipedia has an article on: ",
+              "end": " Wikipedia",
+              "open": true
+            },
+            {
+              "way": "own",
+              "place": "div.iw-result__content",
+              "start": "See also: Green Tea and Tea Green English Wikipedia has an article on: ",
+              "end": " Wikipedia Calque of Chinese 綠茶 / 绿茶 (lǜchá). green tea (countable and"
+            },
+            {
+              "way": "own",
+              "place": "div.iw-result__content",
+              "start": "See also: Green Tea and Tea Green English Wikipedia has an article on: ",
+              "end": " Wikipedia",
+              "open": true
+            },
+            {
+              "way": "inside",
+              "place": "div < li.iw-resultset < ul.iw-results",
+              "start": "See also: Green Tea and Tea Green English Wikipedia has an article on: ",
+              "end": " Wikipedia Calque of Chinese 綠茶 / 绿茶 (lǜchá). green tea (countable and"
+            },
+            {
+              "way": "inside",
+              "place": "div < li.iw-resultset < ul.iw-results",
+              "start": "See also: Green Tea and Tea Green English Wikipedia has an article on: ",
+              "end": " Wikipedia",
+              "open": true
+            },
+            {
+              "way": "shape",
+              "place": "div 3 < li 1 < ul 1 < div#mw-interwiki-results",
+              "start": "See also: Green Tea and Tea Green English Wikipedia has an article on: ",
+              "end": " Wikipedia Calque of Chinese 綠茶 / 绿茶 (lǜchá). green tea (countable and"
+            },
+            {
+              "way": "shape",
+              "place": "div 3 < li 1 < ul 1 < div#mw-interwiki-results",
+              "start": "See also: Green Tea and Tea Green English Wikipedia has an article on: ",
+              "end": " Wikipedia",
+              "open": true
+            },
+            {
+              "way": "order",
+              "place": "div.iw-result__content < li.iw-resultset #3",
+              "start": "See also: Green Tea and Tea Green English Wikipedia has an article on: ",
+              "end": " Wikipedia Calque of Chinese 綠茶 / 绿茶 (lǜchá). green tea (countable and"
+            },
+            {
+              "way": "order",
+              "place": "div.iw-result__content < li.iw-resultset #3",
+              "start": "See also: Green Tea and Tea Green English Wikipedia has an article on: ",
+              "end": " Wikipedia",
+              "open": true
+            },
+            {
+              "way": "said",
+              "place": "div.iw-result__content < li.iw-resultset after \"tea\"",
+              "start": "See also: Green Tea and Tea Green English Wikipedia has an article on: ",
+              "end": " Wikipedia Calque of Chinese 綠茶 / 绿茶 (lǜchá). green tea (countable and"
+            },
+            {
+              "way": "said",
+              "place": "div.iw-result__content < li.iw-resultset after \"tea\"",
+              "start": "See also: Green Tea and Tea Green English Wikipedia has an article on: ",
+              "end": " Wikipedia",
+              "open": true
+            },
+            {
+              "way": "label",
+              "place": "div after \"tea\"",
+              "start": "See also: Green Tea and Tea Green English Wikipedia has an article on: ",
+              "end": " Wikipedia Calque of Chinese 綠茶 / 绿茶 (lǜchá). green tea (countable and"
+            },
+            {
+              "way": "label",
+              "place": "div after \"tea\"",
+              "start": "See also: Green Tea and Tea Green English Wikipedia has an article on: ",
+              "end": " Wikipedia",
+              "open": true
+            },
+            {
+              "way": "path",
+              "place": "div.iw-result__content < li.iw-resultset < ul.iw-results < div#mw-interwiki-results < div.searchresults.mw-searchresults-has-iw < div#mw-content-text.mw-body-content",
+              "start": "See also: Green Tea and Tea Green English Wikipedia has an article on: green tea Wikipedia Calque of Chinese 綠茶 / 绿茶 (lǜchá). ",
+              "end": " (countable and"
+            },
+            {
+              "way": "path",
+              "place": "div.iw-result__content < li.iw-resultset < ul.iw-results < div#mw-interwiki-results < div.searchresults.mw-searchresults-has-iw < div#mw-content-text.mw-body-content",
+              "start": "See also: Green Tea and Tea Green English Wikipedia has an article on: green tea Wikipedia Calque of Chinese 綠茶 / 绿茶 (lǜchá). ",
+              "end": " (",
+              "open": true
+            }
+          ],
+          "lessons": 1,
+          "on": "2026-12-25"
+        },
+        "title": {
+          "spots": [
+            {
+              "way": "path",
+              "place": "a < div.mw-search-result-heading < div.searchResultImage-text < div.searchResultImage"
+            },
+            {
+              "way": "near",
+              "place": "a < div.mw-search-result-heading < div.searchResultImage-text"
+            },
+            {
+              "way": "close",
+              "place": "a < div.mw-search-result-heading"
+            },
+            {
+              "way": "own",
+              "place": "a"
+            },
+            {
+              "way": "inside",
+              "place": "a < div.mw-search-result-heading < div.searchResultImage-text"
+            },
+            {
+              "way": "shape",
+              "place": "a 1 < div 1 < div 2 < div 1"
+            },
+            {
+              "way": "order",
+              "place": "a < div.mw-search-result-heading #1"
+            }
+          ],
+          "lessons": 1,
+          "on": "2026-12-25",
+          "rows": [
+            "li.mw-search-result.mw-search-result-ns-0 < ul.mw-search-results < div.mw-search-results-container",
+            "li.mw-search-result.mw-search-result-ns-0 < ul.mw-search-results",
+            "li.mw-search-result.mw-search-result-ns-0"
+          ]
+        },
+        "link": {
+          "spots": [
+            {
+              "way": "path",
+              "place": "a < div.searchResultImage-thumbnail < div.searchResultImage",
+              "read": "link"
+            },
+            {
+              "way": "near",
+              "place": "a < div.searchResultImage-thumbnail < div.searchResultImage",
+              "read": "link"
+            },
+            {
+              "way": "close",
+              "place": "a < div.searchResultImage-thumbnail",
+              "read": "link"
+            },
+            {
+              "way": "own",
+              "place": "a",
+              "read": "link"
+            },
+            {
+              "way": "inside",
+              "place": "a < div.searchResultImage-thumbnail < div.searchResultImage",
+              "read": "link"
+            },
+            {
+              "way": "shape",
+              "place": "a 1 < div 1 < div 1",
+              "read": "link"
+            },
+            {
+              "way": "order",
+              "place": "a < div.searchResultImage-thumbnail #1",
+              "read": "link"
+            },
+            {
+              "way": "path",
+              "place": "a < div.mw-search-result-heading < div.searchResultImage-text < div.searchResultImage",
+              "read": "link"
+            },
+            {
+              "way": "near",
+              "place": "a < div.mw-search-result-heading < div.searchResultImage-text",
+              "read": "link"
+            },
+            {
+              "way": "close",
+              "place": "a < div.mw-search-result-heading",
+              "read": "link"
+            },
+            {
+              "way": "inside",
+              "place": "a < div.mw-search-result-heading < div.searchResultImage-text",
+              "read": "link"
+            },
+            {
+              "way": "shape",
+              "place": "a 1 < div 1 < div 2 < div 1",
+              "read": "link"
+            },
+            {
+              "way": "order",
+              "place": "a < div.mw-search-result-heading #1",
+              "read": "link"
+            }
+          ],
+          "lessons": 1,
+          "on": "2026-12-25",
+          "rows": [
+            "li.mw-search-result.mw-search-result-ns-0 < ul.mw-search-results < div.mw-search-results-container",
+            "li.mw-search-result.mw-search-result-ns-0 < ul.mw-search-results",
+            "li.mw-search-result.mw-search-result-ns-0"
+          ]
+        }
+      },
+      "examples": [
+        {
+          "address": "/w/index.php?title=Special:Search&search=green+tea&ns0=1&fulltext=1",
+          "values": {
+            "words": ["green tea"],
+            "title": ["Green tea", "Matcha"],
+            "link": ["/wiki/Green_tea", "/wiki/Matcha"]
+          }
+        }
+      ]
+    }
+  ]
+}

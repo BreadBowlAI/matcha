@@ -18,7 +18,7 @@ If the sandbox is blocked on your system, tests need `MATCHA_UNSAFE_NO_SANDBOX=1
 
 | I want to...                 | Go to                                                                                                                         |
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Add a shortcut for a site    | `sheets/`. No code needed. See [its README](sheets/README.md)                                                                 |
+| Teach a public site          | `maps/`. No code needed. See [its README](maps/README.md)                                                                     |
 | Add a command                | `packages/protocol/src/operations.ts` first, then `packages/core/src/matcha.ts`, and how it prints in `apps/cli/src/print.ts` |
 | Explain something to agents  | `apps/cli/guide.md`. A test checks that every command in it is typed right                                                    |
 | Change what the browser does | `packages/browser`                                                                                                            |
@@ -34,6 +34,6 @@ typed. Every wrong guess is something to fix, in the command first and in the gu
 
 1. **No dead ends.** An error says why, and gives the next command if there is one.
 2. **No hiding, no feature.** Anything that shows page data to an agent goes through `sealed`.
-3. **`protocol`, `shortcuts` and `core` stay pure.** No files, no network, no Playwright. A test checks this.
+3. **`protocol`, `blanks` and `core` stay pure.** No files, no network, no Playwright. A test checks this.
 4. **Every bug fix comes with a test** that failed before the fix.
 5. **Change a big choice? Change its row** in [decisions](docs/decisions.md).

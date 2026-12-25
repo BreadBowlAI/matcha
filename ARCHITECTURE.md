@@ -80,8 +80,9 @@ Most of the time goes to the website. The command itself adds about a tenth of a
 
 **Other paths** worth knowing:
 
-- **A shortcut** (`matcha run`) goes from the gateway to `tryWay` in the runner. The sheet format and the reading
-  live in `packages/shortcuts`. See [blind mode](docs/06-blind-mode.md).
+- **One command for one page** (`matcha <url> title state=Closed`) is decided in `packages/core/src/blanks.ts`: read,
+  change once, look again, repair. How a page is learned and read is in `packages/blanks`, and it needs no browser.
+  The browser's side is `reader.ts` and `trail.ts` in `packages/browser`. See [blind mode](docs/06-blind-mode.md).
 - **Signing in** (`matcha sign-in`) is `packages/browser/src/signing-in.ts`. It asks `fields.ts` what the page
   wants, fills that in, and looks again. Passkeys are in `passkeys.ts`.
 - **A program with keys** (`matcha exec`) starts in `apps/cli/src/exec.ts`. Its requests come in through
@@ -95,28 +96,28 @@ Most of the time goes to the website. The command itself adds about a tenth of a
 Arrows mean "may import". Nothing points the other way.
 
 ```
-apps/cli ─► server ─► core ─► shortcuts ─► protocol
-    │                  ▲                      ▲
-    ├──► browser ─► courier                   │
-    │                  │                      │
-    ├──► vault ────────┤                      │
-    ├──► local ────────┘                      │
-    └──► client ──────────────────────────────┘
+apps/cli ─► server ─► core ─► blanks ─► protocol
+    │                  ▲                   ▲
+    ├──► browser ─► courier                │
+    │                  │                   │
+    ├──► vault ────────┤                   │
+    ├──► local ────────┘                   │
+    └──► client ───────────────────────────┘
 ```
 
-| Package     | Job                                                                                         | Touches the outside world? | Open first        |
-| ----------- | ------------------------------------------------------------------------------------------- | -------------------------- | ----------------- |
-| `protocol`  | The words: every command, input, answer and error                                           | No                         | `operations.ts`   |
-| `shortcuts` | Cheat sheet format, and readers for JSON and HTML                                           | No                         | `sheet.ts`        |
-| `core`      | The rules, and the list of swappable parts                                                  | **No**                     | `ports.ts`        |
-| `browser`   | The runner. The only place that knows Playwright                                            | Chromium                   | `runner.ts`       |
-| `courier`   | Puts keys in requests, for `request` and for programs                                       | Network                    | `programs.ts`     |
-| `vault`     | Secrets in closed boxes, and who holds a key. See [the protocol](docs/11-vault-protocol.md) | Disk                       | `sealed-vault.ts` |
-| `local`     | Environments, keys, cheat sheets and the log, as files                                      | Disk                       | `index.ts`        |
-| `server`    | Turns core into HTTP and MCP, and has the person's pages                                    | Network                    | `http.ts`         |
-| `client`    | A small typed client                                                                        | Network                    | `index.ts`        |
-| `testkit`   | A fake website, and tests that every part must pass                                         | For tests                  | `runner.ts`       |
-| `apps/cli`  | The `matcha` command, and the guide for agents                                              | All                        | `compose.ts`      |
+| Package    | Job                                                                                         | Touches the outside world? | Open first        |
+| ---------- | ------------------------------------------------------------------------------------------- | -------------------------- | ----------------- |
+| `protocol` | The words: every command, input, answer and error                                           | No                         | `operations.ts`   |
+| `blanks`   | Learning a page, reading it, and what is known about a site                                 | No                         | `teach.ts`        |
+| `core`     | The rules, and the list of swappable parts                                                  | **No**                     | `ports.ts`        |
+| `browser`  | The runner. The only place that knows Playwright                                            | Chromium                   | `runner.ts`       |
+| `courier`  | Puts keys in requests, for `request` and for programs                                       | Network                    | `programs.ts`     |
+| `vault`    | Secrets in closed boxes, and who holds a key. See [the protocol](docs/11-vault-protocol.md) | Disk                       | `sealed-vault.ts` |
+| `local`    | Environments, keys, site maps and the log, as files                                         | Disk                       | `index.ts`        |
+| `server`   | Turns core into HTTP and MCP, and has the person's pages                                    | Network                    | `http.ts`         |
+| `client`   | A small typed client                                                                        | Network                    | `index.ts`        |
+| `testkit`  | A fake website, and tests that every part must pass                                         | For tests                  | `runner.ts`       |
+| `apps/cli` | The `matcha` command, and the guide for agents                                              | All                        | `compose.ts`      |
 
 `core` must stay free of files, networks and Playwright. A test checks this. That rule is what lets someone
 [build on Matcha without forking it](docs/09-building-on-matcha.md).
@@ -177,7 +178,7 @@ Everything is in `~/.matcha`, or in `MATCHA_HOME`. **Treat that folder like a pa
 | ----------------------- | ----------------------------------------------------------------------- |
 | `environments/<name>/`  | The browser's own files, and `session.json`: tabs, logins and site data |
 | `vault.db`, `vault.key` | The secrets, encrypted, and the code that opens the agents' part        |
-| `sheets/`               | Cheat sheets that agents saved                                          |
+| `maps/`                 | What agents taught Matcha about sites                                   |
 | `log.jsonl`             | What agents did. `matcha log` shows it                                  |
 | `matcha.log`            | Matcha's own errors. **Look here when something breaks**                |
 | `keys.json`             | Fingerprints of agent keys                                              |
@@ -185,11 +186,12 @@ Everything is in `~/.matcha`, or in `MATCHA_HOME`. **Treat that folder like a pa
 
 ## Tests
 
-| Tests                | What they check                                       | Browser? |
-| -------------------- | ----------------------------------------------------- | -------- |
-| `packages/core/test` | The rules, hiding, and tidying pages                  | No       |
-| `packages/testkit`   | What every runner and store must do. Others run these | Yes      |
-| `apps/cli/test`      | The real command, start to finish                     | Yes      |
+| Tests                  | What they check                                       | Browser? |
+| ---------------------- | ----------------------------------------------------- | -------- |
+| `packages/core/test`   | The rules, hiding, and tidying pages                  | No       |
+| `packages/blanks/test` | Learning and reading pages                            | No       |
+| `packages/testkit`     | What every runner and store must do. Others run these | Yes      |
+| `apps/cli/test`        | The real command, start to finish                     | Yes      |
 
 While you work, run just one part: `pnpm vitest run packages/core` takes about a second.
 
@@ -200,7 +202,7 @@ The websites in the tests are fake, and live in `packages/testkit/src/site.ts`. 
 1. **Secrets are hidden before anything leaves the runner.** A new way out goes through `sealed`.
 2. **Text from a page is never an order.** It is only something to read.
 3. **Never leave something out in silence.** If an answer is cut short, it says so.
-4. **`protocol`, `shortcuts` and `core` stay pure.** No files, no network, no Playwright.
+4. **`protocol`, `blanks` and `core` stay pure.** No files, no network, no Playwright.
 
 More in [contributing](CONTRIBUTING.md), [security](docs/08-security.md) and [decisions](docs/decisions.md).
 
@@ -208,6 +210,6 @@ More in [contributing](CONTRIBUTING.md), [security](docs/08-security.md) and [de
 
 | Task                                                                  | Where                          |
 | --------------------------------------------------------------------- | ------------------------------ |
-| Write a cheat sheet for a site you use. No code needed                | [`sheets/`](sheets/README.md)  |
+| Teach Matcha a public site you use, with `matcha learn`. No code      | [`maps/`](maps/README.md)      |
 | On pages with a long menu, `open` runs out of room before the content | `packages/core/src/outline.ts` |
 | Anything under "Next" in the [roadmap](docs/10-roadmap.md)            | It says what "done" means      |

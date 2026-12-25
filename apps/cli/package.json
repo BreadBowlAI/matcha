@@ -10,8 +10,7 @@
   },
   "files": [
     "dist",
-    "guide.md",
-    "sheets.md"
+    "guide.md"
   ],
   "publishConfig": {
     "bin": {
@@ -30,7 +29,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@matcha/shortcuts": "workspace:*",
+    "@matcha/blanks": "workspace:*",
     "@matcha/testkit": "workspace:*",
     "@modelcontextprotocol/sdk": "catalog:",
     "playwright-core": "catalog:"

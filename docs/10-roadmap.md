@@ -11,7 +11,8 @@
 - [x] Environments: copy one, or some sites of one, look inside, throw away
 - [x] Logins, tabs and site data survive a restart
 - [x] Hiding in pages, changes, network data, results, errors and the log
-- [x] Blind mode for **reads**, and agents can save their own sheets
+- [x] Blind mode: read and change things by name, learned by example, repaired by itself
+- [x] Reading from a site's own data, found while learning
 - [x] A person can help on the live tab, give a secret, look at one, or say yes or no
 - [x] A password manager for the person: search, look, change, delete, bring in logins
 - [x] Only-me secrets: locked until their person lets an agent in, for one job
@@ -25,14 +26,14 @@
 
 _Done when: an agent downloads last month's invoices from three sites, alone._
 
-## Then: blind mode that learns
+## Then: more in one command
 
-- [ ] Draft a cheat sheet from two example runs
-- [ ] Cheat sheets for 10 popular searches
-- [ ] Health notes, and drafted repairs
-- [ ] Write shortcuts: check, approve, send once, verify
+- [ ] Changes tried on ten real sites that need a login
+- [ ] Changes inside a list, like "mark the third one as done"
+- [ ] Finding the way by itself: from a search page to the page it leads to
+- [ ] `ask yes` before changes that cost money
 
-_Done when: an agent that did something twice can do it in one command the third time._
+_Done when: an agent does ten everyday jobs on real sites, each in one command._
 
 ## Then: real walls
 
@@ -41,7 +42,7 @@ _Done when: an agent that did something twice can do it in one command the third
 - [ ] Export and import environments, encrypted
 - [ ] Replay of what an agent did
 - [ ] Outside security review
-- [ ] Publish the packages, with the cheat sheets inside, and make the repo public
+- [ ] Publish the packages, with the site maps inside, and make the repo public
 
 ## Not in this repo
 
