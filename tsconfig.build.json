@@ -1,0 +1,35 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "packages/protocol"
+    },
+    {
+      "path": "packages/shortcuts"
+    },
+    {
+      "path": "packages/core"
+    },
+    {
+      "path": "packages/browser"
+    },
+    {
+      "path": "packages/vault"
+    },
+    {
+      "path": "packages/local"
+    },
+    {
+      "path": "packages/server"
+    },
+    {
+      "path": "packages/client"
+    },
+    {
+      "path": "packages/testkit"
+    },
+    {
+      "path": "apps/cli"
+    }
+  ]
+}

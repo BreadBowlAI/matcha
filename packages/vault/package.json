@@ -1,0 +1,30 @@
+{
+  "name": "@matcha/vault",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Secrets in one encrypted file.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
+  },
+  "dependencies": {
+    "@matcha/core": "workspace:*",
+    "@matcha/protocol": "workspace:*",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@matcha/testkit": "workspace:*"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "name": "@matcha/client",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A small typed client.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
+  },
+  "dependencies": {
+    "@matcha/protocol": "workspace:*"
+  }
+}

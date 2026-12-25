@@ -1,0 +1,31 @@
+{
+  "name": "@matcha/local",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Environments, keys, sheets and logs as files.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
+  },
+  "dependencies": {
+    "@matcha/core": "workspace:*",
+    "@matcha/protocol": "workspace:*",
+    "@matcha/shortcuts": "workspace:*",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@matcha/testkit": "workspace:*"
+  }
+}

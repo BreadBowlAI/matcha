@@ -1,0 +1,28 @@
+{
+  "name": "@matcha/shortcuts",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Cheat sheets: the format, and readers for JSON and HTML.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
+  },
+  "dependencies": {
+    "@matcha/protocol": "workspace:*",
+    "node-html-parser": "catalog:",
+    "yaml": "catalog:",
+    "zod": "catalog:"
+  }
+}

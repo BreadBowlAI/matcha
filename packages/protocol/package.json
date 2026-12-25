@@ -1,0 +1,26 @@
+{
+  "name": "@matcha/protocol",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The words: every call, answer and error.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
+  },
+  "dependencies": {
+    "tldts": "catalog:",
+    "zod": "catalog:"
+  }
+}

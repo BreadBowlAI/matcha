@@ -1,0 +1,29 @@
+{
+  "name": "@matcha/core",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The rules, and the parts you can swap.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
+  },
+  "dependencies": {
+    "@matcha/protocol": "workspace:*",
+    "@matcha/shortcuts": "workspace:*"
+  },
+  "devDependencies": {
+    "@matcha/testkit": "workspace:*"
+  }
+}

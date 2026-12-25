@@ -1,0 +1,32 @@
+{
+  "name": "@matcha/cli",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The matcha command. Plugs the parts together.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "matcha": "./src/main.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "bin": {
+      "matcha": "./dist/main.js"
+    }
+  },
+  "dependencies": {
+    "@matcha/browser": "workspace:*",
+    "@matcha/core": "workspace:*",
+    "@matcha/local": "workspace:*",
+    "@matcha/protocol": "workspace:*",
+    "@matcha/server": "workspace:*",
+    "@matcha/vault": "workspace:*"
+  },
+  "devDependencies": {
+    "@matcha/client": "workspace:*",
+    "@matcha/testkit": "workspace:*",
+    "@modelcontextprotocol/sdk": "catalog:"
+  }
+}
