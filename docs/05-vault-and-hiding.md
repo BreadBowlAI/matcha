@@ -7,86 +7,93 @@ Page shows     wJalrXUtnFEMI...
                     ▼
 Runner         spots it, swaps it
                     ▼
-Agent sees     [secret: aws-prod-key]
+Agent sees     [secret: aws-key]
 ```
 
-## Using a secret
+## An agent can do all of this alone
 
-```
-agent:   vault.fill { ref: "e8", secret: "github" }
-matcha:  filled ✓
-```
+| It wants to        | It types                                                   | What it sees                    |
+| ------------------ | ---------------------------------------------------------- | ------------------------------- |
+| Sign in            | `fill t1 e8 github --user e5 --enter`                      | The page after signing in       |
+| Make a new account | `secret new shop --site shop.example.com`                  | `Made shop`. Never the password |
+| Keep a new API key | `click t1 e9 --private`, then `secret save t1 e12 aws-key` | `Saved aws-key: 40 letters`     |
+| Know what it has   | `secrets`                                                  | Names, sites and user names     |
 
-Before filling, Matcha checks:
+Only a person can put in a secret they already have, or change one that is saved: `ask secret`.
+Otherwise a page could talk the agent into moving a password to a new site.
 
-1. May this environment use this secret?
+## Before a secret is filled in
+
+Matcha checks:
+
+1. Does this secret belong to this environment?
 2. Is the page's site on the secret's **allowed list**?
 3. Is the field itself on that site too, not in a frame from somewhere else?
 4. Is the connection secure (https)?
 5. Is it a `login`? Then the field must be a password field, so nobody can post it as a comment.
 
-If any answer is no, nothing is filled. This stops a fake page from tricking the agent into handing over a key. Only the owner can add a site to the list.
+If any answer is no, nothing is filled.
 
-## What a secret holds
+## A key that is about to appear
 
-| Part          | Example              | Can the agent see it? |
-| ------------- | -------------------- | --------------------- |
-| Name          | `github`             | Yes                   |
-| Kind          | `login` or `api_key` | Yes                   |
-| Allowed sites | `github.com`         | Yes                   |
-| Username      | `sam@example.com`    | Yes                   |
-| **Value**     | the password or key  | **Never**             |
+Some sites show a new key once. Nobody has told the vault about it yet, so nothing knows to hide it.
+
+```
+click --private    from now on, hide anything on this tab that looks random
+                        ▼
+look               Key  [hidden: 40 letters]
+                        ▼
+secret save        read inside the runner, put in the vault, hidden by name from now on
+```
+
+It may only be used on the site it came from.
 
 ## How secrets are spotted
 
-Four layers. The first is strong. The rest are best effort.
+The first one is strong. The rest are best effort.
 
-| Layer                         | How                                                                         | Status            |
-| ----------------------------- | --------------------------------------------------------------------------- | ----------------- |
-| 1. **Exact match**            | Any vault value this environment may use, also in base64, URL and HTML form | Built             |
-| 2. **Known shapes**           | Patterns like `AKIA…` or `ghp_…`                                            | Built, small list |
-| 3. **Password fields**        | Hidden if 6 letters or longer, even after the page reveals it               | Built             |
-| 4. **Site rules and context** | "Hide this whole box on AWS's key page"                                     | Planned           |
+| Layer                  | How                                                                        |
+| ---------------------- | -------------------------------------------------------------------------- |
+| 1. **Exact match**     | Every vault value of this environment, also in base64, URL and HTML form   |
+| 2. **Password fields** | Anything typed there, even after the page reveals it                       |
+| 3. **Login cookies**   | The ones a site marks as off limits for its own pages                      |
+| 4. **Known shapes**    | Patterns like `AKIA…` or `ghp_…`                                           |
+| 5. **Names**           | In network data and addresses: whatever is called a token, password or key |
+| 6. **Looks random**    | Only after `--private`                                                     |
 
-**Short values can't be hidden.** Hiding `1234` everywhere would scramble ordinary text. So the vault refuses anything under 6 letters.
+**Short values can't be hidden.** Hiding `1234` everywhere would scramble ordinary text. So the vault
+refuses anything under 6 letters.
 
-**Be honest about this:** stored secrets are well protected. Brand-new ones the vault has never seen can be missed.
+**Be honest about this:** stored secrets are well protected. Brand-new ones that nobody warned us about can
+be missed.
 
 ## Every way out must be covered
 
-A secret can leak through more than page text. Each exit must hide secrets **before** it is given to agents.
-
-| Exit                         | Status                         |
-| ---------------------------- | ------------------------------ |
-| Page outline, title, address | Hidden                         |
-| Shortcut results             | Hidden                         |
-| Error messages, logs         | Hidden                         |
-| Screenshots                  | Not offered until hiding works |
-| Network and console logs     | Not offered until hiding works |
-| Copy and paste keys          | Not offered                    |
-| Downloads                    | Not offered until hiding works |
+| Exit                                 | Status                                                                           |
+| ------------------------------------ | -------------------------------------------------------------------------------- |
+| Page text, titles, addresses         | Hidden                                                                           |
+| What changed after an action         | Hidden                                                                           |
+| Shortcut results and network data    | Hidden                                                                           |
+| Errors and the log                   | Hidden                                                                           |
+| `wait` and `--find`                  | They only search what is left after hiding, so nobody can guess letter by letter |
+| Copy and paste keys                  | Not offered                                                                      |
+| Screenshots and downloads for agents | Not offered until hiding works                                                   |
+| The live picture                     | Not hidden. Only for [a person with the code](07-when-a-person-helps.md)         |
 
 The rule: **no hiding, no feature.**
 
-## Capturing a new secret (planned)
-
-For a site that shows a key once, like AWS:
-
-```
-agent:   vault.capture { ref: "e12", name: "aws-prod-key" }
-matcha:  saved ✓   and hidden from now on
-```
-
-Steps: hide the area, read the value inside the runner, save it, check it saved, then tell the agent. The new secret is only allowed on the site it came from, until the owner adds more.
-
 ## How the vault is stored
 
-One encrypted file (AES-256-GCM). The key is made from the owner's passphrase with scrypt.
-Names and site lists are inside the encryption too, so nobody can quietly add a site to the list.
+One encrypted file (AES-256-GCM). Names and site lists are inside the encryption too.
 
-The passphrase is asked for when Matcha starts. It is never saved.
+The key for it is made up on first use and kept in `vault.key`, next to the vault. That way Matcha can
+restart in the night with nobody around. It protects a copied vault file, but not from someone who can read
+the whole folder.
 
-## Passkeys and codes (planned)
+Want more? Set `MATCHA_PASSPHRASE`, and keep that somewhere else.
 
-- **One-time codes:** stored like a secret. Matcha types the code.
-- **Passkeys:** most can't be exported from where they live now. So Matcha will register a **new** passkey for the environment, using Chromium's virtual authenticator.
+## Later
+
+- **One-time codes:** stored like a secret. Matcha types the code, so fewer things need a person.
+- **Passkeys:** most can't be moved from where they live now. So Matcha will register a **new** one for the
+  environment.

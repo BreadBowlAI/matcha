@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isSharedSuffix, sameSite, siteCovers } from '../src/index.ts';
+import { finishAddress, isSharedSuffix, sameSite, siteCovers } from '../src/index.ts';
 
 describe('sites', () => {
   it('treats subdomains as one site, but not strangers on a shared host', () => {
@@ -25,4 +25,19 @@ describe('sites', () => {
     expect(isSharedSuffix('github.io')).toBe(true);
     expect(isSharedSuffix('github.com')).toBe(false);
   });
+});
+
+it('finishes an address the way a browser would', () => {
+  const page = 'https://shop.test/tea/green';
+  for (const [typed, full] of [
+    ['example.com', 'https://example.com'],
+    ['example.com:8080/a?b#c', 'https://example.com:8080/a?b#c'],
+    ['localhost:3000/a', 'http://localhost:3000/a'],
+    ['http://example.com', 'http://example.com'],
+    ['javascript:alert(1)', 'javascript:alert(1)'],
+    ['/cups?size=2', 'https://shop.test/cups?size=2'],
+  ] as const) {
+    expect(finishAddress(typed, page)).toBe(full);
+  }
+  expect(finishAddress('/cups')).toBe('/cups');
 });

@@ -8,19 +8,19 @@ import {
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { type Secret, SHORTEST_SECRET, type Vault } from '@matcha/core';
-import { isSharedSuffix, MatchaError, type SecretInfo } from '@matcha/protocol';
+import { checkSites, MatchaError, type SecretInfo } from '@matcha/protocol';
 import { z } from 'zod';
 
 const storedSecret = z.object({
   tenant: z.string(),
-  environments: z.array(z.string()),
+  environment: z.string(),
   name: z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'Use small letters, numbers and dashes.'),
   kind: z.enum(['login', 'api_key']),
-  sites: z.array(z.string().regex(/^[a-z0-9.-]+(:\d+)?$/, 'Just the host, like github.com')).min(1),
+  sites: z.array(z.string()).min(1),
   username: z.string().optional(),
   value: z.string().min(SHORTEST_SECRET, 'Too short to hide safely.'),
 });
-export type StoredSecret = z.output<typeof storedSecret>;
+type StoredSecret = z.output<typeof storedSecret>;
 
 const fileSchema = z.object({
   version: z.literal(1),
@@ -37,10 +37,11 @@ export class FileVault implements Vault {
   readonly #path: string;
   readonly #passphrase: string;
   #key: { salt: string; key: Promise<Buffer> } | undefined;
+  #changing: Promise<void> = Promise.resolve();
 
   constructor(options: { path: string; passphrase: string }) {
     if (options.passphrase.length < 8) {
-      throw new MatchaError('BAD_INPUT', 'The vault passphrase needs at least 8 characters.');
+      throw new MatchaError('BAD_INPUT', 'The vault passphrase needs at least 8 letters.');
     }
     this.#path = options.path;
     this.#passphrase = options.passphrase;
@@ -52,7 +53,7 @@ export class FileVault implements Vault {
 
   async granted(tenant: string, environment: string): Promise<Secret[]> {
     return (await this.#read())
-      .filter((item) => item.tenant === tenant && item.environments.includes(environment))
+      .filter((item) => item.tenant === tenant && item.environment === environment)
       .map(({ name, kind, sites, username, value }) => ({
         name,
         kind,
@@ -62,27 +63,26 @@ export class FileVault implements Vault {
       }));
   }
 
-  /** Adds a secret, or replaces the one with the same name. For the owner only. */
-  async put(secret: StoredSecret): Promise<void> {
-    const parsed = storedSecret.safeParse(secret);
-    if (!parsed.success) throw new MatchaError('BAD_INPUT', z.prettifyError(parsed.error));
-    const shared = parsed.data.sites.find(isSharedSuffix);
-    if (shared) {
-      throw new MatchaError('BAD_INPUT', `${shared} is shared by strangers. Name one site.`);
+  async put(tenant: string, environment: string, secret: Secret, replace: boolean): Promise<void> {
+    const sites = checkSites(secret.sites);
+    const parsed = storedSecret.safeParse({ ...secret, sites, tenant, environment });
+    if (!parsed.success) {
+      throw new MatchaError('BAD_INPUT', parsed.error.issues.map((i) => i.message).join(' '));
     }
-    const others = (await this.#read()).filter(
-      (item) => item.tenant !== secret.tenant || item.name !== secret.name,
-    );
-    await this.#write([...others, parsed.data]);
-  }
-
-  async remove(tenant: string, name: string): Promise<void> {
-    const all = await this.#read();
-    const left = all.filter((item) => item.tenant !== tenant || item.name !== name);
-    if (left.length === all.length) {
-      throw new MatchaError('NOT_FOUND', `There is no secret called ${name}.`);
-    }
-    await this.#write(left);
+    // One change at a time, so two at once can't lose one.
+    const change = async () => {
+      const all = await this.#read();
+      const isSame = (item: StoredSecret) =>
+        item.tenant === tenant && item.environment === environment && item.name === secret.name;
+      if (!replace && all.some(isSame)) {
+        throw new MatchaError('NEEDS_PERSON', `There is already a secret called ${secret.name}.`, {
+          next: `ask secret "a new value for ${secret.name}" --name ${secret.name} --site ${secret.sites[0]}`,
+        });
+      }
+      await this.#write([...all.filter((item) => !isSame(item)), parsed.data]);
+    };
+    this.#changing = this.#changing.catch(() => {}).then(change);
+    return this.#changing;
   }
 
   /** Fails early if the passphrase is wrong. */

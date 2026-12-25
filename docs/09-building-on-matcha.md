@@ -26,11 +26,13 @@ They are all in `packages/core/src/ports.ts`.
 | `Vault`            | One encrypted file       | A cloud key service                     |
 | `SheetSource`      | The `sheets/` folder     | A shared library with health data       |
 | `Access`           | A file of keys           | Your accounts                           |
+| `People`           | One person, one code     | Your sign-in                            |
 | `Timeline`         | A log file               | Your event system, metering             |
 
-One more is coming with approvals: an `Approver`, so your app can show its own "yes or no" screen.
-
 `apps/cli/src/compose.ts` plugs in the local ones. Write your own version of that one file.
+
+Your customers' agents keep using the same `matcha` command. They set `MATCHA_URL` and `MATCHA_KEY`, and
+nothing else changes.
 
 ## Five rules that keep this possible
 

@@ -1,0 +1,137 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { type OperationName, operations } from '@matcha/protocol';
+import { parseSheet, sheetSchema } from '@matcha/shortcuts';
+import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import { findCommand, helpFor, helpForAll, listed, readWords } from '../src/words.ts';
+
+const read = (line: string[], input = '') => {
+  const { name, rest } = findCommand(line);
+  const file = (path?: string) => (path ? `what is in ${path}` : input);
+  return { name, input: readWords(name, rest, file) };
+};
+
+describe('reading a command', () => {
+  it.each([
+    [['look', 't1', '--find', 'price', '--actions'], { tab: 't1', find: 'price', actions: true }],
+    [
+      ['type', 't1', 'e5', 'green tea', '--enter'],
+      { tab: 't1', ref: 'e5', text: 'green tea', enter: true },
+    ],
+    [['wait', 't1', 'Done', '--seconds=5'], { tab: 't1', text: 'Done', seconds: 5 }],
+    [
+      ['type', '--why', 'a = b', 't1', 'e5', '--', '--not a flag'],
+      { tab: 't1', ref: 'e5', text: '--not a flag', why: 'a = b' },
+    ],
+    [['network', 't1'], { tab: 't1' }],
+    [['network', 't1', 'r4'], { tab: 't1', request: 'r4' }],
+    [
+      ['run', 'a.test', 'find', 'q=x=y', 'n=2', '--limit', '3'],
+      { site: 'a.test', name: 'find', inputs: { q: 'x=y', n: '2' }, limit: 3 },
+    ],
+    [
+      ['secret', 'new', 'shop', '--site', 'a.com', '--site', 'b.com'],
+      { name: 'shop', site: ['a.com', 'b.com'] },
+    ],
+    [['env', 'new', 'work'], { env: 'work' }],
+    [['env', 'close', '--env', 'work'], { env: 'work' }],
+    [
+      ['ask', 'secret', 'Login', '--name', 'x', '--secret-kind', 'api_key'],
+      { kind: 'secret', about: 'Login', name: 'x', secret_kind: 'api_key' },
+    ],
+  ])('%j', (words, input) => {
+    expect(read(words).input).toEqual(input);
+  });
+
+  it('takes a dash as "read it from standard input", but only for text', () => {
+    expect(read(['type', 't1', 'e1', '-'], 'a long\nletter').input).toMatchObject({
+      text: 'a long\nletter',
+    });
+    expect(read(['press', 't1', '-']).input).toMatchObject({ key: '-' });
+  });
+
+  it('reads a cheat sheet from its file', () => {
+    expect(read(['shortcuts', 'save', 'my.yaml']).input).toEqual({
+      sheet: 'what is in my.yaml',
+    });
+    expect(read(['shortcuts', 'save', '-'], 'site: a').input).toEqual({ sheet: 'site: a' });
+  });
+
+  it('takes a reason with every command', () => {
+    for (const line of [['status'], ['ask', 'yes', 'Now?'], ['answer', 'a1']]) {
+      expect(read([...line, '--why', 'Because']).input).toMatchObject({ why: 'Because' });
+    }
+  });
+
+  it.each([
+    [['clik', 't1'], /no command "clik"/, 'help'],
+    [['secret'], /secret new, secret save/, 'help secret'],
+    [['click', 't1'], /<ref> is missing/, 'help click'],
+    [['click', 't1', 'e1', 'e2'], /Too many words: e2/, 'help click'],
+    [['click', 't1', 'e1', '--fast'], /no --fast/, 'help click'],
+    [['click', '--tab', 't1', 'e1'], /no --tab/, 'help click'],
+    [['look', 't1', '--max', 'lots'], /needs a number/, 'help look'],
+    [['look', 't1', '--find'], /needs a value/, 'help look'],
+    [['look', 't1', '--actions=no'], /takes no value/, 'help look'],
+    [['run', 'a.test', 'find', 'tea'], /name=value/, 'help run'],
+  ])('explains what is wrong with %j', (words, message, next) => {
+    try {
+      read(words);
+    } catch (error) {
+      expect(error).toMatchObject({ message: expect.stringMatching(message), next });
+      return;
+    }
+    throw new Error('It was accepted.');
+  });
+});
+
+describe('help', () => {
+  const names = Object.keys(operations) as OperationName[];
+
+  it('lists every command once', () => {
+    expect([...listed].sort()).toEqual([...names].sort());
+    for (const name of names) expect(helpForAll()).toContain(operations[name].usage);
+  });
+
+  it.each(names)('explains every part of "%s"', (name) => {
+    const help = helpFor(name);
+    for (const [, word] of operations[name].usage.matchAll(/<(\w+)>/g)) {
+      expect(Object.keys(operations[name].input.shape)).toContain(word);
+    }
+    for (const line of help.split('\n').filter((text) => text.startsWith('  '))) {
+      expect(line.trim()).toMatch(/^(<\w+>|--[a-z-]+)( …)? +\S/);
+    }
+  });
+});
+
+describe('the guide', () => {
+  const file = (name: string) => readFileSync(resolve(import.meta.dirname, '..', name), 'utf8');
+  const sheets = file('sheets.md');
+  const lines = [...`${file('guide.md')}\n${sheets}`.matchAll(/(?:^|`)matcha ([^`\n]+)/gm)]
+    .map(([, line = '']) => line.replace(/\s+#.*$/, '').replace(/ < \S+$/, ''))
+    .filter((line) => !/^(help|docs)\b/.test(line));
+
+  it('only shows commands that work', () => {
+    expect(lines.length).toBeGreaterThan(20);
+    for (const line of lines) {
+      const words = [...line.matchAll(/(?:"[^"]*"|\S)+/g)].map(([word]) =>
+        word.replaceAll('"', ''),
+      );
+      const { name, input } = read(words, 'text');
+      expect(operations[name].input.safeParse(input), line).toMatchObject({ success: true });
+    }
+  });
+
+  it('shows a cheat sheet that works, and explains every key', () => {
+    const [, sheet = ''] = /```yaml\n([\s\S]*?)```/.exec(sheets) ?? [];
+    expect(Object.keys(parseSheet(sheet).shortcuts)).toEqual(['search']);
+    const keys = new Set<string>();
+    JSON.stringify(z.toJSONSchema(sheetSchema, { io: 'input' }), (key, value) => {
+      if (key === 'properties') for (const name of Object.keys(value)) keys.add(name);
+      return value;
+    });
+    expect(keys.size).toBeGreaterThan(20);
+    for (const key of keys) expect(sheets).toMatch(new RegExp(`(\\| |\\{ |: |, )${key}( |:)`));
+  });
+});

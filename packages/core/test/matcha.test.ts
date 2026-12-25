@@ -1,205 +1,262 @@
-import { MatchaError } from '@matcha/protocol';
-import { parseSheet } from '@matcha/shortcuts';
+import { operations } from '@matcha/protocol';
+import type { PagesResult } from '@matcha/shortcuts';
 import { describe, expect, it, vi } from 'vitest';
-import {
-  type Environment,
-  Matcha,
-  type Principal,
-  type Runner,
-  type TimelineEvent,
-  type WayOutcome,
-} from '../src/index.ts';
+import { agent, owner, rowsOf, setup } from './setup.ts';
 
-const sheet = parseSheet(`
-version: 1
-site: www.example.com
-shortcuts:
-  find:
-    about: Find
-    kind: read
-    inputs: { q: { about: Words } }
-    ways:
-      - { via: request, get: '/a?q={q}', read: { from: json, rows: '.', fields: { name: n } } }
-      - { via: page, open: '/b?q={q}', read: { from: html, rows: a, fields: { name: b } } }
-  buy:
-    about: Buy
-    kind: write
-    ways: [{ via: page, open: /c, read: { from: html, rows: a, fields: { name: b } } }]
-`);
-
-function setup(outcomes: WayOutcome[] = []) {
-  const log: TimelineEvent[] = [];
-  const released = vi.fn();
-  const tab = { tab: 't1', url: 'https://www.example.com/', title: 'Example' };
-  let gone = () => {};
-  const runner = {
-    tabs: vi.fn(async () => [tab]),
-    observe: vi.fn(async () => ({ ...tab, page: 'x'.repeat(1000), hidden: [], notices: [] })),
-    act: vi.fn(async () => tab),
-    tryWay: vi.fn(async () => outcomes.shift() ?? { ok: true, rows: [{ name: 'default' }] }),
-    close: vi.fn(async () => gone()),
-    gone: new Promise<void>((resolve) => {
-      gone = resolve;
-    }),
-  };
-  const start = vi.fn(async () => runner as unknown as Runner);
-  const environments = ['work', 'home'].map(
-    (id): Environment => ({ tenant: 'local', id, settings: {} }),
-  );
-  const matcha = new Matcha({
-    environments: {
-      list: async () => environments,
-      create: async () => {},
-      lease: async (_tenant, id) => {
-        const environment = environments.find((item) => item.id === id);
-        if (!environment) throw new MatchaError('NOT_FOUND', 'No such environment.');
-        return { environment, release: async () => released() };
-      },
-    },
-    runners: { start },
-    vault: { names: async () => [], granted: async () => [] },
-    sheets: { find: async (host) => (host === 'www.example.com' ? { own: sheet } : {}) },
-    timeline: { add: async (event) => void log.push(event) },
-  });
-  return { matcha, runner, start, released, log };
-}
-
-const agent: Principal = { tenant: 'local', agent: 'a', environments: ['work'], may: 'act' };
 const find = { env: 'work', site: 'www.example.com', name: 'find', inputs: { q: 'jane' } };
 
 describe('who may do what', () => {
-  it('shows and opens only the environments a key covers', async () => {
+  it('shows and uses only the environments a key covers', async () => {
     const { matcha } = setup();
-    expect(await matcha.call(agent, 'env.list', {})).toEqual({
-      environments: [{ env: 'work', open: false }],
-    });
-    await expect(matcha.call(agent, 'env.open', { env: 'home' })).rejects.toMatchObject({
+    expect((await matcha.call(agent, 'status', {})).environments).toEqual([
+      { env: 'work', open: false, tabs: [] },
+    ]);
+    const home = matcha.call(agent, 'look', { env: 'home', tab: 't1' });
+    await expect(home).rejects.toMatchObject({ code: 'NOT_ALLOWED', next: 'status' });
+    await expect(matcha.call(agent, 'env.new', { env: 'mine' })).rejects.toMatchObject({
       code: 'NOT_ALLOWED',
     });
+    await matcha.call(owner, 'env.new', { env: 'mine' });
   });
 
-  it('stops read-only keys from acting or filling', async () => {
-    const { matcha, runner } = setup();
+  it('stops read-only keys from everything that changes something', async () => {
+    const { matcha, start } = setup();
     const reader = { ...agent, may: 'read' } as const;
-    await matcha.call(reader, 'env.open', { env: 'work' });
-    const act = { env: 'work', tab: 't1', action: { do: 'click', ref: 'e1' } } as const;
-    await expect(matcha.call(reader, 'tab.act', act)).rejects.toThrow(/only read/);
-    const fill = { env: 'work', tab: 't1', ref: 'e1', secret: 's' };
-    await expect(matcha.call(reader, 'vault.fill', fill)).rejects.toThrow(/only read/);
-    expect(runner.act).not.toHaveBeenCalled();
+    await matcha.call(reader, 'look', { tab: 't1' });
+    const act = { tab: 't1', ref: 'e1' };
+    for (const [name, input] of [
+      ['click', act],
+      ['type', { ...act, text: 'hi' }],
+      ['choose', { ...act, option: 'a' }],
+      ['press', { tab: 't1', key: 'Enter' }],
+      ['fill', { ...act, secret: 's' }],
+      ['secret.new', { name: 's', site: ['example.com'] }],
+      ['secret.save', { ...act, name: 's' }],
+      ['shortcuts.save', { sheet: '' }],
+      ['env.new', { env: 'x' }],
+    ] as const) {
+      await expect(matcha.call(reader, name as string, input), name).rejects.toThrow(/only read/);
+    }
+    const writes = Object.values(operations).filter(({ kind }) => kind === 'write');
+    expect(writes).toHaveLength(9);
+    expect(start).toHaveBeenCalledTimes(1);
   });
 
   it('lets nobody copy and paste, because that could move a secret to another site', async () => {
-    const { matcha, runner } = setup();
-    await matcha.call(agent, 'env.open', { env: 'work' });
-    const press = (key: string) =>
-      matcha.call(agent, 'tab.act', { env: 'work', tab: 't1', action: { do: 'press', key } });
+    const { matcha, browsers } = setup();
+    const press = (key: string) => matcha.call(agent, 'press', { tab: 't1', key });
     for (const key of ['Control+V', 'Meta+c', 'ControlOrMeta+X', 'Shift+Insert', 'Copy', 'Paste']) {
       await expect(press(key)).rejects.toMatchObject({ code: 'BAD_INPUT' });
     }
-    expect(runner.act).not.toHaveBeenCalled();
+    expect(browsers).toHaveLength(0);
     for (const key of ['Enter', 'Shift+Tab', 'j', '+']) await press(key);
   });
 
-  it('refuses unknown calls and bad input', async () => {
+  it('refuses unknown commands and bad input', async () => {
     const { matcha } = setup();
-    await expect(matcha.call(agent, 'toString', {})).rejects.toMatchObject({ code: 'NOT_FOUND' });
-    await expect(matcha.call(agent, 'env.open' as string, {})).rejects.toMatchObject({
+    for (const name of ['toString', 'constructor', '__proto__']) {
+      await expect(matcha.call(agent, name, {})).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    }
+    await expect(matcha.call(agent, 'look' as string, {})).rejects.toMatchObject({
       code: 'BAD_INPUT',
     });
   });
 });
 
-describe('environments', () => {
-  it('share one browser, and free the lock when closed', async () => {
+describe('browsers', () => {
+  it('start by themselves, once, with nothing to set up first', async () => {
     const { matcha, start, released } = setup();
-    await Promise.all([1, 2, 3].map(() => matcha.call(agent, 'env.open', { env: 'work' })));
+    const open = () => matcha.call(agent, 'open', { url: 'https://example.com' });
+    await Promise.all([open(), open(), open()]);
     expect(start).toHaveBeenCalledTimes(1);
-    await matcha.call(agent, 'env.close', { env: 'work' });
+    await matcha.call(agent, 'env.close', {});
     expect(released).toHaveBeenCalledTimes(1);
-    await expect(matcha.call(agent, 'tab.list', { env: 'work' })).rejects.toThrow(/not open/);
-    await matcha.call(agent, 'env.close', { env: 'work' });
+    await matcha.call(agent, 'env.close', {});
+    await open();
+    expect(start).toHaveBeenCalledTimes(2);
   });
 
-  it('free the lock when the browser fails to start, and can be tried again', async () => {
+  it('are only made up for the main environment, so a typo is noticed', async () => {
+    const { matcha } = setup();
+    await expect(matcha.call(owner, 'look', { env: 'wrok', tab: 't1' })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+      next: 'env new wrok',
+    });
+  });
+
+  it('free the lock when they fail to start, and can be tried again', async () => {
     const { matcha, start, released } = setup();
     start.mockRejectedValueOnce(new Error('no browser'));
-    await expect(matcha.call(agent, 'env.open', { env: 'work' })).rejects.toThrow();
+    await expect(matcha.call(agent, 'look', { tab: 't1' })).rejects.toMatchObject({
+      code: 'INTERNAL',
+      message: 'Something went wrong inside Matcha.',
+    });
     expect(released).toHaveBeenCalledTimes(1);
-    await matcha.call(agent, 'env.open', { env: 'work' });
+    await matcha.call(agent, 'look', { tab: 't1' });
   });
 
-  it('notice when the browser disappears', async () => {
-    const { matcha, runner, released } = setup();
-    await matcha.call(agent, 'env.open', { env: 'work' });
-    await runner.close();
+  it('are started again after a crash', async () => {
+    const { matcha, browsers, start, released } = setup();
+    await matcha.call(agent, 'look', { tab: 't1' });
+    await browsers[0]?.stop();
     await vi.waitFor(() => expect(released).toHaveBeenCalled());
-    await expect(matcha.call(agent, 'tab.list', { env: 'work' })).rejects.toThrow(/not open/);
+    await matcha.call(agent, 'look', { tab: 't1' });
+    expect(start).toHaveBeenCalledTimes(2);
+  });
+
+  it('rest when nobody uses them, but not while a person is needed', async () => {
+    const { matcha, browsers } = setup([], { idleMs: 30 });
+    await matcha.call(agent, 'look', { tab: 't1' });
+    await vi.waitFor(() => expect(browsers[0]?.stop).toHaveBeenCalled());
+    expect((await matcha.call(agent, 'status', {})).environments[0]).toMatchObject({ open: false });
+
+    await matcha.call(agent, 'ask', { kind: 'help', about: 'A code', tab: 't1' });
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    expect(browsers[1]?.stop).not.toHaveBeenCalled();
+    await matcha.stop();
+  });
+});
+
+describe('answers stay short', () => {
+  it('cuts long pages and says how much is left', async () => {
+    const { matcha } = setup();
+    const { page, left_out } = await matcha.call(agent, 'look', { tab: 't1', max: 500 });
+    expect(page.length).toBeLessThanOrEqual(500);
+    expect(left_out).toBeGreaterThan(1000);
+    const found = await matcha.call(agent, 'look', { tab: 't1', find: 'line 42' });
+    expect(found.page.split('\n')).toHaveLength(3);
+    expect(found.left_out).toBe(0);
+  });
+
+  it('shows the start of a page right away, when one is opened or a click leads to one', async () => {
+    const { matcha, browsers } = setup();
+    const opened = await matcha.call(agent, 'open', { url: 'https://www.example.com' });
+    expect(opened.page).toMatch(/^link "Line 0" \[e0\]\n/);
+    expect(opened.page.length).toBeLessThanOrEqual(4000);
+    expect(opened.left_out).toBeGreaterThan(0);
+
+    const click = () => matcha.call(agent, 'click', { tab: 't1', ref: 'e1' });
+    const same = await click();
+    expect(same).toMatchObject({ added: ['new'], left_out: 0 });
+    expect(same).not.toHaveProperty('page');
+    const [browser] = browsers;
+    const next = await browser?.look();
+    if (next) browser?.act.mockResolvedValueOnce({ added: [], gone: [], ...next });
+    expect(await click()).toMatchObject({ page: opened.page, left_out: opened.left_out });
+  });
+
+  it('shows data requests, unless asked for all', async () => {
+    const { matcha } = setup();
+    const { requests } = await matcha.call(agent, 'network', { tab: 't1' });
+    expect(requests.map(({ type }) => type)).toEqual(['fetch', 'document']);
+    const all = await matcha.call(agent, 'network', { tab: 't1', all: true, find: 'IMAGE' });
+    expect(all.requests).toMatchObject([{ request: 'r1' }]);
+    const one = await matcha.call(agent, 'network', { tab: 't1', request: 'r0', max: 200 });
+    expect(one).toMatchObject({ body: 'x'.repeat(200), left_out: 800 });
+  });
+});
+
+describe('secrets', () => {
+  it('makes a strong password, and says everything about it but the value', async () => {
+    const { matcha, secrets } = setup();
+    const wanted = { name: 'github', site: ['github.com'], username: 'sam' };
+    expect(await matcha.call(agent, 'secret.new', wanted)).toEqual({
+      name: 'github',
+      kind: 'login',
+      sites: ['github.com'],
+      username: 'sam',
+    });
+    expect(secrets[0]?.value).toMatch(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[-_!]).{24}$/);
+    expect(JSON.stringify(await matcha.call(agent, 'secrets', {}))).not.toContain(
+      secrets[0]?.value,
+    );
+    await expect(matcha.call(agent, 'secret.new', wanted)).rejects.toMatchObject({
+      code: 'NEEDS_PERSON',
+    });
+    const wide = { name: 'wide', site: ['co.uk'] };
+    await expect(matcha.call(agent, 'secret.new', wide)).rejects.toMatchObject({
+      code: 'BAD_INPUT',
+    });
   });
 });
 
 describe('shortcuts', () => {
-  const brokenWay: WayOutcome = { ok: false, reason: 'broken', problem: 'changed' };
+  const brokenWay: PagesResult = { ok: false, reason: 'broken', problem: 'changed' };
 
   it('falls back to the next way, and says so', async () => {
-    const { matcha } = setup([brokenWay, { ok: true, rows: [{ name: 'Jane' }, { name: 'Jan' }] }]);
-    await matcha.call(agent, 'env.open', { env: 'work' });
-    expect(await matcha.call(agent, 'shortcut.run', { ...find, limit: 1 })).toEqual({
-      status: 'complete',
+    const { matcha } = setup([brokenWay, { ...rowsOf('Jane'), more: true, notices: ['Page 2'] }]);
+    expect(await matcha.call(agent, 'run', find)).toEqual({
       rows: [{ name: 'Jane' }],
-      total: 2,
+      more: true,
+      notices: ['Page 2'],
       used: 'page',
       tried: [{ way: 'request', problem: 'changed' }],
     });
   });
 
-  it('gives up honestly when every way is broken', async () => {
+  it('gives up honestly when every way is broken, and says what to do instead', async () => {
     const { matcha } = setup([brokenWay, brokenWay]);
-    await matcha.call(agent, 'env.open', { env: 'work' });
-    await expect(matcha.call(agent, 'shortcut.run', find)).rejects.toMatchObject({
+    await expect(matcha.call(agent, 'run', find)).rejects.toMatchObject({
       code: 'SITE_CHANGED',
+      next: 'open https://www.example.com',
     });
+  });
+
+  it('blames the input, not the site, when nothing says it', async () => {
+    const missing: PagesResult = { ok: false, reason: 'not_found', problem: 'Nothing says "tee".' };
+    const { matcha } = setup([brokenWay, missing]);
+    await expect(matcha.call(agent, 'run', find)).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 
   it('stops at once when signed out, instead of trying other ways', async () => {
-    const { matcha, runner } = setup([{ ok: false, reason: 'signed_out', problem: 'sign in' }]);
-    await matcha.call(agent, 'env.open', { env: 'work' });
-    await expect(matcha.call(agent, 'shortcut.run', find)).rejects.toMatchObject({
-      code: 'LOGIN_EXPIRED',
-    });
-    expect(runner.tryWay).toHaveBeenCalledTimes(1);
+    const { matcha, browsers } = setup([{ ok: false, reason: 'signed_out', problem: 'sign in' }]);
+    await expect(matcha.call(agent, 'run', find)).rejects.toMatchObject({ code: 'LOGIN_EXPIRED' });
+    expect(browsers[0]?.tryWay).toHaveBeenCalledTimes(1);
   });
 
   it('never runs a shortcut that changes things', async () => {
-    const { matcha, runner } = setup();
-    await matcha.call(agent, 'env.open', { env: 'work' });
+    const { matcha, start } = setup();
     const buy = { ...find, name: 'buy', inputs: {} };
-    await expect(matcha.call(agent, 'shortcut.run', buy)).rejects.toMatchObject({
-      code: 'NOT_SUPPORTED',
+    await expect(matcha.call(agent, 'run', buy)).rejects.toMatchObject({ code: 'NOT_SUPPORTED' });
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('gives back a whole sheet that can be saved again', async () => {
+    const { matcha } = setup();
+    const { sheet } = await matcha.call(agent, 'shortcuts', { site: find.site, sheet: true });
+    expect(await matcha.call(agent, 'shortcuts.save', { sheet: sheet ?? '' })).toMatchObject({
+      site: 'www.example.com',
+      shortcuts: [{ name: 'find', inputs: { q: { about: 'Words' } } }, { name: 'buy' }],
     });
-    expect(runner.tryWay).not.toHaveBeenCalled();
+    await expect(matcha.call(agent, 'shortcuts.save', { sheet: 'a: [' })).rejects.toMatchObject({
+      code: 'BAD_INPUT',
+    });
   });
 });
 
-it('cuts long pages and says so', async () => {
-  const { matcha } = setup();
-  await matcha.call(agent, 'env.open', { env: 'work' });
-  const seen = await matcha.call(agent, 'tab.observe', { env: 'work', tab: 't1', max_chars: 500 });
-  expect(seen).toMatchObject({ cut: true, page: 'x'.repeat(500) });
-});
-
-it('logs what happened, but never what was typed or searched', async () => {
+it('logs what happened and why, but never what was typed or searched', async () => {
   const { matcha, log } = setup();
-  await matcha.call(agent, 'env.open', { env: 'work' });
-  const action = { do: 'type', ref: 'e1', text: 'private words' } as const;
-  await matcha.call(agent, 'tab.act', { env: 'work', tab: 't1', action });
-  await matcha.call(agent, 'shortcut.run', { ...find, inputs: { q: 'private person' } });
-  await matcha.call(agent, 'nope' as string, { url: 'https://a.test/?private=1' }).catch(() => {});
-  expect(log.map(({ call, target, result }) => [call, target, result])).toEqual([
-    ['env.open', undefined, 'ok'],
-    ['tab.act', 't1', 'ok'],
-    ['shortcut.run', 'www.example.com find', 'ok'],
-    ['unknown', 'a.test', 'NOT_FOUND'],
+  const why = 'Signing up';
+  await matcha.call(agent, 'type', { tab: 't1', ref: 'e1', text: 'private words', why });
+  await matcha.call(agent, 'run', { ...find, inputs: { q: 'private person' } });
+  await matcha.call(agent, 'open', { url: 'https://a.test/tea/kX7pQ2mN9rT4vW8zB3cD?private=1' });
+  await matcha.call(agent, 'go', { tab: 't1', url: '//b.test/coffee' });
+  await matcha.call(agent, 'go', { tab: 't1', url: '/coffee?private=1' });
+  await matcha.call(agent, 'nope' as string, { q: 'private' }).catch(() => {});
+  expect(
+    log.map((event) => [event.call, event.env, event.target, event.why, event.result]),
+  ).toEqual([
+    ['type', 'main', 't1 e1 button "Buy"', why, 'ok'],
+    ['run', 'work', 'www.example.com find', undefined, 'ok'],
+    ['open', 'main', 'a.test/tea/[hidden: 20 letters]', undefined, 'ok'],
+    ['go', 'main', 't1 b.test/coffee', undefined, 'ok'],
+    ['go', 'main', 't1 /coffee', undefined, 'ok'],
+    ['unknown', undefined, undefined, undefined, 'NOT_FOUND'],
   ]);
   expect(JSON.stringify(log)).not.toContain('private');
+  const work = await matcha.call(agent, 'log', { env: 'work' });
+  expect(work.events.map(({ call }) => call)).toEqual(['run']);
+  const { events, more } = await matcha.call(agent, 'log', { count: 2 });
+  expect(events.map(({ call }) => call)).toEqual(['go', 'log']);
+  expect(more).toBe(true);
 });

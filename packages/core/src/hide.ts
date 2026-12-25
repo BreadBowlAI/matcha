@@ -1,5 +1,5 @@
 import { MatchaError } from '@matcha/protocol';
-import type { Runner, Secret } from './ports.ts';
+import type { Runner } from './ports.ts';
 
 /** Shorter values can't be hidden safely: they would match ordinary words. */
 export const SHORTEST_SECRET = 6;
@@ -12,6 +12,7 @@ const shapes: [label: string, pattern: RegExp][] = [
   ['Stripe key', /\b[rs]k_(?:live|test)_[A-Za-z0-9]{16,}\b/g],
   ['Google API key', /\bAIza[\w-]{35}/g],
   ['AI provider key', /\bsk-[\w-]{20,}/g],
+  ['login token', /\beyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}/g],
   ['private key', /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*-----|$)/g],
 ];
 
@@ -37,11 +38,12 @@ export function hide<T>(data: T, secrets: ToHide[]): Hidden<T> {
   }
   // Longest first, so a secret inside a longer one can't leave the rest showing.
   const forms = [...known.keys()].sort((a, b) => b.length - a.length);
-  const exact = forms.length > 0 ? new RegExp(forms.map(literally).join('|'), 'g') : undefined;
 
   const text = (input: string): string => {
     let output = input;
-    if (exact) {
+    const found = forms.filter((form) => input.includes(form));
+    if (found.length > 0) {
+      const exact = new RegExp(found.map(literally).join('|'), 'g');
       output = output.replace(exact, (match) => {
         const name = known.get(match) ?? 'secret';
         names.add(name);
@@ -95,45 +97,66 @@ function formsOf(value: string): Set<string> {
   ]);
 }
 
-/**
- * Wraps a runner so nothing leaves it with a secret inside. This is the only door out.
- * `extra` adds values seen in password fields.
- */
-export function sealed(
-  runner: Runner,
-  secrets: () => Promise<Secret[]>,
-  extra: () => ToHide[] = () => [],
-): Runner {
+/** Hides the values of things called "token", "password" and so on, in data and addresses. */
+export function hideTokens(text: string): string {
+  const name = '[\\w.-]*(?:token|secret|passw|api_?key|session|credential|signature)[\\w.-]*';
+  const swap = (_: string, before: string, value: string) => before + lettersHidden(value);
+  return text
+    .replace(new RegExp(`("${name}"\\s*:\\s*")((?:[^"\\\\]|\\\\.){8,})(?=")`, 'gi'), swap)
+    .replace(new RegExp(`([?&#]${name}=)([^&\\s"']{8,})`, 'gi'), swap);
+}
+
+const lettersHidden = (value: string) => `[hidden: ${value.length} letters]`;
+
+/** Hides text that looks like a key: long, unbroken, with both letters and numbers. */
+export function hideRandom(text: string): string {
+  return text.replace(/[A-Za-z0-9+/_=-]{16,}/g, (word) =>
+    /[A-Za-z]/.test(word) && /\d/.test(word) ? lettersHidden(word) : word,
+  );
+}
+
+/** Wraps a runner so nothing leaves it with a secret inside. This is the only door out. */
+export function sealed(runner: Runner, toHide: () => Promise<ToHide[]>): Runner {
   const seal = async <T>(work: () => Promise<T>): Promise<Hidden<T>> => {
     try {
       const result = await work();
-      return hide(result, [...(await secrets()), ...extra()]);
+      return hide(result, await toHide());
     } catch (error) {
       const known = error instanceof MatchaError;
       const message = error instanceof Error ? error.message : String(error);
       // If the vault can't be read, we can't hide anything, so say nothing about the cause.
-      const list = await secrets().catch(() => undefined);
-      const safe = list
-        ? hide(message, [...list, ...extra()]).value
-        : 'The vault could not be read.';
-      throw new MatchaError(known ? error.code : 'INTERNAL', safe);
+      const list = await toHide().catch(() => undefined);
+      if (!list) throw new MatchaError('INTERNAL', 'The vault could not be read.');
+      const safe = hide({ message, next: known ? error.next : undefined }, list).value;
+      throw new MatchaError(known ? error.code : 'INTERNAL', safe.message, { next: safe.next });
     }
   };
   const door = async <T>(work: () => Promise<T>) => (await seal(work)).value;
+  /** Also tells the agent which secrets were hidden. */
+  const named = async <T extends { hidden: string[] }>(work: () => Promise<T>): Promise<T> => {
+    const { value, names } = await seal(work);
+    return { ...value, hidden: names };
+  };
 
   return {
     tabs: () => door(() => runner.tabs()),
-    openTab: (url) => door(() => runner.openTab(url)),
-    closeTab: (tab) => door(() => runner.closeTab(tab)),
-    go: (tab, url) => door(() => runner.go(tab, url)),
-    act: (tab, action) => door(() => runner.act(tab, action)),
-    fill: (tab, ref, secret) => door(() => runner.fill(tab, ref, secret)),
+    open: (url) => named(() => runner.open(url)),
+    go: (tab, url) => named(() => runner.go(tab, url)),
+    back: (tab) => named(() => runner.back(tab)),
+    close: (tab) => door(() => runner.close(tab)),
+    look: (tab) => named(() => runner.look(tab)),
+    wait: (tab, text, ms) => door(() => runner.wait(tab, text, ms)),
+    act: (tab, action, more) => named(() => runner.act(tab, action, more)),
+    fill: (...args) => named(() => runner.fill(...args)),
+    save: (tab, ref, as) => door(() => runner.save(tab, ref, as)),
+    html: (tab, ref) => door(() => runner.html(tab, ref)),
+    requests: (tab) => door(() => runner.requests(tab)),
+    body: (tab, request) => door(() => runner.body(tab, request)),
     tryWay: (...args) => door(() => runner.tryWay(...args)),
-    close: () => door(() => runner.close()),
+    // The one exit that shows everything. Only a person who gave their code gets here.
+    picture: (tab) => runner.picture(tab),
+    hand: (tab, input) => door(() => runner.hand(tab, input)),
+    stop: () => door(() => runner.stop()),
     gone: runner.gone,
-    async observe(tab) {
-      const { value, names } = await seal(() => runner.observe(tab));
-      return { ...value, hidden: names };
-    },
   };
 }

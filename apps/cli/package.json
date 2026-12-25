@@ -9,7 +9,9 @@
     "matcha": "./src/main.ts"
   },
   "files": [
-    "dist"
+    "dist",
+    "guide.md",
+    "sheets.md"
   ],
   "publishConfig": {
     "bin": {
@@ -18,15 +20,18 @@
   },
   "dependencies": {
     "@matcha/browser": "workspace:*",
+    "@matcha/client": "workspace:*",
     "@matcha/core": "workspace:*",
     "@matcha/local": "workspace:*",
     "@matcha/protocol": "workspace:*",
     "@matcha/server": "workspace:*",
-    "@matcha/vault": "workspace:*"
+    "@matcha/vault": "workspace:*",
+    "zod": "catalog:"
   },
   "devDependencies": {
-    "@matcha/client": "workspace:*",
+    "@matcha/shortcuts": "workspace:*",
     "@matcha/testkit": "workspace:*",
-    "@modelcontextprotocol/sdk": "catalog:"
+    "@modelcontextprotocol/sdk": "catalog:",
+    "playwright-core": "catalog:"
   }
 }

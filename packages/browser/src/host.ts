@@ -10,8 +10,6 @@ export interface ChromiumOptions {
   folder: (environment: Environment) => string;
   /** Leave out to use the one Playwright downloaded. */
   executablePath?: string | undefined;
-  /** Shows a real window. Needs a screen. */
-  window?: boolean | undefined;
   allowPrivateNetwork?: boolean | undefined;
   /** Turns off Chromium's own protection. For testing only. */
   unsafeNoSandbox?: boolean | undefined;
@@ -21,13 +19,13 @@ export interface ChromiumOptions {
 /** Runs one Chromium per environment on this machine. */
 export function chromiumHost(options: ChromiumOptions): RunnerHost {
   return {
-    async start({ environment, secrets }) {
+    async start({ environment, secrets, keep }) {
       const folder = options.folder(environment);
       await mkdir(folder, { recursive: true, mode: 0o700 });
       const { locale, timezone, screen } = environment.settings;
       const context = await chromium
         .launchPersistentContext(join(folder, 'profile'), {
-          headless: !options.window,
+          headless: true,
           chromiumSandbox: !options.unsafeNoSandbox,
           acceptDownloads: false,
           // Playwright would close Chromium at once. Matcha saves first, then closes it.
@@ -35,7 +33,7 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
           handleSIGTERM: false,
           handleSIGHUP: false,
           viewport: screen ?? { width: 1280, height: 800 },
-          // Always the full Chromium, with a window or without, so logins carry over.
+          // The full Chromium. Playwright's smaller one is not what sites expect to meet.
           ...(options.executablePath
             ? { executablePath: options.executablePath }
             : { channel: 'chromium' }),
@@ -48,12 +46,13 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
       const runner = new ChromiumRunner({
         context,
         secrets,
+        keep,
         sessionFile: join(folder, 'session.json'),
         allowPrivate: options.allowPrivateNetwork ?? false,
         saveEveryMs: options.saveEveryMs ?? 15_000,
       });
       await runner.restore();
-      return sealed(runner, secrets, () => runner.typedPasswords());
+      return sealed(runner, () => runner.toHide());
     },
   };
 }

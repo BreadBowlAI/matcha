@@ -1,5 +1,5 @@
 import { key, MatchaError, originOf, sameSite } from '@matcha/protocol';
-import { parse } from 'yaml';
+import { parse, stringify } from 'yaml';
 import { z } from 'zod';
 
 const path = z
@@ -11,6 +11,7 @@ const fields = z.record(name, z.string().min(1)).refine((f) => Object.keys(f).le
 const readJson = z.strictObject({
   from: z.literal('json'),
   rows: z.string().describe('Path to the list, like data.results'),
+  next: z.string().optional().describe('Path to the address of the next page'),
   fields,
 });
 
@@ -18,14 +19,32 @@ const readHtml = z.strictObject({
   from: z.literal('html'),
   rows: z.string().describe('CSS selector for one result'),
   empty: z.string().optional().describe('CSS selector that is there when nothing was found'),
+  next: z
+    .string()
+    .regex(/@/, "Point at the link's address, like: li.next a@href")
+    .optional()
+    .describe('The link to the next page'),
   fields: fields.describe('CSS selector, or selector@attribute'),
 });
 
-const step = z.union([
-  z.strictObject({ click: z.string() }),
-  z.strictObject({ type: z.string(), into: z.string() }),
-  z.strictObject({ press: key }),
-]);
+/** CSS can't hold inputs: a strange input would change what it points at. */
+const selector = z
+  .string()
+  .regex(/^[^{}]*$/, 'No {inputs} in a selector. Use click_text for that.');
+
+const step = z.union(
+  [
+    z.strictObject({ click: selector }),
+    z.strictObject({ click_text: z.string() }),
+    z.strictObject({ type: z.string(), into: selector }),
+    z.strictObject({ press: key }),
+  ],
+  {
+    error: `Not a step. Steps are:
+    { click: <CSS selector> }, { click_text: "{input}" }, { type: "{input}", into: <CSS selector> }, { press: Enter }
+    Inputs only work in click_text and type.`,
+  },
+);
 
 const way = z.discriminatedUnion('via', [
   z.strictObject({
@@ -68,9 +87,26 @@ export type Step = z.output<typeof step>;
 
 /** Turns YAML text into a checked sheet, or explains what is wrong with it. */
 export function parseSheet(text: string, source = 'cheat sheet'): Sheet {
-  const result = sheetSchema.safeParse(parse(text));
+  let data: unknown;
+  try {
+    data = parse(text);
+  } catch (error) {
+    throw new MatchaError('BAD_INPUT', `${source} is not valid YAML.\n${(error as Error).message}`);
+  }
+  if (typeof data !== 'object' || data === null) {
+    throw new MatchaError('BAD_INPUT', `${source} is plain text, not a sheet.`, {
+      next: 'docs sheets',
+    });
+  }
+  const result = sheetSchema.safeParse(data);
   if (!result.success) {
-    throw new MatchaError('BAD_INPUT', `${source} is not valid.\n${z.prettifyError(result.error)}`);
+    throw new MatchaError(
+      'BAD_INPUT',
+      `${source} is not valid.\n${z.prettifyError(result.error)}`,
+      {
+        next: 'docs sheets',
+      },
+    );
   }
   for (const [shortcutName, { ways, inputs }] of Object.entries(result.data.shortcuts)) {
     for (const used of ways.flatMap(placeholders)) {
@@ -99,7 +135,10 @@ function placeholders(w: Way): string[] {
   const texts =
     w.via === 'request'
       ? [w.get]
-      : [w.open, ...w.steps.flatMap((s) => ('type' in s ? s.type : []))];
+      : [
+          w.open,
+          ...w.steps.flatMap((s) => ('type' in s ? s.type : 'click_text' in s ? s.click_text : [])),
+        ];
   return texts.flatMap((text) => [...text.matchAll(PLACEHOLDER)].map((match) => match[1] ?? ''));
 }
 
@@ -132,3 +171,7 @@ export function checkInputs(shortcut: Shortcut, inputs: Record<string, string>):
     throw new MatchaError('BAD_INPUT', `Unknown input: ${unknown.join(', ')}.`);
   }
 }
+
+/** Turns a sheet back into text an agent can edit and save. */
+export const writeSheet = (sheet: Sheet): string =>
+  stringify(sheet, { aliasDuplicateObjects: false });

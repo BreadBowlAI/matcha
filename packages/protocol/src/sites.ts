@@ -1,4 +1,5 @@
 import { getDomain, getPublicSuffix } from 'tldts';
+import { MatchaError } from './errors.ts';
 
 // "Private" suffixes count too, so alice.github.io and bob.github.io are different sites.
 const options = { allowPrivateDomains: true } as const;
@@ -39,4 +40,33 @@ export function originOf(host: string): string {
 
 export function parseAddress(address: string): URL | undefined {
   return URL.canParse(address) ? new URL(address) : undefined;
+}
+
+/**
+ * Finishes an address the way a browser would: "example.com" gets https, and "/about" means
+ * the same site as the page you are on.
+ */
+export function finishAddress(address: string, page?: string): string {
+  if (address.startsWith('/')) return URL.parse(address, page)?.href ?? address;
+  // A colon and then a number is a port: "localhost:3000" has no "http:" yet.
+  if (/^[a-z][a-z0-9+.-]*:(?!\d)/i.test(address)) return address;
+  const [host = ''] = address.split(/[/?#]/);
+  return originOf(host) + address.slice(host.length);
+}
+
+/** Refuses places that are not one site, before a secret is tied to them. */
+export function checkSites(given: string[]): string[] {
+  if (given.length === 0) {
+    throw new MatchaError('BAD_INPUT', 'Say which site it is for: --site github.com');
+  }
+  const sites = given.map((site) => (site.includes('://') && URL.parse(site)?.host) || site);
+  for (const site of sites) {
+    if (!/^[a-z0-9.-]+(:\d+)?$/.test(site)) {
+      throw new MatchaError('BAD_INPUT', `${site} is not a host. Write it like github.com.`);
+    }
+    if (isSharedSuffix(site)) {
+      throw new MatchaError('BAD_INPUT', `${site} is shared by strangers. Name one site.`);
+    }
+  }
+  return sites;
 }

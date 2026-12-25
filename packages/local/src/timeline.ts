@@ -1,6 +1,7 @@
-import { appendFile, mkdir } from 'node:fs/promises';
+import { appendFile, mkdir, readFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import type { Timeline, TimelineEvent } from '@matcha/core';
+import type { LogEvent } from '@matcha/protocol';
 
 /** One line of JSON per call. */
 export class FileTimeline implements Timeline {
@@ -17,5 +18,19 @@ export class FileTimeline implements Timeline {
     } catch (error) {
       console.error('Matcha could not write its log:', error);
     }
+  }
+
+  async last(tenant: string, environments: 'all' | string[], count: number): Promise<LogEvent[]> {
+    const text = await readFile(this.#path, 'utf8').catch(() => '');
+    return text
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as TimelineEvent)
+      .filter(
+        ({ tenant: whose, env }) =>
+          whose === tenant && (environments === 'all' || (env && environments.includes(env))),
+      )
+      .slice(-count)
+      .map(({ tenant: _, ...event }) => event);
   }
 }

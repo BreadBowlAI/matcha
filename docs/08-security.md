@@ -4,23 +4,27 @@
 
 1. Secrets in the vault
 2. Logins inside environments
-3. The owner's accounts, from actions they did not want
+3. The person's accounts, from actions they did not want
 
 ## Who we don't trust
 
-| Who                               | What they might try                                    |
-| --------------------------------- | ------------------------------------------------------ |
-| **Web pages**                     | Trick the agent, or break out of the browser           |
-| **The agent**                     | Leak a secret by mistake, or because a page tricked it |
-| **Cheat sheets from others**      | Send your data somewhere else                          |
-| **Other programs on the network** | Call Matcha without a key                              |
+| Who                               | What they might try                                 |
+| --------------------------------- | --------------------------------------------------- |
+| **Web pages**                     | Trick the agent, or break out of the browser        |
+| **The agent, when tricked**       | Leak a secret by mistake, or because a page said so |
+| **Cheat sheets from others**      | Send your data somewhere else                       |
+| **Other programs on the network** | Call Matcha without a key                           |
+| **Other sites in your browser**   | Call Matcha behind your back                        |
+
+The agent is in charge of Matcha, but not of secrets. It gets everything done **without** holding one. So
+when a page tricks it, there is nothing to give away.
 
 ## The walls
 
 ```
 web page ─║ Chromium sandbox ║─ runner ─║ hiding ║─ gateway ─║ key ║─ agent
-                                  │
-                               ║ vault ║
+                                  │                     │
+                               ║ vault ║            ║ code ║─ person
 ```
 
 | Wall              | What it does                                                                |
@@ -29,7 +33,8 @@ web page ─║ Chromium sandbox ║─ runner ─║ hiding ║─ gateway ─�
 | Private pipe      | No open browser control port. Nobody else can drive the browser             |
 | Hiding            | Secrets are swapped for names before leaving the runner                     |
 | Allowed sites     | A secret only goes to its own sites, over https                             |
-| Keys              | Every call needs one. Read-only keys exist                                  |
+| Keys              | Every command needs one. Read-only keys exist                               |
+| The person's code | A link alone doesn't open the live picture                                  |
 | This machine only | The server listens on `127.0.0.1` unless told otherwise                     |
 | Blocked addresses | No `file:` or `chrome:` pages. Private network addresses are off by default |
 
@@ -37,23 +42,33 @@ web page ─║ Chromium sandbox ║─ runner ─║ hiding ║─ gateway ─�
 
 Please read this part.
 
-- **An agent with a shell on the same account.** If your agent can run commands as the same user as Matcha, it can read the browser's files directly. **Run Matcha as a different user, in a container, or on another machine.**
-- **The profile folder is as good as a password.** Anyone who can read `~/.matcha/environments` can use those logins. Protect it, and encrypt your disk.
+- **An agent on the same account as Matcha.** If your agent runs commands as the same user, it can open
+  Matcha's files, or its key, and get around the hiding. Hiding then stops **accidents and tricks**, not an
+  agent that sets out to break in.
+  **For a real wall**, run Matcha as another user, in a container or on another machine, and give the agent
+  only `MATCHA_URL` and `MATCHA_KEY`.
+- **The folder is as good as a password.** Anyone who can read `~/.matcha` can use those logins. Protect it,
+  and encrypt your disk.
 - **A site you fill a secret into.** That site gets the secret. That is what filling means.
-- **Ordinary clicks.** Matcha can't know that a button means "buy". Approvals cover shortcuts and secrets, not every click. Use a read-only key when you only need reading.
-- **New secrets nobody told us about.** See [hiding](05-vault-and-hiding.md#how-secrets-are-spotted).
-- **Clever private-network tricks.** We check the address the agent asks for. A site could still redirect or change its DNS. On a shared network, block this at the network level too.
+- **Ordinary clicks.** Matcha can't know that a button means "buy". Tell your agent when to `ask yes`, or
+  give it a read-only key when reading is enough.
+- **New secrets nobody warned us about.** See [hiding](05-vault-and-hiding.md#how-secrets-are-spotted).
+- **Slow, clever guessing.** A cheat sheet's steps run on the real page. An agent determined to cheat could
+  learn a little from which steps work.
+- **Clever private-network tricks.** We check the address the agent asks for. A site could still redirect or
+  change its DNS. On a shared network, block this at the network level too.
 
 ## The Chromium sandbox
 
 It is on by default. Some Linux systems, like Ubuntu 24.04, block it, and Chromium will refuse to start.
 
 - **Best fix:** allow it for Chromium. [Chromium's guide](https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md) shows how.
-- **For testing only:** set `MATCHA_UNSAFE_NO_SANDBOX=1`. Matcha prints a warning each time.
+- **For testing only:** set `MATCHA_UNSAFE_NO_SANDBOX=1`. Matcha prints a warning in its log each time.
 
 Never turn it off when an agent can visit any site it likes.
 
 ## Different people need different walls
 
 One Matcha is for **one person or one team that trusts each other**.
-Don't put strangers in the same browser, or the same process. Give each their own machine, or a small virtual machine. See [building on Matcha](09-building-on-matcha.md).
+Don't put strangers in the same browser, or the same process. Give each their own machine, or a small virtual
+machine. See [building on Matcha](09-building-on-matcha.md).

@@ -1,0 +1,112 @@
+import { createInterface } from 'node:readline/promises';
+import { Writable } from 'node:stream';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { parseArgs } from 'node:util';
+import { MatchaError } from '@matcha/protocol';
+import { home, logFile } from './places.ts';
+import { running } from './reach.ts';
+import { UsageError } from './words.ts';
+
+/** For whoever sets up a server. An agent on its own machine needs none of this. */
+export const setupHelp = `Setting up a server
+
+  matcha serve [--port 4319] [--listen 127.0.0.1] [--address https://…]
+      Run Matcha until it is stopped. --address is how people reach it from
+      elsewhere: links in "ask" start with it.
+  matcha key new <agent> [--env <name>]... [--read-only]
+      Make a key for an agent on another machine. Give it to the agent as
+      MATCHA_KEY, together with MATCHA_URL.
+  matcha key list
+  matcha key remove <agent>
+  matcha code
+      Set the person's code, before anyone opens an "ask" link.`;
+
+export const setup: Record<string, (words: string[]) => Promise<void>> = {
+  async serve(words) {
+    const { values } = parseArgs({
+      args: words,
+      options: {
+        port: { type: 'string', default: '4319' },
+        listen: { type: 'string', default: '127.0.0.1' },
+        address: { type: 'string', default: process.env.MATCHA_ADDRESS },
+      },
+    });
+    if (values.address && !URL.canParse(values.address)) {
+      throw new UsageError('--address must be a full address, like https://…', 'help serve');
+    }
+    const { serve } = await import('./serve.ts');
+    await serve({ port: Number(values.port), listen: values.listen, address: values.address });
+  },
+
+  async stop() {
+    const here = await running();
+    if (!here) return console.log('Matcha is not running here.');
+    process.kill(here.pid, 'SIGTERM');
+    // It stops answering at once, but it is only done when everything is saved.
+    for (const deadline = Date.now() + 30_000; Date.now() < deadline; await sleep(50)) {
+      if (!isAlive(here.pid)) return console.log('Saved and stopped.');
+    }
+    throw new MatchaError('INTERNAL', `Matcha is still saving. Its log is ${logFile()}`);
+  },
+
+  async key(words) {
+    const { values, positionals } = parseArgs({
+      args: words,
+      allowPositionals: true,
+      options: {
+        env: { type: 'string', multiple: true },
+        'read-only': { type: 'boolean', default: false },
+      },
+    });
+    const { keysIn } = await import('./compose.ts');
+    const keys = keysIn(home());
+    const [what, agent = ''] = positionals;
+    if (what === 'list') {
+      for (const { agent: name, environments, may } of await keys.list()) {
+        console.log(`${name}  ${may}  ${[environments].flat().join(', ')}`);
+      }
+    } else if (what === 'new' && agent) {
+      const may = values['read-only'] ? 'read' : 'act';
+      const key = await keys.create({ agent, environments: values.env ?? 'all', may });
+      console.error('Copy this key now. It will not be shown again.');
+      console.log(key);
+    } else if (what === 'remove' && agent) {
+      await keys.remove(agent);
+      console.log('Removed.');
+    } else {
+      throw new UsageError(
+        'Say "key new <agent>", "key list" or "key remove <agent>".',
+        'help key',
+      );
+    }
+  },
+
+  async code() {
+    const { personIn } = await import('./compose.ts');
+    await personIn(home()).set(await askHidden('A code only you know: '));
+    console.log('Saved.');
+  },
+};
+
+function isAlive(pid: number): boolean {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+}
+
+/** Asks for something private without showing it. Reads one line when input is piped in. */
+async function askHidden(question: string): Promise<string> {
+  process.stderr.write(question);
+  const silent = new Writable({ write: (_chunk, _encoding, done) => done() });
+  const terminal = process.stdin.isTTY;
+  const lines = createInterface({ input: process.stdin, output: silent, terminal });
+  try {
+    for await (const line of lines) return line;
+    throw new MatchaError('BAD_INPUT', 'Nothing was typed.');
+  } finally {
+    lines.close();
+    if (terminal) process.stderr.write('\n');
+  }
+}

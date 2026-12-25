@@ -11,7 +11,15 @@ export interface Fetched {
 }
 
 export type WayResult =
-  { ok: true; rows: Row[] } | { ok: false; reason: 'signed_out' | 'broken'; problem: string };
+  | {
+      ok: true;
+      rows: Row[];
+      /** The full address of the next page. */
+      next?: string | undefined;
+      /** There seems to be a next page, but the sheet doesn't say how to get there. */
+      unread?: boolean;
+    }
+  | { ok: false; reason: 'signed_out' | 'broken' | 'not_found'; problem: string };
 
 const broken = (problem: string): WayResult => ({ ok: false, reason: 'broken', problem });
 
@@ -25,11 +33,13 @@ export function readResult(sheet: Sheet, read: Read, fetched: Fetched): WayResul
   if (fetched.status === 401) {
     return { ok: false, reason: 'signed_out', problem: `${sheet.site} answered 401.` };
   }
-  if (fetched.status >= 400) return broken(`The site answered ${fetched.status}.`);
+  if (fetched.status >= 400) {
+    return broken(`The site answered ${fetched.status} for ${fetched.url}`);
+  }
   return read.from === 'json' ? fromJson(read, fetched) : fromHtml(read, fetched);
 }
 
-function fromJson(read: Extract<Read, { from: 'json' }>, { body }: Fetched): WayResult {
+function fromJson(read: Extract<Read, { from: 'json' }>, { body, url }: Fetched): WayResult {
   let data: unknown;
   try {
     data = JSON.parse(body);
@@ -38,9 +48,11 @@ function fromJson(read: Extract<Read, { from: 'json' }>, { body }: Fetched): Way
   }
   const list = at(data, read.rows);
   if (!Array.isArray(list)) return broken(`No list at "${read.rows}".`);
+  const next = read.next && at(data, read.next);
   return checked(
     list.map((item) => mapFields(read.fields, (path) => toCell(at(item, path)))),
     true,
+    { next: typeof next === 'string' ? URL.parse(next, url)?.href : undefined },
   );
 }
 
@@ -49,16 +61,25 @@ function fromHtml(read: Extract<Read, { from: 'html' }>, { body, url }: Fetched)
   const rows = page
     .querySelectorAll(read.rows)
     .map((row) => mapFields(read.fields, (spec) => pick(row, spec, url)));
-  return checked(rows, read.empty !== undefined && page.querySelector(read.empty) !== null);
+  const next = read.next && (pick(page, read.next, url) ?? undefined);
+  // Only the first of these is sure. The others may be a "next picture" button.
+  const linksOn = ['[rel~="next"][href]', ...(read.next ? [] : ['.next a[href]', 'a.next[href]'])];
+  return checked(rows, read.empty !== undefined && page.querySelector(read.empty) !== null, {
+    next,
+    unread: !next && page.querySelector(linksOn.join(', ')) !== null,
+  });
 }
 
-function checked(rows: Row[], emptyIsFine: boolean): WayResult {
+function checked(
+  rows: Row[],
+  emptyIsFine: boolean,
+  more: { next?: string | undefined; unread?: boolean },
+): WayResult {
+  const good: WayResult = { ok: true, rows, ...more };
   const [first] = rows;
-  if (!first) {
-    return emptyIsFine ? { ok: true, rows } : broken('No results, and nothing that says "none".');
-  }
+  if (!first) return emptyIsFine ? good : broken('No results, and nothing that says "none".');
   const dead = Object.keys(first).filter((field) => rows.every((row) => row[field] === null));
-  return dead.length > 0 ? broken(`Never found: ${dead.join(', ')}.`) : { ok: true, rows };
+  return dead.length > 0 ? broken(`Never found: ${dead.join(', ')}.`) : good;
 }
 
 const mapFields = (fields: Record<string, string>, get: (spec: string) => Row[string]): Row =>

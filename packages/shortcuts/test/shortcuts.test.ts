@@ -84,24 +84,54 @@ shortcuts:
   });
 });
 
+describe('steps', () => {
+  const withStep = (step: string) =>
+    parseSheet(`
+version: 1
+site: shop.example.com
+shortcuts:
+  list:
+    about: List
+    kind: read
+    inputs: { kind: { about: What kind } }
+    ways: [{ via: page, open: /, steps: [${step}], read: { from: html, rows: a, fields: { a: . } } }]
+`);
+
+  it('take inputs in text, but never in a selector', () => {
+    for (const step of ['{ click_text: "{kind}" }', '{ type: "{kind}", into: input }'])
+      withStep(step);
+    for (const step of ['{ click: "a.{kind}" }', '{ tap: a }']) {
+      expect(() => withStep(step), step).toThrow(/click_text/);
+    }
+    expect(() => withStep('{ press: Control+V }')).toThrow(/Use one character/);
+    expect(() => withStep('{ click_text: "{other}" }')).toThrow(/no such input/);
+  });
+
+  it('says so when a file name was given in place of a sheet', () => {
+    expect(() => parseSheet('/home/me/sheet.yaml')).toThrow(/plain text, not a sheet/);
+  });
+});
+
 describe('reading', () => {
   it('gives the same shape from data and from a page', () => {
-    expect(json({ data: { items: [{ title: 'Cup', url: '/c', meta: { id: 7 } }] } })).toEqual({
-      ok: true,
-      rows: [{ name: 'Cup', link: '/c', id: 7 }],
-    });
+    expect(json({ data: { items: [{ title: 'Cup', url: '/c', meta: { id: 7 } }] } })).toMatchObject(
+      {
+        ok: true,
+        rows: [{ name: 'Cup', link: '/c', id: 7 }],
+      },
+    );
     expect(
       html('<div class="item" data-id="7"><b class="name"> Big\n cup </b><a href="/c">x</a></div>'),
-    ).toEqual({
+    ).toMatchObject({
       ok: true,
       rows: [{ name: 'Big cup', link: 'https://shop.example.com/c', id: '7' }],
     });
   });
 
   it('knows "nothing found" from "the site changed"', () => {
-    expect(html('<p class="none">No results</p>')).toEqual({ ok: true, rows: [] });
+    expect(html('<p class="none">No results</p>')).toMatchObject({ ok: true, rows: [] });
     expect(html('<p>New design!</p>')).toMatchObject({ ok: false, reason: 'broken' });
-    expect(json({ data: { items: [] } })).toEqual({ ok: true, rows: [] });
+    expect(json({ data: { items: [] } })).toMatchObject({ ok: true, rows: [] });
     expect(json({ other: [] })).toMatchObject({ ok: false, reason: 'broken' });
   });
 
@@ -118,6 +148,8 @@ describe('reading', () => {
     expect(json({ data: { items: [] } }, { url: 'https://evil.test/' })).toMatchObject({
       reason: 'broken',
     });
-    expect(json({}, { status: 500 })).toMatchObject({ problem: 'The site answered 500.' });
+    expect(json({}, { status: 500 })).toMatchObject({
+      problem: 'The site answered 500 for https://shop.example.com/search',
+    });
   });
 });

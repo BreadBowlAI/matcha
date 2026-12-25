@@ -1,56 +1,46 @@
 # 10. Roadmap
 
-## Working today: M0, the skeleton
+## Working today
 
-Small, but it runs from end to end.
-
-- [x] Create, open and close environments
-- [x] Logins survive a restart, including cookies Chromium would drop
-- [x] One live browser per environment, with a lock
-- [x] Tabs: open, go, observe, act
-- [x] Vault: encrypted file, fill by name, allowed sites
-- [x] Hiding in page text, titles, addresses, results, errors and logs
-- [x] Blind mode for **reads**: `request` and `page` ways, JSON and HTML
-- [x] MCP and HTTP, with keys that can be read-only
+- [x] 26 commands, with no setup. The browser starts and rests by itself
+- [x] Acting says what changed. Errors name the next command
+- [x] Pages shrunk to what matters, and `--find` and `--actions`
+- [x] Logins and tab names survive a restart
+- [x] Secrets: fill by name, make new ones, save them off a page. All unseen
+- [x] Hiding in pages, changes, network data, results, errors and the log
+- [x] Blind mode for **reads**, and agents can save their own sheets
+- [x] A person can help on the live tab, give a secret, or say yes or no
+- [x] MCP and HTTP as side doors, with keys that can be read-only
 - [x] Tests that any swapped-in part must pass
 
-## M1: see it and steer it
+## Next: fewer reasons to need a person
 
-- [ ] Live view: watch, then take over
-- [ ] Approvals
-- [ ] "Ask a person", for MFA and CAPTCHAs
-- [ ] Screenshots, with secrets covered
-- [ ] Network and console logs, with secrets hidden
+- [ ] One-time codes from the vault
+- [ ] Passkeys
+- [ ] Files: upload, and download to a folder
+- [ ] Screenshots for agents that can see, with secrets covered
 
-_Done when: you can watch an agent on a server hit an MFA prompt, type the code yourself, and hand it back._
+_Done when: an agent signs in to a site with two-step login, alone, a month after a person set it up._
 
-## M2: blind mode that learns
+## Then: blind mode that learns
 
-- [ ] Recorder that drafts a cheat sheet from two example runs
+- [ ] Draft a cheat sheet from two example runs
 - [ ] Cheat sheets for 10 popular searches
 - [ ] Health notes, and drafted repairs
 - [ ] Write shortcuts: check, approve, send once, verify
 
-_Done when: a new search shortcut takes minutes, and nobody edits YAML by hand._
+_Done when: an agent that did something twice can do it in one command the third time._
 
-## M3: a stronger vault
+## Then: real walls
 
-- [ ] `vault.capture`, with site rules for a few big sites
-- [ ] One-time codes, then passkeys
-- [ ] Vault and runner in their own processes
 - [ ] A container image that runs as its own user
-
-_Done when: an agent can create an API key on one site and use it on another, and a test proves it never saw it._
-
-## M4: ready for the public
-
-- [ ] Replay from DOM recordings
+- [ ] Vault and runner in their own processes
 - [ ] Copy, export and import environments
-- [ ] Auto-close when idle
+- [ ] Replay of what an agent did
 - [ ] Outside security review
-- [ ] Publish the packages, with the cheat sheets inside
-- [ ] Make the repo public
+- [ ] Publish the packages, with the cheat sheets inside, and make the repo public
 
 ## Not in this repo
 
-Accounts, billing, and running browsers for customers. The [openings for that](09-building-on-matcha.md) are here. The service is not.
+Accounts, billing, and running browsers for customers. The [openings for that](09-building-on-matcha.md) are
+here. The service is not.

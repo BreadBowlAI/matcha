@@ -8,14 +8,17 @@ import type { Access, Matcha } from '@matcha/core';
 import { type ErrorCode, MatchaError } from '@matcha/protocol';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { mcpServer, problem } from './mcp.ts';
+import { personRoutes } from './person.ts';
+import { send } from './send.ts';
 
 const BIGGEST_REQUEST = 1_000_000;
 
 const statuses: Record<ErrorCode, number> = {
   BAD_INPUT: 400,
   NOT_ALLOWED: 403,
-  NEEDS_APPROVAL: 403,
+  NEEDS_PERSON: 403,
   NOT_FOUND: 404,
+  PERSON_BUSY: 409,
   ENV_BUSY: 409,
   REF_STALE: 409,
   LOGIN_EXPIRED: 409,
@@ -32,21 +35,28 @@ export interface ServerOptions {
 }
 
 /**
- * POST /v1/<call>   plain JSON
- * POST /mcp         the same calls for MCP clients
+ * POST /v1/<command>   plain JSON. The command line uses this
+ * POST /mcp            the same commands, for agents without a command line
+ * GET  /ask/<link>     the page where a person helps
  * GET  /health
  */
 export function matchaServer({ matcha, access, hosts = [] }: ServerOptions): NodeServer {
   const allowed = new Set(['localhost', '127.0.0.1', '[::1]', ...hosts]);
+  const forPerson = personRoutes(matcha.person);
 
   const handle = async (request: IncomingMessage, response: ServerResponse) => {
-    const host = (request.headers.host ?? '').replace(/:\d+$/, '');
-    // A website open in the owner's own browser could try to call us. Turn both tricks away.
-    if (!allowed.has(host) || request.headers.origin !== undefined) {
+    const { host = '', origin } = request.headers;
+    const path = (request.url ?? '').split('?')[0] ?? '';
+    const isPerson = path.startsWith('/ask/');
+    // Some other website, open in the person's own browser, could try to call us.
+    // Only our own page may send an Origin, and only to its own routes.
+    const strange = origin !== undefined && !(isPerson && URL.parse(origin)?.host === host);
+    if (!allowed.has(host.replace(/:\d+$/, '')) || strange) {
       return send(response, 403, problem(new MatchaError('NOT_ALLOWED', 'Unknown caller.')));
     }
-    const path = (request.url ?? '').split('?')[0] ?? '';
-    if (request.method === 'GET' && path === '/health') return send(response, 200, { ok: true });
+    if (request.method === 'GET' && path === '/health')
+      return send(response, 200, { matcha: true });
+    if (isPerson) return forPerson(path, request, response, () => readJson(request));
 
     const key = /^Bearer (\S+)$/.exec(request.headers.authorization ?? '')?.[1];
     const who = key && (await access.authenticate(key));
@@ -80,11 +90,6 @@ export function matchaServer({ matcha, access, hosts = [] }: ServerOptions): Nod
       send(response, status, problem(error));
     });
   });
-}
-
-function send(response: ServerResponse, status: number, body: unknown): void {
-  response.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-  response.end(JSON.stringify(body));
 }
 
 async function readJson(request: IncomingMessage): Promise<unknown> {

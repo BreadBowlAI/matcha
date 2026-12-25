@@ -1,5 +1,6 @@
+import { MatchaError } from '@matcha/protocol';
 import { describe, expect, it } from 'vitest';
-import { hide, type Runner, sealed } from '../src/index.ts';
+import { hide, hideRandom, hideTokens, type Runner, sealed } from '../src/index.ts';
 
 const value = 'p&ss "w0rd"/<1>+é';
 const secrets = [{ name: 'bank', value }];
@@ -46,9 +47,35 @@ describe('hide', () => {
     );
   });
 
+  it('keeps the first name when a secret is known twice', () => {
+    const twice = [...secrets, { name: 'typed password', value }];
+    expect(hide(value, twice).names).toEqual(['bank']);
+  });
+
   it('leaves ordinary text alone', () => {
     const text = 'The task-list for skiing: see https://example.com/a?b=c';
     expect(hide(text, secrets)).toEqual({ value: text, names: [] });
+  });
+});
+
+describe('secrets nobody told us about', () => {
+  it('hides what is called a token, in data and in addresses', () => {
+    expect(hideTokens('{"access_token": "abc12345678", "name": "Jane"}')).toBe(
+      '{"access_token": "[hidden: 11 letters]", "name": "Jane"}',
+    );
+    expect(hideTokens('https://a.test/?page=2&api_key=abc12345678&x=1')).toBe(
+      'https://a.test/?page=2&api_key=[hidden: 11 letters]&x=1',
+    );
+    expect(hideTokens('{"tokens": 12, "session": "short"}')).toBe(
+      '{"tokens": 12, "session": "short"}',
+    );
+  });
+
+  it('hides random-looking text, but not words', () => {
+    expect(hideRandom('Key: kX7pQ2mN9rT4vW8zB3cD (copy it now)')).toBe(
+      'Key: [hidden: 20 letters] (copy it now)',
+    );
+    expect(hideRandom('internationalization 2026-12-25')).toBe('internationalization 2026-12-25');
   });
 });
 
@@ -56,10 +83,16 @@ describe('sealed', () => {
   const failing = { tabs: () => Promise.reject(new Error(`boom ${value}`)) } as unknown as Runner;
 
   it('hides secrets in errors', async () => {
-    const runner = sealed(failing, async () => [
-      { ...secrets[0], kind: 'login', sites: [], name: 'bank', value },
-    ]);
+    const runner = sealed(failing, async () => secrets);
     await expect(runner.tabs()).rejects.toThrow('boom [secret: bank]');
+    const next = `go t1 https://a.test/?q=${encodeURIComponent(value)}`;
+    const stuck = async () => {
+      throw new MatchaError('NOT_FOUND', 'Gone.', { next });
+    };
+    const other = sealed({ tabs: stuck } as unknown as Runner, async () => secrets);
+    await expect(other.tabs()).rejects.toMatchObject({
+      next: 'go t1 https://a.test/?q=[secret: bank]',
+    });
   });
 
   it('says nothing when it cannot read the vault', async () => {

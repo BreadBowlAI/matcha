@@ -3,6 +3,9 @@ import type { AddressInfo } from 'node:net';
 
 const people = ['Jane Doe', 'Janet Roe', 'Sam Poe'];
 
+/** What the "new API key" page shows. */
+export const newKey = 'kX7pQ2mN9rT4vW8zB3cD';
+
 export interface TestSite {
   origin: string;
   host: string;
@@ -92,12 +95,59 @@ async function respond(request: IncomingMessage, response: ServerResponse): Prom
       );
     case '/api/people':
       response.writeHead(200, { 'content-type': 'application/json' });
-      response.end(JSON.stringify({ results: found.map((name) => ({ name })), signedIn }));
+      response.end(
+        JSON.stringify({ results: found.map((name) => ({ name })), access_token: 'tok-12345678' }),
+      );
       return;
     case '/api/private':
       response.writeHead(signedIn ? 200 : 401, { 'content-type': 'application/json' });
       response.end(JSON.stringify({ results: signedIn ? [{ name: 'Only for you' }] : [] }));
       return;
+
+    // Pages that change without going anywhere.
+    case '/list':
+      return page(
+        'List',
+        `<ul id="items"><li>Milk</li><li>Bread</li></ul>
+         <button onclick="setTimeout(() => { items.lastChild.remove();
+           items.insertAdjacentHTML('beforeend', '<li>Eggs</li>'); }, 50)">Swap</button>
+         <select aria-label="Size" onchange="picked.textContent = 'Size ' + value">
+           <option>Small</option><option>Large</option></select><p id="picked"></p>
+         <button disabled>Switched off</button>`,
+      );
+    // A menu, for a step that clicks what it says.
+    case '/pick':
+      return page(
+        'Pick',
+        '<i hidden>jan</i><a href="/search?q=jan"> Jan </a> <a href="/search?q=zzz">zzz</a>',
+      );
+    // Old rows are there already, and the new ones take a while.
+    case '/slow':
+      if (url.searchParams.has('q')) await new Promise((resolve) => setTimeout(resolve, 400));
+      return page(
+        'Slow',
+        `<div class="hit"><a href="/p">${query ? found[0] : 'Old row'}</a></div>
+         <a href="/slow?q=jan">Go there</a>
+         <button onclick="fetch('/slow?q=jan').then((r) => r.text()).then((text) => {
+           document.querySelector('.hit a').textContent = /Jane Doe/.exec(text)[0]; })">Load it</button>`,
+      );
+    // One person per page.
+    case '/pages': {
+      const at = Number(url.searchParams.get('at') ?? 0);
+      const next = people[at + 1] ? `<a rel="next" href="/pages?at=${at + 1}">Next</a>` : '';
+      return page('Pages', `<div class="hit"><a href="/p">${people[at]}</a></div>${next}`);
+    }
+    case '/later':
+      return page(
+        'Later',
+        `<p id="p">Working</p><script>setTimeout(() => { p.textContent = 'Ready now' }, 600)</script>`,
+      );
+    case '/new-key':
+      return page(
+        'Keys',
+        `<button onclick="setTimeout(() => { shown.value = '${newKey}' }, 50)">Make a key</button>
+         <input id="shown" readonly aria-label="Key">`,
+      );
 
     // Pages for testing that secrets stay hidden and go nowhere else.
     case '/show':

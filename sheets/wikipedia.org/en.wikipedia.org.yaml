@@ -15,6 +15,7 @@ shortcuts:
           from: html
           rows: li.mw-search-result
           empty: .mw-search-nonefound
+          next: a[rel=next]@href
           fields:
             title: .mw-search-result-heading a
             link: .mw-search-result-heading a@href

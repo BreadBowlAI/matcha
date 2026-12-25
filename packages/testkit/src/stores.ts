@@ -38,40 +38,55 @@ export function environmentContract(name: string, make: () => Promise<Environmen
   });
 }
 
-type Seed = Secret & { tenant: string; environments: string[] };
-
-/** Every Vault must pass these. `make` gives a vault holding exactly these secrets. */
-export function vaultContract(name: string, make: (secrets: Seed[]) => Promise<Vault>): void {
+/** Every Vault must pass these. `make` gives a new, empty vault. */
+export function vaultContract(name: string, make: () => Promise<Vault>): void {
   describe(`${name} keeps the vault promises`, () => {
-    const seed = (more: Partial<Seed>): Seed => ({
-      tenant: 'local',
-      environments: ['work'],
+    const github: Secret = {
       name: 'github',
       kind: 'login',
       sites: ['github.com'],
       username: 'sam',
       value: 'a long secret value',
-      ...more,
-    });
+    };
 
     it('shows names without values', async () => {
-      const vault = await make([seed({})]);
+      const vault = await make();
+      await vault.put('local', 'work', github, false);
+      const { value, ...info } = github;
       const names = await vault.names('local', 'work');
-      expect(names).toEqual([
-        { name: 'github', kind: 'login', sites: ['github.com'], username: 'sam' },
-      ]);
-      expect(JSON.stringify(names)).not.toContain('a long secret value');
+      expect(names).toEqual([info]);
+      expect(JSON.stringify(names)).not.toContain(value);
     });
 
-    it('gives a secret only to its own environments and tenant', async () => {
-      const vault = await make([
-        seed({}),
-        seed({ name: 'other-env', environments: ['home'] }),
-        seed({ name: 'other-tenant', tenant: 'someone-else' }),
-      ]);
-      const granted = await vault.granted('local', 'work');
-      expect(granted.map((secret) => secret.name)).toEqual(['github']);
-      expect(granted[0]?.value).toBe('a long secret value');
+    it('gives a secret only to its own environment and tenant', async () => {
+      const vault = await make();
+      await vault.put('local', 'work', github, false);
+      await vault.put('local', 'home', { ...github, value: 'another value' }, false);
+      await vault.put('someone-else', 'work', { ...github, name: 'theirs' }, false);
+      expect(await vault.granted('local', 'work')).toEqual([github]);
+      expect(await vault.granted('local', 'empty')).toEqual([]);
+    });
+
+    it('replaces a secret only when told to', async () => {
+      const vault = await make();
+      await vault.put('local', 'work', github, false);
+      const wider = { ...github, sites: ['evil.test'], value: 'a different value' };
+      await expect(vault.put('local', 'work', wider, false)).rejects.toMatchObject({
+        code: 'NEEDS_PERSON',
+      });
+      expect(await vault.granted('local', 'work')).toEqual([github]);
+      await vault.put('local', 'work', wider, true);
+      expect(await vault.granted('local', 'work')).toEqual([wider]);
+    });
+
+    it('loses nothing when many are saved at once', async () => {
+      const vault = await make();
+      const names = ['a', 'b', 'c', 'd', 'e'];
+      await Promise.all(
+        names.map((name) => vault.put('local', 'work', { ...github, name }, false)),
+      );
+      const saved = await vault.names('local', 'work');
+      expect(saved.map((secret) => secret.name).sort()).toEqual(names);
     });
   });
 }

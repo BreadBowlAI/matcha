@@ -12,7 +12,7 @@ export interface MatchaClient {
   call<N extends OperationName>(name: N, request: RequestOf<N>): Promise<OutputOf<N>>;
 }
 
-/** `await connect({ url, key }).call('tab.observe', { env: 'work', tab: 't1' })` */
+/** `await connect({ url, key }).call('look', { tab: 't1' })` */
 export function connect({ url, key }: { url: string; key: string }): MatchaClient {
   return {
     async call<N extends OperationName>(name: N, request: RequestOf<N>) {
@@ -23,8 +23,10 @@ export function connect({ url, key }: { url: string; key: string }): MatchaClien
       });
       const body = await response.json();
       if (response.ok) return body as OutputOf<N>;
-      const { code, message } = (body as { error: { code: ErrorCode; message: string } }).error;
-      throw new MatchaError(code, message);
+      const { code, message, next } = (
+        body as { error: { code: ErrorCode; message: string; next?: string } }
+      ).error;
+      throw new MatchaError(code, message, { next });
     },
   };
 }

@@ -1,0 +1,106 @@
+# 4. Commands
+
+**The command line is the product.** Every agent that can work already has a terminal, and commands can be
+piped, repeated and written down.
+
+How to use them is in the [guide](../apps/cli/guide.md), which agents read with `matcha docs`. This page is
+about why they are the way they are.
+
+## The whole list
+
+| For                | Commands                                    |
+| ------------------ | ------------------------------------------- |
+| Know where you are | `status` `log`                              |
+| Tabs               | `open` `go` `back` `close`                  |
+| See                | `look` `wait` `network` `html`              |
+| Do                 | `click` `type` `choose` `press` `scroll`    |
+| Skip the clicking  | `shortcuts` `run` `shortcuts save`          |
+| Secrets            | `secrets` `fill` `secret new` `secret save` |
+| Need a person      | `ask` `answer`                              |
+| Environments       | `env new` `env close`                       |
+
+## What makes a command good for an agent
+
+**1. It answers the next question too.** After a click, an agent always wonders "what happened?". So `click`
+says what changed. If it led to a new page, it shows the start of that page.
+
+```
+$ matcha click t1 e12
+t1  Cart  https://shop.example.com/cart
+- "Your cart is empty"
++ "1 item"
++ button "Check out" [e31]
+```
+
+**2. It never leaves the agent stuck.**
+
+```
+$ matcha look t9
+There is no tab t9.
+Next: matcha status
+```
+
+**3. It is short.** Reading costs an agent time and money. Real pages are mostly empty boxes, so we drop
+those. Hacker News shrinks from 44,000 letters to 19,000. Then `--find` and `--actions` cut it further. When
+something is left out, the answer says how much.
+
+**4. It works the first time.** No setup, no order to learn. `example.com` is as good as
+`https://example.com`.
+
+**5. It can be piped.** Text by default, `--json` for programs, `-` reads from another command. Exit code 1
+means it did not work. 2 means it was typed wrong.
+
+**6. It says why, for people.** `--why "Comparing prices"` goes in the log. That is how a person can later
+follow what an agent did.
+
+**7. One job, one command.** `fill t1 e8 github --user e5 --enter` signs in. It used to take four.
+
+We found most of this by watching. [We give new agents a task and nothing else](../CONTRIBUTING.md), and fix
+what they trip over.
+
+## Refs
+
+Everything useful on a page has a ref, like `e3`.
+
+- A ref belongs to the page the agent **last saw**. If a new page is open, old refs are refused with
+  `REF_STALE`. So an agent can never click the wrong thing by accident.
+- Lines that show up after `+` can be used at once.
+
+## What is missing on purpose
+
+| Not there                | Why                                                                                      |
+| ------------------------ | ---------------------------------------------------------------------------------------- |
+| Run any JavaScript       | It could scramble a secret and sneak it past the hiding                                  |
+| Control and Command keys | Copy and paste could carry a secret to another site                                      |
+| Screenshots              | We can't hide a secret in a picture yet. [No hiding, no feature](05-vault-and-hiding.md) |
+
+## Errors
+
+| Code                                                  | What the agent should do                    |
+| ----------------------------------------------------- | ------------------------------------------- |
+| `REF_STALE`                                           | Look again                                  |
+| `LOGIN_EXPIRED`                                       | Sign in again                               |
+| `SITE_CHANGED`                                        | The shortcut is out of date. Use the page   |
+| `NEEDS_PERSON`                                        | `ask`                                       |
+| `PERSON_BUSY`                                         | A person is on this tab. Wait with `answer` |
+| `NOT_ALLOWED`                                         | This key or secret can't do that            |
+| `ENV_BUSY`                                            | Another Matcha has it open                  |
+| `NOT_FOUND`, `BAD_INPUT`, `NOT_SUPPORTED`, `INTERNAL` | As they say                                 |
+
+## Keys
+
+On its own machine, an agent needs no key: the command finds one made for this run. An agent somewhere else
+gets its own, which says:
+
+- **which environments** it may use
+- **read** only, or **act** too
+
+## HTTP and MCP
+
+The same commands, for agents without a terminal.
+
+```
+matcha look t1       POST /v1/look  {"tab":"t1"}       MCP tool "look"
+```
+
+These are side doors. They come free from the same list, and nothing is made only for them.

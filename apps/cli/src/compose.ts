@@ -1,63 +1,55 @@
-import { homedir } from 'node:os';
+import { randomBytes } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { chromiumHost } from '@matcha/browser';
 import { Matcha } from '@matcha/core';
-import { FileKeys, FileTimeline, FolderEnvironments, FolderSheets } from '@matcha/local';
+import {
+  FileKeys,
+  FilePerson,
+  FileTimeline,
+  FolderEnvironments,
+  FolderSheets,
+} from '@matcha/local';
 import { FileVault } from '@matcha/vault';
-
-export interface Settings {
-  /** Everything Matcha keeps. Treat this folder like a password. */
-  home: string;
-  chromium?: string | undefined;
-  allowPrivateNetwork: boolean;
-  unsafeNoSandbox: boolean;
-}
-
-export function settingsFrom(env: NodeJS.ProcessEnv): Settings {
-  return {
-    home: resolve(env.MATCHA_HOME ?? join(homedir(), '.matcha')),
-    chromium: env.MATCHA_CHROMIUM,
-    allowPrivateNetwork: env.MATCHA_ALLOW_PRIVATE_NETWORK === '1',
-    unsafeNoSandbox: env.MATCHA_UNSAFE_NO_SANDBOX === '1',
-  };
-}
 
 const builtInSheets = resolve(import.meta.dirname, '../../../sheets');
 
-/** What the owner's commands need: just the files. */
-export function files({ home }: Settings) {
-  return {
-    environments: new FolderEnvironments(join(home, 'environments')),
-    keys: new FileKeys(join(home, 'keys.json')),
-    vault: (passphrase: string) => new FileVault({ path: join(home, 'vault.json'), passphrase }),
-  };
-}
+export const keysIn = (home: string) => new FileKeys(join(home, 'keys.json'));
+export const personIn = (home: string) => new FilePerson(join(home, 'person.json'));
 
 /**
  * The one place where parts are plugged together.
  * Building your own Matcha? Write your own version of this function.
  */
-export function compose(
-  settings: Settings,
-  passphrase: string,
-  options: { window?: boolean } = {},
-) {
-  const { environments, keys, vault: openVault } = files(settings);
-  const vault = openVault(passphrase);
-  const matcha = new Matcha({
+export async function compose(home: string, linkFor: (token: string) => string): Promise<Matcha> {
+  const environments = new FolderEnvironments(join(home, 'environments'));
+  const vault = new FileVault({
+    path: join(home, 'vault.json'),
+    passphrase: process.env.MATCHA_PASSPHRASE ?? (await vaultKey(join(home, 'vault.key'))),
+  });
+  await vault.check();
+  return new Matcha({
     environments,
     vault,
     runners: chromiumHost({
       folder: ({ id }) => environments.folder(id),
-      executablePath: settings.chromium,
-      allowPrivateNetwork: settings.allowPrivateNetwork,
-      unsafeNoSandbox: settings.unsafeNoSandbox,
-      window: options.window,
-      // A person may close the window at any moment, so save often.
-      ...(options.window && { saveEveryMs: 1_000 }),
+      executablePath: process.env.MATCHA_CHROMIUM,
+      allowPrivateNetwork: process.env.MATCHA_ALLOW_PRIVATE_NETWORK === '1',
+      unsafeNoSandbox: process.env.MATCHA_UNSAFE_NO_SANDBOX === '1',
     }),
-    sheets: new FolderSheets([join(settings.home, 'sheets'), builtInSheets]),
-    timeline: new FileTimeline(join(settings.home, 'timeline.jsonl')),
+    sheets: new FolderSheets([join(home, 'sheets'), builtInSheets]),
+    timeline: new FileTimeline(join(home, 'log.jsonl')),
+    people: personIn(home),
+    linkFor,
   });
-  return { matcha, keys, vault };
+}
+
+/** Made once and kept beside the vault, so Matcha can restart with nobody around. */
+async function vaultKey(path: string): Promise<string> {
+  await mkdir(resolve(path, '..'), { recursive: true, mode: 0o700 });
+  const made = randomBytes(32).toString('base64url');
+  await writeFile(path, made, { flag: 'wx', mode: 0o600 }).catch((error) => {
+    if (error.code !== 'EEXIST') throw error;
+  });
+  return readFile(path, 'utf8');
 }
