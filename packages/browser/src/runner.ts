@@ -22,6 +22,7 @@ import {
   compare,
   type Found,
   findNamed,
+  type Glance,
   type Hand,
   hide,
   hideRandom,
@@ -29,6 +30,7 @@ import {
   isBotCheck,
   type Kind,
   type Look,
+  lineOf,
   type Moved,
   type Picture,
   type Runner,
@@ -71,7 +73,7 @@ import type {
   Response,
 } from 'playwright-core';
 import { type AskedField, findAsked } from './fields.ts';
-import { Loading } from './loading.ts';
+import { Loading, outlineOf } from './loading.ts';
 import { PasskeyDevice, type Touched } from './passkeys.ts';
 import { plainAddress, Reader } from './reader.ts';
 import {
@@ -308,6 +310,10 @@ export class ChromiumRunner implements Runner {
     return change;
   }
 
+  async glance(url: string, words: string[]): Promise<Glance> {
+    return this.#reader.glance(finishAddress(url), words);
+  }
+
   async find(id: string, name: string, use: Use, ms: number): Promise<Target> {
     const tab = this.#tab(id);
     for (const end = Date.now() + ms; ; await sleep(100)) {
@@ -369,8 +375,8 @@ export class ChromiumRunner implements Runner {
   ): Promise<Change> {
     const tab = this.#tab(id);
     const { seen } = tab;
-    const what = seen?.lines.find((line) => line.includes(`[${ref}]`));
-    const done = { what: what?.trim().split(' [')[0], added: [], gone: [], hidden: [] };
+    const what = ref && seen && lineOf(seen.lines, ref);
+    const done = { what: what ? what.split(' [')[0] : undefined, added: [], gone: [], hidden: [] };
     tab.loading.forget();
     await work();
     if (!isQuick) await settle(tab);
@@ -982,7 +988,7 @@ export class ChromiumRunner implements Runner {
     if (!this.#options.learns) return undefined;
     if (action.do === 'press') return action.key.length > 1 ? action : undefined;
     if (action.do === 'scroll') return undefined;
-    const line = tab.seen?.lines.find((text) => text.includes(`[${action.ref}]`)) ?? '';
+    const line = lineOf(tab.seen?.lines ?? [], action.ref) ?? '';
     const [, role, quoted] = /^\s*([\w-]+)(?: ("(?:[^"\\]|\\.)*"))?/.exec(line) ?? [];
     if (!role) return undefined;
     try {
@@ -1321,8 +1327,6 @@ async function settle({ loading, notices }: Tab): Promise<void> {
   const still = 'The page was still loading, so there may be more. Look again in a moment.';
   if (!(await loading.settle(SETTLE_MS)) && !notices.includes(still)) notices.push(still);
 }
-
-const outlineOf = (page: Page) => page.ariaSnapshot({ mode: 'ai', timeout: LOAD_MS });
 
 /** Runs inside the page. */
 function kindOfThing(element: Element): Kind {

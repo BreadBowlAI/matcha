@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compare, cut, narrow, tidy } from '../src/index.ts';
+import { compare, cut, lineOf, linesWith, narrow, tidy } from '../src/index.ts';
 
 const outline = `- generic [ref=e1]:
   - banner [ref=e2]:
@@ -39,7 +39,7 @@ describe('tidy', () => {
   it('drops empty boxes and repeated words', () => {
     const page = lines.join('\n');
     expect(page.match(/Home/g)).toHaveLength(1);
-    for (const gone of ['rowgroup', 'cursor=pointer', 'e16', '|']) {
+    for (const gone of ['rowgroup', 'cursor=pointer', 'e16', '"|"']) {
       expect(page).not.toContain(gone);
     }
     expect(page.length).toBeLessThan(outline.length / 2);
@@ -75,6 +75,82 @@ describe('tidy', () => {
 
   it('never drops a line it does not understand', () => {
     expect(tidy('- something: new\n- ??? odd [ref=e1] line')).toHaveLength(2);
+  });
+});
+
+const films = tidy(`- table [ref=e1]:
+  - rowgroup [ref=e2]:
+    - row [ref=e3]:
+      - columnheader "Title" [ref=e4]
+      - columnheader "Awards" [ref=e5]
+      - columnheader "Link" [ref=e6]
+  - rowgroup [ref=e7]:
+    - row "Hugo 5 More" [ref=e8]:
+      - cell "Hugo" [ref=e9]
+      - cell "5" [ref=e10]
+      - cell "More" [ref=e11]:
+        - link "More" [ref=e12] [cursor=pointer]:
+          - /url: /hugo
+    - row [ref=e13]:
+      - cell "Amy" [ref=e14]
+      - cell [ref=e15]
+      - cell "Buy" [ref=e16] [cursor=pointer]
+    - row [ref=e17]:
+      - cell "Two" [ref=e18]:
+        - link "A" [ref=e19]
+        - link "B" [ref=e20]
+      - cell "2" [ref=e21]`);
+
+describe('tables', () => {
+  it('have one line for each row, and keep what can be used', () => {
+    expect(films.slice(0, 4)).toEqual([
+      'table [e1]',
+      '  columns [e3]: Title | Awards | Link',
+      '  row [e8]: Hugo | 5 | link "More" [e12] -> /hugo',
+      '  row [e13]: Amy | - | cell "Buy" [e16]',
+    ]);
+    // More than one line in a cell? Then the row is written out.
+    expect(films).toContain('      link "B" [e20]');
+  });
+
+  it('know what a ref in a row is', () => {
+    expect(lineOf(films, 'e12')).toBe('link "More" [e12] -> /hugo');
+    expect(lineOf(films, 'e13')).toBe('row [e13]: Amy | - | cell "Buy" [e16]');
+    expect(lineOf(films, 'e99')).toBeUndefined();
+  });
+
+  it('are found with the names of their columns, and those with their rows', () => {
+    expect(narrow(films, { find: 'amy' })).toEqual([films[0], films[1], films[3]]);
+    expect(narrow(films, { find: 'awards' })).toEqual(films.slice(0, 4));
+    expect(narrow(films, { actions: true })[0]).toBe(films[2]);
+    expect(linesWith(films, ['amy'])).toEqual([films[1], films[3]]);
+  });
+});
+
+describe('the best lines for some words', () => {
+  const page = tidy(`- main [ref=e1]:
+  - heading "Tea pot" [level=1] [ref=e2]
+  - paragraph [ref=e3]: The price of tea was high in 1800, and everyone was talking about it.
+  - paragraph [ref=e4]: Pricey things.
+  - generic [ref=e5]: Price
+  - generic [ref=e6]: $7
+  - link "12 likes" [ref=e7]
+  - paragraph [ref=e8]: Nothing to do with it.`);
+
+  it('are short, use the whole word, and bring what is next to a label', () => {
+    expect(linesWith(page, ['price', 'likes']).map((line) => line.trim())).toEqual([
+      'heading "Tea pot" [level=1] [e2]',
+      'paragraph [e3]: The price of tea was high in 1800, and everyone was talking about it.',
+      'paragraph [e4]: Pricey things.',
+      'generic [e5]: Price',
+      'generic [e6]: $7',
+      'link "12 likes" [e7]',
+    ]);
+    expect(linesWith(page, ['like']).map((line) => line.trim())).toEqual([
+      'heading "Tea pot" [level=1] [e2]',
+      'link "12 likes" [e7]',
+    ]);
+    expect(linesWith(page, ['(a'])).toHaveLength(1);
   });
 });
 

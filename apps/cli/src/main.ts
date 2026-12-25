@@ -68,7 +68,8 @@ async function main(words: string[]): Promise<void> {
   const { env = MAIN } = input as { env?: string };
   console.log(wantsJson ? JSON.stringify(output) : print(command.name, output, env));
   // Scripts look at this: 0 has to mean that it is really so.
-  if ('problems' in output && output.problems.length > 0) process.exitCode = 1;
+  const parts = 'pages' in output ? output.pages : [output];
+  if (parts.some((part) => 'problems' in part && part.problems.length > 0)) process.exitCode = 1;
 }
 
 // "matcha look t1 | head" closes the pipe early. That is not an error.

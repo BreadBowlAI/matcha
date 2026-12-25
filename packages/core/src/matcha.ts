@@ -275,6 +275,7 @@ export class Matcha {
     },
 
     at: (who, input) => this.#blanks.at(who, input),
+    read: (who, input) => this.#blanks.read(who, input),
     learn: (who, input) => this.#blanks.learn(who, input),
     map: (who, input) => this.#blanks.map(who, input),
 
@@ -824,11 +825,14 @@ function describe(name: string, request: unknown, what: string | undefined) {
   // What comes after the "?" can hold a search, and a long random part can be a way in.
   const tab = text(input.tab) ?? '';
   const isTab = !/[.:/]/.test(tab);
-  const address = text(input.url) ?? (isTab ? '' : tab);
+  const urls = Array.isArray(input.urls) ? input.urls : [];
+  const address = text(input.url) ?? text(urls[0]) ?? (isTab ? '' : tab);
   const url = parseAddress(finishAddress(address, 'http://same-site.invalid'));
   const path = url?.pathname.replace(/\/$/, '').split('/').map(hideRandom).join('/');
   const place = url?.host === 'same-site.invalid' ? path || '/' : url && url.host + path;
-  const about = name === 'at' ? [`${place}:`, text(what)] : [text(what), place];
+  const more = urls.length > 1 ? ` and ${urls.length - 1} more` : '';
+  const about =
+    name === 'at' || name === 'read' ? [`${place}${more}:`, text(what)] : [text(what), place];
   const target = [isTab && tab, text(input.ref), ...about, text(input.site)]
     .concat(text(input.name), text(input.secret), text(input.passkey), text(input.ask))
     .filter(Boolean)

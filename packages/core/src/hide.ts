@@ -178,6 +178,7 @@ export function sealed(runner: Runner, toHide: () => Promise<ToHide[]>): Runner 
     look: (tab) => named(() => runner.look(tab)),
     wait: (tab, text, ms) => door(() => runner.wait(tab, text, ms)),
     act: (tab, action, more) => named(() => runner.act(tab, action, more)),
+    glance: (...args) => door(() => runner.glance(...args)),
     find: (...args) => door(() => runner.find(...args)),
     fill: (...args) => named(() => runner.fill(...args)),
     signIn: (secret, tab) => named(() => runner.signIn(secret, tab)),

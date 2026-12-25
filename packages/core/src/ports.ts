@@ -271,6 +271,14 @@ export interface Visit {
   limit?: number | undefined;
 }
 
+/** A page that was looked at without a tab. */
+export interface Glance {
+  url: string;
+  title: string;
+  status?: number | undefined;
+  lines: string[];
+}
+
 export interface Found extends Reading {
   url: string;
   title?: string;
@@ -366,6 +374,8 @@ export interface Runner {
     /** `quick` does not wait for the page to finish, because the next step will. */
     more?: { private?: boolean; passkey?: string | undefined; quick?: boolean },
   ): Promise<Change>;
+  /** Looks at a page without opening a tab, and gives late words a moment to show up. */
+  glance(url: string, words: string[]): Promise<Glance>;
   /** Finds something by its name, and waits this long for it to show up. */
   find(tab: string, name: string, use: Use, ms: number): Promise<Target>;
   /** Must check the secret's allowed sites against the page AND the field's frame. */

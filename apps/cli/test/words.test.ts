@@ -34,6 +34,19 @@ describe('reading a command', () => {
       ['localhost:3000', '--env', 'job', 'title'],
       { url: 'localhost:3000', env: 'job', blanks: ['title'] },
     ],
+    [
+      ['a.test/{1,2}?x={y,z}', 'title', '--env', 'job'],
+      {
+        ...{ env: 'job', names: ['title'] },
+        urls: ['a.test/1?x=y', 'a.test/1?x=z', 'a.test/2?x=y', 'a.test/2?x=z'],
+      },
+    ],
+    [
+      ['a.test/1', 'b.test/2', 'title', 'latest version'],
+      { urls: ['a.test/1', 'b.test/2'], names: ['title', 'latest version'] },
+    ],
+    [['read', 'a.test', 'title'], { urls: ['a.test'], names: ['title'] }],
+    [['a.test', 'price=4.50'], { url: 'a.test', blanks: ['price=4.50'] }],
     [['at', 'a.test', 'title'], { url: 'a.test', blanks: ['title'] }],
     [['learn', 't1', 'a=1', 'a=2'], { tab: 't1', blanks: ['a=1', 'a=2'] }],
     [['map', 'a.test'], { site: 'a.test' }],

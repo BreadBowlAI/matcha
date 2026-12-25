@@ -422,6 +422,16 @@ describe('matcha, from end to end', () => {
     await matcha('close', tab);
   });
 
+  it('reads the same things on many pages, and leaves no tabs', async () => {
+    const before = await matcha('status');
+    const { out, err, code } = await run([`${site.origin}/tickets/{2,3}`, 'reported by', 'price']);
+    expect({ err, code }).toEqual({ err: '', code: 1 });
+    expect(out).toMatch(/tickets\/2 .*Bo Chen.*tickets\/3 .*Cy Diaz/s);
+    expect(out.match(/\? The page does not say "price"/g)).toHaveLength(2);
+    expect(out).toContain('teach it on one of these pages');
+    expect(await matcha('status')).toBe(before);
+  });
+
   it('gives exact data with --json, and useful errors', async () => {
     expect(JSON.parse(await matcha('status', '--json')).environments).toMatchObject([
       { env: 'main', open: true },

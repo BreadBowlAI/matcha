@@ -6,6 +6,9 @@ const COUNTS = ['document', 'xhr', 'fetch', 'script'];
 /** Checks in a row. Fewer, and a pause between two parts of a big page looks like the end. */
 const QUIET = 4;
 
+/** The page as text, the way Chromium tells it to screen readers. */
+export const outlineOf = (page: Page) => page.ariaSnapshot({ mode: 'ai', timeout: 20_000 });
+
 /** Knows if a page is still loading something that could change what it says. */
 export class Loading {
   readonly #page: Page;

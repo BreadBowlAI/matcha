@@ -31,12 +31,26 @@ export function findCommand(words: string[]): { name: OperationName; rest: strin
   }
   const [one = '', ...rest] = words;
   if (names.includes(one as OperationName)) return { name: one as OperationName, rest };
-  if (isAddress(one)) return { name: 'at', rest: words };
+  if (isAddress(one)) return { name: isMany(words) ? 'read' : 'at', rest: words };
   const close = groupOf(one).map(typed);
   if (close.length > 0) {
     throw new UsageError(`"${one}" needs one more word: ${close.join(', ')}.`, `help ${one}`);
   }
   throw new UsageError(`There is no command "${one}".`, 'help');
+}
+
+/** Before a "=", because price=4.50 is not an address. */
+const isPlace = (word = '') => isAddress(word.split('=')[0] ?? '');
+const CHOICES = /\{([^{}]*,[^{}]*)\}/;
+const isMany = ([one = '', two]: string[]) => isPlace(two) || CHOICES.test(one);
+
+/** "shop.com/{tea,mugs}" is two addresses. Most shells do this themselves, but not in quotes. */
+function spread(word: string): string[] {
+  const found = CHOICES.exec(word);
+  if (!found) return [word];
+  const [all, choices = ''] = found;
+  const [before, after] = [word.slice(0, found.index), word.slice(found.index + all.length)];
+  return choices.split(',').flatMap((choice) => spread(before + choice + after));
 }
 
 const fieldsOf = (name: OperationName) =>
@@ -90,7 +104,10 @@ export function readWords(
   for (const field of places) {
     if (input[field] !== undefined) continue; // Given as a flag.
     if (fields[field]?.type === 'array') {
-      if (plain.length > 0) input[field] = plain.splice(0);
+      // "read" takes two lists: first the addresses, and then everything else.
+      const end = field === 'urls' ? plain.findIndex((word) => !isPlace(word)) : -1;
+      const taken = plain.splice(0, end < 0 ? plain.length : end);
+      if (taken.length > 0) input[field] = field === 'urls' ? taken.flatMap(spread) : taken;
       else if (!optional.includes(field)) {
         throw new UsageError(`<${field}> is missing. Usage: matcha ${usage}`, help);
       }
@@ -144,7 +161,7 @@ export function helpFor(name: OperationName): string {
 
 const parts: [title: string, commands: OperationName[]][] = [
   ['Know where you are', ['status', 'log']],
-  ['In one command', ['at', 'map', 'learn']],
+  ['In one command', ['at', 'read', 'map', 'learn']],
   ['Tabs', ['open', 'go', 'back', 'close']],
   ['See', ['look', 'wait', 'network', 'html']],
   ['Do', ['do', 'click', 'type', 'choose', 'press', 'scroll']],

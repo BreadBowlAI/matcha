@@ -30,12 +30,15 @@ import {
   type SecretInfo,
 } from '@matcha/protocol';
 import { BOT_CHECK, isBotCheck } from './bots.ts';
-import { cut, narrow } from './outline.ts';
+import { cut, linesWith, withoutRefs } from './outline.ts';
 import type { Found, Look, Moved, Principal, Runner, SiteMaps } from './ports.ts';
+import { sideBySide } from './side-by-side.ts';
 
 /** A page that did not move is not looked up again for this long. */
 const SAME_MS = 60 * 60_000;
 const START_OF_PAGE = 4000;
+/** For each of many pages. */
+const SOME_LINES = 2000;
 const LINES_ONLY =
   'These are the heading and the lines with your words. If they answer you, you are done.';
 /** Sites need a moment before a change shows for everyone. */
@@ -63,6 +66,18 @@ interface Here {
   host: string;
   origin: string;
   runner: Runner;
+  /** What has to happen only once, when many pages are read together. */
+  once: Map<string, Promise<unknown>>;
+}
+
+/** Pages that are read together often need the same login. One signs in, and the others wait. */
+function once<T>({ once: all, host }: Here, what: string, work: () => Promise<T>): Promise<T> {
+  const key = `${host} ${what}`;
+  const known = all.get(key) as Promise<T> | undefined;
+  if (known) return known;
+  const made = work();
+  all.set(key, made);
+  return made;
 }
 
 /** Pages as forms with blanks: name one to read it, give it a value to change it. */
@@ -85,7 +100,8 @@ export class Blanks {
     if (changes.length > 0 && who.may !== 'act') {
       throw new MatchaError('NOT_ALLOWED', 'This key can only read.');
     }
-    const here = { who, env, host, origin, runner: await this.#needs.runner(who.tenant, env) };
+    const runner = await this.#needs.runner(who.tenant, env);
+    const here: Here = { who, env, host, origin, runner, once: new Map() };
     const asked = [...new Set([...wanted, ...Object.keys(place.changes)])];
     // With only an address, everything that is known there.
     const names = asked.length > 0 ? asked : Object.keys(place.kinds[0]?.blanks ?? {});
@@ -133,6 +149,93 @@ export class Blanks {
     };
   }
 
+  /** The same names on many pages, side by side. It changes nothing, and leaves no tabs behind. */
+  async read(who: Principal, { env, urls, names: said }: InputOf<'read'>) {
+    const change = said.find((name) => name.includes('='));
+    if (change) {
+      throw new MatchaError('BAD_INPUT', `"read" changes nothing. For ${change}, name one page.`, {
+        next: `${urls[0]} ${change}`,
+      });
+    }
+    const pages = urls.map((asked) => {
+      const target = parseAddress(finishAddress(asked));
+      if (!target?.host) throw new MatchaError('BAD_INPUT', `${asked} is not an address.`);
+      return { asked, target };
+    });
+    // "Latest version" is as good as latest_version.
+    const names = [...new Set(said.map(plainName))];
+    const words = names.map((name) => name.replaceAll('_', ' '));
+    const hosts = [...new Set(pages.map(({ target }) => target.host))];
+    const maps = new Map(
+      await Promise.all(
+        hosts.map(async (host) => {
+          const map = (await this.#needs.maps.find(who.tenant, host)) ?? newMap(host);
+          return [host, map] as const;
+        }),
+      ),
+    );
+    const runner = await this.#needs.runner(who.tenant, env);
+    const shared: Here['once'] = new Map();
+    const tired = new Set<string>();
+    const notices = new Set<string>();
+
+    const readOne = async ({ asked, target }: (typeof pages)[number]) => {
+      const { host, origin, href } = target;
+      const nothing = { asked, url: href, values: {} };
+      const without = (problem: string) => ({
+        ...nothing,
+        problems: [{ name: names.join(', '), problem, shown: false }],
+      });
+      if (tired.has(host)) return without(`${host} asked for a pause, so this was not read.`);
+      try {
+        const map = maps.get(host) ?? newMap(host);
+        const here: Here = { who, env, host, origin, runner, once: shared };
+        const place = { ...visitFor(map, href, {}, names), map };
+        const answer = await this.#read(here, place, names, undefined);
+        for (const notice of answer.notices) notices.add(notice);
+        const { url, values, rows } = answer;
+        const page = { asked, url, values, ...(rows && { rows }) };
+        const open = answer.problems.filter(({ teach }) => teach).map(({ name }) => name);
+        if (open.length === 0) {
+          return { ...page, problems: answer.problems.map((one) => ({ ...one, shown: false })) };
+        }
+
+        const seen = await runner.glance(
+          url,
+          open.map((name) => name.replaceAll('_', ' ')),
+        );
+        if ((seen.status ?? 200) >= 400) throw new Refused(host, seen.status ?? 0);
+        if (isBotCheck(seen.title)) return { ...without(BOT_CHECK), title: seen.title };
+        const lines = linesWith(seen.lines, words).map(withoutRefs);
+        const text = lines.join('\n').toLowerCase();
+        return {
+          ...page,
+          ...{ url: seen.url, title: seen.title, lines: cut(lines, SOME_LINES).text },
+          problems: open.map((name) => {
+            const word = name.replaceAll('_', ' ');
+            return text.includes(word.toLowerCase())
+              ? { name, problem: `Matcha has not learned ${name} here yet.`, shown: true }
+              : { name, problem: `The page does not say "${word}".`, shown: false };
+          }),
+        };
+      } catch (error) {
+        if (!(error instanceof MatchaError) || ['INTERNAL', 'LOCKED'].includes(error.code)) {
+          throw error;
+        }
+        if (error instanceof Refused && error.isPause) tired.add(host);
+        return without(error.message);
+      }
+    };
+    const read = await sideBySide(pages, ({ target }) => target.host, readOne);
+    const unknown = read.find((page) => 'lines' in page);
+    return {
+      pages: read,
+      notices: [...notices],
+      ...(unknown && { next: `open ${unknown.asked}` }),
+      what: names.join(', '),
+    };
+  }
+
   /** Reads what is known, and explains what is not. */
   async #read(
     here: Here,
@@ -167,7 +270,9 @@ export class Blanks {
     };
     let found = await runner.read(visit);
     if (found.signed_out) {
-      const again = await this.#needs.signInAgain(here.who.tenant, here.env, here.host, runner);
+      const again = await once(here, 'sign in', () =>
+        this.#needs.signInAgain(here.who.tenant, here.env, here.host, runner),
+      );
       if (again) {
         found = await runner.read(visit);
         answer.notices.push(`Signed in again with ${again}.`);
@@ -175,7 +280,7 @@ export class Blanks {
       if (found.signed_out) await this.#mustSignIn(here);
     }
     const isNothing = Object.keys(found.values).length + found.rows.length === 0;
-    if (isNothing && (found.status ?? 200) >= 400) throw refused(here.host, found.status ?? 0);
+    if (isNothing && (found.status ?? 200) >= 400) throw new Refused(here.host, found.status ?? 0);
     // Some addresses lead to a page of another kind, and that may be known as well.
     const other = Object.keys(found.missing).length > 0 && kindAt(place.map, found.url);
     if (other && !place.kinds.includes(other)) {
@@ -230,7 +335,9 @@ export class Blanks {
     const names = Object.keys(found.missing);
     const key = JSON.stringify([here.who.tenant, here.host, kind.address, names]);
     if (Date.now() - (this.#same.get(key) ?? 0) < SAME_MS) return undefined;
-    const again = await here.runner.findAgain(kind, names, here.origin).catch(() => undefined);
+    const again = await once(here, key, () =>
+      here.runner.findAgain(kind, names, here.origin).catch(() => undefined),
+    );
     if (!again) this.#same.set(key, Date.now());
     return again;
   }
@@ -386,7 +493,7 @@ export class Blanks {
     }
   }
 
-  async #save({ who, env, host }: Here, kind: PageKind, old?: string): Promise<void> {
+  async #save({ who, env, host }: Omit<Here, 'once'>, kind: PageKind, old?: string): Promise<void> {
     if (await this.#needs.isOnlyMe(who.tenant, env)) return;
     const change = (map: SiteMap | undefined) => withPage(map ?? newMap(host), kind, old);
     await this.#needs.maps.change(who.tenant, host, change);
@@ -423,6 +530,11 @@ function readLesson(words: string[]) {
   return { told, forget };
 }
 
+const plainName = (said: string) => {
+  const name = said.trim().toLowerCase().replaceAll(/\s+/g, '_');
+  return blankName.safeParse(name).success ? name : said.trim();
+};
+
 function split(word: string): { name: string; value?: string } {
   const [name = '', ...value] = word.split('=');
   const parsed = blankName.safeParse(name);
@@ -433,17 +545,22 @@ function split(word: string): { name: string; value?: string } {
 }
 
 /** The page is not what was asked for, so there is nothing to teach. And asking twice is not polite. */
-function refused(host: string, status: number): MatchaError {
-  if (status === 404 || status === 410) {
-    return new MatchaError('NOT_FOUND', `${host} has no such page. It answered ${status}.`);
+class Refused extends MatchaError {
+  /** The site wants fewer visits, or none for now. */
+  readonly isPause: boolean;
+
+  constructor(host: string, status: number) {
+    const why =
+      status === 429
+        ? 'too many requests. Wait a little, and then ask once more.'
+        : status >= 500
+          ? 'something is wrong over there. Try it later.'
+          : 'it does not want to show this page.';
+    if (status === 404 || status === 410) {
+      super('NOT_FOUND', `${host} has no such page. It answered ${status}.`);
+    } else super('SITE_CHANGED', `${host} answered ${status}: ${why}`);
+    this.isPause = status === 429 || status === 503;
   }
-  const why =
-    status === 429
-      ? 'too many requests. Wait a little, and then ask once more.'
-      : status >= 500
-        ? 'something is wrong over there. Try it later.'
-        : 'it does not want to show this page.';
-  return new MatchaError('SITE_CHANGED', `${host} answered ${status}: ${why}`);
 }
 
 const problemsWith = ({ missing }: Found): At['problems'] =>
@@ -483,7 +600,7 @@ function unmoved(name: string, from: string, moves: Move[] | undefined): string 
 function start({ lines, notices, ...seen }: Look, words: string[] = []) {
   const isThere = (word: string) => lines.some((line) => line.toLowerCase().includes(word));
   const found = words.map((word) => word.replaceAll('_', ' ').toLowerCase()).filter(isThere);
-  const shown = found.length > 0 ? narrow(lines, { find: [...found, '[level=1]'] }) : lines;
+  const shown = found.length > 0 ? linesWith(lines, found) : lines;
   const { text } = cut(shown, START_OF_PAGE);
   return {
     ...seen,

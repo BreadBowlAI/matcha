@@ -162,6 +162,22 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         });
       });
 
+      it('looks at a page without a tab, and waits for late words', async ({ runner }) => {
+        const { origin } = site;
+        const { lines, title, status } = await runner.glance(`${origin}/later`, ['ready now']);
+        expect({ title, status }).toEqual({ title: 'Later', status: 200 });
+        expect(lines.join()).toContain('Ready now');
+        const app = await runner.glance(`${origin}/app?q=jan`, ['janet']);
+        expect(app.lines.join()).toContain('Janet Roe');
+        expect(await runner.glance(`${origin}/list`, ['no such word'])).toMatchObject({
+          title: 'List',
+        });
+        await expect(runner.glance('file:///etc/passwd', ['root'])).rejects.toMatchObject({
+          code: 'NOT_ALLOWED',
+        });
+        expect(await runner.tabs()).toEqual([]);
+      });
+
       it('knows what is on, what is off, and what opens a list', async ({ runner }) => {
         const { tab } = await runner.open(`${site.origin}/slow-shop`);
         const gift = await runner.find(tab, 'Gift', 'set', 5000);
@@ -287,6 +303,9 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         for (const guess of ['correct', password]) {
           expect(await runner.wait(tab, guess, 0)).toMatchObject({ found: false });
         }
+        const { lines } = await runner.glance(`${site.origin}/show?q=${password}`, [password]);
+        expect(lines.join()).toContain('[secret: site-login]');
+        expect(lines.join()).not.toContain(password);
         // A right guess gets the same answer as a wrong one.
         const buttons = (await runner.open(`${site.origin}/button?q=${password}`)).tab;
         const ask = (name: string) => runner.find(buttons, name, 'click', 0);

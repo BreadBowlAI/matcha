@@ -428,6 +428,45 @@ export const operations = {
       next: z.string().optional().describe('A command that may help'),
     }),
   }),
+  read: operation({
+    usage: 'read <urls>... <names>...',
+    about:
+      'Read the same things on many pages at once, like title and price. Works on every site: what Matcha has not learned there, it shows as the lines with your words. Leaves no tabs behind.',
+    kind: 'read',
+    input: z.object({
+      env,
+      urls: z
+        .array(z.string())
+        .min(1)
+        .max(50)
+        .describe('Addresses. shop.com/{tea,mugs} stands for two of them'),
+      names: z.array(z.string()).min(1).describe('What to read on each, like title or likes'),
+    }),
+    output: z.object({
+      pages: z.array(
+        z.object({
+          asked: z.string().describe('The address you gave'),
+          url: z.string().describe('Where that led'),
+          title: z.string().optional(),
+          values: z.record(z.string(), z.string()),
+          rows: z.array(z.record(z.string(), z.string().nullable())).optional(),
+          lines: z
+            .string()
+            .optional()
+            .describe('For what has no value: the heading, and the lines with your words'),
+          problems: z.array(
+            z.object({
+              name: z.string(),
+              problem: z.string(),
+              shown: z.boolean().describe('The word is in "lines", so the answer may be there'),
+            }),
+          ),
+        }),
+      ),
+      notices,
+      next: z.string().optional().describe('A command that may help'),
+    }),
+  }),
   learn: operation({
     usage: 'learn <tab> <blanks>...',
     about:

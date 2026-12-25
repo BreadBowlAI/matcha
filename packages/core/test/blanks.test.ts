@@ -73,6 +73,79 @@ describe('reading blanks', () => {
     expect(look?.left_out).toBeGreaterThan(0);
   });
 
+  it('reads many pages at once, and shows lines for what it has not learned', async () => {
+    const { matcha, browsers, log } = setup([found({ title: 'Sencha' })], {}, map);
+    const { pages, next } = await matcha.call(agent, 'read', {
+      ...{ env: 'work', urls: [url, 'new.example.org/a'], names: ['Title', 'likes', 'size'] },
+    });
+    expect(pages).toMatchObject([
+      { asked: url, values: { title: 'Sencha' }, problems: [{ name: 'likes', shown: true }, {}] },
+      {
+        ...{ url: 'https://new.example.org/a', values: {}, lines: expect.any(String) },
+        problems: [
+          { name: 'title', shown: false },
+          { name: 'likes', shown: true },
+          { name: 'size', problem: 'The page does not say "size".', shown: false },
+        ],
+      },
+    ]);
+    // Refs are of no use without a tab.
+    expect(pages[1]?.lines).toBe('heading "Example" [level=1]\n"Likes: 7"');
+    expect(next).toBe(`open ${url}`);
+    expect(browsers[0]?.open).not.toHaveBeenCalled();
+    const target = 'www.example.com/tea/7 and 1 more: title, likes, size';
+    expect(log.at(-1)).toMatchObject({ call: 'read', target });
+  });
+
+  it('leaves a site alone that asks for a pause, and reads the others', async () => {
+    const { matcha, browsers } = setup();
+    await matcha.call(agent, 'look', { env: 'work', tab: 't1' });
+    const [browser] = browsers;
+    browser?.glance.mockImplementation(async (address) => {
+      const isBusy = address.includes('busy');
+      return { url: address, title: '', status: isBusy ? 429 : 200, lines: ['"Likes: 7"'] };
+    });
+    const urls = [...Array.from({ length: 9 }, (_, at) => `busy.test/${at}`), 'calm.test/1'];
+    const { pages } = await matcha.call(agent, 'read', { env: 'work', urls, names: ['likes'] });
+    expect(pages[0]?.problems[0]?.problem).toContain('429: too many requests');
+    expect(pages[8]?.problems[0]?.problem).toContain('asked for a pause');
+    expect(pages[9]).toMatchObject({ lines: '"Likes: 7"' });
+    // Those that were on their way already, and the calm one.
+    expect(browser?.glance).toHaveBeenCalledTimes(5);
+  });
+
+  it('signs in once for all the pages that need it', async () => {
+    const out = { signed_out: true, missing: { title: [] } };
+    const answers = [
+      found({}, out),
+      found({}, out),
+      ...['A', 'B'].map((title) => found({ title })),
+    ];
+    const { matcha, browsers, secrets } = setup(answers, {}, map);
+    secrets.push({
+      ...{ id: 'id-1', environments: ['work'], only_me: false, name: 'shop', kind: 'login' },
+      ...{ sites: ['www.example.com'], username: 'sam', value: 'x'.repeat(12) },
+    });
+    const urls = [url, 'www.example.com/tea/8'];
+    const { pages, notices } = await matcha.call(agent, 'read', {
+      env: 'work',
+      urls,
+      names: ['title'],
+    });
+    expect(pages.map(({ values }) => values.title)).toEqual(['A', 'B']);
+    expect(notices).toEqual(['Signed in again with shop.']);
+    expect(browsers[0]?.signIn).toHaveBeenCalledTimes(1);
+  });
+
+  it('changes nothing with "read"', async () => {
+    const { matcha, start } = setup([], {}, map);
+    const change = { env: 'work', urls: [url, url], names: ['state=done'] };
+    await expect(matcha.call(agent, 'read', change)).rejects.toMatchObject({
+      ...{ code: 'BAD_INPUT', next: `${url} state=done --env work` },
+    });
+    expect(start).not.toHaveBeenCalled();
+  });
+
   it('says how to teach a change that it does not know', async () => {
     const { matcha } = setup([], {}, map);
     const { problems, next } = await matcha.call(agent, 'at', at(['price=$5']));

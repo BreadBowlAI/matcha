@@ -158,6 +158,23 @@ const printers: Printers = {
     command && next(here.say(command)),
     ...(look ? opened(look, here) : [url]),
   ],
+  read: ({ pages, notices, next: command }, { say }) => [
+    ...news(notices),
+    pageStarts,
+    ...pages.flatMap(({ asked, url, title, values, rows, lines, problems }) => {
+      const unsaid = problems.filter(({ shown }) => !shown);
+      return [
+        `\n${[url, title].filter(Boolean).join('  ')}`,
+        !isSamePlace(asked, url) && `  (you asked for ${asked})`,
+        ...Object.entries(values).map(([name, value]) => `  ${name}: ${value}`),
+        ...table(rows ?? []).map((row) => `  ${row}`),
+        lines,
+        ...unsaid.map(({ problem }) => `  ? ${problem}`),
+      ];
+    }),
+    command &&
+      `\n---\nWhat Matcha has not learned yet, it shows as lines. To get only the values next time,\nteach it on one of these pages: ${say(command)}, and then ${say('learn')} t1 <name>="<what it says>"`,
+  ],
   learn: ({ page, learned, forgotten, moves, problems }) => [
     ...forgotten.map((name) => `Forgot ${name}.`),
     ...learned.map(({ name, pages, is }) =>
@@ -341,6 +358,10 @@ function changed(output: OutputOf<'click'>, here: Here) {
 
 /** For the command line: only what needs quotes gets them. */
 const quoted = (text: string) => (/^[\w.-]+$/.test(text) ? text : JSON.stringify(text));
+
+const isSamePlace = (asked: string, url: string) =>
+  url.replace(/^\w+:\/\//, '').replace(/\/$/, '') ===
+  asked.replace(/^\w+:\/\//, '').replace(/\/$/, '');
 
 function table(rows: Record<string, string | null>[]): string[] {
   return rows.map((row, index) => {

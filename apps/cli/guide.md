@@ -39,10 +39,14 @@ matcha en.wikipedia.org words="green tea" title --limit 50   # reads on, to the 
 ```
 
 **Always try this first**, before you open a page, also on a site that is new to Matcha. Then you get the
-heading and the lines with your words, which is often all you need. Many pages alike? Put it in a loop:
+heading and the lines with your words, which is often all you need.
+
+**Many pages? Still one command.** It reads them side by side, at most 4 at a time on one site, and leaves
+no tabs behind:
 
 ```sh
-for name in http path; do matcha pub.dev/packages/$name version likes points; done
+matcha pub.dev/packages/{http,path,dio} version likes points   # shop.com/{tea,mugs} is two addresses
+matcha github.com/nodejs/node/issues/58000 python.org/downloads title
 ```
 
 Use your own words for the names. `matcha map github.com` shows what Matcha has learned there.

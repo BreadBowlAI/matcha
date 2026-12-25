@@ -13,11 +13,11 @@ import {
   stillReads,
   valuesIn,
 } from '@matcha/blanks';
-import type { Found, Visit } from '@matcha/core';
+import { type Found, type Glance, tidy, type Visit } from '@matcha/core';
 import { checkAddress } from '@matcha/courier';
 import { sameSite } from '@matcha/protocol';
 import type { BrowserContext, ElementHandle, Page } from 'playwright-core';
-import { Loading } from './loading.ts';
+import { Loading, outlineOf } from './loading.ts';
 import { type Taken, takePieces } from './pieces.ts';
 import { openBlank } from './session.ts';
 
@@ -83,6 +83,37 @@ export class Reader {
       const sent =
         kind?.finished && (await this.#fromSent(page, kind, visit).catch(() => undefined));
       return sent || this.#drawn(page, visit);
+    });
+  }
+
+  /** Looks at a page that nothing is known about. */
+  async glance(address: string, words: string[]): Promise<Glance> {
+    return this.#inPage(async (page) => {
+      const loading = new Loading(page);
+      const answer = await page.goto(this.#check(address), {
+        waitUntil: 'domcontentloaded',
+        timeout: LOAD_MS,
+      });
+      const status = answer?.status();
+      const look = async () =>
+        tidy(await this.#options.hideText(await outlineOf(page)), page.url());
+      const missing = (lines: string[]) => {
+        const text = lines.join('\n').toLowerCase();
+        return words.filter((word) => !text.includes(word.toLowerCase())).length;
+      };
+      await loading.settle(SETTLE_MS, 2);
+      let lines = await look();
+      if (missing(lines) > 0 && (status ?? 200) < 400) {
+        await loading.settle(SETTLE_MS);
+        lines = await look();
+        const late = missing(lines) === words.length ? LATE_MS : DOUBT_MS;
+        for (const end = Date.now() + late; missing(lines) > 0 && Date.now() < end; ) {
+          await sleep(300);
+          lines = await look();
+        }
+      }
+      const title = await page.title().catch(() => '');
+      return { url: page.url(), title, status, lines };
     });
   }
 

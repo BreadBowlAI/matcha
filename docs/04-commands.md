@@ -11,7 +11,7 @@ about why they are the way they are.
 | For                | Commands                                      |
 | ------------------ | --------------------------------------------- |
 | Know where you are | `status` `log`                                |
-| In one command     | `<url> <blanks>` `learn` `map`                |
+| In one command     | `<url> <blanks>` `read` `learn` `map`         |
 | Tabs               | `open` `go` `back` `close`                    |
 | See                | `look` `wait` `network` `html`                |
 | Do                 | `do` `click` `type` `choose` `press` `scroll` |
@@ -63,7 +63,7 @@ password and a code on three different pages. With `fill` and `click`, that took
 everything else: `matcha do t1 "First name=Ada" Country=Norway Continue` is a whole form.
 
 Every command costs an agent a turn, and a turn takes seconds of thinking. A page takes milliseconds. So the way to
-be fast is to need fewer turns.
+be fast is to need fewer turns. `matcha shop.com/{tea,mugs,pots} price` reads three pages, side by side, in one.
 
 We found most of this by watching. [We give new agents a task and nothing else](../CONTRIBUTING.md), and fix
 what they trip over.
