@@ -1,5 +1,7 @@
 # Working on Matcha
 
+New here? Read [the architecture](ARCHITECTURE.md) first. This page is the short version for later.
+
 ## Set up
 
 ```sh

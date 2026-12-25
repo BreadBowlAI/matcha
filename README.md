@@ -77,12 +77,17 @@ An agent with no command line can use MCP at `/mcp`, with the same key and the s
 
 The last five are for Matcha itself. Set them before it starts, or run `matcha stop` first.
 
+## Work on Matcha
+
+**Start with [the architecture](ARCHITECTURE.md).** It shows how the parts fit, and walks you through a first change.
+Then see [contributing](CONTRIBUTING.md).
+
 ## Read the design
 
 |                                                          |                                            |
 | -------------------------------------------------------- | ------------------------------------------ |
 | [1. What and why](docs/01-what-and-why.md)               | The idea, and the words we use             |
-| [2. Architecture](docs/02-architecture.md)               | The parts and how they connect             |
+| [2. Architecture](ARCHITECTURE.md)                       | The parts and how they connect             |
 | [3. Environments](docs/03-environments.md)               | Logins, tabs, saving and restoring         |
 | [4. Commands](docs/04-commands.md)                       | How commands are designed                  |
 | [5. Vault and hiding](docs/05-vault-and-hiding.md)       | How secrets stay secret                    |

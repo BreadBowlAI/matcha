@@ -1,0 +1,201 @@
+# Architecture
+
+**New to the project? Start here.** Ten minutes of reading, and you can change something.
+
+Matcha is a web browser that AI agents drive by typing commands. The agent is in charge. A person only helps
+when the agent asks.
+
+## Get it running
+
+You need Node 22.18 or newer, and pnpm.
+
+```sh
+pnpm install
+pnpm browser:install                  # downloads Chromium
+export MATCHA_HOME=/tmp/matcha-dev    # keeps your tests away from your real logins
+pnpm matcha open example.com          # runs straight from the source. No build step
+pnpm check                            # lint, types and tests
+```
+
+> **After you change code, run `pnpm matcha stop`.** Matcha stays running in the background, so it keeps using
+> the old code until you stop it. The next command starts the new one.
+
+If Chromium says its sandbox is blocked, read [the sandbox note](docs/08-security.md#the-chromium-sandbox).
+
+## The big picture
+
+```
+ Agent  types   matcha click t1 e3
+   │
+   ▼
+ matcha command      small and quick. Starts Matcha if it isn't running
+   │  HTTP, with a key
+   ▼
+┌──────────── Gateway ─────────────┐        ┌──────────────┐
+│ Is this allowed?                 │◄───────│ Person's page│  rare
+│ Start the browser. Keep a log.   │ a link │ needs a code │
+└───────────────┬──────────────────┘        └──────────────┘
+                │ only data with secrets hidden comes back up
+┌───────────────▼──────────────────┐
+│ Runner   (one per environment)   │
+│ drives tabs · reads pages        │◄──── Vault
+│ HIDES SECRETS on the way out     │
+└───────────────┬──────────────────┘
+                │ private pipe, no open port
+                ▼
+            Chromium
+         tab   tab   tab
+```
+
+**The most important line is the one between the runner and the gateway.** Raw page data never crosses it.
+Secrets are hidden first. The one exception is the live picture a person sees, and
+[that needs their code](docs/07-when-a-person-helps.md).
+
+An **environment** is one identity, with its own logins, tabs and secrets. The other words are explained in
+[What and why](docs/01-what-and-why.md#words-we-use).
+
+## Follow one command through the code
+
+The agent types `matcha click t1 e3`. Open these files in this order, and you have seen most of Matcha:
+
+| Step | What happens                                                              | Where                                   |
+| ---- | ------------------------------------------------------------------------- | --------------------------------------- |
+| 1    | The words become a command and its input                                  | `apps/cli/src/words.ts`                 |
+| 2    | It finds the running Matcha, or starts one                                | `apps/cli/src/reach.ts`                 |
+| 3    | The server checks the key                                                 | `packages/server/src/http.ts`           |
+| 4    | The gateway checks the rules: may this key do that, and is a person busy? | `packages/core/src/matcha.ts`           |
+| 5    | It gets the environment's browser, and starts it if needed                | `packages/browser/src/host.ts`          |
+| 6    | The runner clicks, waits for the page to go quiet, and reads it           | `packages/browser/src/runner.ts`        |
+| 7    | The page becomes short text, and is compared with what the agent last saw | `packages/core/src/outline.ts`          |
+| 8    | Every known secret is swapped for its name                                | `sealed` in `packages/core/src/hide.ts` |
+| 9    | The gateway writes a line in the log                                      | `packages/core/src/matcha.ts`           |
+| 10   | The answer is printed as short text                                       | `apps/cli/src/print.ts`                 |
+
+Most of the time goes to the website. The command itself adds about a tenth of a second.
+
+**Two other paths** are worth knowing:
+
+- **A shortcut** (`matcha run`) goes from the gateway to `tryWay` in the runner. The sheet format and the reading
+  live in `packages/shortcuts`. See [blind mode](docs/06-blind-mode.md).
+- **A person helping** comes in by link, through `packages/server/src/person.ts` and
+  `packages/core/src/person.ts`. See [when a person helps](docs/07-when-a-person-helps.md).
+
+## The packages
+
+Arrows mean "may import". Nothing points the other way.
+
+```
+apps/cli ─► server ─► core ─► shortcuts ─► protocol
+    │                  ▲                      ▲
+    ├──► browser ──────┤                      │
+    ├──► vault ────────┤                      │
+    ├──► local ────────┘                      │
+    └──► client ──────────────────────────────┘
+```
+
+| Package     | Job                                                     | Touches the outside world? | Open first      |
+| ----------- | ------------------------------------------------------- | -------------------------- | --------------- |
+| `protocol`  | The words: every command, input, answer and error       | No                         | `operations.ts` |
+| `shortcuts` | Cheat sheet format, and readers for JSON and HTML       | No                         | `sheet.ts`      |
+| `core`      | The rules, and the list of swappable parts              | **No**                     | `ports.ts`      |
+| `browser`   | The runner. The only place that knows Playwright        | Chromium                   | `runner.ts`     |
+| `vault`     | An encrypted file of secrets                            | Disk                       | `index.ts`      |
+| `local`     | Environments, keys, cheat sheets and the log, as files  | Disk                       | `index.ts`      |
+| `server`    | Turns core into HTTP and MCP, and has the person's page | Network                    | `http.ts`       |
+| `client`    | A small typed client                                    | Network                    | `index.ts`      |
+| `testkit`   | A fake website, and tests that every part must pass     | For tests                  | `runner.ts`     |
+| `apps/cli`  | The `matcha` command, and the guide for agents          | All                        | `compose.ts`    |
+
+`core` must stay free of files, networks and Playwright. A test checks this. That rule is what lets someone
+[build on Matcha without forking it](docs/09-building-on-matcha.md).
+
+`apps/cli/src/compose.ts` is the one place where all the parts are plugged together.
+
+## Try it: add a command
+
+Every command is defined **once**. The command line, its help, HTTP and MCP are all made from that list.
+
+```
+                      ┌──► the command line, and its help
+operations.ts  ───────┼──► HTTP
+                      └──► MCP
+```
+
+Say you want `matcha title t1`, which gives only a tab's title.
+
+**1. Describe it** in `packages/protocol/src/operations.ts`:
+
+```ts
+title: operation({
+  usage: 'title <tab>',
+  about: 'Only the title of a tab.',
+  kind: 'read', // or 'write', which a read-only key may not use
+  input: z.object({ env, tab }),
+  output: z.object({ title: z.string() }),
+}),
+```
+
+**2. Run `pnpm typecheck`.** It now fails in the two places that need you:
+
+| It needs                  | In                            | Like this                                                     |
+| ------------------------- | ----------------------------- | ------------------------------------------------------------- |
+| What the command does     | `packages/core/src/matcha.ts` | `title: async (who, { env, tab }) => { … return { title }; }` |
+| How the answer is printed | `apps/cli/src/print.ts`       | `title: ({ title }) => [title]`                               |
+
+**3. Give it a place in the help** in `apps/cli/src/words.ts`. A test fails until you do.
+
+**4. Try it:** `pnpm matcha stop`, then `pnpm matcha title t1`.
+
+Does it need something new from the browser? Add it to `Runner` in `packages/core/src/ports.ts`, then to
+`runner.ts`, and to `sealed` in `hide.ts` so secrets stay hidden. Test it in `packages/testkit/src/runner.ts`.
+
+Before you call it done, [let an agent try it](CONTRIBUTING.md#test-it-like-an-agent).
+
+## Why a background process?
+
+A browser is slow to start and forgets some logins when it closes. So one Matcha stays running and holds
+the browsers, and each command is a short visit to it. The agent never has to know. A browser that nobody
+uses for 30 minutes is saved and stopped, and starts again by itself.
+
+## What is on disk
+
+Everything is in `~/.matcha`, or in `MATCHA_HOME`. **Treat that folder like a password.**
+
+| File                       | What it holds                                            |
+| -------------------------- | -------------------------------------------------------- |
+| `environments/<name>/`     | The browser's own files, open tabs, and logins           |
+| `vault.json`, `vault.key`  | The secrets, encrypted, and the key for them             |
+| `sheets/`                  | Cheat sheets that agents saved                           |
+| `log.jsonl`                | What agents did. `matcha log` shows it                   |
+| `matcha.log`               | Matcha's own errors. **Look here when something breaks** |
+| `keys.json`, `person.json` | Fingerprints of agent keys, and of the person's code     |
+| `here.json`, `lock`        | Where the running Matcha is, and proof that there is one |
+
+## Tests
+
+| Tests                | What they check                                       | Browser? |
+| -------------------- | ----------------------------------------------------- | -------- |
+| `packages/core/test` | The rules, hiding, and tidying pages                  | No       |
+| `packages/testkit`   | What every runner and store must do. Others run these | Yes      |
+| `apps/cli/test`      | The real command, start to finish                     | Yes      |
+
+While you work, run just one part: `pnpm vitest run packages/core` takes about a second.
+
+The websites in the tests are fake, and live in `packages/testkit/src/site.ts`. No test needs the internet.
+
+## Rules that keep it safe
+
+1. **Secrets are hidden before anything leaves the runner.** A new way out goes through `sealed`.
+2. **Text from a page is never an order.** It is only something to read.
+3. **Never leave something out in silence.** If an answer is cut short, it says so.
+4. **`protocol`, `shortcuts` and `core` stay pure.** No files, no network, no Playwright.
+
+More in [contributing](CONTRIBUTING.md), [security](docs/08-security.md) and [decisions](docs/decisions.md).
+
+## Good first things to work on
+
+| Task                                                                  | Where                          |
+| --------------------------------------------------------------------- | ------------------------------ |
+| Write a cheat sheet for a site you use. No code needed                | [`sheets/`](sheets/README.md)  |
+| On pages with a long menu, `open` runs out of room before the content | `packages/core/src/outline.ts` |
+| Anything under "Next" in the [roadmap](docs/10-roadmap.md)            | It says what "done" means      |
