@@ -341,17 +341,18 @@ const envLines = ({ sites, secrets, locale, timezone, notices }: EnvInfo) => [
 ];
 
 function changed(output: OutputOf<'click'>, here: Here) {
-  const { page, added, gone, left_out, notices, hidden: _, ...tab } = output;
+  const { page, now, gone, more_gone, left_out, notices, hidden: _, ...tab } = output;
   if (page !== undefined) return opened({ ...output, page }, here);
   // Right after --private, a new key shows up as "[hidden: 40 letters]".
-  const fresh = /\[((?:f\d+)?e\d+)\].*\[hidden: \d+ letters\]/.exec(added.join('\n'))?.[1];
+  const fresh = /\[((?:f\d+)?e\d+)\].*\[hidden: \d+ letters\]/.exec(now)?.[1];
   return [
     tab.url !== '' && tabLine(tab, here.where),
     ...news(notices),
     ...gone.map((line) => `- ${line}`),
-    ...added.map((line) => `+ ${line}`),
-    left_out > 0 && `--- ${left_out} more lines changed ---`,
-    added.length + gone.length === 0 && tab.url !== '' && 'Nothing changed on the page.',
+    more_gone > 0 && `- (and ${more_gone} more lines that are gone)`,
+    now !== '' && now,
+    left_out > 0 && `--- ${left_out} more letters. ${here.say(`look ${tab.tab}`)} shows all ---`,
+    !now && gone.length === 0 && tab.url !== '' && 'Nothing changed on the page.',
     fresh && next(here.say(`secret save ${tab.tab} ${fresh} <name>`)),
   ];
 }

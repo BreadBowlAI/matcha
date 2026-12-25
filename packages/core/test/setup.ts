@@ -142,7 +142,14 @@ export function setup(readings: Found[] = [], more: Partial<Parts> = {}, map?: S
     const look = async (): Promise<Look> => ({ ...tab, lines, hidden: [], notices: [] });
     const act = async (): Promise<Change> => ({
       ...tab,
-      ...{ added: ['new'], gone: [], hidden: [], notices: [], what: 'button "Buy"' },
+      ...{
+        added: ['new'],
+        gone: [],
+        now: ['+ new'],
+        hidden: [],
+        notices: [],
+        what: 'button "Buy"',
+      },
     });
     return {
       tabs: vi.fn(async () => [tab]),

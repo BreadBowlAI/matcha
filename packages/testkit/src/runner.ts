@@ -112,7 +112,9 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
       it('explains why something could not be used', async ({ runner }) => {
         const { tab, ref } = await visit(runner, `${site.origin}/list`);
         const wrong = { do: 'choose', ref: ref('Size'), option: 'Huge' } as const;
-        await expect(runner.act(tab, wrong)).rejects.toThrow(/not in the list/);
+        await expect(runner.act(tab, wrong)).rejects.toThrow(
+          '"Huge" is not in the list. It has: "Small", "Large (3 left)".',
+        );
         await expect(runner.act(tab, click(ref('Switched off')))).rejects.toThrow(/switched off/);
         await expect(runner.act(tab, click('e999'))).rejects.toMatchObject({ code: 'REF_STALE' });
         await expect(runner.act('t99', click('e1'))).rejects.toMatchObject({ code: 'NOT_FOUND' });
@@ -132,6 +134,56 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         const { page } = await usable(await runner.go(tab, `${site.origin}/share-screen`));
         const [hi = ''] = /button "Say hi" \[(\w+)\]/.exec(page)?.slice(1) ?? [];
         expect((await runner.act(tab, click(hi))).added.join()).toContain('Heard you');
+      });
+
+      it('says no to cookies when their box is in the way, and never yes', async ({ runner }) => {
+        const go = async (query: string) => {
+          const { tab, ref } = await visit(runner, `${site.origin}/covered?${query}`);
+          return runner.act(tab, click(ref('Go on')));
+        };
+        const { added, notices } = await go('cookies&no');
+        expect(added.join()).toContain('You went on');
+        expect(notices).toEqual([expect.stringContaining('pressed "Reject all"')]);
+        // Everything else is for the agent to decide about.
+        for (const query of ['cookies', 'no']) {
+          await expect(go(query)).rejects.toThrow(
+            /covered by .* Press one of these first: "Accept all"/,
+          );
+        }
+      });
+
+      it('goes on in the tab that a click opened', async ({ runner }) => {
+        const { tab, ref } = await visit(runner, `${site.origin}/new-tab`);
+        const next = await runner.act(tab, click(ref('Book')));
+        expect(next).toMatchObject({ tab: 't2', title: 'Later' });
+        expect(next.lines?.join()).toContain('heading "Later"');
+        expect(next.notices).toEqual([expect.stringContaining('It opened a new tab, t2')]);
+        expect(await runner.tabs()).toHaveLength(2);
+      });
+
+      it('shows what a click only put in another order', async ({ runner }) => {
+        const { tab, ref } = await visit(runner, `${site.origin}/sort`);
+        const { now, notices } = await runner.act(tab, click(ref('Age')));
+        expect(now.join('\n')).toMatch(/1 \| Cy\s+row.*2 \| Bob/);
+        expect(notices).toEqual([]);
+      });
+
+      it('types so that a page that only hears keys hears it too', async ({ runner }) => {
+        const { tab } = await runner.open(`${site.origin}/filter`);
+        const field = await runner.find(tab, 'Name', 'set', 0);
+        if (!('ref' in field)) throw new Error('No box to filter by.');
+        await runner.act(tab, { do: 'type', ref: field.ref, text: 'Bob', enter: false });
+        const { page } = await see(runner, tab);
+        expect(page).toContain('Bob');
+        expect(page).not.toContain('Ada');
+      });
+
+      it('does not wait for a page inside the page that never answers', async ({ runner }) => {
+        const { tab, lines } = await runner.open(`${site.origin}/stuck-inside`);
+        const ref = /button "Do nothing" \[(\w+)\]/.exec(lines.join('\n'))?.[1] ?? '';
+        const started = Date.now();
+        await runner.act(tab, click(ref));
+        expect(Date.now() - started).toBeLessThan(6000);
       });
 
       it('waits for text that shows up later', async ({ runner }) => {

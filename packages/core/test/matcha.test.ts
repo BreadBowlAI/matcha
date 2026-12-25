@@ -140,11 +140,11 @@ describe('answers stay short', () => {
 
     const click = () => matcha.call(agent, 'click', { tab: 't1', ref: 'e1' });
     const same = await click();
-    expect(same).toMatchObject({ added: ['new'], left_out: 0 });
+    expect(same).toMatchObject({ now: '+ new', gone: [], left_out: 0 });
     expect(same).not.toHaveProperty('page');
     const [browser] = browsers;
     const next = await browser?.look();
-    if (next) browser?.act.mockResolvedValueOnce({ added: [], gone: [], ...next });
+    if (next) browser?.act.mockResolvedValueOnce({ added: [], gone: [], now: [], ...next });
     expect(await click()).toMatchObject({ page: opened.page, left_out: opened.left_out });
   });
 

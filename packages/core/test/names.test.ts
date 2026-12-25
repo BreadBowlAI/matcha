@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findNamed } from '../src/names.ts';
+import { findNamed, pickFrom } from '../src/names.ts';
 
 const card = (name: string, price: string, at: number) => `
       - generic [ref=e${at}]:
@@ -65,11 +65,106 @@ describe('finding things by name', () => {
   it('never presses something that is only called almost that', () => {
     expect(findNamed(form, 'Delete', 'click')).toEqual({ close: ['Delete account', 'Delete all'] });
     expect(findNamed(shop, 'Tea', 'click')).toEqual({ close: ['Tea pot', 'Tea tin'] });
-    expect(findNamed(shop, 'Coffee > Add to cart', 'click')).toEqual({ close: ['Add to cart'] });
+    expect(findNamed(shop, 'Coffee > Add to cart', 'click')).toEqual({
+      close: ['Add to cart', 'Cart, 2 items'],
+    });
   });
 
   it('does not give the words between two boxes to the wrong one', () => {
     expect(findNamed(form, 'Milk', 'set')).toEqual({ close: [] });
+  });
+
+  it('knows a field by the words next to it, or by how its name starts', () => {
+    const order = `
+- generic [ref=e1]:
+  - heading "Address" [level=2] [ref=e2]
+  - textbox "Street" [ref=e3]
+  - generic [ref=e4]: Full name
+  - textbox "e.g. Ada Lovelace" [ref=e5]
+  - textbox "Town must be between 3 and 128 characters!" [ref=e6]
+  - textbox "Check-in required" [ref=e7]
+  - checkbox "Early check-in" [ref=e8]
+  - textbox "Phone (home)" [ref=e9]
+  - textbox "Phone at work" [ref=e10]`;
+    const find = (name: string) => findNamed(order, name, 'set');
+    expect(find('Full name')).toEqual({ ref: 'e5', as: 'e.g. Ada Lovelace' });
+    expect(find('Town')).toEqual({ ref: 'e6', as: 'Town must be between 3 and 128 characters!' });
+    expect(find('Check-in')).toEqual({ ref: 'e7' });
+    expect(find('Phone')).toEqual({ ref: 'e9' });
+    // A heading is about more than the first field under it.
+    expect(find('Address')).toEqual({ close: [] });
+    expect(find('Tow')).toMatchObject({ close: ['Town must be between 3 and 128 characters!'] });
+  });
+
+  it('calls a field in a table what its column is called', () => {
+    const table = `
+- grid [ref=e1]:
+  - rowgroup:
+    - row [ref=e2]:
+      - 'columnheader "Language: activate to sort" [ref=e3] [cursor=pointer]': Language
+      - columnheader "Brand Acme" [ref=e4]:
+        - generic [ref=e5]: Brand
+        - searchbox [ref=e6]: Acme
+      - columnheader "Qty" [ref=e7]
+      - columnheader "Kind" [ref=e28]:
+        - button "Kind" [ref=e32]
+    - row [ref=e8]:
+      - columnheader [ref=e9]:
+        - textbox "Search" [ref=e10]
+      - columnheader [ref=e11]
+      - columnheader [ref=e13]
+      - columnheader "--any--" [ref=e29]:
+        - combobox [ref=e12]:
+          - option "--any--" [selected]
+  - rowgroup:
+    - row [ref=e14]:
+      - cell "Tea pot" [ref=e15]
+      - cell "Acme" [ref=e16]
+      - cell [ref=e17]:
+        - textbox [ref=e18]
+      - cell "Black" [ref=e30]
+    - row [ref=e19]:
+      - cell "Tea tin" [ref=e20]
+      - cell "Acme" [ref=e21]
+      - cell [ref=e22]:
+        - textbox [ref=e23]
+      - cell "Green" [ref=e31]
+    - row [ref=e24]:
+      - cell "Total" [ref=e25]
+      - cell [ref=e26]:
+        - textbox [ref=e27]`;
+    const find = (name: string, use: 'click' | 'set' = 'set') => findNamed(table, name, use);
+    expect(find('Language')).toEqual({ ref: 'e10' });
+    expect(find('Tea tin > Qty')).toEqual({ ref: 'e23' });
+    expect(find('Qty')).toEqual({ many: ['Tea pot > Qty', 'Tea tin > Qty'] });
+    expect(find('Brand')).toEqual({ ref: 'e6' });
+    expect(find('Kind')).toEqual({ ref: 'e12' });
+    // A press goes to the words of the head, and not to the box in it.
+    expect(find('Brand', 'click')).toEqual({ ref: 'e5' });
+    expect(find('Language', 'click')).toEqual({ ref: 'e3' });
+    expect(find('Kind', 'click')).toEqual({ ref: 'e32' });
+  });
+
+  it('does not take what is typed in a field for its name', () => {
+    const search = `
+- generic [ref=e1]:
+  - textbox [ref=e2]: Tea pot
+  - listbox "Subjects" [ref=e3]
+  - link "Tea pot" [ref=e4] [cursor=pointer]:
+    - /url: /items/1`;
+    expect(findNamed(search, 'Tea pot', 'click')).toEqual({ ref: 'e4' });
+    expect(findNamed(search, 'Subject', 'set')).toEqual({ ref: 'e3', as: 'Subjects' });
+    expect(findNamed(search, 'Sub', 'set')).toEqual({ close: ['Subjects'] });
+  });
+
+  it('picks the option that someone means, if there is just one', () => {
+    const sizes = ['8 oz $30.00 (539 left)', '33.8 oz $49.00 (553 left)', '3 oz', 'Extra large'];
+    expect(pickFrom(sizes, '33.8 oz')).toBe(sizes[1]);
+    expect(pickFrom(sizes, '3 OZ')).toBe('3 oz');
+    expect(pickFrom(sizes, 'large')).toBe('Extra large');
+    expect(pickFrom(sizes, 'oz')).toBeUndefined();
+    expect(pickFrom(sizes, '8')).toBe(sizes[0]);
+    expect(pickFrom(sizes, 'Small')).toBeUndefined();
   });
 
   it('knows what can not be used right now', () => {

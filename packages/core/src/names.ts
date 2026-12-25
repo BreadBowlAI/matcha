@@ -4,7 +4,8 @@ import { actionable, type Node, readOutline, unquote } from './outline.ts';
 export type Use = 'click' | 'set';
 
 export type Named =
-  | { ref: string }
+  /** `as` is what the page calls it, when that is not what was asked for. */
+  | { ref: string; as?: string }
   /** Several are called that. Each with words that are only near that one. */
   | { many: string[] }
   /** It is there, but it can't be used right now. */
@@ -18,20 +19,32 @@ interface Thing {
   around: Node[];
   ref: string;
   name: string;
+  /** The words right before it, if they could be about it. */
+  label: string;
+  /** The head of the column that it is in. */
+  column: string;
 }
 
 const REF = /\[ref=((?:f\d+)?e\d+)\]/;
 export const isRef = (text: string) => /^(f\d+)?e\d+$/.test(text);
 
 const fields = new Set('textbox searchbox combobox spinbutton slider listbox'.split(' '));
+const tables = new Set(['table', 'grid', 'treegrid']);
+const cells = new Set(['cell', 'gridcell', 'rowheader', 'columnheader']);
 const holders = new Set([...fields, 'checkbox', 'switch', 'menuitemcheckbox', 'radio']);
 const LONGEST_LABEL = 80;
 const MOST_CLOSE = 5;
+/** "Sub" comes close to "Subjects". */
+const SHORTEST_START = 3;
 
-/** Capitals, icons and the "*" of a field that must be filled in don't matter. "first_name" is fine. */
+/**
+ * Capitals, icons and the "*" of a field that must be filled in don't matter, and neither does
+ * the word "required" after it. "first_name" is fine.
+ */
 function plain(text: string): string {
   const words = text.toLowerCase().replaceAll('_', ' ').replaceAll(/\s+/g, ' ').trim();
-  return words.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N})]+$/gu, '') || words;
+  const bare = words.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N})]+$/gu, '') || words;
+  return bare.replace(/(?<=[\p{L}\p{N})])[^\p{L}\p{N})]+\(?(required|optional)\)?$/u, '');
 }
 
 /** "Cart" is also "Cart, 2 items" and "Cart (2)". But "Delete" is never "Delete account". */
@@ -44,7 +57,57 @@ function likeness(name: string, called: string): 0 | 1 | 2 {
   return has.startsWith(wanted) && COUNT.test(has.slice(wanted.length)) ? 1 : 0;
 }
 
-const ownName = ({ name, text }: Node) => unquote(name.trim()).replaceAll('\\"', '"') || text;
+const startsWith = (name: string, called: string) => {
+  const [has, wanted] = [plain(name), plain(called)];
+  return (
+    wanted !== '' && has.startsWith(wanted) && !/^[\p{L}\p{N}]/u.test(has.slice(wanted.length))
+  );
+};
+
+/** From here on it is the thing's own name that fits. */
+const OWN = 4;
+const IN_COLUMN = 3;
+
+/**
+ * How well this is what someone means. Best is its own name. The boxes to filter a table by are
+ * often all called "Search", or nothing at all, but each has a column. Many forms never say that
+ * the words before a field belong to it, and some give a field a whole sentence as its name.
+ * Pressing takes more care than filling in: "Delete" is not "Delete account".
+ */
+function fit({ node, name, label, column }: Thing, called: string, use: Use): number {
+  const own = likeness(name, called);
+  if (own > 0) return own + OWN - 1;
+  if (use !== 'set') return 0;
+  if (fields.has(node.role)) {
+    if (likeness(column, called) > 0) return IN_COLUMN;
+    if (likeness(label, called) === 2) return 2;
+  }
+  return startsWith(name, called) || isOneOf(name, called) ? 1 : 0;
+}
+
+/** "Subject" for "Subjects", and the other way round. */
+function isOneOf(name: string, called: string): boolean {
+  const [has, wanted] = [plain(name), plain(called)];
+  return wanted !== '' && (has === `${wanted}s` || wanted === `${has}s`);
+}
+
+/** The one in a list that someone means: "33.8 oz" can be "33.8 oz  $49.00 (553 left)". */
+export function pickFrom(options: string[], called: string): string | undefined {
+  const ways = [
+    (one: string) => one.trim() === called.trim(),
+    (one: string) => plain(one) === plain(called),
+    (one: string) => startsWith(one, called),
+    (one: string) => ` ${plain(one)} `.includes(` ${plain(called)} `),
+  ];
+  for (const isIt of ways) {
+    const found = [...new Set(options.filter(isIt))];
+    if (found.length > 0) return found.length === 1 ? found[0] : undefined;
+  }
+  return undefined;
+}
+
+const unquoted = (name: string) => unquote(name.trim()).replaceAll('\\"', '"');
+const ownName = ({ name, text }: Node) => unquoted(name) || text;
 function wordsIn(node: Node): string {
   const known = said.get(node);
   if (known !== undefined) return known;
@@ -75,28 +138,72 @@ const urlOf = ({ children }: Node) => children.find(({ role }) => role === '/url
 const count = ({ children }: Node): number =>
   children.reduce((sum, child) => sum + count(child), 1);
 
+const holds = ({ children }: Node, roles: Set<string>): boolean =>
+  children.some((child) => roles.has(child.role) || holds(child, roles));
+
+/**
+ * What says the name of a column. Some heads have a box to filter by in them, and what is typed
+ * there is not the name. A click has to land on the name too, and not in that box.
+ */
+function titleOf(head: Node): Node | undefined {
+  if (!holds(head, fields)) return ownName(head) ? head : undefined;
+  for (const child of head.children) {
+    if (fields.has(child.role)) continue;
+    const title = titleOf(child);
+    if (title) return title;
+  }
+  return undefined;
+}
+
+/** The heads of the columns, if this is the row that has them. */
+function headsIn(row: Node[]): string[] | undefined {
+  const heads = row.map((cell) => (cell.role === 'columnheader' ? titleOf(cell) : undefined));
+  const named = heads.filter((head) => head !== undefined);
+  return named.length * 2 > row.length
+    ? heads.map((head) => (head ? head.text || ownName(head) : ''))
+    : undefined;
+}
+
 /** Everything that has a ref, in the order of the page. */
 function thingsIn(roots: Node[]): Thing[] {
   const things: Thing[] = [];
   let before = '';
-  const visit = (node: Node, around: Node[]) => {
-    const ref = REF.exec(node.marks)?.[1];
+  let label = '';
+  const visit = (node: Node, around: Node[], table: { heads: string[] }, column = '') => {
+    const title = node.role === 'columnheader' ? titleOf(node) : undefined;
+    const ref = REF.exec((title ?? node).marks)?.[1];
     // Many forms write "Your name" next to a field, and never say that the two belong together.
-    const own = ownName(node) || (fields.has(node.role) ? before : wordsIn(node));
-    if (ref) things.push({ node, around, ref, name: own });
+    // And what is typed in a field is not its name.
+    const own = fields.has(node.role)
+      ? unquoted(node.name) || before
+      : ownName(title ?? node) || wordsIn(node);
+    if (ref) things.push({ node, around, ref, name: own, label, column });
     const words = ownName(node);
     if (actionable.has(node.role)) before = '';
     else if (words) before = words.length <= LONGEST_LABEL ? words : '';
-    for (const child of node.children) visit(child, [node, ...around]);
+    // A heading is about everything under it, and not only about the first field.
+    if (words || before === '') label = node.role === 'heading' ? '' : before;
+    const inside = [node, ...around];
+    const row = node.role === 'row' ? node.children.filter(({ role }) => cells.has(role)) : [];
+    if (row.length > 0) table.heads = headsIn(row) ?? table.heads;
+    const within = tables.has(node.role) ? { heads: [] } : table;
+    for (const child of node.children) {
+      const at = table.heads.length === row.length ? row.indexOf(child) : -1;
+      visit(child, inside, within, at < 0 ? column : table.heads[at]);
+    }
   };
-  for (const node of roots) visit(node, []);
+  for (const node of roots) visit(node, [], { heads: [] });
   return things;
 }
 
+const buttons = new Set([...actionable].filter((role) => !fields.has(role)));
+/** Many tables sort when you press the head of a column, and few say so. */
+const isPressed = (node: Node) =>
+  actionable.has(node.role) || (node.role === 'columnheader' && !holds(node, buttons));
 const suits = ({ node }: Thing, use: Use) =>
   use === 'set'
     ? holders.has(node.role)
-    : actionable.has(node.role) || node.marks.includes('[cursor=pointer]');
+    : isPressed(node) || node.marks.includes('[cursor=pointer]');
 
 /** The ones with these words closest to them: in the same row, card or box. */
 function near(things: Thing[], words: string, roots: Node[]): Thing[] {
@@ -113,7 +220,8 @@ function near(things: Thing[], words: string, roots: Node[]): Thing[] {
 function mark({ node, around }: Thing, others: Thing[]): string | undefined {
   const isShared = (box: Node) => others.some((one) => one.around.includes(box));
   const alone = around.slice(0, around.findIndex(isShared)).at(-1);
-  const inside = (box: Node): string[] => [ownName(box), ...box.children.flatMap(inside)];
+  const inside = (box: Node): string[] =>
+    box.role === '/url' ? [] : [ownName(box), ...box.children.flatMap(inside)];
   const words = (alone ? inside(alone) : []).filter((one) => one && one !== ownName(node));
   return words.find((one) => /\p{L}/u.test(one) && one.length <= LONGEST_LABEL);
 }
@@ -130,11 +238,11 @@ export function findNamed(outline: string, called: string, use: Use): Named {
   const words = called.split(/\s+>\s+/);
   const target = words.at(-1) ?? '';
   const useful = things.filter((one) => suits(one, use));
-  const alike = useful.map((one) => likeness(one.name, target));
+  const alike = useful.map((one) => fit(one, target, use));
   const best = Math.max(0, ...alike);
   let found = best > 0 ? useful.filter((_, at) => alike[at] === best) : [];
   // What has a role of its own is meant more often than a box that happens to be clickable.
-  const real = found.filter(({ node }) => actionable.has(node.role));
+  const real = found.filter(({ node }) => isPressed(node));
   if (real.length > 0) found = real;
   found = found.filter(({ around }) => !found.some(({ node }) => around.includes(node)));
   for (const one of words.slice(0, -1).toReversed()) found = near(found, one, roots);
@@ -149,7 +257,7 @@ export function findNamed(outline: string, called: string, use: Use): Named {
   // A picture and a title often lead to the same page.
   const url = urlOf(first.node);
   if (others.every(({ node }) => url !== undefined && urlOf(node) === url)) {
-    return { ref: first.ref };
+    return { ref: first.ref, ...(best < IN_COLUMN && first.name && { as: first.name }) };
   }
   const named = ready.map((one) => mark(one, without(ready, one)) ?? one.ref);
   return { many: named.map((one) => (isRef(one) ? one : `${one} > ${target}`)) };
@@ -161,7 +269,10 @@ function closeTo(target: string, things: Thing[]): string[] {
   const wanted = plain(target).split(' ');
   const scored = things.flatMap(({ name }) => {
     const words = plain(name).split(' ');
-    const same = wanted.filter((word) => words.includes(word)).length;
+    const isLike = (one: string, other: string) =>
+      one === other || (other.length >= SHORTEST_START && one.startsWith(other));
+    const isIn = (word: string) => words.some((one) => isLike(one, word) || isLike(word, one));
+    const same = wanted.filter(isIn).length;
     return same > 0 && name.length <= LONGEST_LABEL ? [{ name, same }] : [];
   });
   const names = scored.toSorted((a, b) => b.same - a.same).map(({ name }) => name);

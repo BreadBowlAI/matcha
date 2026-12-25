@@ -8,7 +8,7 @@ import {
 } from '@matcha/protocol';
 import { namesIn } from './hide.ts';
 import { isRef, type Use } from './names.ts';
-import { compare, cut, narrow } from './outline.ts';
+import { brief, compare, fitting, NO_CHANGE, narrow, START_OF_PAGE, startOf } from './outline.ts';
 import type { Look, Runner, Target } from './ports.ts';
 
 /** One word after "do", and what it asks for. */
@@ -18,7 +18,6 @@ type Step =
   | { do: 'key'; key: string }
   | { do: 'see'; text: string };
 
-const START_OF_PAGE = 4000;
 const MOST_CHOICES = 8;
 /** A page can draw a button again between finding it and pressing it. */
 const TRIES = 3;
@@ -77,9 +76,9 @@ function notFound(name: string, use: Use, found: Exclude<Target, { ref: string }
   return new Stuck(`${what} called "${name}".${close}`);
 }
 
-async function refOf(runner: Runner, tab: string, name: string, use: Use, ms: number) {
+async function findIt(runner: Runner, tab: string, name: string, use: Use, ms: number) {
   const found = await runner.find(tab, name, use, ms);
-  if ('ref' in found) return found.ref;
+  if ('ref' in found) return found;
   throw notFound(name, use, found);
 }
 
@@ -87,7 +86,8 @@ async function refOf(runner: Runner, tab: string, name: string, use: Use, ms: nu
 export async function named(runner: Runner, tab: string, action: Action): Promise<Action> {
   if (!('ref' in action) || isRef(action.ref)) return action;
   try {
-    const ref = await refOf(runner, tab, action.ref, action.do === 'click' ? 'click' : 'set', 0);
+    const use = action.do === 'click' ? 'click' : 'set';
+    const { ref } = await findIt(runner, tab, action.ref, use, 0);
     return { ...action, ref };
   } catch (error) {
     if (error instanceof Stuck)
@@ -102,47 +102,54 @@ class Walk {
   readonly notices: string[] = [];
   /** It went to another page on the way. */
   isElsewhere = false;
+  /** Where it is. A click can open another tab, and then the next step is for that one. */
+  tab: string;
   readonly #runner: Runner;
-  readonly #tab: string;
   readonly #ms: number;
+  #isQuick = false;
 
   constructor(runner: Runner, tab: string, ms: number) {
     this.#runner = runner;
-    this.#tab = tab;
+    this.tab = tab;
     this.#ms = ms;
   }
 
-  async take(step: Step): Promise<void> {
-    if (step.do === 'key') return this.#act({ do: 'press', key: step.key });
-    if (step.do === 'see') return this.#see(step.text);
+  /** Says what was used, when the page has another name for it. */
+  async take(step: Step, next?: Step): Promise<string | undefined> {
+    // The next step waits for what it needs. But what is read next could still be the old answer.
+    this.#isQuick = next !== undefined && next.do !== 'see';
     if (step.do === 'click') return this.#click(step.name);
-    return this.#set(step.name, step.value);
+    if (step.do === 'set') return this.#set(step.name, step.value);
+    await (step.do === 'key' ? this.#act({ do: 'press', key: step.key }) : this.#see(step.text));
+    return undefined;
   }
 
   async #act(action: Action): Promise<void> {
-    // The next step waits for what it needs, so there is no need to wait after typing.
-    const change = await this.#runner.act(this.#tab, action, { quick: action.do === 'type' });
+    const quick = this.#isQuick && action.do === 'type';
+    const change = await this.#runner.act(this.tab, action, { quick });
     this.isElsewhere ||= change.lines !== undefined;
+    if (change.lines) this.tab = change.tab;
     this.notices.push(...change.notices);
   }
 
   async #see(text: string): Promise<void> {
-    const { found } = await this.#runner.wait(this.#tab, text, this.#ms);
+    const { found } = await this.#runner.wait(this.tab, text, this.#ms);
     if (!found) throw new Stuck(`"${text}" did not show up.`);
-    const { lines } = await this.#runner.look(this.#tab);
-    this.seen.push(cut(narrow(lines, { find: text }), START_OF_PAGE).text);
+    const { lines } = await this.#runner.look(this.tab);
+    this.seen.push(fitting(narrow(lines, { find: text }), START_OF_PAGE).text);
   }
 
-  #click(name: string): Promise<void> {
+  #click(name: string): Promise<string | undefined> {
     return this.#fresh(async () => {
-      const ref = await refOf(this.#runner, this.#tab, name, 'click', this.#ms);
+      const { ref, as } = await findIt(this.#runner, this.tab, name, 'click', this.#ms);
       await this.#act({ do: 'click', ref });
+      return as;
     });
   }
 
-  async #set(name: string, value: string): Promise<void> {
-    await this.#fresh(async () => {
-      const { ref, is, isPick } = await this.#holder(name, value);
+  #set(name: string, value: string): Promise<string | undefined> {
+    return this.#fresh(async () => {
+      const { ref, is, isPick, as } = await this.#holder(name, value);
       if (isPick) {
         if (is === 'off') await this.#act({ do: 'click', ref });
       } else if (is === 'on' || is === 'off') {
@@ -155,20 +162,21 @@ class Walk {
         await this.#act({ do: 'click', ref });
         await this.#click(value);
       }
+      return as;
     });
   }
 
   /** What holds the value. "Size=Large" can also be a group called Size with a button for Large. */
   async #holder(name: string, value: string) {
     for (const end = Date.now() + this.#ms; ; ) {
-      const pick = await this.#runner.find(this.#tab, `${name} > ${value}`, 'set', 0);
+      const pick = await this.#runner.find(this.tab, `${name} > ${value}`, 'set', 0);
       if ('ref' in pick && ['on', 'off'].includes(pick.is)) return { ...pick, isPick: true };
       const left = end - Date.now();
-      const found = await this.#runner.find(this.#tab, name, 'set', Math.min(LOOK_AGAIN_MS, left));
+      const found = await this.#runner.find(this.tab, name, 'set', Math.min(LOOK_AGAIN_MS, left));
       if ('ref' in found) return { ...found, isPick: false };
       const isLast = left <= LOOK_AGAIN_MS || found.isStill;
       // Many sites make a drop-down out of a button. Pressing any other button would be a guess.
-      const opens = await this.#runner.find(this.#tab, name, 'click', 0);
+      const opens = await this.#runner.find(this.tab, name, 'click', 0);
       if ('ref' in opens && opens.is === 'menu') return { ...opens, isPick: false };
       if (!isLast && !('many' in found)) continue;
       if (!('ref' in opens)) throw notFound(name, 'set', found);
@@ -178,7 +186,7 @@ class Walk {
     }
   }
 
-  async #fresh(work: () => Promise<void>): Promise<void> {
+  async #fresh<T>(work: () => Promise<T>): Promise<T> {
     for (let tries = 1; ; tries++) {
       try {
         return await work();
@@ -200,28 +208,30 @@ export async function doSteps(
     throw new MatchaError('BAD_INPUT', `${where} is not a tab or an address.`, { next: 'status' });
   }
   const before: Look = isTab(where) ? await runner.look(where) : await runner.open(where);
-  const { tab } = before;
-  const walk = new Walk(runner, tab, seconds * 1000);
+  const walk = new Walk(runner, before.tab, seconds * 1000);
   const did: string[] = [];
   let problem: { problem: string; next?: string | undefined } | undefined;
-  for (const step of steps) {
+  for (const [at, step] of steps.entries()) {
+    let as: string | undefined;
     try {
-      await walk.take(step);
+      as = await walk.take(step, steps[at + 1]);
     } catch (error) {
       if (!(error instanceof Stuck || error instanceof MatchaError)) throw error;
       const next = error instanceof MatchaError ? error.next : undefined;
       problem = { problem: error.message, next };
       break;
     }
-    did.push(say(step));
+    did.push(as ? `${say(step)} (${JSON.stringify(as)} here)` : say(step));
   }
 
-  const after = await runner.look(tab).catch(() => undefined);
+  const after = await runner.look(walk.tab).catch(() => undefined);
   const { lines = [], ...info } = after ?? { ...before, lines: [], hidden: [], notices: [] };
   const change = compare(before.lines, lines);
   const isNew = !isTab(where) || walk.isElsewhere || problem !== undefined;
-  const page = cut(lines, START_OF_PAGE);
-  const shown = new Set((isNew ? page.text.split('\n') : change.added).map((line) => line.trim()));
+  const page = startOf(lines, START_OF_PAGE);
+  const part = brief(change);
+  const text = isNew ? page.text : part.now;
+  const shown = new Set(text.split('\n').map((line) => line.replace(/^\+/, '').trim()));
   const isShown = (part: string) => part.split('\n').every((line) => shown.has(line.trim()));
   const failed = steps[did.length];
   return {
@@ -230,8 +240,7 @@ export async function doSteps(
     did,
     // Not twice.
     seen: walk.seen.filter((part) => !isShown(part)),
-    ...(isNew ? { page: page.text, added: [], gone: [] } : change),
-    left_out: isNew ? page.left_out : 0,
+    ...(isNew ? { page: page.text, left_out: page.left_out, ...NO_CHANGE } : part),
     problems: problem && failed ? [{ name: say(failed), problem: problem.problem }] : [],
     not_done: words.slice(did.length),
     ...(problem?.next && { next: problem.next }),

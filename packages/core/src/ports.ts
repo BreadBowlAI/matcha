@@ -227,6 +227,8 @@ export interface Change extends TabInfo {
   lines?: string[];
   added: string[];
   gone: string[];
+  /** The part that changed, as it is now. New lines start with "+". */
+  now: string[];
   hidden: string[];
   notices: string[];
   /** What was used, like: button "Buy". For the log. */
@@ -338,7 +340,8 @@ export interface Watched {
  * and if the page has been still for so long that it will not come any more.
  */
 export type Target =
-  { ref: string; is: Kind } | (Exclude<Named, { ref: string }> & { isStill?: boolean });
+  | { ref: string; as?: string; is: Kind }
+  | (Exclude<Named, { ref: string }> & { isStill?: boolean });
 /** A `menu` is a button that opens a list. */
 export type Kind = 'field' | 'list' | 'on' | 'off' | 'menu' | 'button';
 

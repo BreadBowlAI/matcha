@@ -11,8 +11,10 @@ function page(things: Record<string, Target | (() => Target)>, more: string[] = 
   const done: string[] = [];
   const info = { tab: 't1', url: 'https://shop.example.com/', title: 'Shop' };
   let isNew = false;
+  let { tab } = info;
+  let next = tab;
   const look = async () => ({
-    ...{ ...info, hidden: [], notices: [] },
+    ...{ ...info, tab, hidden: [], notices: [] },
     lines: ['heading "Shop"', ...done.map((one) => `did "${one}"`), ...more, `"${text}"`],
   });
   const runner = {
@@ -23,10 +25,12 @@ function page(things: Record<string, Target | (() => Target)>, more: string[] = 
       return (typeof thing === 'function' ? thing() : thing) ?? { close: [] };
     }),
     act: vi.fn(async (_tab: string, action: Action) => {
+      tab = next;
       const { do: what, ...rest } = action;
       done.push([what, ...Object.values(rest).filter((one) => one !== false)].join(' '));
       const lines = isNew ? (await look()).lines : undefined;
-      return { ...info, added: [], gone: [], hidden: [], notices: [], ...(lines && { lines }) };
+      const change = { added: [], gone: [], now: [], hidden: [], notices: [] };
+      return { ...info, tab, ...change, ...(lines && { lines }) };
     }),
     wait: vi.fn(async (_tab: string, wanted: string) => ({
       ...info,
@@ -36,8 +40,9 @@ function page(things: Record<string, Target | (() => Target)>, more: string[] = 
   const at = (tab: string, ...steps: string[]) =>
     doSteps(runner as unknown as Runner, { tab, steps, seconds: 0 });
   const run = (...steps: string[]) => at('t1', ...steps);
-  const leads = () => {
+  const leads = (to = tab) => {
     isNew = true;
+    next = to;
   };
   return { done, runner, at, run, leads };
 }
@@ -71,13 +76,13 @@ describe('doing steps', () => {
       Continue: button('e6'),
     });
     const steps = ['Name=Ada', 'Country=Norway', 'I agree=on', 'News=on', 'Mail=off'];
-    const { did, problems, not_done, added } = await run(...steps, 'key:Tab', 'Continue');
+    const { did, problems, not_done, now } = await run(...steps, 'key:Tab', 'Continue');
     // What is so already stays untouched.
     expect(done.slice(0, 3)).toEqual(['type e1 Ada', 'choose e2 Norway', 'click e3']);
     expect(done.slice(3)).toEqual(['click e5', 'press Tab', 'click e6']);
     expect(did).toEqual(['Name', 'Country', 'I agree', 'News', 'Mail', 'Tab', 'Continue']);
     expect({ problems, not_done }).toEqual({ problems: [], not_done: [] });
-    expect(added).toHaveLength(6);
+    expect(now.match(/^\+ /gm)).toHaveLength(6);
   });
 
   it('picks from groups, and from lists that the site made itself', async () => {
@@ -128,6 +133,18 @@ describe('doing steps', () => {
     expect(runner.find).toHaveBeenCalledTimes(3);
   });
 
+  it('goes on in the tab that a click opened, and says what it used', async () => {
+    const { run, runner, leads } = page({
+      Book: button('e1'),
+      Name: { ref: 'e2', is: 'field', as: 'Name as on your card' },
+    });
+    leads('t2');
+    const { tab, did } = await run('Book', 'Name=Ada');
+    expect(tab).toBe('t2');
+    expect(did).toEqual(['Book', 'Name ("Name as on your card" here)']);
+    expect(runner.act.mock.calls.map(([where]) => where)).toEqual(['t1', 't2']);
+  });
+
   it('only turns things on and off that can be', async () => {
     const { run } = page({ News: { ref: 'e1', is: 'on' } });
     expect((await run('News=maybe')).problems[0]?.problem).toContain('on or off');
@@ -154,7 +171,7 @@ describe('doing steps', () => {
   it('shows the new page when a step led to one', async () => {
     const { run, leads } = page({ Next: button('e1') });
     leads();
-    expect(await run('Next')).toMatchObject({ page: expect.stringContaining('Shop'), added: [] });
+    expect(await run('Next')).toMatchObject({ page: expect.stringContaining('Shop'), now: '' });
   });
 
   it('finds a thing again when the page drew it anew', async () => {

@@ -20,7 +20,7 @@ import {
 import { Asks, infoOf, randomId } from './asks.ts';
 import { Blanks } from './blanks.ts';
 import { hideRandom, namesIn, type ToHide, toHideOf } from './hide.ts';
-import { cut, narrow } from './outline.ts';
+import { brief, fitting, NO_CHANGE, narrow, START_OF_PAGE, startOf } from './outline.ts';
 import { PersonDoor } from './person.ts';
 import {
   type Change,
@@ -44,9 +44,6 @@ const IDLE_MS = 30 * 60_000;
 /** After a login was refused, nobody tries it again by themselves for this long. */
 const REFUSED_MS = 60 * 60_000;
 /** How much of a new page to show at once. Enough for most, and "look" gives the rest. */
-const START_OF_PAGE = 4000;
-const MOST_ADDED = 60;
-const MOST_GONE = 20;
 
 export interface Parts {
   environments: EnvironmentStore;
@@ -218,21 +215,18 @@ export class Matcha {
       return { events: events.slice(-count), more: events.length > count };
     },
 
-    open: async (who, { env, url }) => start(await (await this.#runner(who.tenant, env)).open(url)),
-    go: async (who, { env, tab, url }) =>
-      start(await (await this.#runner(who.tenant, env)).go(tab, url)),
+    open: async (who, { env, url, ...part }) =>
+      start(await (await this.#runner(who.tenant, env)).open(url), part),
+    go: async (who, { env, tab, url, ...part }) =>
+      start(await (await this.#runner(who.tenant, env)).go(tab, url), part),
     back: async (who, { env, tab }) => start(await (await this.#runner(who.tenant, env)).back(tab)),
     close: async (who, { env, tab }) => {
       await (await this.#runner(who.tenant, env)).close(tab);
       return {};
     },
 
-    look: async (who, { env, tab, find, actions, max }) => {
-      const { lines, ...seen } = await (await this.#runner(who.tenant, env)).look(tab);
-      // Cut only after hiding. Cutting first could leave half a secret that nothing matches.
-      const { text, left_out } = cut(narrow(lines, { find, actions }), max);
-      return { ...seen, page: text, left_out };
-    },
+    look: async (who, { env, tab, ...part }) =>
+      start(await (await this.#runner(who.tenant, env)).look(tab), part, fitting),
     wait: async (who, { env, tab, text, seconds }) =>
       (await this.#runner(who.tenant, env)).wait(tab, text, seconds * 1000),
     do: async (who, { env, ...input }) => {
@@ -742,24 +736,25 @@ function inEnvironment(error: MatchaError, request: unknown): MatchaError {
   return new MatchaError(code, message, { cause, next: commandIn(env, error.next) });
 }
 
-/** The first part of a page. */
-function start<T extends Look>({ lines, ...seen }: T) {
-  const { text, left_out } = cut(lines, START_OF_PAGE);
+/** A page, or the part of it that was asked for. */
+function start<T extends Look>(
+  { lines, ...seen }: T,
+  {
+    find,
+    actions = false,
+    max = START_OF_PAGE,
+  }: Partial<Omit<InputOf<'look'>, 'env' | 'tab'>> = {},
+  fit = startOf,
+) {
+  // Cut only after hiding. Cutting first could leave half a secret that nothing matches.
+  const { text, left_out } = fit(narrow(lines, { find, actions }), max);
   return { ...seen, page: text, left_out };
 }
 
-/** A page can change completely. The agent only needs enough to decide if it should look. */
-function changed({ lines, added, gone, ...rest }: Change): OutputOf<'click'> {
-  if (lines) {
-    const { text, left_out } = cut(lines, START_OF_PAGE);
-    return { ...rest, page: text, added, gone, left_out };
-  }
-  return {
-    ...rest,
-    added: added.slice(0, MOST_ADDED),
-    gone: gone.slice(0, MOST_GONE),
-    left_out: Math.max(0, added.length - MOST_ADDED) + Math.max(0, gone.length - MOST_GONE),
-  };
+function changed({ lines, added: _, gone, now, ...rest }: Change): OutputOf<'click'> {
+  return lines
+    ? { ...start({ ...rest, lines }), ...NO_CHANGE }
+    : { ...rest, ...brief({ gone, now }) };
 }
 
 const keyOf = (tenant: string, env: string) => JSON.stringify([tenant, env]);

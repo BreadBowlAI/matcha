@@ -30,13 +30,12 @@ import {
   type SecretInfo,
 } from '@matcha/protocol';
 import { BOT_CHECK, isBotCheck } from './bots.ts';
-import { cut, linesWith, withoutRefs } from './outline.ts';
+import { cut, linesWith, START_OF_PAGE, withoutRefs } from './outline.ts';
 import type { Found, Look, Moved, Principal, Runner, SiteMaps } from './ports.ts';
 import { sideBySide } from './side-by-side.ts';
 
 /** A page that did not move is not looked up again for this long. */
 const SAME_MS = 60 * 60_000;
-const START_OF_PAGE = 4000;
 /** For each of many pages. */
 const SOME_LINES = 2000;
 const LINES_ONLY =

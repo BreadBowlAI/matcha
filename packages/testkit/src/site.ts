@@ -297,7 +297,7 @@ async function respond(
          <button onclick="setTimeout(() => { items.lastChild.remove();
            items.insertAdjacentHTML('beforeend', '<li>Eggs</li>'); }, 50)">Swap</button>
          <select aria-label="Size" onchange="picked.textContent = 'Size ' + value">
-           <option>Small</option><option>Large</option></select><p id="picked"></p>
+           <option>Small</option><option value="Large">Large (3 left)</option></select><p id="picked"></p>
          <button disabled>Switched off</button>`,
       );
     // A shop where everything is slow, and a list is taken away long before the next one comes.
@@ -333,6 +333,43 @@ async function respond(
           setTimeout(() => { const end = Date.now() + 500; while (Date.now() < end); add(5); });
         </script>`,
       );
+    // A box lies over everything. With ?cookies it asks about those, and one button says no.
+    case '/covered': {
+      const about = url.searchParams.has('cookies')
+        ? 'We use cookies to sell you tea.'
+        : 'Win a tea pot!';
+      const no = url.searchParams.has('no')
+        ? '<button onclick="box.remove()">Reject all</button>'
+        : '';
+      return page(
+        'Covered',
+        `<button onclick="say.textContent = 'You went on'">Go on</button><p id="say"></p>
+         <div id="box" style="position: fixed; inset: 0; background: white">${about}
+           <a href="/cookies">Decline by letter</a>
+           <button onclick="box.remove(); say.textContent = 'You said yes'">Accept all</button>${no}</div>`,
+      );
+    }
+    // Opens the next page in a tab of its own.
+    case '/new-tab':
+      return page('Rooms', `<button onclick="window.open('/later')">Book</button>`);
+    // The rows are the same after a click, but in another order.
+    case '/sort':
+      return page(
+        'Ages',
+        `<table><tr><th><button onclick="for (const row of [...rows.children].reverse()) rows.append(row)">Age</button></th><th>Name</th></tr>
+         <tbody id="rows"><tr><td>3</td><td>Ada</td></tr><tr><td>2</td><td>Bob</td></tr><tr><td>1</td><td>Cy</td></tr></tbody></table>`,
+      );
+    // It hears keys, and not that the text is another one. And it waits to see if you type on.
+    case '/filter':
+      return page(
+        'Filter',
+        `<table><tr><th>Name</th><th>Age</th></tr>
+         <tr><th><input onkeyup="clearTimeout(this.wait); this.wait = setTimeout(() => { for (const row of rows.children) row.hidden = !row.textContent.includes(this.value) }, 250)"></th><th></th></tr>
+         <tbody id="rows"><tr><td>Ada</td><td>3</td></tr><tr><td>Bob</td><td>2</td></tr></tbody></table>`,
+      );
+    // The page inside this one gets no answer, ever.
+    case '/stuck-inside':
+      return page('Stuck inside', `<button>Do nothing</button><iframe src="/never"></iframe>`);
     // The box fades away first, and is only gone at the end.
     case '/fade':
       return page(

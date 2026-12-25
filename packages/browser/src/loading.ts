@@ -25,8 +25,53 @@ interface Settling {
   fromNow?: boolean;
 }
 
-/** The page as text, the way Chromium tells it to screen readers. */
-export const outlineOf = (page: Page) => page.ariaSnapshot({ mode: 'ai', timeout: 20_000 });
+const READ_MS = 20_000;
+/** Reading takes less than this, unless a page inside the page does not answer. */
+const USUAL_READ_MS = 4_000;
+const ANSWER_MS = 500;
+
+/**
+ * The page itself, and the pages inside it. Not the ones that are still waiting for their site:
+ * they have nothing to say, and asking them anything waits for as long as they do.
+ */
+export const framesOf = (page: Page) => page.frames().filter((frame) => frame.url() !== '');
+
+/**
+ * The page as text, the way Chromium tells it to screen readers. Playwright reads the pages
+ * inside it too, and gives nothing at all when one of those never answers. So hide it from sight.
+ */
+export async function outlineOf(page: Page): Promise<string> {
+  const read = (timeout: number) => page.ariaSnapshot({ mode: 'ai', timeout });
+  const inside = page.frames().filter((frame) => frame !== page.mainFrame());
+  if (inside.length === 0) return read(READ_MS);
+  await Promise.all(inside.filter((frame) => frame.url() === '').map(hideStuck));
+  try {
+    return await read(USUAL_READ_MS);
+  } catch {
+    const answers = await Promise.all(
+      inside.map((frame) =>
+        Promise.race([frame.evaluate(() => true).catch(() => true), sleep(ANSWER_MS, false)]),
+      ),
+    );
+    await Promise.all(inside.filter((_, at) => !answers[at]).map(hideStuck));
+    return read(READ_MS);
+  }
+}
+
+/** Until it has loaded after all. There is nothing to see in it before that. */
+async function hideStuck(frame: Frame): Promise<void> {
+  const hide = (element: SVGElement | HTMLElement) => {
+    const { visibility } = element.style;
+    if (visibility === 'hidden') return;
+    element.style.visibility = 'hidden';
+    const show = () => {
+      element.style.visibility = visibility;
+    };
+    element.addEventListener('load', show, { once: true });
+  };
+  const element = await frame.frameElement().catch(() => undefined);
+  await element?.evaluate(hide).catch(() => {});
+}
 
 /** Knows if a page is still loading something that could change what it says. */
 export class Loading {

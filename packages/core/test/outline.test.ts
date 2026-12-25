@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compare, cut, lineOf, linesWith, narrow, tidy } from '../src/index.ts';
+import { compare, cut, folded, lineOf, linesWith, narrow, startOf, tidy } from '../src/index.ts';
 
 const outline = `- generic [ref=e1]:
   - banner [ref=e2]:
@@ -177,10 +177,34 @@ describe('narrow', () => {
   const lines = ['list', '  listitem', '    link "Tea" [e1]', '  text "Coffee"', 'button "Go"'];
 
   it('keeps what matches, and what is around it', () => {
-    expect(narrow(lines, { find: 'TEA' })).toEqual(lines.slice(0, 4));
+    expect(narrow(lines, { find: 'TEA' })).toEqual(lines.slice(0, 3));
+    expect(narrow(lines, { find: 'coffee' })).toEqual([lines[0], ...lines.slice(2)]);
     expect(narrow(lines, { actions: true })).toEqual([lines[2], lines[4]]);
     expect(narrow(lines, { find: 'go', actions: true })).toEqual(['button "Go"']);
     expect(narrow(lines, {})).toEqual(lines);
+  });
+
+  it('keeps the whole row or card that a word is in', () => {
+    const page = [
+      'list',
+      '  listitem',
+      '    link "Tea" [e1]',
+      '    "by Ada"',
+      '    "17,893 words"',
+      '    "easy to read"',
+      '  listitem',
+      '    link "Mug" [e2]',
+    ];
+    expect(narrow(page, { find: 'easy' })).toEqual(page.slice(0, 6));
+  });
+
+  it('keeps the start of a card that is too big to keep whole', () => {
+    const tags = Array.from({ length: 20 }, (_, at) => `    link "Tag ${at}"`);
+    const card = ['listitem', '  link "Tea" [e1]', '  "by Ada"', '  list', ...tags];
+    const found = narrow([...card, 'listitem', '  link "Mug" [e2]'], { find: 'tag 12' });
+    expect(found.slice(0, 4)).toEqual(card.slice(0, 4));
+    expect(found).toContain('    link "Tag 12"');
+    expect(found.length).toBeLessThan(10);
   });
 
   it('keeps the buttons that belong to a word', () => {
@@ -189,11 +213,36 @@ describe('narrow', () => {
   });
 });
 
+describe('startOf', () => {
+  const menu = Array.from({ length: 30 }, (_, at) => `  link "Menu ${at}" [e${at}]`);
+  const top = ['banner', ...menu, '  search', '    searchbox "Search" [e40]'];
+  const box = ['dialog "Cookies"', '  button "No" [e41]'];
+  const page = [...top, ...box, 'main', '  heading "Tea" [level=1]', '  "Green"'];
+
+  it('leaves out the menus above the content when a page does not fit', () => {
+    const { text, left_out } = startOf(page, 300);
+    expect(text.split('\n')).toEqual([
+      'searchbox "Search" [e40]',
+      'dialog "Cookies"',
+      '  button "No" [e41]',
+      '(32 lines of menus above this: look shows them)',
+      ...page.slice(-3),
+    ]);
+    expect(left_out).toBeGreaterThan(500);
+  });
+
+  it('leaves out nothing when it fits, or when the page does not say what its main part is', () => {
+    expect(startOf(page, 5000)).toEqual({ text: page.join('\n'), left_out: 0 });
+    expect(startOf([...top, '"Tea"'], 300).text).toMatch(/^banner\n {2}link "Menu 0"/);
+  });
+});
+
 describe('compare', () => {
   it('says what is new and gone, and counts repeats', () => {
     expect(compare(['a', '  b', 'b'], ['a', 'b', 'c', 'c'])).toEqual({
       added: ['c', 'c'],
       gone: ['b'],
+      now: ['+ c', '+ c'],
     });
   });
 
@@ -201,7 +250,56 @@ describe('compare', () => {
     expect(compare(['button "A" [active] [e1]'], ['button "A" [e1]'])).toEqual({
       added: [],
       gone: [],
+      now: [],
     });
+  });
+
+  it('shows a change with what it belongs to', () => {
+    const page = (price: string) => [
+      'main',
+      '  list',
+      '    listitem',
+      '      link "Tea pot" [e1]',
+      `      ${price}`,
+      '    listitem',
+      '      link "Tea tin" [e2]',
+      '      $9',
+      '  Some words at the end',
+    ];
+    expect(compare(page('$7'), page('$8')).now).toEqual([
+      '  listitem',
+      '    link "Tea pot" [e1]',
+      '+   $8',
+    ]);
+  });
+
+  it('shows a table that was only sorted, under the names of its columns', () => {
+    const [head, ada, bob, cy] = [
+      'columns: Name | Age',
+      'row: Ada | 3',
+      'row: Bob | 2',
+      'row: Cy | 1',
+    ];
+    const [before, after] = [
+      ['table', `  ${head}`, `  ${ada}`, `  ${bob}`, `  ${cy}`],
+      ['table', `  ${head}`, `  ${cy}`, `  ${bob}`, `  ${ada}`],
+    ];
+    const { added, gone, now } = compare(before, after);
+    expect({ added, gone }).toEqual({ added: [], gone: [] });
+    expect(now[0]).toBe(`  ${head}`);
+    expect(now.slice(1, 3)).toEqual([`  ${cy}`, `  ${bob}`]);
+  });
+});
+
+describe('folded', () => {
+  it('shortens long lists of options, but keeps the one that is picked', () => {
+    const countries = Array.from({ length: 200 }, (_, at) => `  option "Land ${at}"`);
+    countries[99] += ' [selected]';
+    const lines = folded(['combobox "Country" [e1]', ...countries, 'button "Go" [e2]']);
+    expect(lines).toHaveLength(9);
+    expect(lines[6]).toBe('  option "Land 99" [selected]');
+    expect(lines[7]).toContain('(194 more options');
+    expect(folded(countries.slice(0, 12))).toHaveLength(12);
   });
 });
 

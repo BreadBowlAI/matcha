@@ -52,11 +52,21 @@ const looked = tabInfo.extend({
   notices,
 });
 
+/** Which part of a page to show, and how much of it. */
+const partOfPage = (max: number) => ({
+  find: z.string().optional().describe('Only lines with this text, and what is around them'),
+  actions: z.boolean().default(false).describe('Only things you can click or fill in'),
+  max: z.number().int().min(200).max(2_000_000).default(max).describe('Most letters to show'),
+});
+
 const changed = tabInfo.extend({
   page: z.string().optional().describe('The start of the page, when this is a new one'),
-  added: z.array(z.string()).describe('Lines that are new on the page'),
-  gone: z.array(z.string()).describe('Lines that are not there any more'),
-  left_out: z.number().describe('What did not fit: letters of a new page, or changed lines'),
+  now: z
+    .string()
+    .describe('Otherwise the part that changed, as it is now. New lines start with "+"'),
+  gone: z.array(z.string()).describe('The first lines that are not there any more'),
+  more_gone: z.number().describe('How many more of those there are'),
+  left_out: z.number().describe('Letters of the page, or of the part, that did not fit'),
   hidden: z.array(z.string()).describe('Names of the secrets that were hidden'),
   notices,
 });
@@ -192,7 +202,11 @@ export const operations = {
     usage: 'open <url>',
     about: 'Open a page in a new tab, and see it. Long pages are cut.',
     kind: 'read',
-    input: z.object({ env, url: z.string().describe('An address, like example.com') }),
+    input: z.object({
+      env,
+      url: z.string().describe('An address, like example.com'),
+      ...partOfPage(4000),
+    }),
     output: looked,
   }),
   go: operation({
@@ -203,6 +217,7 @@ export const operations = {
       env,
       tab,
       url: z.string().describe('An address, or a path like /about on the same site'),
+      ...partOfPage(4000),
     }),
     output: looked,
   }),
@@ -228,15 +243,7 @@ export const operations = {
     input: z.object({
       env,
       tab,
-      find: z.string().optional().describe('Only lines with this text, and what is around them'),
-      actions: z.boolean().default(false).describe('Only things you can click or fill in'),
-      max: z
-        .number()
-        .int()
-        .min(200)
-        .max(2_000_000)
-        .default(20_000)
-        .describe('Most letters to show'),
+      ...partOfPage(20_000),
     }),
     output: looked,
   }),

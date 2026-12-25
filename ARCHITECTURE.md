@@ -209,8 +209,8 @@ More in [contributing](CONTRIBUTING.md), [security](docs/08-security.md) and [de
 
 ## Good first things to work on
 
-| Task                                                                  | Where                          |
-| --------------------------------------------------------------------- | ------------------------------ |
-| Teach Matcha a public site you use, with `matcha learn`. No code      | [`maps/`](maps/README.md)      |
-| On pages with a long menu, `open` runs out of room before the content | `packages/core/src/outline.ts` |
-| Anything under "Next" in the [roadmap](docs/10-roadmap.md)            | It says what "done" means      |
+| Task                                                             | Where                                       |
+| ---------------------------------------------------------------- | ------------------------------------------- |
+| Teach Matcha a public site you use, with `matcha learn`. No code | [`maps/`](maps/README.md)                   |
+| Long menus on pages that don't say where their main part starts  | `startOf` in `packages/core/src/outline.ts` |
+| Anything under "Next" in the [roadmap](docs/10-roadmap.md)       | It says what "done" means                   |

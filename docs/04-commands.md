@@ -30,9 +30,13 @@ says what changed. If it led to a new page, it shows the start of that page.
 $ matcha click t1 e12
 t1  Cart  https://shop.example.com/cart
 - "Your cart is empty"
+  row [e28]: Tea pot | $7
 + "1 item"
 + button "Check out" [e31]
 ```
+
+What is new comes with what it belongs to: a new price with the name in the same row, a sorted table in its new
+order. If the click opened another tab, the answer shows that one.
 
 **2. It never leaves the agent stuck.**
 
@@ -77,8 +81,10 @@ Everything useful on a page has a ref, like `e3`.
 - Lines that show up after `+` can be used at once.
 - A name works in place of a ref: `matcha click t1 "Check out"`. It is the name that `look` shows, so an agent can
   say what it wants before it has seen the page.
-- **Names are never guessed.** "Delete" is not "Delete account". When two things have the name, the answer lists
-  both, with words to tell them apart: `"Tea pot > Add to cart"`.
+- **What gets pressed is never guessed.** "Delete" is not "Delete account". When two things have the name, the
+  answer lists both, with words to tell them apart: `"Tea pot > Add to cart"`.
+- **Fields are found more easily**, because many sites name them badly. The head of the column counts, the words
+  right before the field, or how its name starts. Then the answer says what the page calls it.
 - `do` is not part of `matcha <url> <blanks>`, though they look alike. There, a bare word like `star` reads. Here, it
   presses. One word must never mean both.
 

@@ -1,0 +1,105 @@
+import type { ElementHandle, Locator } from 'playwright-core';
+
+/** Something that lies over the thing to press, so a click would not reach it. */
+export interface Cover {
+  /** How it starts, to know it by. */
+  says: string;
+  /** What can be pressed in it. */
+  buttons: string[];
+  /** The button that says no to cookies, when this asks about cookies and there is just one. */
+  no?: ElementHandle | undefined;
+}
+
+const COOKIES = /cookie|consent|gdpr|tracking|personal data/i;
+/** "No" to cookies, in the languages of most sites that must ask. Never a "yes", also not a small one. */
+const NO =
+  /^(no\b|reject|refuse|decline|deny|disagree|(i )?do(n.t| not) (accept|agree|consent|allow))|without (accepting|agreeing|consent)|^((accept|allow|use) )?(only )?(strictly )?(necessary|essential|required)( cookies)?( only)?$|^only (necessary|essential|required)|ablehnen|refuser|sans accepter|rechazar|rifiuta|senza accettare|weigeren|afwijzen|recusar|rejeitar|odrzu|avvisa|afvis|hylkää|拒否|拒绝|거부/i;
+const PRESSABLE = 'button, [role=button], a, input[type=button], input[type=submit]';
+const MOST_BUTTONS = 8;
+const LONGEST = 60;
+
+/** What lies over this, if anything. An answer costs a few milliseconds. */
+export async function coverOf(thing: Locator): Promise<Cover | undefined> {
+  const found = await thing.evaluateHandle(boxOver, undefined, { timeout: 1000 });
+  const box = found.asElement() as ElementHandle<Element> | null;
+  if (!box) {
+    await found.dispose();
+    return undefined;
+  }
+  const inside = [...(await box.$$('iframe')), box].map((one) => one.contentFrame());
+  const frames = (await Promise.all(inside)).filter((frame) => frame !== null);
+  const parts = [box, ...frames];
+  const texts = await Promise.all(
+    parts.map((part) =>
+      ('innerText' in part && part !== box ? part.innerText('body') : box.innerText()).catch(
+        () => '',
+      ),
+    ),
+  );
+  const says = texts.join(' ').replaceAll(/\s+/g, ' ').trim();
+  const all = (await Promise.all(parts.map((part) => part.$$(PRESSABLE)))).flat();
+  const named = await Promise.all(
+    all.map(async (button) => ({ button, name: await button.evaluate(nameOf).catch(() => '') })),
+  );
+  const buttons = named.filter(({ name }) => name !== '' && name.length <= LONGEST);
+  const saysNo = COOKIES.test(says) ? buttons.filter(({ name }) => NO.test(name)) : [];
+  return {
+    says: says.length > LONGEST ? `${says.slice(0, LONGEST).trimEnd()}…` : says,
+    buttons: [...new Set(buttons.map(({ name }) => name))].slice(0, MOST_BUTTONS),
+    no: saysNo.length === 1 ? saysNo[0]?.button : undefined,
+  };
+}
+
+/** Runs inside the page. The biggest box over the middle of this element that it is not in itself. */
+function boxOver(element: Element): Element | null {
+  const onTop = () => {
+    // A link can be on two lines, and then the middle of both is not on the link.
+    const rects = [...element.getClientRects()].filter((one) => one.width * one.height > 1);
+    const { left, top, width, height } = rects[0] ?? element.getBoundingClientRect();
+    const [x, y] = [left + width / 2, top + height / 2];
+    let over = document.elementFromPoint(x, y);
+    while (over?.shadowRoot) {
+      const inner = over.shadowRoot.elementFromPoint(x, y);
+      if (!inner || inner === over) break;
+      over = inner;
+    }
+    return over;
+  };
+  const parentOf = (one: Element): Element | null =>
+    one.parentElement ??
+    (one.getRootNode() instanceof ShadowRoot ? (one.getRootNode() as ShadowRoot).host : null);
+  const upFrom = (one: Element | null) => {
+    const all: Element[] = [];
+    for (let up = one; up; up = parentOf(up)) all.push(up);
+    return all;
+  };
+  const mine = upFrom(element);
+  const find = () => {
+    const over = onTop();
+    const others = upFrom(over);
+    if (!over || mine.includes(over) || others.includes(element)) return null;
+    // Pressing its own label is as good as pressing the thing.
+    if (others.some((one) => one instanceof HTMLLabelElement && one.control === element))
+      return null;
+    return others.filter((one) => !mine.includes(one)).at(-1) ?? null;
+  };
+  // Out of view there is nothing on top, and a bar that sticks to the top is only in the way there.
+  const { top, bottom } = element.getBoundingClientRect();
+  if (top >= 0 && bottom <= innerHeight && !find()) return null;
+  element.scrollIntoView({ block: 'center', behavior: 'instant' });
+  return find();
+}
+
+/** Runs inside the page. Links that go somewhere are not buttons. */
+function nameOf(element: Element): string {
+  if (element.getClientRects().length === 0 || getComputedStyle(element).visibility === 'hidden')
+    return '';
+  const to = element instanceof HTMLAnchorElement ? (element.getAttribute('href') ?? '') : '';
+  if (to !== '' && !/^(#|javascript:)/i.test(to)) return '';
+  const said =
+    element.textContent?.trim() ||
+    element.getAttribute('aria-label') ||
+    (element as HTMLInputElement).value ||
+    '';
+  return said.replaceAll(/\s+/g, ' ').trim();
+}

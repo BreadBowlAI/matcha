@@ -15,11 +15,14 @@ matcha look t1 --find "price"          # only the lines about one thing
 
 - **You see the page right away** after `open`, `go`, `back`, or a click that leads
   to a new one. Long pages are cut there: `matcha look t1` gives the rest.
-- **When the page stays the same page**, you see what changed. Lines after `+`
-  are new, lines after `-` are gone. No need to look again.
+- **When the page stays the same page**, you see the part that changed, as it is
+  now. Lines after `+` are new, the ones without are around them, and lines after
+  `-` are gone. No need to look again.
+- **A click opens a new tab?** You are shown that one, and `do` goes on in it.
+- **A question about cookies in the way?** Matcha says no to it, and tells you.
 - **Refs** like `e3` or `f1e20` belong to the page you last saw.
 - **Big pages**: `--find "text"` shows matching lines and what is around them.
-  `--actions` shows only what you can click or fill in.
+  `--actions` shows only what you can click or fill in. Both work with `open` too.
 - **Slow pages**: `matcha wait t1 "Order placed" --seconds 60`. Some sites load the
   main part last. If a page looks too empty, `look` again before you give up.
 - **Links** show where they go: `-> /about`. That works with `matcha go t1 /about`.
@@ -94,7 +97,9 @@ matcha do t1 "Search=green tea" key:Enter see:results see:"Sort by"
 - **Each step waits** up to 5 seconds until its thing is there, also on a new page. `--seconds 20` for slow sites.
 - **It never guesses.** If nothing or more than one thing has that name, it stops, says what is there, and
   what is not done yet. Carry on from that step, and don't repeat the ones before it.
-- **Names work everywhere a ref does**: `matcha click t1 "Check out"`.
+- **Names work everywhere a ref does**: `matcha click t1 "Check out"`. The words before a field are its name
+  too, and so is the head of its column: `Brand=Acme` filters a table. Pressing the head sorts it.
+- **A part of an option is enough**, if only one has it: `"Size=33.8 oz"` picks "33.8 oz $49.00 (5 left)".
 - This is for doing. To only read, or to make something so without doing it twice, see "In one command".
 
 ## Signing in
@@ -247,4 +252,4 @@ lets it.
 - A long text: `matcha type t1 e5 - < letter.txt`.
 - An error ends with the next command to try, if there is one. Exit code 1 means
   it did not work, 2 means it was typed wrong. A site that answers "404" did answer, so that is 0.
-- Flags most used: `look --find "text" --actions --max 50000`, `do --seconds 20`, `wait "text" --seconds 60`. All of them: `matcha help look`.
+- Flags most used: `look --find "text" --actions --max 50000` (also with `open`), `do --seconds 20`, `wait "text" --seconds 60`. All of them: `matcha help look`.

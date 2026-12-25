@@ -33,6 +33,7 @@ import {
   lineOf,
   type Moved,
   type Picture,
+  pickFrom,
   type Runner,
   readSeed,
   type Secret,
@@ -73,8 +74,9 @@ import type {
   Request,
   Response,
 } from 'playwright-core';
+import { type Cover, coverOf } from './cover.ts';
 import { type AskedField, findAsked } from './fields.ts';
-import { Loading, outlineOf } from './loading.ts';
+import { framesOf, Loading, outlineOf } from './loading.ts';
 import { PasskeyDevice, type Touched } from './passkeys.ts';
 import { plainAddress, Reader } from './reader.ts';
 import {
@@ -101,6 +103,10 @@ const MOST_GONE = 10;
 const MOST_CHANGED = 2_000;
 /** A page where nothing moved for this long will not bring what is missing any more. */
 const STILL_MS = 1_500;
+/** Boxes take a moment to close. */
+const CLOSING_MS = 400;
+/** The options to name when the one that was asked for is not there. */
+const MOST_NAMED = 8;
 const LOAD_MS = 20_000;
 /** The longest we watch a page after an action before saying what changed. */
 const SETTLE_MS = 3_000;
@@ -109,6 +115,8 @@ const MOST_REQUESTS = 300;
 const MOST_DATA = 3_000_000;
 /** More things than this that say the same can't be told apart. */
 const MOST_ALIKE = 40;
+/** How long a page inside a page may take to answer. */
+const FRAME_MS = 1_000;
 /** How long a page may take to notice the mouse. */
 const WIGGLE_MS = 500;
 /** Sites need a moment between a click and asking for a passkey. */
@@ -147,6 +155,8 @@ interface Tab {
   loading: Loading;
   trail: Trail;
   device: Promise<PasskeyDevice>;
+  /** A tab that this one opened, and that nobody looked at yet. */
+  opened?: string | undefined;
   /** The address we already said "you have a login for this" about. */
   hinted?: string | undefined;
 }
@@ -284,11 +294,12 @@ export class ChromiumRunner implements Runner {
 
   async act(
     id: string,
-    action: Action,
+    wanted: Action,
     more: { private?: boolean; passkey?: string | undefined; quick?: boolean } = {},
   ): Promise<Change> {
     const tab = this.#tab(id);
     if (more.private) tab.private = true;
+    const action = wanted.do === 'choose' ? await this.#optionFor(tab, wanted) : wanted;
     const { passkey } = more;
     if (action.do !== 'scroll') {
       tab.trail.next();
@@ -301,8 +312,8 @@ export class ChromiumRunner implements Runner {
       'ref' in action ? action.ref : undefined,
       () =>
         passkey
-          ? this.#withPasskey(tab, passkey, () => this.#do(tab.page, action))
-          : this.#do(tab.page, action),
+          ? this.#withPasskey(tab, passkey, () => this.#do(tab, action))
+          : this.#do(tab, action),
       // Suggestions come a moment after the last letter.
       { isQuick: more.quick, isPatient: action.do === 'type' && !action.enter },
     );
@@ -311,7 +322,7 @@ export class ChromiumRunner implements Runner {
       tab.trail.add((await this.#isClear(tab.page, step)) ? step : undefined);
     }
     void this.#arrive(tab);
-    const isSame = !change.lines && change.added.length + change.gone.length === 0;
+    const isSame = !change.lines && change.now.length + change.gone.length === 0;
     if (action.do === 'click' && isSame && !tab.page.isClosed() && !(await hears(tab.page))) {
       const again = commandIn(this.#options.name, `go ${id} ${hideTokens(tab.page.url())}`);
       change.notices.push(
@@ -392,7 +403,11 @@ export class ChromiumRunner implements Runner {
     const tab = this.#tab(id);
     const { seen } = tab;
     const what = ref && seen && lineOf(seen.lines, ref);
-    const done = { what: what ? what.split(' [')[0] : undefined, added: [], gone: [], hidden: [] };
+    const done = {
+      what: what ? what.split(' [')[0] : undefined,
+      ...{ added: [], gone: [], now: [], hidden: [] },
+    };
+    tab.opened = undefined;
     await tab.loading.watch(await this.#frameOf(tab.page, ref));
     await work();
     if (!isQuick) await settle(tab, isPatient);
@@ -403,12 +418,16 @@ export class ChromiumRunner implements Runner {
     if (!seen || !(await isStillOpen(tab.page, seen.page))) {
       return { ...done, ...(await this.look(id)) };
     }
-    let { added, gone } = compare(seen.lines, await this.#remember(tab));
+    let { added, gone, now } = compare(seen.lines, await this.#remember(tab));
+    // Nothing new here, but a new tab? Then that is where it goes on.
+    if (tab.opened && now.length + gone.length === 0) {
+      return { ...done, ...(await this.#follow(tab.opened, id)) };
+    }
     // It asked the site for something, but shows nothing yet, or only took the old list away. Some
     // pages take their time for that, and an old list that is gone means that more is coming.
     const since = Date.now();
     const isHalf = () =>
-      added.length === 0 &&
+      now.length === 0 &&
       (gone.length > MOST_GONE
         ? Date.now() < since + LATE_MS
         : gone.length === 0 && Date.now() < since + LATE_SIGN_MS);
@@ -418,7 +437,7 @@ export class ChromiumRunner implements Runner {
       if (!last || !(await isStillOpen(tab.page, last.page))) {
         return { ...done, ...(await this.look(id)) };
       }
-      ({ added, gone } = compare(seen.lines, await this.#remember(tab)));
+      ({ added, gone, now } = compare(seen.lines, await this.#remember(tab)));
     }
     // Some sites show another page without loading one. Then the page says it shorter.
     const letters = [...added, ...gone].join('\n').length;
@@ -430,22 +449,101 @@ export class ChromiumRunner implements Runner {
       ...(await this.#info(id)),
       added: tab.private ? added.map(hideRandom) : added,
       gone: tab.private ? gone.map(hideRandom) : gone,
+      now: tab.private ? now.map(hideRandom) : now,
       notices: tab.notices.splice(0),
     };
   }
 
-  async #do(page: Page, action: Action): Promise<void> {
+  /** The page in a tab that another one just opened. */
+  async #follow(id: string, from: string): Promise<Look> {
+    const tab = this.#tab(id);
+    await tab.page.waitForLoadState('domcontentloaded', { timeout: LOAD_MS }).catch(() => {});
+    await settle(tab);
+    const seen = await this.#arrived(id);
+    const said = this.#tab(from)
+      .notices.splice(0)
+      .filter((one) => one !== opens(id));
+    return {
+      ...seen,
+      notices: [`It opened a new tab, ${id}. ${from} is still there.`, ...said, ...seen.notices],
+    };
+  }
+
+  /** Lists say more than people do: "33.8 oz  $49.00 (553 left)". */
+  async #optionFor(tab: Tab, action: Action & { do: 'choose' }): Promise<Action> {
+    const list = await this.#find(tab.page, action.ref);
+    const options = await list
+      .evaluate(
+        (element): string[] =>
+          element instanceof HTMLSelectElement
+            ? [...element.options].map((one) => one.label.trim())
+            : [],
+        undefined,
+        { timeout: ACT_MS },
+      )
+      .catch((): string[] => []);
+    if (options.length === 0) return action;
+    // Hide first. Otherwise a wrong option would tell what is in the list.
+    const { value } = hide(options, await this.toHide());
+    const option = pickFrom(value, action.option);
+    if (option !== undefined)
+      return { ...action, option: options[value.indexOf(option)] ?? option };
+    const close = value.filter((one) => one.toLowerCase().includes(action.option.toLowerCase()));
+    const some = close.length > 0 ? close : value;
+    const more = some.length > MOST_NAMED ? `, and ${some.length - MOST_NAMED} more` : '';
+    const listed = some
+      .slice(0, MOST_NAMED)
+      .map((one) => JSON.stringify(one))
+      .join(', ');
+    const why = close.length > 1 ? 'could be more than one option' : 'is not in the list';
+    throw new MatchaError(
+      'BAD_INPUT',
+      `${JSON.stringify(action.option)} ${why}. It has: ${listed}${more}.`,
+    );
+  }
+
+  /**
+   * Moves a cookie banner out of the way, the way that agrees to nothing. Everything else that
+   * covers the thing is for the agent to decide about.
+   */
+  async #uncover(tab: Tab, thing: Locator, ref: string): Promise<void> {
+    const cover = await coverOf(thing).catch(() => undefined);
+    if (!cover) return;
+    if (cover.no) {
+      const name = await cover.no.innerText().catch(() => '');
+      await cover.no.click({ timeout: ACT_MS });
+      tab.notices.push(
+        `A question about cookies was in the way, so Matcha pressed "${name.trim()}".`,
+      );
+      return;
+    }
+    // A loading sign goes away by itself, and so does a box that is just closing.
+    if (cover.buttons.length === 0) return;
+    await sleep(CLOSING_MS);
+    const still = await coverOf(thing).catch(() => undefined);
+    if (still) throw new MatchaError('BAD_INPUT', coveredBy(ref, still));
+  }
+
+  async #do(tab: Tab, action: Action): Promise<void> {
+    const { page } = tab;
     switch (action.do) {
       case 'click':
-        await use(action.ref, async () =>
-          (await this.#find(page, action.ref)).click({ timeout: ACT_MS }),
-        );
+        await use(action.ref, async () => {
+          const thing = await this.#find(page, action.ref);
+          await this.#uncover(tab, thing, action.ref);
+          await thing.click({ timeout: ACT_MS }).catch(async (error: unknown) => {
+            const isCovered = /intercepts pointer events/.test(String(error));
+            const cover = isCovered && (await coverOf(thing).catch(() => undefined));
+            throw cover ? new MatchaError('BAD_INPUT', coveredBy(action.ref, cover)) : error;
+          });
+        });
         break;
       case 'type':
         await use(action.ref, async () => {
           const field = await this.#find(page, action.ref);
           await field.fill(action.text, { timeout: ACT_MS });
           if (action.enter) await field.press('Enter', { timeout: ACT_MS });
+          else await hearKey(page);
         });
         break;
       case 'choose':
@@ -485,9 +583,11 @@ export class ChromiumRunner implements Runner {
       });
     }
     return this.#change(id, ref, async () => {
-      if (user && text) await this.#do(page, { do: 'type', ref: user, text, enter: false });
+      if (user && text)
+        await this.#do(this.#tab(id), { do: 'type', ref: user, text, enter: false });
       await put();
       if (enter) await field.press('Enter', { timeout: ACT_MS }).catch(() => {});
+      else await hearKey(page);
     });
   }
 
@@ -976,6 +1076,7 @@ export class ChromiumRunner implements Runner {
     } else {
       await found.fill(step.text, { timeout: ACT_MS });
       if (step.enter) await found.press('Enter', { timeout: ACT_MS });
+      else await hearKey(page);
     }
   }
 
@@ -1154,7 +1255,11 @@ export class ChromiumRunner implements Runner {
       if (!this.#session.origins.includes(origin)) this.#session.origins.push(origin);
     });
     page.on('crash', () => notices.push('The page crashed. Go to an address to start again.'));
-    page.on('popup', (popup) => notices.push(`A new tab opened: ${this.#adopt(popup)}`));
+    page.on('popup', (popup) => {
+      tab.opened = this.#adopt(popup);
+      this.#tab(tab.opened).private = tab.private;
+      notices.push(opens(tab.opened));
+    });
     page.on('download', () => notices.push('The page offered a download. Downloads are off.'));
     page.on('dialog', async (dialog) => {
       notices.push(`The page showed a ${dialog.type()} and it was dismissed: ${dialog.message()}`);
@@ -1259,7 +1364,10 @@ export class ChromiumRunner implements Runner {
       const fields = await frame.locator('input[type=password]').all();
       return Promise.all(fields.map((field) => field.inputValue({ timeout: 500 }).catch(() => '')));
     };
-    const all = await Promise.all(page.frames().map((frame) => read(frame).catch(() => [])));
+    // A page inside this one can be stuck for ever, and then it has nothing to read either.
+    const all = await Promise.all(
+      framesOf(page).map((frame) => soon(read(frame), FRAME_MS, []).catch(() => [])),
+    );
     for (const value of all.flat()) if (value.length >= SHORTEST_SECRET) this.#typed.add(value);
   }
 }
@@ -1343,10 +1451,24 @@ async function putStorage(page: Page, url: string, storage: Record<string, strin
   await page.evaluate((all) => Object.assign(sessionStorage, all), storage);
 }
 
+const opens = (tab: string) => `A new tab opened: ${tab}`;
+
+function coveredBy(ref: string, { says, buttons }: Cover): string {
+  const listed = buttons.map((one) => JSON.stringify(one)).join(', ');
+  const next = listed ? `Press one of these first: ${listed}.` : 'Try again in a moment.';
+  return `${ref} is covered by ${JSON.stringify(says || 'something without words')}. ${next}`;
+}
+
 const stale = (ref: string) =>
   new MatchaError('REF_STALE', `${ref} is not on the page any more. Look at the tab again.`);
 
 /** Gives a page time to finish. When that is not enough, the agent hears it. */
+/**
+ * Text is put in all at once, and some pages only notice a key: a table that filters while you
+ * type, a button that waits for a password. Shift is one that types nothing and moves nothing.
+ */
+const hearKey = (page: Page) => page.keyboard.press('Shift').catch(() => {});
+
 async function settle({ loading, notices }: Tab, isPatient = false): Promise<void> {
   const still = 'The page was still loading, so there may be more. Look again in a moment.';
   const isQuiet = await loading.settle(SETTLE_MS, { isPatient });
@@ -1374,10 +1496,13 @@ function placeOf(address: string): string {
   return host.replace(/^www\./, '') + pathname.replace(/\/$/, '');
 }
 
-/** Explains why an action could not happen, without Playwright's long logs. */
+/** What it gives, or `otherwise` when that takes too long. */
+const soon = <T>(work: Promise<T>, ms: number, otherwise: T) =>
+  Promise.race([work, sleep(ms, otherwise)]);
+
 /** Some of Chromium's own boxes take every click, and are not in the page. So wiggle the mouse. */
 async function hears(page: Page): Promise<boolean> {
-  const heard = page.frames().map((frame) =>
+  const heard = framesOf(page).map((frame) =>
     frame
       .evaluate(
         (ms) =>
@@ -1396,9 +1521,10 @@ async function hears(page: Page): Promise<boolean> {
     await page.mouse.move(at, at);
     if (await Promise.race([first, sleep(WIGGLE_MS / 5, false)])) return true;
   }
-  return first;
+  return soon(first, WIGGLE_MS, false);
 }
 
+/** Explains why an action could not happen, without Playwright's long logs. */
 async function use(ref: string, work: () => Promise<unknown>): Promise<void> {
   try {
     await work();
@@ -1407,15 +1533,13 @@ async function use(ref: string, work: () => Promise<unknown>): Promise<void> {
     const message = error instanceof Error ? error.message : String(error);
     const covered = /<([^>]{1,80})>.* intercepts pointer events/.exec(message)?.[1];
     if (covered) throw new MatchaError('BAD_INPUT', `${ref} is covered by something: <${covered}>`);
-    const why = /did not find some options/.test(message)
-      ? 'That option is not in the list.'
-      : /not an? <(input|select)>|not a <select>|Element is not an/.test(message)
-        ? 'It is the wrong kind of thing for that. "type" is for fields, "choose" for drop-down lists, and "click" for the rest.'
-        : /not enabled/.test(message)
-          ? 'It is switched off.'
-          : /not visible|outside of the viewport/.test(message)
-            ? 'It can not be seen.'
-            : firstLine(error);
+    const why = /not an? <(input|select)>|not a <select>|Element is not an/.test(message)
+      ? 'It is the wrong kind of thing for that. "type" is for fields, "choose" for drop-down lists, and "click" for the rest.'
+      : /not enabled/.test(message)
+        ? 'It is switched off.'
+        : /not visible|outside of the viewport/.test(message)
+          ? 'It can not be seen.'
+          : firstLine(error);
     throw new MatchaError('BAD_INPUT', `Could not use ${ref}. ${why}`);
   }
 }
