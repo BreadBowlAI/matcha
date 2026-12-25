@@ -4,6 +4,9 @@ import type { Runner, Secret } from './ports.ts';
 /** Shorter values can't be hidden safely: they would match ordinary words. */
 export const SHORTEST_SECRET = 6;
 
+/** A page can use these to write over what a terminal shows, also over what Matcha says itself. */
+const CONTROL = /[^\P{Cc}\t\n]/gu;
+
 /** Well-known shapes of keys that nobody has told us about. A small, careful list. */
 const shapes: [label: string, pattern: RegExp][] = [
   ['AWS key id', /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g],
@@ -12,7 +15,7 @@ const shapes: [label: string, pattern: RegExp][] = [
   ['Stripe key', /\b[rs]k_(?:live|test)_[A-Za-z0-9]{16,}\b/g],
   ['Google API key', /\bAIza[\w-]{35}/g],
   ['AI provider key', /\bsk-[\w-]{20,}/g],
-  ['login token', /\beyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}/g],
+  ['login token', /\beyJ[\w-]{10,1000}\.eyJ[\w-]{10,8000}\.[\w-]{10,}/g],
   ['one-time code setup', /\botpauth:\/\/[^\s"'<>]+/gi],
   ['private key', /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*-----|$)/g],
 ];
@@ -51,22 +54,27 @@ export const putIn = (text: string, value: (name: string) => string): string =>
 /** Swaps secrets for their names, in any plain data. */
 export function hide<T>(data: T, secrets: ToHide[]): Hidden<T> {
   const names = new Set<string>();
-  const known = new Map<string, string>();
+  const known = new Map<string, Known>();
   for (const { name, value } of secrets) {
-    if (value.length < SHORTEST_SECRET) continue;
     // The first name wins, so a vault secret keeps its own name.
-    for (const form of formsOf(value)) if (!known.has(form)) known.set(form, name);
+    if (value.length >= SHORTEST_SECRET && !known.has(value))
+      known.set(value, knownAs(name, value));
   }
   // Longest first, so a secret inside a longer one can't leave the rest showing.
-  const forms = [...known.keys()].sort((a, b) => b.length - a.length);
+  const all = [...known.values()].sort((a, b) => b.value.length - a.value.length);
 
-  const text = (input: string): string => {
+  const text = (given: string): string => {
+    const input = given.replaceAll(CONTROL, '');
     let output = input;
-    const found = forms.filter((form) => input.includes(form));
+    const found = all.flatMap(({ name, value, start, packed }) => {
+      const ways = packed.filter((one) => input.includes(one)).map(literally);
+      if (input.includes(start)) ways.unshift([...value].map(waysToWrite).join(''));
+      return ways.length > 0 ? [{ name, way: `(${ways.join('|')})` }] : [];
+    });
     if (found.length > 0) {
-      const exact = new RegExp(found.map(literally).join('|'), 'g');
-      output = output.replace(exact, (match) => {
-        const name = known.get(match) ?? 'secret';
+      const any = new RegExp(found.map(({ way }) => way).join('|'), 'g');
+      output = output.replace(any, (_, ...ways: unknown[]) => {
+        const { name = 'secret' } = found[ways.findIndex((way) => way !== undefined)] ?? {};
         names.add(name);
         return `[secret: ${name}]`;
       });
@@ -96,37 +104,70 @@ export function hide<T>(data: T, secrets: ToHide[]): Hidden<T> {
 
 const literally = (text: string) => text.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** The same secret, as it may appear in addresses, code, web pages and encoded data. */
-function formsOf(value: string): Set<string> {
-  const base64 = btoa(String.fromCharCode(...new TextEncoder().encode(value)));
-  const bare = base64.replace(/=+$/, '');
-  const url = encodeURIComponent(value);
-  const quoted = JSON.stringify(value).slice(1, -1);
-  const html = value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-  return new Set([
-    value,
-    quoted,
-    JSON.stringify(quoted).slice(1, -1),
-    url,
-    url.replaceAll('%20', '+'),
-    html,
-    html.replaceAll('"', '&quot;'),
-    html.replaceAll('"', '&quot;').replaceAll("'", '&#39;'),
-    base64,
-    bare,
-    bare.replaceAll('+', '-').replaceAll('/', '_'),
-  ]);
+interface Known extends ToHide {
+  /** The longest part that is the same in every way of writing it. Quick to look for. */
+  start: string;
+  /** Packed up as a whole, so that no letter stays the same. */
+  packed: string[];
+}
+
+function knownAs(name: string, value: string): Known {
+  const parts = value.split(/[^A-Za-z0-9]+/);
+  const start = parts.reduce((best, part) => (part.length > best.length ? part : best), '');
+  return { name, value, start, packed: packed(value) };
+}
+
+function packed(value: string): string[] {
+  const base64 = btoa(String.fromCharCode(...new TextEncoder().encode(value))).replace(/=+$/, '');
+  return [...new Set([base64, base64.replaceAll('+', '-').replaceAll('/', '_')])];
+}
+
+/** How a key may come back from an API, for where only fixed texts can be looked for. */
+export const writtenAs = (value: string): string[] => [
+  ...new Set([value, value.replaceAll('/', '\\/'), encodeURIComponent(value), ...packed(value)]),
+];
+
+const HTML: Record<string, string> = { '&': 'amp', '<': 'lt', '>': 'gt', '"': 'quot', "'": 'apos' };
+const IN_CODE: Record<string, string> = { '\n': 'n', '\r': 'r', '\t': 't' };
+
+/**
+ * A pattern for one letter, in every way that data, addresses and web pages write it: "/" is also
+ * "\/", "\u002F", "%2f" and "&#x2F;". Sites mix these, and do some of them twice.
+ */
+function waysToWrite(letter: string): string {
+  if (/[A-Za-z0-9]/.test(letter)) return letter;
+  const hex = (code: number, length = 0) =>
+    [...code.toString(16).padStart(length, '0')]
+      .map((digit) => (/\d/.test(digit) ? digit : `[${digit}${digit.toUpperCase()}]`))
+      .join('');
+  const point = letter.codePointAt(0) ?? 0;
+  const escaped = '\\\\{1,8}';
+  const units = letter.split('').map((unit) => `${escaped}u${hex(unit.charCodeAt(0), 4)}`);
+  const bytes = [...new TextEncoder().encode(letter)].map((byte) => `%(?:25){0,3}${hex(byte, 2)}`);
+  const html = [`#0{0,6}${point}`, `#[xX]0{0,6}${hex(point)}`, HTML[letter]].filter(Boolean);
+  const ways = [
+    `\\\\{0,8}${literally(letter)}`,
+    units.join(''),
+    bytes.join(''),
+    `&(?:amp;){0,3}(?:${html.join('|')});`,
+    point < 256 && `${escaped}x${hex(point, 2)}`,
+    letter === ' ' && '\\+',
+    IN_CODE[letter] && escaped + IN_CODE[letter],
+  ];
+  return `(?:${ways.filter(Boolean).join('|')})`;
 }
 
 /** Hides the values of things called "token", "password" and so on, in data and addresses. */
 export function hideTokens(text: string): string {
+  // Never "*" here: a page with one very long name could then keep Matcha busy for minutes.
+  const part = '[\\w.-]{0,100}';
   // A "next page token" is how you get the rest of a list. It opens nothing else.
-  const paging = '(?![\\w.-]*(?:page|cursor|continu|sync)[\\w.-]*token)';
+  const paging = `(?!${part}(?:page|cursor|continu|sync)${part}token)`;
   const words = 'token|secret|passw|api_?key|session|credential|signature';
-  const name = `${paging}[\\w.-]*(?:${words})[\\w.-]*`;
+  const name = `${paging}${part}(?:${words})${part}`;
   const swap = (_: string, before: string, value: string) => before + lettersHidden(value);
   return text
-    .replace(new RegExp(`("${name}"\\s*:\\s*")((?:[^"\\\\]|\\\\.){8,})(?=")`, 'gi'), swap)
+    .replace(new RegExp(`("${name}"\\s{0,20}:\\s{0,20}")((?:[^"\\\\]|\\\\.){8,})(?=")`, 'gi'), swap)
     .replace(new RegExp(`([?&#]${name}=)([^&\\s"']{8,})`, 'gi'), swap);
 }
 

@@ -27,6 +27,8 @@ export interface Principal {
   agent: string;
   environments: 'all' | string[];
   may: 'read' | 'act';
+  /** Runs on the machine itself. Only its links let a person pick the first password. */
+  is_local?: boolean | undefined;
 }
 
 /** Turns a key into a caller. */
@@ -143,7 +145,10 @@ export interface OpenDesk {
   items(): Promise<DeskItem[]>;
   /** With its values. One at a time, so that each look can be written in the log. */
   item(id: string): Promise<(VaultItem & { only_me: boolean }) | undefined>;
-  /** Like `Vault.put`, but a person may change what is there. */
+  /**
+   * Like `Vault.put`, but a person may change what is there. For another site it starts over: an old
+   * password never comes along to a place that it was not for.
+   */
   put(environment: Place, secret: Secret): Promise<void>;
   /** Adds those without an id and changes the others, all or none of them. */
   save(drafts: ItemDraft[]): Promise<void>;
@@ -431,6 +436,8 @@ export interface Program {
   tenant: string;
   agent: string;
   env: string;
+  /** Started by the agent on this machine, and not by one with a key that can be taken back. */
+  is_local?: boolean | undefined;
 }
 
 /**

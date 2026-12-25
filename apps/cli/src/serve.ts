@@ -22,6 +22,8 @@ export interface ServeOptions {
   ready?: boolean;
 }
 
+const newWord = () => randomBytes(32).toString('base64url');
+
 export async function serve({ port, listen, address, ready }: ServeOptions): Promise<void> {
   const release = await takeLock(join(home(), 'lock'), 'Matcha is already running here.');
   let url = '';
@@ -31,8 +33,11 @@ export async function serve({ port, listen, address, ready }: ServeOptions): Pro
   if (ready) matcha.prepare('local', process.env.MATCHA_ENV ?? MAIN).catch(() => {});
 
   // The agent on this machine gets a key made for this run. Others need one from "key new".
-  const key = randomBytes(32).toString('base64url');
-  const local: Principal = { tenant: 'local', agent: 'agent', environments: 'all', may: 'act' };
+  const [key, hello, proof] = [newWord(), newWord(), newWord()];
+  const local: Principal = {
+    ...{ tenant: 'local', agent: 'agent', environments: 'all', may: 'act' },
+    is_local: true,
+  };
   const keys = keysIn(home());
   const access: Access = {
     authenticate: async (given) => (given === key ? local : keys.authenticate(given)),
@@ -51,13 +56,13 @@ export async function serve({ port, listen, address, ready }: ServeOptions): Pro
       .parse(line);
     return (await run(words, { env, input, call: call as MatchaClient['call'] })) ?? {};
   };
-  const server = matchaServer({ matcha, access, hosts, typed, connect });
+  const server = matchaServer({ matcha, access, hosts, typed, connect, proof: { hello, proof } });
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, listen, resolve);
   });
   url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const here: Here = { url, key, pid: process.pid };
+  const here: Here = { url, key, pid: process.pid, hello, proof };
   await writeFile(`${hereFile()}.new`, JSON.stringify(here), { mode: 0o600 });
   await rename(`${hereFile()}.new`, hereFile());
 

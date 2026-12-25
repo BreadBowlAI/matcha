@@ -14,6 +14,8 @@ import { nameSecrets } from './naming.ts';
 const FORGOTTEN_AFTER_MS = 24 * 3_600_000;
 /** These are about one connection, and there are two here. */
 const ONE_CONNECTION = /^(connection|keep-alive|proxy-.*|te|trailer|upgrade)$/i;
+/** Asking for this address says that the program is done. No site can be called this. */
+export const DONE = 'done.invalid:443';
 /** `[secret: name]`, the way it looks once a program has put it in an address. */
 const IN_ADDRESS = /(?:\[|%5B)secret(?::|%3A)(?: |%20|\+)([a-z0-9-]+)(?:\]|%5D)/gi;
 
@@ -35,6 +37,7 @@ interface Known {
 }
 
 interface Trip extends Known {
+  pass: string;
   /** Where the program wants to go, like https://api.example.com */
   origin: string;
 }
@@ -76,10 +79,15 @@ export class LocalCourier implements Courier {
       socket.end(
         `${[`HTTP/1.1 ${status}`, ...more, 'Content-Length: 0', 'Connection: close'].join('\r\n')}\r\n\r\n`,
       );
-    const known = this.#known.get(passIn(request.headers['proxy-authorization']));
+    const pass = passIn(request.headers['proxy-authorization']);
+    const known = this.#known.get(pass);
     if (!known) {
       // Some programs, like git, only send their pass after this answer.
       return void refuse('407 Pass Needed', ['Proxy-Authenticate: Basic realm="Matcha"']);
+    }
+    if (request.url === DONE) {
+      this.#known.delete(pass);
+      return void refuse('200 Forgotten');
     }
     known.usedAt = Date.now();
     let origin: string;
@@ -117,7 +125,7 @@ export class LocalCourier implements Courier {
       ALPNProtocols: ['http/1.1'],
     });
     opened.on('error', () => opened.destroy());
-    this.#trips.set(opened, { ...known, origin });
+    this.#trips.set(opened, { ...known, pass, origin });
     this.#reader.emit('connection', opened);
   }
 
@@ -126,7 +134,10 @@ export class LocalCourier implements Courier {
     if (!trip || !request.url?.startsWith('/')) {
       throw new MatchaError('BAD_INPUT', 'That request can not be carried.');
     }
-    const { origin, program, used } = trip;
+    const { origin, pass, program, used } = trip;
+    if (!this.#known.has(pass)) {
+      throw new MatchaError('NOT_ALLOWED', 'The program that this pass was for is done.');
+    }
     const { hostname, port, host } = new URL(origin);
     // Asked again each time, because a person can take a secret back.
     const secrets = await this.#options.secrets(program);

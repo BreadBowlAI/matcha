@@ -164,6 +164,20 @@ export function vaultContract(name: string, make: () => Promise<Vault & VaultDes
       expect(await vault.granted('local', 'work')).toEqual([{ ...full, value: 'from a person' }]);
     });
 
+    it('never takes an old password along to another site', async () => {
+      const vault = await make();
+      const page = 'https://github.com/login';
+      await vault.put('local', work, { ...github, page, passkeys: [passkey] });
+      const desk = await opened(vault);
+      // Someone was talked into giving only the setup key, for a site that is not theirs.
+      const elsewhere = { name: github.name, kind: github.kind, sites: ['evil.test'], code };
+      await desk.put(work, elsewhere);
+      expect(await vault.granted('local', 'work')).toEqual([elsewhere]);
+      const [item] = await desk.items();
+      // But its person still finds it.
+      expect((await desk.item(item?.id ?? ''))?.past[0]?.value).toBe(github.value);
+    });
+
     it('does not let one environment touch what only another may use', async () => {
       const vault = await make();
       await vault.put('local', work, github);

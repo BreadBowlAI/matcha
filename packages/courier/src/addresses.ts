@@ -26,6 +26,30 @@ export function isPrivate(hostname: string): boolean {
   return /(^|\.)(localhost|local|internal|home\.arpa)$/.test(host) || !host.includes('.');
 }
 
+/**
+ * For Chromium: it can't find these at all, whoever asks. So a public page can't lead there either,
+ * with a redirect, a page inside it, or a request. Names that DNS sends there are not in this.
+ */
+export function privateHostRules(proxies: (string | undefined)[] = []): string {
+  const range = (from: number, to: number) =>
+    Array.from({ length: to - from + 1 }, (_, at) => from + at);
+  const hosts = [
+    ...['0', '10', '127'].map((first) => `${first}.*.*.*`),
+    ...['169.254', '192.168'].map((first) => `${first}.*.*`),
+    ...range(16, 31).map((second) => `172.${second}.*.*`),
+    ...range(64, 127).map((second) => `100.${second}.*.*`),
+    ...['localhost', '*.localhost', '*.local', '*.internal', '*.home.arpa'],
+    // Written as numbers with colons. Hardly any site is opened like that, so all of them.
+    '*:*:*',
+  ];
+  // The way out can be on this machine or network, and then Chromium has to find that one.
+  const ways = proxies.flatMap((proxy) => (proxy && URL.parse(proxy)?.hostname) || []);
+  return [
+    ...hosts.map((host) => `MAP ${host} ~NOTFOUND`),
+    ...ways.map((host) => `EXCLUDE ${host}`),
+  ].join(', ');
+}
+
 /** Only web pages, and only public ones unless the owner says otherwise. */
 export function checkAddress(address: string, allowPrivate: boolean): string {
   const url = parseAddress(address);

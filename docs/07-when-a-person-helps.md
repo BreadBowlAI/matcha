@@ -18,6 +18,9 @@ Two of these also change what an agent may do with a secret:
 - `ask yes "The API is on another address" --name stripe --site api.stripe.dev` lets it be used **there too**,
   if they say yes. The page says so in plain words.
 
+An `ask secret` for a name that is taken by a login for **another site** starts from nothing: the old password never moves
+to the new site, and the page warns the person.
+
 **With a setup key, one ask lasts for ever.** The page has a field for the key behind one-time codes. Once that is
 filled in, the agent signs in to a two-step login alone, a month later, at night.
 
@@ -41,14 +44,15 @@ notifications to set up and no app to install. The page works on a phone.
 The person's page shows the **real** tab, secrets included. And the agent has the link too, because it sent
 it. So the link alone opens nothing. It takes the person's password, and that opens their vault as well.
 
-- **The first time, they pick it.** Then they see a **recovery code**, once, to write on paper.
+- **The first time, they pick it.** Whoever does that owns the vault, so only a link that was made on Matcha's own machine
+  can do it. On a server, type `matcha password` there first. Then they see a **recovery code**, once, to write on paper.
 - **Given once, it lasts.** Every link opens without asking, until they do nothing for 15 minutes.
 - **Five wrong tries** lock it for five minutes.
 - **Forgot it?** The recovery code gets them back in, also on a new machine. Without that paper, their only-me secrets
   are gone for good. Nobody can reset it, and that is the point.
 
-An agent could open the first link itself and pick a password before the person does. The person would notice,
-because their own would not work. To rule it out, pick it first, on the machine itself: `matcha password`.
+An agent on the same machine could open the first link itself and pick a password before the person does. The person
+would notice, because their own would not work. To rule it out, type `matcha password` before any agent starts.
 
 ## The vault page
 

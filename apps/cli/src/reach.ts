@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { MatchaError } from '@matcha/protocol';
-import { type Here, hereFile, home, logFile } from './places.js';
+import { type Here, hereFile, home, logFile, PROOF_MS } from './places.js';
 
 const START_MS = 20_000;
 /** When ours stopped because another was first, that one is nearly there. */
@@ -26,8 +26,12 @@ export async function running(): Promise<Here | undefined> {
   if (!text) return undefined;
   const here = JSON.parse(text) as Here;
   try {
-    const answer = await fetch(new URL('/health', here.url), { signal: AbortSignal.timeout(2000) });
-    return ((await answer.json()) as { matcha?: boolean }).matcha ? here : undefined;
+    const answer = await fetch(new URL('/health', here.url), {
+      headers: { authorization: `Hello ${here.hello}` },
+      signal: AbortSignal.timeout(PROOF_MS),
+    });
+    const { proof } = (await answer.json()) as { proof?: string };
+    return proof && proof === here.proof ? here : undefined;
   } catch {
     return undefined;
   }

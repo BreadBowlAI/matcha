@@ -29,6 +29,12 @@ export class FileKeys implements Access {
     return { tenant: 'local', agent, environments, may };
   }
 
+  /** Is there still a key for this agent, that opens this environment? */
+  async allows(agent: string, env: string): Promise<boolean> {
+    const found = (await this.#read()).find((item) => item.agent === agent);
+    return found?.environments === 'all' || found?.environments.includes(env) === true;
+  }
+
   async list(): Promise<KeyInfo[]> {
     return (await this.#read()).map(({ hash: _, ...info }) => info);
   }

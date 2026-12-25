@@ -1,7 +1,7 @@
 import type { Move, PageKind, SiteMap } from '@matcha/blanks';
 import type { RequestOf } from '@matcha/protocol';
 import { describe, expect, it, vi } from 'vitest';
-import { agent, found, owner, setup } from './setup.ts';
+import { agent, found, owner, setup, theirPassword } from './setup.ts';
 
 const blank = (more = {}) => ({
   ...{ spots: [{ way: 'own' as const, place: 'h1' }], lessons: 2, on: '2026-01-01', ...more },
@@ -434,9 +434,13 @@ describe('learning', () => {
   });
 
   it('learns nothing where the person keeps something to themselves', async () => {
-    const { matcha, environments, vault } = setup([], {}, map);
+    const { matcha, environments } = setup([], {}, map);
     environments.push({ tenant: 'local', id: 'bank', settings: {}, only_me: true });
-    vi.spyOn(vault, 'onlyMe').mockResolvedValue('open');
+    const { link } = await matcha.call(owner, 'ask', {
+      ...{ kind: 'unlock', about: 'My balance', env: 'bank' },
+    });
+    const { pass } = await matcha.person.enter('local', theirPassword);
+    await matcha.person.unlock(link.split('/').at(-1) ?? '', pass, []);
     const told = { env: 'bank', tab: 't1', blanks: ['title=Balance'] };
     await expect(matcha.call(owner, 'learn', told)).rejects.toMatchObject({ code: 'NOT_ALLOWED' });
   });

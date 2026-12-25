@@ -25,12 +25,45 @@ describe('hide', () => {
       new URLSearchParams({ p: value.replace(' ', '%20') }).get('p')?.replace('%20', ' '),
     ],
     ['in HTML', '<b>p&amp;ss &quot;w0rd&quot;/&lt;1&gt;+é</b>'],
+    ['in what PHP sends', `{"v":"p&ss \\"w0rd\\"\\/<1>+\\u00e9"}`],
+    ['in what .NET sends', '"p\\u0026ss \\u0022w0rd\\u0022/\\u003c1\\u003E\\u002B\\u00E9"'],
+    ['in the address of a form that was sent', `?${new URLSearchParams({ p: value })}`],
+    ['in an address in an address', `?to=${encodeURIComponent(encodeURIComponent(value))}`],
+    ['in HTML with numbers', 'p&#38;ss &#x22;w0rd&#x22;&#x2F;&lt;1&gt;&#43;&#233;'],
     ['in base64', Buffer.from(value).toString('base64')],
     ['in base64url', Buffer.from(value).toString('base64url')],
   ])('finds a secret %s', (_, text) => {
     const result = hide(text, secrets);
     expect(result.value).toContain('[secret: bank]');
     expect(result.names).toEqual(['bank']);
+  });
+
+  it('finds the passwords that Matcha makes in the address of a form', () => {
+    const made = 'Tr0ub4dor!two-pass(x)';
+    const url = `https://a.test/?${new URLSearchParams({ q: made })}`;
+    expect(url).toContain('%21');
+    expect(hide(url, [{ name: 'shop', value: made }]).value).toBe(
+      'https://a.test/?q=[secret: shop]',
+    );
+  });
+
+  it.each([
+    ['one very long link', `/x?${'token'.repeat(300_000)}`],
+    ['many names', '&token'.repeat(200_000)],
+    ['many quotes', '"token'.repeat(200_000)],
+    ['many halves of a login token', '-eyJaaaaaaaaaa'.repeat(80_000)],
+    ['many backslashes', '\\'.repeat(1_000_000)],
+    ['many groups of letters', 'abcd '.repeat(200_000)],
+  ])('is not kept busy by %s', (_, text) => {
+    const started = performance.now();
+    hideRandom(hideTokens(hide(text, [...secrets, { name: 'odd', value: '!!token!!' }]).value));
+    expect(performance.now() - started).toBeLessThan(1500);
+  });
+
+  it('leaves out what could write over the terminal', () => {
+    expect(hide('Tea\u001b[2K\u001b[1A\r\u0007 is\u009b1m\there\nnow', []).value).toBe(
+      'Tea[2K[1A is1m\there\nnow',
+    );
   });
 
   it('walks through nested data, including names of fields', () => {
@@ -94,6 +127,9 @@ describe('secrets nobody told us about', () => {
     );
     expect(hideTokens('https://a.test/?page=2&api_key=abc12345678&x=1')).toBe(
       'https://a.test/?page=2&api_key=[hidden: 11 letters]&x=1',
+    );
+    expect(hideTokens('https://a.test/?next=/in?token=abc12345678')).toBe(
+      'https://a.test/?next=/in?token=[hidden: 11 letters]',
     );
     const paging = '{"next_page_token": "CAUQAA12345", "nextPageToken": "CAUQAA12345"}';
     expect(hideTokens(paging)).toBe(paging);

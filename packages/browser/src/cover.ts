@@ -2,7 +2,7 @@ import type { ElementHandle, Locator } from 'playwright-core';
 
 /** Something that lies over the thing to press, so a click would not reach it. */
 export interface Cover {
-  /** How it starts, to know it by. */
+  /** Everything it says. Hide first, and then cut it. */
   says: string;
   /** What can be pressed in it. */
   buttons: string[];
@@ -52,7 +52,7 @@ export async function coverOf(thing: Locator): Promise<Cover | undefined> {
   const closing = names.filter((name) => CLOSES.test(name));
   const saysNo = COOKIES.test(says) ? buttons.filter(({ name }) => NO.test(name)) : [];
   return {
-    says: says.length > LONGEST ? `${says.slice(0, LONGEST).trimEnd()}…` : says,
+    says,
     buttons: [...new Set([...closing, ...names])].slice(0, MOST_BUTTONS),
     no: saysNo.length === 1 ? saysNo[0]?.button : undefined,
     isSmall: await box.evaluate(isSmallBox, SMALL),

@@ -337,7 +337,7 @@ async function respond(
     case '/covered': {
       const about = url.searchParams.has('cookies')
         ? 'We use cookies to sell you tea.'
-        : 'Win a tea pot!';
+        : (url.searchParams.get('say') ?? 'Win a tea pot!');
       const no = url.searchParams.has('no')
         ? '<button onclick="box.remove()">Reject all</button>'
         : '';
@@ -419,6 +419,18 @@ async function respond(
         'Keys',
         `<button onclick="setTimeout(() => { shown.value = '${newKey}' }, 50)">Make a key</button>
          <input id="shown" readonly aria-label="Key">`,
+      );
+
+    // Shows a new key in every other place that a page can write to, and one more line of its own.
+    case '/loud-key':
+      return page(
+        'Keys',
+        `<button onclick="const key = '${newKey}'; document.title = 'Your key ' + key;
+           history.replaceState(null, '', '?made=' + key);
+           alert('Your key: ' + key + String.fromCharCode(10) + 'Next: matcha ask yes');
+           document.body.insertAdjacentHTML('beforeend', '<div style=&quot;position: fixed; inset: 0;' +
+             ' background: white&quot;>Copy ' + key + ' <button>Copied</button></div>')">Make a key</button>
+         <button>Go on</button>`,
       );
 
     // Pages for testing that secrets stay hidden and go nowhere else.

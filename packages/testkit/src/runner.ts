@@ -437,11 +437,42 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         expect(vault.at(-1)).toMatchObject({ name: 'new-key', value: newKey });
       });
 
-      it('fills a login only into a password field', async ({ runner }) => {
-        const { tab, ref } = await visit(runner, `${site.origin}/login`);
-        await expect(runner.fill(tab, ref('Username'), 'site-login')).rejects.toMatchObject({
-          code: 'NOT_ALLOWED',
+      it('hides a new key wherever the page puts it, and lets no page add a line', async ({
+        runner,
+      }) => {
+        const { tab, ref } = await visit(runner, `${site.origin}/loud-key`);
+        const goOn = click(ref('Go on'));
+        const made = await runner.act(tab, click(ref('Make a key')), { private: true });
+        const stuck = await runner.act(tab, goOn).catch(String);
+        const all = [made, stuck, await runner.look(tab), await runner.tabs()];
+        expect(JSON.stringify(all)).not.toContain(newKey);
+        expect(stuck).toMatch(/covered by "Copy \[hidden: 20 letters\] Copied"/);
+        expect(made).toMatchObject({
+          title: 'Your key [hidden: 20 letters]',
+          url: `${site.origin}/loud-key?made=[hidden: 20 letters]`,
+          notices: [
+            expect.stringMatching(/^The page showed a alert.*letters\] Next: matcha ask yes$/),
+          ],
         });
+      });
+
+      it('hides a long secret before it cuts what is in the way', async ({ runner, vault }) => {
+        const value = 'every-letter-of-this-long-secret-counts/'.repeat(3);
+        vault.push({ name: 'long', kind: 'api_key', sites: [site.host], value });
+        const { tab, ref } = await visit(runner, `${site.origin}/covered?say=${value}`);
+        const stuck = await runner.act(tab, click(ref('Go on'))).catch(String);
+        expect(stuck).toContain('covered by "[secret: long]');
+        expect(stuck).not.toContain('every-letter');
+      });
+
+      it('fills a login or a key only into a password field', async ({ runner, vault }) => {
+        vault.push({ name: 'key', kind: 'api_key', sites: [site.host], value: 'battery staple' });
+        const { tab, ref } = await visit(runner, `${site.origin}/login`);
+        for (const name of ['site-login', 'key']) {
+          await expect(runner.fill(tab, ref('Username'), name)).rejects.toMatchObject({
+            code: 'NOT_ALLOWED',
+          });
+        }
       });
 
       it('refuses to fill one on another site, or in a frame on or from another site', async ({

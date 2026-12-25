@@ -39,6 +39,8 @@ export interface ServerOptions {
   owner?: string;
   /** Carries out a whole typed line, and says what to print. */
   typed?: (line: unknown, call: Call) => Promise<object>;
+  /** Whoever says `hello` at /health is told the `proof`, and so knows that this is not a fake. */
+  proof?: { hello: string; proof: string };
   /** Answers programs that ask for a connection to a website. They bring their own pass. */
   connect?: (request: IncomingMessage, socket: Duplex, head: Buffer) => Promise<void>;
 }
@@ -59,6 +61,7 @@ export function matchaServer({
   owner = 'local',
   typed,
   connect,
+  proof,
 }: ServerOptions): NodeServer {
   const allowed = new Set(['localhost', '127.0.0.1', '[::1]', ...hosts]);
   const forPerson = personRoutes(matcha.person, owner);
@@ -73,8 +76,10 @@ export function matchaServer({
     if (!allowed.has(host.replace(/:\d+$/, '')) || strange) {
       return send(response, 403, problem(new MatchaError('NOT_ALLOWED', 'Unknown caller.')));
     }
-    if (request.method === 'GET' && path === '/health')
-      return send(response, 200, { matcha: true });
+    if (request.method === 'GET' && path === '/health') {
+      const isOurs = proof && request.headers.authorization === `Hello ${proof.hello}`;
+      return send(response, 200, { matcha: true, ...(isOurs && { proof: proof.proof }) });
+    }
     if (isPerson) return forPerson(path, request, response, () => readJson(request));
 
     const key = /^Bearer (\S+)$/.exec(request.headers.authorization ?? '')?.[1];

@@ -1,10 +1,12 @@
 import { Transform } from 'node:stream';
-import type { Secret } from '@matcha/core';
+import { type Secret, writtenAs } from '@matcha/core';
 
 /** Turns keys back into their names, also when one arrives in two halves. */
 export function nameSecrets(secrets: Secret[]) {
   const all = secrets
-    .flatMap(({ name, value }) => (value ? [{ name: `[secret: ${name}]`, value }] : []))
+    .flatMap(({ name, value }) =>
+      value ? writtenAs(value).map((one) => ({ name: `[secret: ${name}]`, value: one })) : [],
+    )
     .sort((a, b) => b.value.length - a.value.length);
   const inText = (text: string) =>
     all.reduce((done, { name, value }) => done.replaceAll(value, name), text);

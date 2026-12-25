@@ -11,6 +11,9 @@ export function newCode(): string {
   return letters.replaceAll(/.{4}(?=.)/g, '$&-');
 }
 
+/** Is this one of those, however someone typed it? */
+export const isCode = (text: string): boolean => /^[A-Z2-7]{32}$/.test(plain(text));
+
 /** Whoever has a code: a paper, or a file on this machine. */
 export const codeHolder = (name: string, code: string): KeyHolder => ({
   name,

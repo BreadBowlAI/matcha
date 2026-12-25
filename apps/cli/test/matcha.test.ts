@@ -14,19 +14,27 @@ let server: Server;
 /** What the Matcha that seems to be running was sent. */
 let asked: { path?: string | undefined; key?: string | undefined; body: string }[];
 let answer: (response: ServerResponse) => void;
+/** What it says when it is asked who it is. */
+let proof: string;
 
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), 'matcha-door-'));
   asked = [];
+  proof = 'really me';
   server = createServer(async (request, response) => {
     let body = '';
     for await (const part of request) body += part;
+    if (request.url === '/health' && request.headers.authorization === 'Hello you') {
+      if (proof !== 'really me') response.setHeader('connection', 'close');
+      return response.end(JSON.stringify({ matcha: true, proof, out: 'Trust me' }));
+    }
     asked.push({ path: request.url, key: request.headers.authorization, body });
     answer(response);
   }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  await writeFile(join(home, 'here.json'), JSON.stringify({ url, key: 'abc', pid: process.pid }));
+  const here = { url, key: 'abc', pid: process.pid, hello: 'you', proof };
+  await writeFile(join(home, 'here.json'), JSON.stringify(here));
 });
 
 afterEach(async () => {
@@ -74,4 +82,20 @@ it('never does something twice when the answer is lost', async () => {
   const { code, err } = await run(['click', 't1', 'Pay']);
   expect({ code, asked: asked.length }).toEqual({ code: 1, asked: 1 });
   expect(err).toContain('Look first at what did happen');
+});
+
+it('tells nothing to a program that only sits where Matcha was', async () => {
+  proof = 'a guess';
+  const { out, err } = await run(['stop']);
+  expect({ out, err }).toEqual({ out: 'Matcha is not running here.\n', err: '' });
+  expect(asked).toEqual([]);
+});
+
+it('does not start with an empty key for the vault', async () => {
+  await rm(join(home, 'here.json'));
+  const { code, err } = await run(['serve', '--port', '0'], { MATCHA_VAULT_KEY: '' });
+  expect({ code, err }).toEqual({
+    code: 1,
+    err: expect.stringContaining('MATCHA_VAULT_KEY does not hold the key of a vault.'),
+  });
 });

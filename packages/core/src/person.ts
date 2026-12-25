@@ -1,4 +1,4 @@
-import { MAIN, MatchaError, key as pressable, type TabInfo } from '@matcha/protocol';
+import { MAIN, MatchaError, key as pressable, staysOn, type TabInfo } from '@matcha/protocol';
 import { type Ask, type Asks, infoOf, randomId } from './asks.ts';
 import { readExport } from './bring-in.ts';
 import { codeAt, readSeed } from './codes.ts';
@@ -31,6 +31,8 @@ export interface Situation {
   tab?: string | undefined;
   tabs: TabInfo[];
   secret?: Ask['secret'];
+  /** For secret: where the one with that name is used now, when this is for another site. */
+  instead_of?: string[] | undefined;
   /** For unlock: the only-me secrets, to pick what this environment may use. */
   items: DeskItem[];
 }
@@ -58,11 +60,17 @@ interface Options {
   vault: Vault;
   environments: (tenant: string) => Promise<Environment[]>;
   runner: (tenant: string, env: string) => Promise<Runner>;
-  /** Agents may use the only-me vault from now on. */
-  unlocked: (tenant: string) => void;
+  /** Lets one environment in. `open` opens the only-me vault for it. */
+  unlock: (tenant: string, env: string, open: () => Promise<void>) => Promise<void>;
   lock: (tenant: string) => Promise<void>;
   log: (tenant: string, call: string, target: string, env?: string) => Promise<void>;
 }
+
+export const noPassword = () =>
+  new MatchaError(
+    'NEEDS_PERSON',
+    'Nobody has picked the password of the vault yet. Its person does that on the machine that Matcha runs on, by typing: matcha password',
+  );
 
 /** Someone who gave the right password. */
 interface Visit {
@@ -80,6 +88,8 @@ export class PersonDoor {
   /** Given out after the right password. */
   readonly #visits = new Map<string, Visit>();
   readonly #tries = new Map<string, { count: number; at: number }>();
+  /** What the link says that lets someone pick the first password, for as long as there is none. */
+  readonly #first = new Map<string, string>();
 
   constructor(options: Options) {
     this.#options = options;
@@ -94,10 +104,31 @@ export class PersonDoor {
     return { known: await this.#options.desk.known(tenant) };
   }
 
-  /** The first time, this picks the password, and gives a recovery code to write down. */
-  async enter(tenant: string, password: string): Promise<{ pass: string; recovery?: string }> {
+  /** For the link of someone who has no password yet. Undefined when they have one. */
+  async first(tenant: string): Promise<string | undefined> {
+    if (await this.#options.desk.known(tenant)) return undefined;
+    const first = this.#first.get(tenant) ?? randomId(32);
+    this.#first.set(tenant, first);
+    return first;
+  }
+
+  /**
+   * The first time, this picks the password, and gives a recovery code to write down. Whoever does
+   * that owns the vault, so it takes `first`, and not only an address that anyone can guess.
+   */
+  async enter(
+    tenant: string,
+    password: string,
+    first?: string,
+  ): Promise<{ pass: string; recovery?: string }> {
     const { desk } = this.#options;
-    const chosen = (await desk.known(tenant)) ? undefined : await desk.choose(tenant, password);
+    let chosen: { recovery: string } | undefined;
+    if (!(await desk.known(tenant))) {
+      if (!first || first !== this.#first.get(tenant)) throw noPassword();
+      // One that is too short is refused here. Then they try again, with the same link.
+      chosen = await desk.choose(tenant, password);
+      this.#first.delete(tenant);
+    }
     const open = await this.#guarded(tenant, () => desk.open(tenant, { password }));
     if (!open) throw new MatchaError('NOT_ALLOWED', 'That is not the password.');
     const pass = randomId(32);
@@ -192,11 +223,14 @@ export class PersonDoor {
     const { ask, desk } = this.#open(token, pass);
     const tabs = ask.kind === 'help' ? await (await this.#runner(ask)).tabs() : [];
     if (ask.tab && !tabs.some(({ tab }) => tab === ask.tab)) ask.tab = tabs.at(-1)?.tab;
-    const items = ask.kind === 'unlock' ? await desk.items() : [];
+    const items = ['unlock', 'secret'].includes(ask.kind) ? await desk.items() : [];
     const { about, agent, env, kind, tab, secret } = ask;
+    const old = kind === 'secret' && items.find(({ name }) => name === secret?.name);
+    const isMoved = old && secret && !staysOn(old.sites, secret.sites);
     return {
       ...{ about, agent, env, kind, state: infoOf(ask).state, tab, tabs, secret },
-      items: items.filter(({ only_me }) => only_me),
+      ...(isMoved && { instead_of: old.sites }),
+      items: kind === 'unlock' ? items.filter(({ only_me }) => only_me) : [],
     };
   }
 
@@ -256,8 +290,7 @@ export class PersonDoor {
     if (ask.kind !== 'unlock') {
       throw new MatchaError('BAD_INPUT', 'Nobody asked to unlock anything here.');
     }
-    await desk.unlock(ask.env, ids);
-    this.#options.unlocked(ask.tenant);
+    await this.#options.unlock(ask.tenant, ask.env, () => desk.unlock(ask.env, ids));
     await this.#finish(ask, 'done');
   }
 
@@ -267,9 +300,11 @@ export class PersonDoor {
       throw new MatchaError('BAD_INPUT', 'Say what it may use.');
     }
     if (state === 'done' && ask.kind === 'yes' && ask.secret) {
-      const { name, kind, sites } = await this.#itemOf(ask, desk);
+      const { id, sites } = await this.#itemOf(ask, desk);
       const more = [...new Set([...sites, ...ask.secret.sites])];
-      await desk.put(await this.#placeOf(ask), { name, kind, sites: more });
+      const item = await desk.item(id);
+      // No code means that the one it has stays.
+      if (item) await desk.save([{ ...item, code: undefined, sites: more }]);
     }
     await this.#finish(ask, state, note);
   }

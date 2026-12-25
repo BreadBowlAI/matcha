@@ -1,9 +1,11 @@
 import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { request } from 'node:http';
 import { constants, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { rootCertificates } from 'node:tls';
 import { connect } from '@matcha/client';
+import { DONE } from '@matcha/courier';
 import { MatchaError } from '@matcha/protocol';
 import { reach } from './reach.ts';
 import { readWords, UsageError } from './words.ts';
@@ -60,9 +62,25 @@ export async function exec(words: string[]): Promise<number> {
       ...Object.fromEntries(TRUSTED.map((variable) => [variable, all])),
     });
   } finally {
-    await rm(folder, { recursive: true, force: true });
+    await Promise.all([rm(folder, { recursive: true, force: true }), forget(proxy)]);
   }
 }
+
+/** The pass ends with the program. When this fails, it ends by itself after a day without use. */
+const forget = ({ hostname, port, username, password }: URL) =>
+  new Promise<void>((resolve) => {
+    const pass = Buffer.from(`${username}:${password}`).toString('base64');
+    const headers = { 'proxy-authorization': `Basic ${pass}` };
+    const done = () => resolve();
+    request({ hostname, port, method: 'CONNECT', path: DONE, headers, timeout: 2000 })
+      .once('connect', (_answer, socket) => {
+        socket.destroy();
+        done();
+      })
+      .once('timeout', done)
+      .once('error', done)
+      .end();
+  });
 
 /** Flags for Matcha come first. From "--", or the first word without dashes, it is the program. */
 function split(words: string[]): { flags: string[]; program: string[] } {

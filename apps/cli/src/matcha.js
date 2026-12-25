@@ -10,7 +10,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { join } from 'node:path';
-import { hereFile, home } from './places.js';
+import { hereFile, home, PROOF_MS } from './places.js';
 
 /** @import { Said } from './run.ts' */
 /** @import { Here } from './places.js' */
@@ -34,24 +34,29 @@ function running() {
  * @param {string[]} words
  * @returns {Promise<Said | undefined>}
  */
-function ask({ url, key }, words) {
+function ask({ url, key, hello, proof }, words) {
   const { host, hostname, port } = new URL(url);
   const body = JSON.stringify({ words, env: process.env.MATCHA_ENV, input });
   return new Promise((resolve) => {
     let isSent = false;
     /** @type {Buffer[]} */
-    const chunks = [];
-    const socket = connect(Number(port), hostname, () => {
+    let chunks = [];
+    /** @param {string[]} head */
+    const send = (head, text = '') =>
+      socket.write(`${[...head, `host: ${host}`].join('\r\n')}\r\n\r\n${text}`);
+    const socket = connect(Number(port), hostname, () =>
+      send(['GET /health HTTP/1.1', `authorization: Hello ${hello}`]),
+    );
+    socket.setTimeout(PROOF_MS, () => socket.destroy());
+    socket.on('data', (chunk) => {
+      chunks.push(chunk);
+      if (isSent || !proof || !Buffer.concat(chunks).includes(`"${proof}"`)) return;
       isSent = true;
-      const head = [
-        'POST /typed HTTP/1.0',
-        `host: ${host}`,
-        `authorization: Bearer ${key}`,
-        `content-length: ${Buffer.byteLength(body)}`,
-      ];
-      socket.write(`${head.join('\r\n')}\r\n\r\n${body}`);
+      chunks = [];
+      socket.setTimeout(0);
+      const length = `content-length: ${Buffer.byteLength(body)}`;
+      send(['POST /typed HTTP/1.0', `authorization: Bearer ${key}`, length], body);
     });
-    socket.on('data', (chunk) => chunks.push(chunk));
     socket.on('error', () => {}); // "close" comes next.
     socket.on('close', () => {
       const answer = Buffer.concat(chunks).toString('utf8');

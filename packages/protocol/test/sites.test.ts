@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { finishAddress, isSharedSuffix, sameSite, siteCovers } from '../src/index.ts';
+import { checkSites, finishAddress, isSharedSuffix, sameSite, siteCovers } from '../src/index.ts';
 
 describe('sites', () => {
   it('treats subdomains as one site, but not strangers on a shared host', () => {
@@ -24,6 +24,15 @@ describe('sites', () => {
     expect(isSharedSuffix('com')).toBe(true);
     expect(isSharedSuffix('github.io')).toBe(true);
     expect(isSharedSuffix('github.com')).toBe(false);
+  });
+
+  it('is not fooled by a dot at the end, which is the same name', () => {
+    expect(checkSites(['github.com.', 'https://shop.test.:8443/in'])).toEqual([
+      ...['github.com', 'shop.test:8443'],
+    ]);
+    for (const shared of ['com.', 'github.io.', '.', 'https://com./']) {
+      expect(() => checkSites([shared]), shared).toThrow(/shared by strangers|not a host/);
+    }
   });
 });
 

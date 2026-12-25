@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type Environment, type Runner, type RunnerHost, sealed } from '@matcha/core';
+import { privateHostRules } from '@matcha/courier';
 import { MatchaError } from '@matcha/protocol';
 import { chromium } from 'playwright-core';
 import { ChromiumRunner } from './runner.ts';
@@ -41,6 +42,9 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
           ...(options.executablePath
             ? { executablePath: options.executablePath }
             : { channel: 'chromium' }),
+          args: options.allowPrivateNetwork
+            ? []
+            : [`--host-resolver-rules=${privateHostRules(proxies())}`],
           ...(locale && { locale }),
           ...(timezone && { timezoneId: timezone }),
         })
@@ -72,6 +76,13 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
     },
   };
 }
+
+/** Where Chromium looks for the way out, when a network has only one. */
+const proxies = () =>
+  ['http_proxy', 'https_proxy', 'all_proxy'].flatMap((name) => [
+    process.env[name],
+    process.env[name.toUpperCase()],
+  ]);
 
 /**
  * Chromium wants to help with passwords and forms. It asks Google whether a password was leaked,

@@ -17,6 +17,7 @@ const hand = z.discriminatedUnion('do', [
 
 const secretText = z.string().max(10_000);
 const password = z.string().max(1000);
+const entering = z.object({ password, first: z.string().max(100).optional() });
 const newPassword = z.union([
   z.object({ old: password, password }),
   z.object({ recovery: password, password }),
@@ -69,11 +70,16 @@ export function personRoutes(door: PersonDoor, owner: string) {
     const tenant = token ? door.tenantOf(token) : owner;
     const answer = async (work: Promise<unknown>) => send(response, 200, (await work) ?? {});
 
+    const readEnter = async () => {
+      const { password: given, first } = await read(entering);
+      return door.enter(tenant, given, first);
+    };
+
     switch (call) {
       case 'hello':
         return answer(door.hello(tenant));
       case 'enter':
-        return answer(door.enter(tenant, (await read(z.object({ password }))).password));
+        return answer(readEnter());
       case 'password': {
         const { password: next, ...proof } = await read(newPassword);
         const known = 'old' in proof ? { password: proof.old } : proof;

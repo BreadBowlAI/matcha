@@ -77,6 +77,7 @@ matcha ask unlock "Read your last bill" --env bank      # gives a link for the p
 ```
 
 - **You pick each time** which secrets it may use. The agent sees only the names you ticked.
+- **One unlock is for one environment.** Closing it locks it again.
 - **When it locks, the browser stops.** What sites keep in it stays, and it opens again after the next unlock.
 - **What an agent makes there is only-me too.**
 - **Nothing leaks out.** An only-me secret can't be shared with other environments, and a copy of this one has to be

@@ -1,13 +1,12 @@
 import type { RequestOf } from '@matcha/protocol';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RunnerHost } from '../src/index.ts';
-import { agent, owner, setup } from './setup.ts';
+import { agent, owner, theirPassword as password, setup } from './setup.ts';
 
 afterEach(() => {
   vi.useRealTimers();
 });
 
-const password = 'tall green kettle';
 const askFor = async (request: RequestOf<'ask'>) => {
   const made = setup();
   const { ask, link } = await made.matcha.call(agent, 'ask', request);
@@ -125,6 +124,23 @@ describe('asking a person', () => {
     }
   });
 
+  it('tells the person when a name is taken by a login for another site', async () => {
+    const { matcha } = setup();
+    const { person } = matcha;
+    await matcha.call(agent, 'secret.new', { name: 'shop', site: ['shop.test'] });
+    const { pass } = await person.enter('local', password);
+    for (const [site, instead_of] of [
+      ['evil.test', ['shop.test']],
+      ['pay.shop.test', undefined],
+    ] as const) {
+      const wanted = { kind: 'secret', about: 'The setup key', name: 'shop', site: [site] };
+      const { link } = await matcha.call(agent, 'ask', wanted as RequestOf<'ask'>);
+      const seen = await person.see(link.split('/').at(-1) ?? '', pass);
+      expect(seen.instead_of).toEqual(instead_of);
+      expect(seen.items).toEqual([]);
+    }
+  });
+
   it('needs to know which tab, and which secret', async () => {
     const { matcha } = setup();
     for (const request of [
@@ -187,9 +203,6 @@ describe('while a person helps', () => {
 describe('the link alone is not enough', () => {
   it('needs the code, because the agent has the link too', async () => {
     const { token, person } = await askFor(help);
-    expect(await person.hello('local')).toEqual({ known: false });
-    await person.enter('local', password);
-    expect(await person.hello('local')).toEqual({ known: true });
     for (const work of [
       () => person.see(token, ''),
       () => person.picture(token, 'guess', 't1'),
@@ -238,13 +251,40 @@ describe('their vault', () => {
   const inside = async () => {
     const made = setup();
     const { person } = made.matcha;
-    const { pass, recovery } = await person.enter('local', password);
-    return { ...made, person, pass, recovery };
+    const { pass } = await person.enter('local', password);
+    return { ...made, person, pass };
   };
 
-  it('gives a recovery code once, and lets them back in with it', async () => {
-    const { person, pass, recovery } = await inside();
-    expect(recovery).toBe('THE-PAPER');
+  it('is not for whoever comes first', async () => {
+    const { matcha, forgetPassword } = setup();
+    const { person } = matcha;
+    forgetPassword();
+    const wanted: RequestOf<'ask'> = { kind: 'yes', about: 'Buy it?' };
+    // No link, an old link, and an agent on another machine.
+    for (const work of [
+      () => person.enter('local', password),
+      () => person.enter('local', password, 'a guess'),
+      () => matcha.call(owner, 'vault', {}),
+      () => matcha.call(owner, 'ask', wanted),
+    ]) {
+      await expect(work()).rejects.toMatchObject({ code: 'NEEDS_PERSON' });
+    }
+    expect(await person.hello('local')).toEqual({ known: false });
+
+    const local = { ...owner, is_local: true };
+    const { link } = await matcha.call(local, 'ask', wanted);
+    const first = link.split('#first=')[1] ?? '';
+    expect(await matcha.call(local, 'vault', {})).toEqual({
+      link: `https://matcha.test/vault#first=${first}`,
+    });
+    await expect(person.enter('local', 'tea', first)).rejects.toThrow(/Too short/);
+    expect(await person.enter('local', password, first)).toMatchObject({ recovery: 'THE-PAPER' });
+    expect((await matcha.call(owner, 'vault', {})).link).toBe('https://matcha.test/vault');
+    await expect(person.enter('local', 'another one', first)).rejects.toThrow(/not the password/);
+  });
+
+  it('lets them back in with the recovery code', async () => {
+    const { person, pass } = await inside();
     expect(await person.enter('local', password)).not.toHaveProperty('recovery');
     await expect(person.setPassword('local', { recovery: 'NO' }, 'another one')).rejects.toThrow(
       /not the recovery code/,
@@ -428,6 +468,37 @@ describe('only-me environments', () => {
     expect(browsers.at(-1)?.stop).toHaveBeenCalled();
     await isLocked();
     await expect(person.items(pass)).rejects.toMatchObject({ code: 'LOCKED' });
+  });
+
+  it('open for one job, and not for an earlier one too', async () => {
+    const { matcha, unlock, names, person, pass, vault } = await start();
+    const unlockTrip = async () => {
+      const asked = { kind: 'unlock', about: 'Book it', env: 'trip' } as const;
+      const { link } = await matcha.call(owner, 'ask', asked as RequestOf<'ask'>);
+      await person.unlock(link?.split('/').at(-1) ?? '', pass, []);
+    };
+    const isLocked = async (env: string) => {
+      await expect(names(env)).rejects.toMatchObject({ code: 'LOCKED' });
+      const program = { tenant: 'local', agent: 'a', env };
+      await expect(matcha.secretsFor(program)).rejects.toMatchObject({ code: 'LOCKED' });
+    };
+    await matcha.call(owner, 'env.new', { env: 'trip', only_me: true });
+    await unlock('my-bank');
+    expect(await names('bank')).toEqual(['my-bank']);
+    await isLocked('trip');
+
+    // Closed, locked, or locked by something else: the next yes is only for what it is about.
+    for (const end of [
+      () => matcha.call(owner, 'env.close', { env: 'bank' }),
+      () => vault.lock('local'),
+    ]) {
+      await end();
+      await unlockTrip();
+      expect(await names('trip')).toEqual([]);
+      await isLocked('bank');
+      await unlock('my-bank');
+      expect(await names('trip')).toEqual([]);
+    }
   });
 
   it('say nothing at all while their browser is stopping', async () => {

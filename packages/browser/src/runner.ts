@@ -126,6 +126,10 @@ const PASSKEY_MS = 8_000;
 const CODE_HIDDEN_MS = 5 * 60_000;
 /** A code this close to its end could be too late when it arrives. */
 const CODE_LEFT_MS = 3_000;
+/** How much of something that is in the way is enough to know it by. */
+const LONGEST = 60;
+/** How much of the words before something is enough to find it by. */
+const BEFORE = 60;
 /** An address that sounds like a place to sign in. */
 const SIGN_IN_PAGE = /log.?in|sign.?in|auth|session|account/i;
 
@@ -270,11 +274,11 @@ export class ChromiumRunner implements Runner {
     await this.#hint(id);
     return {
       ...(await this.#info(id)),
-      lines: tab.private ? lines.map(hideRandom) : lines,
+      lines: lines.map(quietIn(tab)),
       hidden: [],
       notices: [
         ...(isBotCheck(await tab.page.title().catch(() => '')) ? [BOT_CHECK] : []),
-        ...tab.notices.splice(0),
+        ...newsOf(tab),
       ],
     };
   }
@@ -286,7 +290,7 @@ export class ChromiumRunner implements Runner {
     for (;;) {
       // Hide first. Otherwise "found" would let someone guess a secret letter by letter.
       const { value } = hide(await this.#read(tab.page).catch(() => []), await this.toHide());
-      const lines = tab.private ? value.map(hideRandom) : value;
+      const lines = value.map(quietIn(tab));
       const found = lines.some((line) => line.toLowerCase().includes(wanted));
       if (found || Date.now() >= deadline) return { ...(await this.#info(id)), found };
       await sleep(Math.min(300, Math.max(0, deadline - Date.now())));
@@ -300,6 +304,15 @@ export class ChromiumRunner implements Runner {
   ): Promise<Change> {
     const tab = this.#tab(id);
     if (more.private) tab.private = true;
+    return quietly(tab, () => this.#act(id, tab, wanted, more));
+  }
+
+  async #act(
+    id: string,
+    tab: Tab,
+    wanted: Action,
+    more: { passkey?: string | undefined; quick?: boolean },
+  ): Promise<Change> {
     const action = wanted.do === 'choose' ? await this.#optionFor(tab, wanted) : wanted;
     const { passkey } = more;
     if (action.do !== 'scroll') {
@@ -329,7 +342,7 @@ export class ChromiumRunner implements Runner {
     }
     const isSame = !change.lines && change.now.length + change.gone.length === 0;
     if (action.do === 'click' && isSame && !tab.page.isClosed() && !(await hears(tab.page))) {
-      const again = commandIn(this.#options.name, `go ${id} ${hideTokens(tab.page.url())}`);
+      const again = commandIn(this.#options.name, `go ${id} ${quietAddress(tab, tab.page.url())}`);
       change.notices.push(
         `Clicks do not reach this page any more: Chromium has a box of its own open, like for paying. Open the page again: matcha ${again}`,
       );
@@ -347,7 +360,7 @@ export class ChromiumRunner implements Runner {
       // Hide first. Otherwise a name that is found would tell what a secret is.
       const outline = await outlineOf(tab.page).catch(() => '');
       const { value } = hide(outline, await this.toHide());
-      const found = findNamed(tab.private ? hideRandom(value) : value, name, use);
+      const found = findNamed(quietIn(tab)(value), name, use);
       if ('ref' in found) {
         // It came after the last look, and only what was seen can be compared and learned.
         if (!tab.seen?.lines.some((line) => line.includes(`[${found.ref}]`))) {
@@ -430,7 +443,7 @@ export class ChromiumRunner implements Runner {
     await work();
     if (!isQuick) await settle(tab, isPatient);
     if (tab.page.isClosed()) {
-      const notices = [...tab.notices.splice(0), 'The page closed this tab.'];
+      const notices = [...newsOf(tab), 'The page closed this tab.'];
       return { ...done, tab: id, url: '', title: '', notices };
     }
     if (!seen || !(await isStillOpen(tab.page, seen.page))) {
@@ -465,10 +478,10 @@ export class ChromiumRunner implements Runner {
     return {
       ...done,
       ...(await this.#info(id)),
-      added: tab.private ? added.map(hideRandom) : added,
-      gone: tab.private ? gone.map(hideRandom) : gone,
-      now: tab.private ? now.map(hideRandom) : now,
-      notices: tab.notices.splice(0),
+      added: added.map(quietIn(tab)),
+      gone: gone.map(quietIn(tab)),
+      now: now.map(quietIn(tab)),
+      notices: newsOf(tab),
     };
   }
 
@@ -478,9 +491,7 @@ export class ChromiumRunner implements Runner {
     await tab.page.waitForLoadState('domcontentloaded', { timeout: LOAD_MS }).catch(() => {});
     await settle(tab);
     const seen = await this.#arrived(id);
-    const said = this.#tab(from)
-      .notices.splice(0)
-      .filter((one) => one !== opens(id));
+    const said = newsOf(this.#tab(from)).filter((one) => one !== opens(id));
     return {
       ...seen,
       notices: [`It opened a new tab, ${id}. ${from} is still there.`, ...said, ...seen.notices],
@@ -542,7 +553,20 @@ export class ChromiumRunner implements Runner {
     if (!(await coverOf(thing).catch(() => undefined))) return;
     await sleep(CLOSING_MS);
     const still = await coverOf(thing).catch(() => undefined);
-    if (still) throw new MatchaError('BAD_INPUT', coveredBy(ref, still));
+    if (still) throw await this.#coveredBy(tab, ref, still);
+  }
+
+  async #coveredBy(tab: Tab, ref: string, { says, buttons }: Cover): Promise<MatchaError> {
+    // Cut only after hiding. Cutting first could leave half a secret that nothing matches.
+    const { value } = hide(says, await this.toHide());
+    const text = quietIn(tab)(value);
+    const start = text.length > LONGEST ? `${text.slice(0, LONGEST).trimEnd()}…` : text;
+    const listed = buttons.map((one) => JSON.stringify(one)).join(', ');
+    const next = listed ? `Press one of these first: ${listed}.` : 'Try again in a moment.';
+    return new MatchaError(
+      'BAD_INPUT',
+      `${ref} is covered by ${JSON.stringify(start || 'something without words')}. ${next}`,
+    );
   }
 
   async #do(tab: Tab, action: Action): Promise<void> {
@@ -555,7 +579,7 @@ export class ChromiumRunner implements Runner {
           await thing.click({ timeout: ACT_MS }).catch(async (error: unknown) => {
             const isCovered = /intercepts pointer events/.test(String(error));
             const cover = isCovered && (await coverOf(thing).catch(() => undefined));
-            throw cover ? new MatchaError('BAD_INPUT', coveredBy(action.ref, cover)) : error;
+            throw cover ? await this.#coveredBy(tab, action.ref, cover) : error;
           });
         });
         break;
@@ -650,9 +674,14 @@ export class ChromiumRunner implements Runner {
       const other = has.includes('passkey') ? '--passkey' : '--code';
       throw new MatchaError('BAD_INPUT', `${name} has no password, only a ${has}. See ${other}.`);
     }
-    // Otherwise a page could talk the agent into posting a password as a comment.
-    if (kind === 'login' && type !== 'password') {
-      throw new MatchaError('NOT_ALLOWED', `${name} is a login. It only goes in password fields.`);
+    // Otherwise a page could talk the agent into posting it as a comment.
+    if (type !== 'password') {
+      throw new MatchaError(
+        'NOT_ALLOWED',
+        kind === 'login'
+          ? `${name} is a login. It only goes in password fields.`
+          : `${name} is a key. On a page it only goes in password fields. For an API, use "request" or "exec".`,
+      );
     }
     return async () => {
       try {
@@ -803,14 +832,14 @@ export class ChromiumRunner implements Runner {
       }
       return { inside, html: element.outerHTML };
     });
-    return tab.private ? { ...found, html: hideRandom(found.html) } : found;
+    return { ...found, html: quietIn(tab)(found.html) };
   }
 
   async requests(id: string): Promise<RequestInfo[]> {
     return this.#tab(id).requests.map(({ id: request, request: made, response }) => ({
       request,
       method: made.method(),
-      url: hideTokens(made.url()),
+      url: quietAddress(this.#tab(id), made.url()),
       type: made.resourceType(),
       status: response?.status() ?? 0,
     }));
@@ -833,11 +862,11 @@ export class ChromiumRunner implements Runner {
       throw new MatchaError(
         'NOT_FOUND',
         `The answer to ${request} is gone, because its page is closed. Go there again, then use the newest request.`,
-        { next: `go ${id} ${hideTokens(found.from)}` },
+        { next: `go ${id} ${quietAddress(tab, found.from)}` },
       );
     }
     await this.#rememberPasswords(tab.page);
-    return tab.private ? hideRandom(hideTokens(body)) : hideTokens(body);
+    return quietIn(tab)(hideTokens(body));
   }
 
   async picture(id: string): Promise<Picture> {
@@ -1196,6 +1225,8 @@ export class ChromiumRunner implements Runner {
     const all = joined.length === texts.length ? joined : texts.map(safe);
     return pieces.map((piece, index) => {
       const [name = '', text, before, link, filled] = all.slice(index * 5, index * 5 + 5);
+      // Only now, because half a secret is not recognised.
+      const justBefore = before?.slice(-BEFORE);
       const { in: around, nth, state, choice } = piece;
       return {
         ...{ name, in: around, nth },
@@ -1203,7 +1234,7 @@ export class ChromiumRunner implements Runner {
         ...(choice && { choice }),
         ...(filled && { filled }),
         ...(text && { text }),
-        ...(before && { before }),
+        ...(justBefore && { before: justBefore }),
         ...(link && { link }),
       };
     });
@@ -1225,7 +1256,7 @@ export class ChromiumRunner implements Runner {
         if (storage) await putStorage(page, url, storage).catch(() => {});
         this.#adopt(page, id);
         await this.#visit(id, url).catch(() => {
-          this.#tabs.get(id)?.notices.push(`Could not reopen ${url}`);
+          this.#tabs.get(id)?.notices.push(`Could not reopen ${hideTokens(url)}`);
         });
       }),
     );
@@ -1310,9 +1341,11 @@ export class ChromiumRunner implements Runner {
   }
 
   async #info(id: string): Promise<TabInfo> {
-    const { page, status } = this.#tab(id);
-    const title = await page.title().catch(() => '');
-    return { tab: id, url: page.url(), title, ...(status !== undefined && { status }) };
+    const tab = this.#tab(id);
+    const { page, status } = tab;
+    const title = quietIn(tab)(await page.title().catch(() => ''));
+    const url = quietAddress(tab, page.url());
+    return { tab: id, url, title, ...(status !== undefined && { status }) };
   }
 
   /** An agent that sees a sign-in page should not have to remember what is in the vault. */
@@ -1362,7 +1395,7 @@ export class ChromiumRunner implements Runner {
     }
     await settle(tab);
     if (placeOf(address) !== placeOf(page.url())) {
-      tab.notices.push(`You asked for ${address}, but the site sent you here.`);
+      tab.notices.push(`You asked for ${hideTokens(address)}, but the site sent you here.`);
     }
   }
 
@@ -1474,10 +1507,25 @@ async function putStorage(page: Page, url: string, storage: Record<string, strin
 
 const opens = (tab: string) => `A new tab opened: ${tab}`;
 
-function coveredBy(ref: string, { says, buttons }: Cover): string {
-  const listed = buttons.map((one) => JSON.stringify(one)).join(', ');
-  const next = listed ? `Press one of these first: ${listed}.` : 'Try again in a moment.';
-  return `${ref} is covered by ${JSON.stringify(says || 'something without words')}. ${next}`;
+/** What a tab may say. While a new secret is on show there, nothing that looks like one gets out. */
+const quietIn = (tab: Tab) => (text: string) => (tab.private ? hideRandom(text) : text);
+
+/** In an address every part counts by itself, or all of it would look like one long key. */
+const quietAddress = (tab: Tab, url: string) => hideTokens(url).replace(/[^/?#&=]+/g, quietIn(tab));
+
+/** What happened since the last time. Pages write a part of it, so each is only one line. */
+const newsOf = (tab: Tab): string[] =>
+  tab.notices.splice(0).map((one) => quietIn(tab)(one.replaceAll(/\s+/g, ' ').trim()));
+
+/** Errors say what is on the page too. */
+async function quietly<T>(tab: Tab, work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    if (!tab.private || !(error instanceof MatchaError)) throw error;
+    const { code, message, next, cause } = error;
+    throw new MatchaError(code, hideRandom(message), { next, cause });
+  }
 }
 
 const stale = (ref: string) =>

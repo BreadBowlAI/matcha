@@ -147,6 +147,7 @@ const $ = (id) => document.getElementById(id);
 const base = location.pathname;
 const PASS = 'matcha-pass';
 let pass = localStorage.getItem(PASS) ?? '';
+const first = new URLSearchParams(location.hash.slice(1)).get('first') ?? undefined;
 let shown = '';
 
 async function call(name, body = {}) {
@@ -213,8 +214,11 @@ for (const field of document.querySelectorAll('input[type=password]')) {
 async function gate() {
   const { known } = await data('hello');
   $('gate-title').textContent = known ? TITLE : 'Pick a password';
+  $('gate-form').hidden = !known && !first;
   $('gate-say').textContent = known
     ? 'Give your password to go on.'
+    : !first
+    ? 'You have no password yet. Pick it on the machine that Matcha runs on, by typing: matcha password. Then open this page again.'
     : 'First time here. Pick a password that only you know. A few words are easy to remember. It opens your vault, so do not tell the agent.';
   $('gate-label').textContent = known ? 'Your password' : 'Your new password';
   $('gate-forgot').hidden = !known;
@@ -228,7 +232,7 @@ function paper(code, then) {
   show('paper');
 }
 async function enter(password) {
-  const given = await data('enter', { password });
+  const given = await data('enter', { password, first });
   remember(given.pass);
   if (given.recovery) paper(given.recovery, start);
   else await opened();

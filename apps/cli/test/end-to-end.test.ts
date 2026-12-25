@@ -1,8 +1,9 @@
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { type IncomingMessage, request } from 'node:http';
 import { createServer } from 'node:https';
-import type { AddressInfo } from 'node:net';
+import type { AddressInfo, Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { newKey, startTestSite, type TestSite } from '@matcha/testkit';
@@ -78,6 +79,17 @@ describe('matcha, from end to end', () => {
       await field.waitFor({ state: 'hidden' });
     }
     return page;
+  };
+  /** What a program that was started with this pass hears when it wants to go to the site. */
+  const connects = async (pass: string) => {
+    const { hostname, port } = new URL((await here()).url);
+    const headers = {
+      'proxy-authorization': `Basic ${Buffer.from(`matcha:${pass}`).toString('base64')}`,
+    };
+    const asked = request({ hostname, port, method: 'CONNECT', path: site.host, headers }).end();
+    const [answer, socket] = (await once(asked, 'connect')) as [IncomingMessage, Socket];
+    socket.destroy();
+    return answer.statusCode;
   };
   const askOf = (asked: string) => /matcha answer (\w+)/.exec(asked)?.[1] ?? '';
 
@@ -384,15 +396,18 @@ describe('matcha, from end to end', () => {
       const headers = { authorization: 'Bearer ' + process.env.SHOP_KEY };
       const answer = await fetch('https://${address}/pay', { headers });
       console.log(process.argv.slice(1).join(), await answer.text());
+      console.error(process.env.HTTPS_PROXY);
       process.exitCode = 7;`;
     // Programs reach this machine directly. For this test, they may not.
     const start = ['sh', '-c', 'NO_PROXY= no_proxy= exec "$0" "$@"', process.execPath];
     const args = ['--input-type=module', '-e', program, '--', '--json', 'may'];
     const env = { SHOP_KEY: '[secret: shop]' };
-    expect(await run(['exec', '--why', 'Paying', ...start, ...args], { env })).toEqual({
-      ...{ code: 7, err: '' },
-      out: '--json,may Paid with Bearer [secret: shop]',
-    });
+    const done = await run(['exec', '--why', 'Paying', ...start, ...args], { env });
+    expect(done).toMatchObject({ code: 7, out: '--json,may Paid with Bearer [secret: shop]' });
+    // Its pass is of no use to whoever finds it later.
+    const { password: pass } = new URL(done.err);
+    expect(pass).not.toBe('');
+    expect(await connects(pass)).toBe(407);
     expect(paid).toEqual([`Bearer ${shopKey}`]);
     expect(await matcha('log')).toContain(`agent: program used shop on ${address}`);
     expect(await run(['exec', 'no-such-program'])).toMatchObject({ code: 2 });
@@ -526,6 +541,16 @@ look t99`;
     });
     await matcha('key', 'remove', 'reader');
     expect(await run(['look', 't5'], { env: reader })).toMatchObject({ code: 1 });
+
+    // Taking a key back also stops the programs that were started with it.
+    const authorizedBy = `Bearer ${(await run(['key', 'new', 'worker'])).out}`;
+    const started = await fetch(new URL('/v1/exec', url), {
+      ...{ method: 'POST', headers: { authorization: authorizedBy }, body: '{"program":"node"}' },
+    });
+    const { pass } = (await started.json()) as { pass: string };
+    expect(await connects(pass)).toBe(200);
+    await matcha('key', 'remove', 'worker');
+    expect(await connects(pass)).toBe(403);
   });
 
   it('says so when a second one is started in the same place', async () => {

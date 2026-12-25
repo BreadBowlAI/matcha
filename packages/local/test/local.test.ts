@@ -71,8 +71,11 @@ describe('keys', () => {
     });
     expect(await readFile(path, 'utf8')).not.toContain(key);
     expect(await keys.authenticate(`${key}x`)).toBeUndefined();
+    expect(await keys.allows('claude', 'work')).toBe(true);
+    expect(await keys.allows('claude', 'home')).toBe(false);
     await keys.remove('claude');
     expect(await keys.authenticate(key)).toBeUndefined();
+    expect(await keys.allows('claude', 'work')).toBe(false);
   });
 });
 

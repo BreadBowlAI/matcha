@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { ItemDraft, Secret } from '@matcha/core';
 import { vaultContract, vaultStoreContract } from '@matcha/testkit';
 import { afterAll, describe, expect, it } from 'vitest';
-import { codeHolder } from '../src/holders.ts';
+import { codeHolder, isCode } from '../src/holders.ts';
 import { newCode, SealedVault, SqliteStore } from '../src/index.ts';
 
 const folders: string[] = [];
@@ -25,6 +25,16 @@ const vaultAt = (path: string, code: string) =>
 
 vaultStoreContract('SqliteStore', async () => new SqliteStore(await newPath()));
 vaultContract('SealedVault', async () => vaultAt(await newPath(), newCode()));
+
+it('knows a real code from an empty or a short one', () => {
+  const code = newCode();
+  for (const typed of [code, `${code.toLowerCase().replaceAll('-', ' ')}\n`]) {
+    expect(isCode(typed)).toBe(true);
+  }
+  for (const other of ['', '\n', 'secret', code.slice(1), `${code}A`]) {
+    expect(isCode(other)).toBe(false);
+  }
+});
 
 const work = { id: 'work' };
 const password = 'tall green kettle';

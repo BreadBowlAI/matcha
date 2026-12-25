@@ -1,5 +1,5 @@
 import { type Passkey, type Place, type Secret, SHORTEST_SECRET } from '@matcha/core';
-import { checkSites, MatchaError, siteCovers, type VaultItem, vaultItem } from '@matcha/protocol';
+import { checkSites, MatchaError, staysOn, type VaultItem, vaultItem } from '@matcha/protocol';
 import { newId } from './format.ts';
 
 const MOST_PAST = 10;
@@ -13,9 +13,12 @@ export function putIn(
 ): VaultItem {
   const sites = checkSites(secret.sites);
   if (old && !replace) refuseChanges(old, secret);
-  const passkeys = merge(old?.passkeys, secret.passkeys);
+  // A tricked agent could ask for "the setup key" on a site of its own, under the name of a login
+  // that is there already. The password must not come along.
+  const kept = old && staysOn(old.sites, sites) ? old : undefined;
+  const passkeys = merge(kept?.passkeys, secret.passkeys);
   return finish(old, {
-    ...old,
+    ...kept,
     ...given({ ...secret, sites: old && !replace ? old.sites : sites }),
     ...(passkeys.length > 0 && { passkeys }),
     environments: old?.environments ?? [environment.id],
@@ -51,9 +54,7 @@ export function finish(
 /** An agent may add what was missing. What is there already takes a person to change. */
 function refuseChanges(old: VaultItem, secret: Secret): void {
   const { value, code, username } = secret;
-  const elsewhere = secret.sites.some(
-    (site) => !old.sites.some((known) => siteCovers(known, `https://${site}`)),
-  );
+  const elsewhere = !staysOn(old.sites, secret.sites);
   const changes =
     old.kind !== secret.kind ||
     elsewhere ||

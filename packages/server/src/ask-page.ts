@@ -94,7 +94,8 @@ async function opened() {
     $('secret-name').textContent = kind === 'login' ? 'Password' : 'Key';
     for (const part of [$('secret-code'), $('secret-user'), $('secret-user').labels[0]]) part.hidden = kind !== 'login';
     $('secret-user').value = username ?? '';
-    $('secret-say').textContent = 'It will be saved as "' + name + '", and only works on ' + sites.join(', ') + '.';
+    $('secret-say').textContent = 'It will be saved as "' + name + '", and only works on ' + sites.join(', ') + '.' +
+      (now.instead_of ? ' Careful: you have a "' + name + '" already, for ' + now.instead_of.join(', ') + '. This takes its place.' : '');
     $(kind === 'login' && !username ? 'secret-user' : 'secret-value').focus();
   }
   if (now.kind === 'unlock') offer(now);

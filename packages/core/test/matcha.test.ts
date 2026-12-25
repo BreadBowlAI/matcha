@@ -43,6 +43,11 @@ describe('who may do what', () => {
     const writes = Object.values(operations).filter(({ kind }) => kind === 'write');
     expect(writes).toHaveLength(15);
     expect(start).toHaveBeenCalledTimes(1);
+    // Closing a temporary one throws it away.
+    await matcha.call(owner, 'env.new', { env: 'x', temporary: true });
+    const closing = matcha.call({ ...owner, may: 'read' }, 'env.close', { env: 'x' });
+    await expect(closing).rejects.toThrow(/only read/);
+    await matcha.call(owner, 'env.close', { env: 'x' });
   });
 
   it('lets nobody copy and paste, because that could move a secret to another site', async () => {

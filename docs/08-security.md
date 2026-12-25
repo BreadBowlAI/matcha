@@ -15,6 +15,7 @@
 | **Site maps from others**         | Send your data somewhere else                       |
 | **Other programs on the network** | Call Matcha without a key                           |
 | **Other sites in your browser**   | Call Matcha behind your back                        |
+| **Other users of this computer**  | Pretend to be Matcha after it crashed               |
 
 The agent is in charge of Matcha, but not of secrets. It gets everything done **without** holding one. So
 when a page tricks it, there is nothing to give away.
@@ -32,14 +33,19 @@ web page ─║ Chromium sandbox ║─ runner ─║ hiding ║─ gateway ─�
 | Chromium sandbox  | Keeps a bad page inside its tab. On by default                              |
 | Private pipe      | No open browser control port. Nobody else can drive the browser             |
 | Hiding            | Secrets are swapped for names before leaving the runner                     |
-| Allowed sites     | A secret only goes to its own sites, over https                             |
+| Allowed sites     | A secret only goes to its own sites, over https, and into password fields   |
 | The courier       | Programs get a key's name. The key itself is put in on the way out          |
 | Untouched passkey | A page can ask for a passkey, but only the agent can say yes                |
 | Keys              | Every command needs one. Read-only keys exist                               |
 | The password      | A link alone opens nothing: not the live picture, and not the vault         |
+| The first link    | Only one made on Matcha's own machine lets someone pick the first password  |
 | Two vaults        | What is only-me can't be opened by Matcha itself, until its person does     |
+| One unlock        | Opens one environment. Closing it locks that one again                      |
+| A program's pass  | Ends with the program, or when its agent's key is taken back                |
+| Proof             | The command line sends nothing before Matcha proves that it is the real one |
 | This machine only | The server listens on `127.0.0.1` unless told otherwise                     |
-| Blocked addresses | No `file:` or `chrome:` pages. Private network addresses are off by default |
+| Blocked addresses | No `file:` or `chrome:` pages. No private network addresses, unless you     |
+|                   | allow them. Chromium itself refuses those, also after a redirect            |
 
 Chromium's own password helper is off. It asks Google whether each password was leaked, and if so it opens a
 warning. Nobody sees that here, and it takes every click on the page from then on.
@@ -55,8 +61,9 @@ Please read this part.
   only `MATCHA_URL` and `MATCHA_KEY`.
 - **A copied environment is a signed-in browser.** `--from main` without `--site` copies every login. Copy
   what the job needs, and use `--temporary`.
-- **What a program does with its access.** A program started with `exec` never has the key, but while it runs it
-  can ask that site for anything the key allows. So can an agent, with `request`.
+- **What a program does with its access.** A program started with `exec` gets a key's name, not the key. But while it
+  runs it can ask that site for anything the key allows, and a site that sends the key back in a form we don't know
+  would show it. The same goes for an agent, with `request`.
 - **The folder is as good as a password.** Anyone who can read `~/.matcha` can use the logins that agents use. For the
   only-me ones they still have to guess your password, so pick a good one. Protect the folder, and encrypt your disk.
 - **What is unlocked, is open.** While you let an agent use your bank login, a tricked agent could click around in your
@@ -69,8 +76,10 @@ Please read this part.
 - **New secrets nobody warned us about.** See [hiding](05-vault-and-hiding.md#how-secrets-are-spotted).
 - **A site map from someone you don't trust.** It can only point to its own site, but it could call the wrong
   button "status". Use maps you made, or that you can check.
-- **Clever private-network tricks.** We check the address the agent asks for. A site could still redirect or
-  change its DNS. The same goes for `request` and `exec`. On a shared network, block this at the network level too.
+- **Names that lead to your own network.** We refuse private addresses, but not a public name whose DNS points to
+  one. The same goes for `request` and `exec`. On a shared network, block this at the network level too.
+- **Someone who keeps guessing.** Five wrong passwords lock the page for five minutes, for the right person too. Whoever
+  can open the page can do that again and again. So keep it on a network of your own, like Tailscale.
 
 ## The Chromium sandbox
 

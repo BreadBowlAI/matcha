@@ -36,12 +36,15 @@ export const found = (values: Record<string, string>, more: Partial<Found> = {})
   ...{ url: 'https://www.example.com/tea/7', by: 'page', ...more },
 });
 
+/** The person has picked it before these tests begin. */
+export const theirPassword = 'tall green kettle';
+
 type Held = Secret & { id: string; environments: string[]; only_me: boolean };
 
 /** Both sides of a vault, without locks or a database. The real one has tests of its own. */
 function fakeVault() {
   const secrets: Held[] = [];
-  let password: string | undefined;
+  let password: string | undefined = theirPassword;
   let isOpen = false;
   const secretOf = ({ id: _, environments: __, only_me: ___, ...secret }: Held): Secret => secret;
   const keptOf = (item: Held) => {
@@ -110,6 +113,7 @@ function fakeVault() {
     },
     known: async () => password !== undefined,
     choose: async (_tenant, picked) => {
+      if (picked.length < 5) throw new MatchaError('BAD_INPUT', 'Too short.');
       password = picked;
       return { recovery: 'THE-PAPER' };
     },
@@ -124,7 +128,10 @@ function fakeVault() {
     renew: async (_tenant, given) =>
       given === password ? { recovery: 'ANOTHER-PAPER' } : undefined,
   };
-  return { secrets, vault };
+  const forgetPassword = () => {
+    password = undefined;
+  };
+  return { secrets, vault, forgetPassword };
 }
 
 /** A Matcha with everything around it faked, so these tests need no browser and no files. */
@@ -133,7 +140,7 @@ export function setup(readings: Found[] = [], more: Partial<Parts> = {}, map?: S
   const log: TimelineEvent[] = [];
   const released = vi.fn();
   const tab = { tab: 't1', url: 'https://www.example.com/', title: 'Example' };
-  const { secrets, vault } = fakeVault();
+  const { secrets, vault, forgetPassword } = fakeVault();
   const browsers: ReturnType<typeof browser>[] = [];
 
   const browser = () => {
@@ -243,6 +250,6 @@ export function setup(readings: Found[] = [], more: Partial<Parts> = {}, map?: S
     linkFor: (path) => `https://matcha.test${path}`,
     ...more,
   });
-  const state = { log, secrets, environments, maps };
+  const state = { log, secrets, environments, maps, forgetPassword };
   return { matcha, vault, browsers, start, copy, admit, released, ...state };
 }

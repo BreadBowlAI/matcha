@@ -102,7 +102,9 @@ search, change and delete, and bring in the logins you have in your browser or a
 Run Matcha there, and let agents reach it from elsewhere.
 
 ```sh
-matcha serve --address https://matcha.example.com      # on the server
+# On the server
+matcha password                                         # yours, for the vault. Agents never need it
+matcha serve --address https://matcha.example.com
 matcha key new my-agent                                 # prints a key
 ```
 

@@ -32,6 +32,10 @@ export function siteCovers(site: string, address: string): boolean {
   return url.host === site || url.hostname === site || url.hostname.endsWith(`.${site}`);
 }
 
+/** True when something for the `old` sites goes nowhere else with these. */
+export const staysOn = (old: string[], sites: string[]): boolean =>
+  sites.every((site) => old.some((known) => siteCovers(known, originOf(site))));
+
 /** https for real sites; http is only for this machine. */
 export function originOf(host: string): string {
   const hostname = host.replace(/:\d+$/, '');
@@ -59,9 +63,12 @@ export function checkSites(given: string[]): string[] {
   if (given.length === 0) {
     throw new MatchaError('BAD_INPUT', 'Say which site it is for: --site github.com');
   }
-  const sites = given.map((site) => (site.includes('://') && URL.parse(site)?.host) || site);
+  const sites = given.map((site) =>
+    // With a dot at the end it is the same name, but it would look like another one.
+    ((site.includes('://') && URL.parse(site)?.host) || site).replace(/\.+(?=$|:\d+$)/, ''),
+  );
   for (const site of sites) {
-    if (!/^[a-z0-9.-]+(:\d+)?$/.test(site)) {
+    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)*(:\d+)?$/.test(site)) {
       throw new MatchaError('BAD_INPUT', `${site} is not a host. Write it like github.com.`);
     }
     if (isSharedSuffix(site)) {

@@ -4,7 +4,8 @@ import { chromiumHost } from '@matcha/browser';
 import { Matcha } from '@matcha/core';
 import { LocalCourier } from '@matcha/courier';
 import { FileKeys, FileTimeline, FolderEnvironments, FolderMaps } from '@matcha/local';
-import { codeHolder, newCode, SealedVault, SqliteStore } from '@matcha/vault';
+import { MatchaError } from '@matcha/protocol';
+import { codeHolder, isCode, newCode, SealedVault, SqliteStore } from '@matcha/vault';
 
 const builtInMaps = resolve(import.meta.dirname, '../../../maps');
 
@@ -14,6 +15,15 @@ export const keysIn = (home: string) => new FileKeys(join(home, 'keys.json'));
 export async function vaultIn(home: string): Promise<SealedVault> {
   await mkdir(home, { recursive: true, mode: 0o700 });
   const code = process.env.MATCHA_VAULT_KEY ?? (await codeIn(join(home, 'vault.key')));
+  // An empty one works just as well as a lock, and then anyone can open it.
+  if (!isCode(code)) {
+    const where =
+      process.env.MATCHA_VAULT_KEY === undefined ? join(home, 'vault.key') : 'MATCHA_VAULT_KEY';
+    throw new MatchaError(
+      'BAD_INPUT',
+      `${where} does not hold the key of a vault. That is 32 letters and numbers, like the ones Matcha writes in vault.key.`,
+    );
+  }
   return new SealedVault({
     store: new SqliteStore(join(home, 'vault.db')),
     always: codeHolder('machine', code),
@@ -33,16 +43,23 @@ export async function compose(
   const vault = await vaultIn(home);
   const timeline = new FileTimeline(join(home, 'log.jsonl'));
   const allowPrivate = process.env.MATCHA_ALLOW_PRIVATE_NETWORK === '1';
+  const keys = keysIn(home);
   const courier = new LocalCourier({
-    secrets: ({ tenant, env }) => vault.granted(tenant, env),
-    used: (program, secret, host) =>
+    // Asked for each connection, because a key can be taken back, and a vault can be locked.
+    secrets: async (program) => {
+      if (!program.is_local && !(await keys.allows(program.agent, program.env))) {
+        throw new MatchaError('NOT_ALLOWED', 'The key of this agent was taken back.');
+      }
+      return matcha.secretsFor(program);
+    },
+    used: ({ tenant, agent, env }, secret, host) =>
       void timeline.add({
-        ...{ ...program, at: new Date().toISOString() },
+        ...{ tenant, agent, env, at: new Date().toISOString() },
         ...{ call: 'program used', target: `${secret} on ${host}`, result: 'ok', ms: 0 },
       }),
     allowPrivate,
   });
-  const matcha = new Matcha({
+  const matcha: Matcha = new Matcha({
     environments,
     vault,
     desk: vault,

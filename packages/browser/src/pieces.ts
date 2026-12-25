@@ -36,6 +36,8 @@ export async function takePieces({ fetch: asked, marked = [] }: Asked): Promise<
   const from = URL.canParse(base, url) ? new URL(base, url).href : url;
 
   const LONGEST = 300;
+  /** Far more than is kept: a secret is only recognised when it is whole. */
+  const LONGEST_BEFORE = 4000;
   const skipped = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'SVG', 'IFRAME', 'OBJECT']);
   // Words in these belong to the sentence around them. Everything else starts a new one.
   const inline = new Set(
@@ -117,7 +119,7 @@ export async function takePieces({ fetch: asked, marked = [] }: Asked): Promise<
     const piece: Piece = { name: nameOf(element), in: around, nth };
     pieces.push(piece);
     places.set(element, at);
-    if (before) piece.before = before.slice(-60);
+    if (before) piece.before = before.slice(-LONGEST_BEFORE);
     const link = linkOf(element);
     if (link) piece.link = link;
     const state = stateOf(element);
@@ -164,7 +166,7 @@ export async function takePieces({ fetch: asked, marked = [] }: Asked): Promise<
     const said = isRound(element) ? (element.labels?.[0]?.textContent ?? element.value) : '';
     const text = tidy(said || pieces[at]?.text || element.getAttribute('aria-label') || '');
     const group = groupOf(element);
-    const one = { at, picked: isPicked ? text.slice(0, LONGEST) : undefined };
+    const one = { at, picked: isPicked && text.length <= LONGEST ? text : undefined };
     groups.set(group, [...(groups.get(group) ?? []), one]);
   }
   /** The smallest box around all of them. */

@@ -10,7 +10,7 @@ import { gzipSync } from 'node:zlib';
 import type { Program, Secret } from '@matcha/core';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Authority } from '../src/certificates.ts';
-import { LocalCourier } from '../src/index.ts';
+import { DONE, LocalCourier } from '../src/index.ts';
 
 const key = 'sk-test-0123456789';
 const program: Program = { tenant: 'local', agent: 'a', env: 'main' };
@@ -22,7 +22,12 @@ let door: number;
 let pass: string;
 let trusted: string;
 let secrets: Secret[];
+let courier: LocalCourier;
 
+const ofProgram = async ({ agent }: Program) => {
+  if (agent === 'gone') throw new Error('The key of this agent was taken back.');
+  return secrets;
+};
 const portOf = (server: { address(): unknown }) => (server.address() as AddressInfo).port;
 
 beforeAll(async () => {
@@ -56,8 +61,8 @@ beforeAll(async () => {
     { name: 'elsewhere', kind: 'api_key', sites: ['example.com'], value: 'another key' },
     { name: 'login', kind: 'login', sites: [`localhost:${port}`], value: 'a password' },
   ];
-  const options = { secrets: async () => secrets, used, trust: real.certificate };
-  const courier = new LocalCourier({ ...options, allowPrivate: true });
+  const options = { secrets: ofProgram, used, trust: real.certificate };
+  courier = new LocalCourier({ ...options, allowPrivate: true });
   const matcha = createServer().on('connect', (...all) => void courier.connect(...all));
   matcha.listen(0, '127.0.0.1');
   await once(matcha, 'listening');
@@ -104,6 +109,19 @@ const echo = async (...all: Parameters<typeof send>) => {
 };
 
 describe('a program that uses keys', () => {
+  it('has a pass until it is done, and for as long as its agent may use keys', async () => {
+    const home = `localhost:${port}`;
+    const { pass: own } = await courier.admit(program);
+    expect((await tunnel(home, own)).status).toBe(200);
+    expect((await tunnel(DONE, own)).status).toBe(200);
+    expect((await tunnel(home, own)).status).toBe(407);
+    expect((await tunnel(DONE, 'a guess')).status).toBe(407);
+    expect((await tunnel(home)).status).toBe(200);
+
+    const { pass: gone } = await courier.admit({ ...program, agent: 'gone' });
+    expect((await tunnel(home, gone)).status).toBe(403);
+  });
+
   it('gets them put in on the way out, and never sees one', async () => {
     const { headers, body, method } = await echo('/pay', {
       headers: { authorization: 'Bearer [secret: shop]' },

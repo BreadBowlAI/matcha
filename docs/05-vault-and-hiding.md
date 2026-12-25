@@ -92,7 +92,9 @@ node pay.js                     Matcha's courier                 api.stripe.com
 node pay.js  ───────────── every other site: passed through unopened ───────────►
 ```
 
-- The program really never has the key. Nothing it prints, logs or crashes with can show it.
+- Matcha never gives the program the key, so nothing it prints, logs or crashes with has it. What a site sends back is
+  searched for the key as well. A site that sends it back in a form nobody knows could still show it.
+- The program gets a pass for this one run. It ends with the program, or when you take back its agent's key.
 - It works because programs know how to use a proxy. Matcha tells the program where the proxy is, and gives it
   a certificate made for this one run. Nothing else on the machine trusts that certificate.
 - Keys go in headers and addresses, not in the body. In a body, a key could end up in a comment.
@@ -119,12 +121,14 @@ The first one is strong. The rest are best effort.
 
 | Layer                  | How                                                                        |
 | ---------------------- | -------------------------------------------------------------------------- |
-| 1. **Exact match**     | Every value in the vault, also in base64, URL and HTML form                |
+| 1. **Exact match**     | Every value in the vault, also in base64, and in URL, HTML or JSON form    |
 | 2. **Password fields** | Anything typed there, even after the page reveals it                       |
 | 3. **Login cookies**   | The ones a site marks as off limits for its own pages                      |
 | 4. **Known shapes**    | Patterns like `AKIA…` or `ghp_…`                                           |
 | 5. **Names**           | In network data and addresses: whatever is called a token, password or key |
 | 6. **Looks random**    | Only after `--private`                                                     |
+
+A secret is always swapped **before** a long text is cut short. Half a secret would not be recognised.
 
 The first layer covers secrets this environment may _not_ use as well. Otherwise the environment that was given
 the least would show the most.
