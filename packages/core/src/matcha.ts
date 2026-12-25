@@ -24,6 +24,7 @@ import { cut, narrow } from './outline.ts';
 import { PersonDoor } from './person.ts';
 import {
   type Change,
+  type Courier,
   type Environment,
   type EnvironmentStore,
   type Look,
@@ -52,6 +53,7 @@ export interface Parts {
   sheets: SheetSource;
   timeline: Timeline;
   people: People;
+  courier: Courier;
   /** Turns the secret part of an ask into a full address. */
   linkFor: (token: string) => string;
   /** Browsers nobody used for this long are saved and stopped. */
@@ -302,6 +304,12 @@ export class Matcha {
       const answer = await runner.request({ url, method, headers: header, body });
       const left_out = Math.max(0, answer.body.length - max);
       return { ...answer, body: answer.body.slice(0, max), left_out };
+    },
+
+    exec: async (who, { env, program }) => {
+      await this.#exists(who.tenant, env);
+      const { tenant, agent } = who;
+      return { ...(await this.#parts.courier.admit({ tenant, agent, env })), what: program };
     },
 
     ask: async (who, { env, kind, about, tab, name, site, username, as }) => {

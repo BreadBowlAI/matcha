@@ -19,7 +19,8 @@ export interface ServeOptions {
 export async function serve({ port, listen, address }: ServeOptions): Promise<void> {
   const release = await takeLock(join(home(), 'lock'), 'Matcha is already running here.');
   let url = '';
-  const matcha = await compose(home(), (token) => new URL(`/ask/${token}`, address ?? url).href);
+  const linkFor = (token: string) => new URL(`/ask/${token}`, address ?? url).href;
+  const { matcha, courier } = await compose(home(), linkFor);
 
   // The agent on this machine gets a key made for this run. Others need one from "key new".
   const key = randomBytes(32).toString('base64url');
@@ -30,7 +31,8 @@ export async function serve({ port, listen, address }: ServeOptions): Promise<vo
   };
 
   const hosts = address ? [new URL(address).hostname] : [];
-  const server = matchaServer({ matcha, access, hosts });
+  const connect: typeof courier.connect = (...all) => courier.connect(...all);
+  const server = matchaServer({ matcha, access, hosts, connect });
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, listen, resolve);

@@ -217,6 +217,9 @@ importers:
       '@matcha/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@matcha/courier':
+        specifier: workspace:*
+        version: link:../../packages/courier
       '@matcha/local':
         specifier: workspace:*
         version: link:../../packages/local
@@ -251,6 +254,9 @@ importers:
       '@matcha/core':
         specifier: workspace:*
         version: link:../core
+      '@matcha/courier':
+        specifier: workspace:*
+        version: link:../courier
       '@matcha/protocol':
         specifier: workspace:*
         version: link:../protocol
@@ -283,6 +289,15 @@ importers:
       '@matcha/testkit':
         specifier: workspace:*
         version: link:../testkit
+
+  packages/courier:
+    dependencies:
+      '@matcha/core':
+        specifier: workspace:*
+        version: link:../core
+      '@matcha/protocol':
+        specifier: workspace:*
+        version: link:../protocol
 
   packages/local:
     dependencies:

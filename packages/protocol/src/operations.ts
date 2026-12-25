@@ -499,6 +499,24 @@ export const operations = {
     }),
   }),
 
+  exec: operation({
+    usage: 'exec -- <program>',
+    about:
+      'Run a program that uses your keys without holding them. Write "[secret: name]" where it expects a key, like in its .env file. On the way to the key\'s own site, Matcha puts the real one in.',
+    kind: 'write',
+    input: z.object({
+      env,
+      program: z
+        .string()
+        .min(1)
+        .describe('What to run, with everything it needs: exec -- node pay.js --month may'),
+    }),
+    output: z.object({
+      pass: z.string().describe('The password of the proxy that this program has to use'),
+      certificate: z.string().describe('What this program has to trust, as PEM'),
+    }),
+  }),
+
   ask: operation({
     usage: 'ask <kind> <about>',
     about:

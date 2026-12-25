@@ -22,6 +22,7 @@
     "@matcha/browser": "workspace:*",
     "@matcha/client": "workspace:*",
     "@matcha/core": "workspace:*",
+    "@matcha/courier": "workspace:*",
     "@matcha/local": "workspace:*",
     "@matcha/protocol": "workspace:*",
     "@matcha/server": "workspace:*",

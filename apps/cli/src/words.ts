@@ -151,7 +151,7 @@ const parts: [title: string, commands: OperationName[]][] = [
   ['Skip the clicking', ['shortcuts', 'run', 'shortcuts.save']],
   ['Sign in', ['sign-in', 'secrets', 'fill']],
   ['Keep secrets', ['secret.new', 'secret.save', 'secret.share']],
-  ['Use an API', ['request']],
+  ['Use keys', ['request', 'exec']],
   ['When you need a person', ['ask', 'answer']],
   ['Environments', ['env.new', 'env.show', 'env.close', 'env.delete']],
 ];

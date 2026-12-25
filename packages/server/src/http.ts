@@ -4,6 +4,7 @@ import {
   type Server as NodeServer,
   type ServerResponse,
 } from 'node:http';
+import type { Duplex } from 'node:stream';
 import type { Access, Matcha } from '@matcha/core';
 import { type ErrorCode, MatchaError } from '@matcha/protocol';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -32,6 +33,8 @@ export interface ServerOptions {
   access: Access;
   /** Names this server answers to, besides this machine. Stops other websites reaching it. */
   hosts?: string[];
+  /** Answers programs that ask for a connection to a website. They bring their own pass. */
+  connect?: (request: IncomingMessage, socket: Duplex, head: Buffer) => Promise<void>;
 }
 
 /**
@@ -39,8 +42,9 @@ export interface ServerOptions {
  * POST /mcp            the same commands, for agents without a command line
  * GET  /ask/<link>     the page where a person helps
  * GET  /health
+ * CONNECT <site>       for programs that were started with "matcha exec"
  */
-export function matchaServer({ matcha, access, hosts = [] }: ServerOptions): NodeServer {
+export function matchaServer({ matcha, access, hosts = [], connect }: ServerOptions): NodeServer {
   const allowed = new Set(['localhost', '127.0.0.1', '[::1]', ...hosts]);
   const forPerson = personRoutes(matcha.person);
 
@@ -81,7 +85,7 @@ export function matchaServer({ matcha, access, hosts = [] }: ServerOptions): Nod
     return send(response, 200, await matcha.call(who, name, body));
   };
 
-  return createServer((request, response) => {
+  const server = createServer((request, response) => {
     handle(request, response).catch((error: unknown) => {
       if (!(error instanceof MatchaError)) console.error(error);
       else if (error.code === 'INTERNAL') console.error(error.cause ?? error.message);
@@ -90,6 +94,15 @@ export function matchaServer({ matcha, access, hosts = [] }: ServerOptions): Nod
       send(response, status, problem(error));
     });
   });
+  if (connect) {
+    server.on('connect', (request, socket, head) => {
+      connect(request, socket, head).catch((error: unknown) => {
+        console.error(error);
+        socket.destroy();
+      });
+    });
+  }
+  return server;
 }
 
 async function readJson(request: IncomingMessage): Promise<unknown> {

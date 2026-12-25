@@ -36,13 +36,14 @@ describe('who may do what', () => {
       ['sign-in', { secret: 's' }],
       ['secret.share', { name: 's' }],
       ['request', { url: 'https://api.example.com' }],
+      ['exec', { program: 'node' }],
       ['env.new', { env: 'x' }],
       ['env.delete', { env: 'work' }],
     ] as const) {
       await expect(matcha.call(reader, name as string, input), name).rejects.toThrow(/only read/);
     }
     const writes = Object.values(operations).filter(({ kind }) => kind === 'write');
-    expect(writes).toHaveLength(13);
+    expect(writes).toHaveLength(14);
     expect(start).toHaveBeenCalledTimes(1);
   });
 

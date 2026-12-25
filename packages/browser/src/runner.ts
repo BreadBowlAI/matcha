@@ -23,6 +23,7 @@ import {
   type WebAnswer,
   type WebRequest,
 } from '@matcha/core';
+import { askApi, checkAddress } from '@matcha/courier';
 import {
   type Action,
   type EnvInfo,
@@ -53,11 +54,9 @@ import type {
   Request,
   Response,
 } from 'playwright-core';
-import { checkAddress } from './addresses.ts';
 import { type AskedField, findAsked } from './fields.ts';
 import { Loading } from './loading.ts';
 import { PasskeyDevice, type Touched } from './passkeys.ts';
-import { askApi } from './request.ts';
 import {
   countState,
   isPartOf,

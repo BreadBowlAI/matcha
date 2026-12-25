@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { connect } from '@matcha/client';
 import { MatchaError } from '@matcha/protocol';
+import { exec } from './exec.ts';
 import { print, printError } from './print.ts';
 import { reach } from './reach.ts';
 import { setup, setupHelp } from './setup.ts';
@@ -40,6 +41,10 @@ let wantsJson = false;
 async function main(words: string[]): Promise<void> {
   const [first = 'help', ...rest] = words;
   if (first === 'help' || first === '--help') return console.log(help(rest));
+  if (first === 'exec' && rest[0] !== '--help') {
+    process.exitCode = await exec(rest);
+    return;
+  }
   if (rest.includes('--help')) return console.log(help(words.filter((word) => word !== '--help')));
   if (first === 'docs') return console.log(docs(rest[0]));
   if (Object.hasOwn(setup, first)) return setup[first]?.(rest);
@@ -52,6 +57,7 @@ async function main(words: string[]): Promise<void> {
   if (process.env.MATCHA_ENV && !['env.new', 'env.delete'].includes(command.name)) {
     input.env ??= process.env.MATCHA_ENV;
   }
+  if (command.name === 'exec') throw new UsageError('Type it as: matcha exec -- <program>');
   const output = await connect(await reach()).call(command.name, input as never);
   console.log(wantsJson ? JSON.stringify(output) : print(command.name, output));
 }

@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { chromiumHost } from '@matcha/browser';
 import { Matcha } from '@matcha/core';
+import { LocalCourier } from '@matcha/courier';
 import {
   FileKeys,
   FilePerson,
@@ -21,27 +22,43 @@ export const personIn = (home: string) => new FilePerson(join(home, 'person.json
  * The one place where parts are plugged together.
  * Building your own Matcha? Write your own version of this function.
  */
-export async function compose(home: string, linkFor: (token: string) => string): Promise<Matcha> {
+export async function compose(
+  home: string,
+  linkFor: (token: string) => string,
+): Promise<{ matcha: Matcha; courier: LocalCourier }> {
   const environments = new FolderEnvironments(join(home, 'environments'));
   const vault = new FileVault({
     path: join(home, 'vault.json'),
     passphrase: process.env.MATCHA_PASSPHRASE ?? (await vaultKey(join(home, 'vault.key'))),
   });
   await vault.check();
-  return new Matcha({
+  const timeline = new FileTimeline(join(home, 'log.jsonl'));
+  const allowPrivate = process.env.MATCHA_ALLOW_PRIVATE_NETWORK === '1';
+  const courier = new LocalCourier({
+    secrets: ({ tenant, env }) => vault.granted(tenant, env),
+    used: (program, secret, host) =>
+      void timeline.add({
+        ...{ ...program, at: new Date().toISOString() },
+        ...{ call: 'program used', target: `${secret} on ${host}`, result: 'ok', ms: 0 },
+      }),
+    allowPrivate,
+  });
+  const matcha = new Matcha({
     environments,
     vault,
     runners: chromiumHost({
       folder: ({ id }) => environments.folder(id),
       executablePath: process.env.MATCHA_CHROMIUM,
-      allowPrivateNetwork: process.env.MATCHA_ALLOW_PRIVATE_NETWORK === '1',
+      allowPrivateNetwork: allowPrivate,
       unsafeNoSandbox: process.env.MATCHA_UNSAFE_NO_SANDBOX === '1',
     }),
     sheets: new FolderSheets([join(home, 'sheets'), builtInSheets]),
-    timeline: new FileTimeline(join(home, 'log.jsonl')),
+    timeline,
     people: personIn(home),
+    courier,
     linkFor,
   });
+  return { matcha, courier };
 }
 
 /** Made once and kept beside the vault, so Matcha can restart with nobody around. */

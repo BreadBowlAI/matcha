@@ -261,6 +261,22 @@ export interface Runner {
   readonly gone: Promise<void>;
 }
 
+/** A program an agent started, and the environment whose keys it may use. */
+export interface Program {
+  tenant: string;
+  agent: string;
+  env: string;
+}
+
+/**
+ * Carries what programs send, and puts keys in on the way to their own sites. The programs only
+ * ever have `[secret: name]`.
+ */
+export interface Courier {
+  /** The pass opens the door for this one program. The certificate is what it has to trust. */
+  admit(program: Program): Promise<{ pass: string; certificate: string }>;
+}
+
 export interface SheetSource {
   /** Sheets for a host: its own first, then the shared one for the site. */
   find(tenant: string, host: string): Promise<{ own?: Sheet; shared?: Sheet }>;

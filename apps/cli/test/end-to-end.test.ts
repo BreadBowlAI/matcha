@@ -1,5 +1,8 @@
 import { execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:https';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { newKey, startTestSite, type TestSite } from '@matcha/testkit';
@@ -7,10 +10,12 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { type Browser, chromium, type Page } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Authority } from '../../../packages/courier/src/certificates.ts';
 
 const main = resolve(import.meta.dirname, '../src/main.ts');
 const password = 'correct horse';
 const code = 'green tea';
+const shopKey = 'shop-key-0123456789';
 
 /**
  * An agent and a person, using the real thing: the real `matcha` command, a real browser
@@ -22,6 +27,8 @@ describe('matcha, from end to end', () => {
   let person: Browser;
   /** Everything the agent was ever told. */
   let heard = '';
+  /** Vouches for a fake shop. Keys only go over https. */
+  const shops = new Authority();
 
   const run = (args: string[], options: { input?: string; env?: object; command?: string } = {}) =>
     new Promise<{ code: number; out: string; err: string }>((done) => {
@@ -29,6 +36,7 @@ describe('matcha, from end to end', () => {
         ...process.env,
         MATCHA_HOME: home,
         MATCHA_ALLOW_PRIVATE_NETWORK: '1',
+        NODE_EXTRA_CA_CERTS: join(home, 'shops.pem'),
         ...options.env,
       };
       const child = execFile(
@@ -69,6 +77,7 @@ describe('matcha, from end to end', () => {
 
   beforeAll(async () => {
     home = await mkdtemp(join(tmpdir(), 'matcha-e2e-'));
+    await writeFile(join(home, 'shops.pem'), shops.certificate);
     [site, person] = await Promise.all([
       startTestSite(),
       chromium.launch({
@@ -201,7 +210,7 @@ describe('matcha, from end to end', () => {
   it('shows the person what is theirs', async () => {
     const page = await visit(await matcha('ask', 'show', 'Your login', '--name', 'site'));
     await expect.poll(() => page.getByLabel('User name', { exact: true }).inputValue()).toBe('sam');
-    expect(await page.getByLabel('Password or key', { exact: true }).inputValue()).toBe(password);
+    expect(await page.getByLabel('Password', { exact: true }).inputValue()).toBe(password);
     await page.getByRole('button', { name: 'Done' }).click();
     await page.getByText('Thanks. The agent can carry on.').waitFor();
     await page.close();
@@ -236,6 +245,47 @@ shortcuts:
     });
     const found = await matcha('run', site.host, 'find_people', 'name=jan');
     expect(found).toMatch(/^1\. name: Jane Doe\n2\. name: Janet Roe\n2 rows\.\n! request did not/);
+  });
+
+  it('runs a program that uses a key from the person, and never has it', async () => {
+    const paid: unknown[] = [];
+    const shop = createServer(
+      { SNICallback: (_, done) => done(null, shops.for('localhost')) },
+      ({ headers }, response) => {
+        paid.push(headers.authorization);
+        response.end(`Paid with ${headers.authorization}`);
+      },
+    ).listen(0, '127.0.0.1');
+    await once(shop, 'listening');
+    const address = `localhost:${(shop.address() as AddressInfo).port}`;
+
+    const asked = await matcha(
+      ...['ask', 'secret', 'Your shop key', '--name', 'shop', '--site', address, '--as', 'key'],
+    );
+    const page = await visit(asked);
+    await page.getByLabel('Key', { exact: true }).fill(shopKey);
+    expect(await page.getByLabel('User name or email').isVisible()).toBe(false);
+    await page.getByRole('button', { name: 'Save' }).click();
+    expect(await matcha('answer', askOf(asked))).toContain(`shop  key  for ${address}`);
+    await page.close();
+
+    const program = `
+      const headers = { authorization: 'Bearer ' + process.env.SHOP_KEY };
+      const answer = await fetch('https://${address}/pay', { headers });
+      console.log(process.argv.slice(1).join(), await answer.text());
+      process.exitCode = 7;`;
+    // Programs reach this machine directly. For this test, they may not.
+    const start = ['sh', '-c', 'NO_PROXY= no_proxy= exec "$0" "$@"', process.execPath];
+    const args = ['--input-type=module', '-e', program, '--', '--json', 'may'];
+    const env = { SHOP_KEY: '[secret: shop]' };
+    expect(await run(['exec', '--why', 'Paying', ...start, ...args], { env })).toEqual({
+      ...{ code: 7, err: '' },
+      out: '--json,may Paid with Bearer [secret: shop]',
+    });
+    expect(paid).toEqual([`Bearer ${shopKey}`]);
+    expect(await matcha('log')).toContain(`agent: program used shop on ${address}`);
+    expect(await run(['exec', 'no-such-program'])).toMatchObject({ code: 2 });
+    shop.close().closeAllConnections();
   });
 
   it('gives exact data with --json, and useful errors', async () => {
@@ -327,6 +377,7 @@ shortcuts:
   it('never told the agent the password, and never wrote it down', async () => {
     expect(heard).not.toContain(password);
     expect(heard).not.toContain(newKey);
+    expect(heard).not.toContain(shopKey);
     for (const file of ['log.jsonl', 'matcha.log', 'vault.json', 'person.json']) {
       const text = await readFile(join(home, file), 'utf8');
       expect(text, file).not.toContain(password);

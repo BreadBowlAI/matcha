@@ -100,6 +100,7 @@ export function setup(outcomes: PagesResult[] = [], more: Partial<Parts> = {}) {
     return made as unknown as Runner;
   });
 
+  const admit = vi.fn(async () => ({ pass: 'a pass', certificate: 'PEM' }));
   const copy = vi.fn(async () => ({ notices: ['Not everything.'] }));
   const environments: Environment[] = ['work', 'home'].map((id) => ({
     tenant: 'local',
@@ -122,6 +123,7 @@ export function setup(outcomes: PagesResult[] = [], more: Partial<Parts> = {}) {
       },
     },
     runners: { start, copy },
+    courier: { admit },
     vault: {
       list: async () =>
         secrets.map((item) => ({ ...secretInfo(item), environments: item.environments })),

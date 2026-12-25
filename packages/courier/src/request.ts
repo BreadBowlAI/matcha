@@ -6,8 +6,9 @@ import {
   type WebAnswer,
   type WebRequest,
 } from '@matcha/core';
-import { MatchaError, siteCovers } from '@matcha/protocol';
+import { MatchaError } from '@matcha/protocol';
 import { checkAddress } from './addresses.ts';
+import { keyFor } from './keys.ts';
 
 const ANSWER_MS = 60_000;
 const BIGGEST_ANSWER = 10_000_000;
@@ -35,35 +36,17 @@ export async function askApi(
       `A key only goes in a header or in the address, not in the body. Try: --header "Authorization: Bearer [secret: ${inBody}]"`,
     );
   }
-  const value = (name: string): string => {
-    const secret = secrets.find((item) => item.name === name);
-    if (!secret) {
-      throw new MatchaError('NOT_FOUND', `There is no secret called ${name} here.`, {
-        next: 'secrets',
-      });
-    }
-    if (secret.kind === 'login' || !secret.value) {
-      throw new MatchaError('NOT_ALLOWED', `${name} is a login. Only keys can be used here.`, {
-        next: `ask secret "An API key for ${secret.sites[0]}" --name ${name}-key --site ${secret.sites[0]} --as key`,
-      });
-    }
-    if (!secret.sites.some((site) => siteCovers(site, place))) {
-      const { hostname } = new URL(place);
-      throw new MatchaError(
-        'NOT_ALLOWED',
-        `${name} may only be used on ${secret.sites.join(', ')}, over https.`,
-        { next: `ask yes "why ${hostname} needs ${name}" --name ${name} --site ${hostname}` },
-      );
-    }
-    return secret.value;
-  };
-
+  const value = (name: string) => keyFor(name, place, secrets);
   const address = putIn(url, (name) => encodeURIComponent(value(name)));
   const headers = new Headers();
   for (const line of lines) {
     const [, name = '', text = ''] = /^([\w-]+):\s*(.*)$/s.exec(line) ?? [];
     if (!name)
       throw new MatchaError('BAD_INPUT', `Write a header as "Name: value", not "${line}".`);
+    // On shared servers this name decides whose site gets the request, and the key.
+    if (name.toLowerCase() === 'host') {
+      throw new MatchaError('NOT_ALLOWED', 'The Host header always comes from the address.');
+    }
     headers.append(name, putIn(text, value));
   }
   if (body !== undefined && !headers.has('content-type') && isJson(body)) {

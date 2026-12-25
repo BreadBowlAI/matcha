@@ -9,7 +9,7 @@ import type {
 } from '@matcha/protocol';
 
 /** Short text for agents. `--json` gives the exact data instead. */
-export function print<N extends OperationName>(name: N, output: OutputOf<N>): string {
+export function print<N extends keyof Printers>(name: N, output: OutputOf<N>): string {
   const printer = printers[name] as (output: OutputOf<N>) => (string | false | undefined)[];
   return printer(output)
     .filter((line) => line !== false && line !== undefined)
@@ -35,7 +35,8 @@ const opened = ({ page, left_out, notices, ...tab }: OutputOf<'open'>) => [
 ];
 
 type Printers = {
-  [N in OperationName]: (output: OutputOf<N>) => (string | false | undefined)[];
+  // What "exec" prints is up to the program.
+  [N in Exclude<OperationName, 'exec'>]: (output: OutputOf<N>) => (string | false | undefined)[];
 };
 
 const printers: Printers = {
@@ -152,7 +153,7 @@ const printers: Printers = {
     has.includes('code') &&
       'It makes the codes now. Put one in with: fill <tab> <ref> <name> --code',
     has.includes('key') &&
-      `Use it with: request <url> --header "Authorization: Bearer [secret: ${name}]"`,
+      `Write [secret: ${name}] where the key goes: in a header of "request", or in the .env file of a program you start with "exec".`,
   ],
   'secret.share': (secret) => ['This environment can use it now.', secretLine(secret)],
   request: ({ status, type, headers, body, left_out }) => [
