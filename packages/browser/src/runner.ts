@@ -74,7 +74,7 @@ import type {
   Request,
   Response,
 } from 'playwright-core';
-import { type Cover, coverOf } from './cover.ts';
+import { type Cover, coverOf, pressBeside } from './cover.ts';
 import { type AskedField, findAsked } from './fields.ts';
 import { framesOf, Loading, outlineOf } from './loading.ts';
 import { PasskeyDevice, type Touched } from './passkeys.ts';
@@ -322,6 +322,10 @@ export class ChromiumRunner implements Runner {
       tab.trail.add((await this.#isClear(tab.page, step)) ? step : undefined);
     }
     void this.#arrive(tab);
+    if (action.do === 'click' && !change.lines) {
+      const order = await this.#orderOf(tab, action.ref);
+      if (order) change.notices.push(`This column is sorted now: ${order}.`);
+    }
     const isSame = !change.lines && change.now.length + change.gone.length === 0;
     if (action.do === 'click' && isSame && !tab.page.isClosed() && !(await hears(tab.page))) {
       const again = commandIn(this.#options.name, `go ${id} ${hideTokens(tab.page.url())}`);
@@ -355,6 +359,19 @@ export class ChromiumRunner implements Runner {
       const isStill = (await tab.loading.idleFor()) > STILL_MS;
       if (isStill || Date.now() >= end) return { ...found, ...(isStill && { isStill }) };
     }
+  }
+
+  /** Which way the column is sorted that this is the head of. Nothing else on a page shows it. */
+  async #orderOf({ page }: Tab, ref: string): Promise<string | undefined> {
+    if (page.isClosed()) return undefined;
+    const thing = await this.#find(page, ref).catch(() => undefined);
+    const said = await thing
+      ?.evaluate((one) => one.closest('[aria-sort]')?.getAttribute('aria-sort'), undefined, {
+        timeout: FRAME_MS,
+      })
+      .catch(() => undefined);
+    if (said === 'ascending') return 'lowest or A first';
+    return said === 'descending' ? 'highest or Z first' : undefined;
   }
 
   /** The device answers for one login only, and only while this one thing is done. */
@@ -517,8 +534,11 @@ export class ChromiumRunner implements Runner {
       );
       return;
     }
+    // A calendar can still be open under the field before.
+    if (cover.isSmall) await pressBeside(thing).catch(() => {});
     // A loading sign goes away by itself, and so does a box that is just closing.
-    if (cover.buttons.length === 0) return;
+    else if (cover.buttons.length === 0) return;
+    if (!(await coverOf(thing).catch(() => undefined))) return;
     await sleep(CLOSING_MS);
     const still = await coverOf(thing).catch(() => undefined);
     if (still) throw new MatchaError('BAD_INPUT', coveredBy(ref, still));

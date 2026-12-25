@@ -152,6 +152,16 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         }
       });
 
+      it('closes the calendar of the field before', async ({ runner }) => {
+        const { tab, ref } = await visit(runner, `${site.origin}/calendar`);
+        await runner.act(tab, { do: 'type', ref: ref('Day'), text: '5 May', enter: false });
+        const { page } = await see(runner, tab);
+        expect(page).toContain('button "Done"');
+        const { added } = await runner.act(tab, click(ref('Go on')));
+        expect(added.join()).toContain('You went on');
+        expect((await see(runner, tab)).page).toContain('5 May');
+      });
+
       it('goes on in the tab that a click opened', async ({ runner }) => {
         const { tab, ref } = await visit(runner, `${site.origin}/new-tab`);
         const next = await runner.act(tab, click(ref('Book')));
@@ -165,7 +175,7 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         const { tab, ref } = await visit(runner, `${site.origin}/sort`);
         const { now, notices } = await runner.act(tab, click(ref('Age')));
         expect(now.join('\n')).toMatch(/1 \| Cy\s+row.*2 \| Bob/);
-        expect(notices).toEqual([]);
+        expect(notices).toEqual(['This column is sorted now: highest or Z first.']);
       });
 
       it('types so that a page that only hears keys hears it too', async ({ runner }) => {

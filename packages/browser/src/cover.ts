@@ -8,6 +8,8 @@ export interface Cover {
   buttons: string[];
   /** The button that says no to cookies, when this asks about cookies and there is just one. */
   no?: ElementHandle | undefined;
+  /** Like a calendar or a list under a field, and not like a dialog. */
+  isSmall: boolean;
 }
 
 const COOKIES = /cookie|consent|gdpr|tracking|personal data/i;
@@ -15,8 +17,12 @@ const COOKIES = /cookie|consent|gdpr|tracking|personal data/i;
 const NO =
   /^(no\b|reject|refuse|decline|deny|disagree|(i )?do(n.t| not) (accept|agree|consent|allow))|without (accepting|agreeing|consent)|^((accept|allow|use) )?(only )?(strictly )?(necessary|essential|required)( cookies)?( only)?$|^only (necessary|essential|required)|ablehnen|refuser|sans accepter|rechazar|rifiuta|senza accettare|weigeren|afwijzen|recusar|rejeitar|odrzu|avvisa|afvis|hylkää|拒否|拒绝|거부/i;
 const PRESSABLE = 'button, [role=button], a, input[type=button], input[type=submit]';
+/** What closes most boxes. In a calendar these come after all the days. */
+const CLOSES = /^(done|close|ok|cancel|dismiss|skip|not now|no\b.*|got it|×|✕)$/i;
 const MOST_BUTTONS = 8;
 const LONGEST = 60;
+/** Of the window. */
+const SMALL = 0.3;
 
 /** What lies over this, if anything. An answer costs a few milliseconds. */
 export async function coverOf(thing: Locator): Promise<Cover | undefined> {
@@ -42,13 +48,41 @@ export async function coverOf(thing: Locator): Promise<Cover | undefined> {
     all.map(async (button) => ({ button, name: await button.evaluate(nameOf).catch(() => '') })),
   );
   const buttons = named.filter(({ name }) => name !== '' && name.length <= LONGEST);
+  const names = [...new Set(buttons.map(({ name }) => name))];
+  const closing = names.filter((name) => CLOSES.test(name));
   const saysNo = COOKIES.test(says) ? buttons.filter(({ name }) => NO.test(name)) : [];
   return {
     says: says.length > LONGEST ? `${says.slice(0, LONGEST).trimEnd()}…` : says,
-    buttons: [...new Set(buttons.map(({ name }) => name))].slice(0, MOST_BUTTONS),
+    buttons: [...new Set([...closing, ...names])].slice(0, MOST_BUTTONS),
     no: saysNo.length === 1 ? saysNo[0]?.button : undefined,
+    isSmall: await box.evaluate(isSmallBox, SMALL),
   };
 }
+
+/** Runs inside the page. */
+function isSmallBox(box: Element, small: number): boolean {
+  const { width, height } = box.getBoundingClientRect();
+  const isDialog = box.closest('dialog, [role=dialog], [role=alertdialog], [aria-modal=true]');
+  return !isDialog && (width * height) / (innerWidth * innerHeight) < small;
+}
+
+/**
+ * Presses next to everything, without a click. That is how people close a calendar or a list that
+ * is still open under the field before.
+ */
+export const pressBeside = (thing: Locator) =>
+  thing.evaluate(
+    () => {
+      (document.activeElement as HTMLElement | null)?.blur();
+      const how = { bubbles: true, composed: true, view: window };
+      for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) {
+        const Kind = type.startsWith('pointer') ? PointerEvent : MouseEvent;
+        document.body.dispatchEvent(new Kind(type, how));
+      }
+    },
+    undefined,
+    { timeout: 1000 },
+  );
 
 /** Runs inside the page. The biggest box over the middle of this element that it is not in itself. */
 function boxOver(element: Element): Element | null {

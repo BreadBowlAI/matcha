@@ -213,6 +213,19 @@ describe('narrow', () => {
   });
 });
 
+describe('linesWith', () => {
+  it('shows both ends of a long row, because the newest is at one of them', () => {
+    const all = Array.from({ length: 30 }, (_, at) => `    link "1.${at}"`);
+    const found = linesWith(
+      ['row', '  rowheader "Versions [RSS]"', '  cell', ...all],
+      ['versions'],
+    );
+    expect(found).toContain('    link "1.0"');
+    expect(found).toContain('    link "1.29"');
+    expect(found.length).toBeLessThan(15);
+  });
+});
+
 describe('startOf', () => {
   const menu = Array.from({ length: 30 }, (_, at) => `  link "Menu ${at}" [e${at}]`);
   const top = ['banner', ...menu, '  search', '    searchbox "Search" [e40]'];
@@ -270,6 +283,19 @@ describe('compare', () => {
       '  listitem',
       '    link "Tea pot" [e1]',
       '+   $8',
+    ]);
+  });
+
+  it('leaves out links that only go to another address, unless nothing else changed', () => {
+    const page = (to: string, more: string[]) => [`link "All" [e1] -> /${to}`, 'main', ...more];
+    const after = page('?brand=acme', ['  1 device']);
+    expect(compare(page('', ['  9 devices']), after)).toEqual({
+      added: ['1 device'],
+      gone: ['9 devices'],
+      now: ['+ 1 device'],
+    });
+    expect(compare(page('', []), page('?brand=acme', [])).now).toEqual([
+      '+ link "All" [e1] -> /?brand=acme',
     ]);
   });
 

@@ -349,6 +349,16 @@ async function respond(
            <button onclick="box.remove(); say.textContent = 'You said yes'">Accept all</button>${no}</div>`,
       );
     }
+    // A calendar that opens under a field, over the next one, and stays until you press beside it.
+    case '/calendar':
+      return page(
+        'Calendar',
+        `<input aria-label="Day" onfocus="box.hidden = false">
+         <div id="box" hidden style="position: fixed; inset: 40px auto auto 0; width: 300px; height: 200px; background: white">
+           <button>1</button><button>2</button><button onclick="box.hidden = true">Done</button></div>
+         <p style="margin-top: 80px"><button onclick="say.textContent = 'You went on'">Go on</button></p><p id="say"></p>
+         <script>onmousedown = ({ target }) => { if (!box.contains(target)) box.hidden = true }</script>`,
+      );
     // Opens the next page in a tab of its own.
     case '/new-tab':
       return page('Rooms', `<button onclick="window.open('/later')">Book</button>`);
@@ -356,7 +366,7 @@ async function respond(
     case '/sort':
       return page(
         'Ages',
-        `<table><tr><th><button onclick="for (const row of [...rows.children].reverse()) rows.append(row)">Age</button></th><th>Name</th></tr>
+        `<table><tr><th aria-sort="none"><button onclick="this.parentNode.ariaSort = 'descending'; for (const row of [...rows.children].reverse()) rows.append(row)">Age</button></th><th>Name</th></tr>
          <tbody id="rows"><tr><td>3</td><td>Ada</td></tr><tr><td>2</td><td>Bob</td></tr><tr><td>1</td><td>Cy</td></tr></tbody></table>`,
       );
     // It hears keys, and not that the text is another one. And it waits to see if you type on.

@@ -197,8 +197,8 @@ const MOST_IN_ITEM = 14;
 const START_OF_ITEM = 4;
 const LONGEST_ITEM = 60;
 
-/** The lines of the row, card or item that a line is in. Of a big one, only how it starts, or nothing. */
-function itemOf(lines: string[], index: number, isWhole = false): number[] {
+/** The lines of the row, card or item that a line is in, and what to keep of a big one. */
+function itemOf(lines: string[], index: number, big: 'start' | 'ends' | 'nothing'): number[] {
   let depth = depthOf(lines[index] ?? '');
   for (let at = index - 1; at >= 0 && index - at <= LONGEST_ITEM && depth > 0; at--) {
     const line = lines[at] ?? '';
@@ -208,11 +208,11 @@ function itemOf(lines: string[], index: number, isWhole = false): number[] {
     const item = [at];
     for (let next = at + 1; next < lines.length; next++) {
       if (depthOf(lines[next] ?? '') <= depth) break;
-      if (item.push(next) > MOST_IN_ITEM) {
-        return isWhole ? [] : item.slice(0, START_OF_ITEM);
-      }
+      item.push(next);
     }
-    return item;
+    if (item.length <= MOST_IN_ITEM) return item;
+    const start = big === 'nothing' ? [] : item.slice(0, START_OF_ITEM);
+    return big === 'ends' ? [...start, ...item.slice(-START_OF_ITEM)] : start;
   }
   return [];
 }
@@ -279,7 +279,7 @@ export function narrow(
       next.push(at);
     }
     const isAlone = !matches || options.actions || ROW.test(line);
-    const item = isAlone ? [] : itemOf(lines, index);
+    const item = isAlone ? [] : itemOf(lines, index, 'start');
     const around = isAlone || item.includes(index) ? item : [...item, index - 1, ...next];
     // With only --actions, the boxes around a button add little.
     if (matches)
@@ -303,7 +303,8 @@ export function linesWith(lines: string[], words: string[]): string[] {
     const depth = depthOf(lines[index] ?? '');
     kept.add(index);
     // "Uploaded by Ada at 9:00" is a row, with four things in it.
-    if (isLabel) for (const at of itemOf(lines, index, true)) kept.add(at);
+    // Of "Versions" and all of them, the newest is at one of the ends.
+    if (isLabel) for (const at of itemOf(lines, index, 'ends')) kept.add(at);
     // "Likes" and "8.4k" are often two lines, in any order.
     if (isLabel && index > 0) kept.add(index - 1);
     let more = isLabel ? 2 : 1;
@@ -329,7 +330,8 @@ export function linesWith(lines: string[], words: string[]): string[] {
     const best = found.toSorted((a, b) => (said[a]?.length ?? 0) - (said[b]?.length ?? 0));
     for (const index of best.slice(0, MOST_LINES)) {
       const plain = (said[index] ?? '').replace(/^[\w-]+(?= "|: )/, '').toLowerCase();
-      const rest = plain.replace(wanted, '').replaceAll(/[^\p{L}\p{N}]/gu, '');
+      const alone = plain.replaceAll(/\[[^\]]*\]|\([^)]*\)/g, '');
+      const rest = alone.replace(wanted, '').replaceAll(/[^\p{L}\p{N}]/gu, '');
       // Only the word itself, or "versions" for "version".
       keep(index, rest.length <= 2 && !/\d/.test(rest));
     }
@@ -352,6 +354,8 @@ const escaped = (text: string) => text.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&')
 /** Without where the keyboard is, because moving that changes nothing. */
 const plain = (line: string) => line.trim().replace(' [active]', '');
 
+const withoutAddress = (line: string) => line.replaceAll(/ -> \S+/g, '');
+
 export interface Difference {
   /** What is new, and what is gone. */
   added: string[];
@@ -370,8 +374,17 @@ export function compare(before: string[], after: string[]): Difference {
       return count <= 0;
     });
   };
-  const added = minus(after, before);
-  return { added, gone: minus(before, after), now: partOf(before, after, added) };
+  const [added, gone] = [minus(after, before), minus(before, after)];
+  // A filter that is kept in the address changes every link on the page. That says nothing new.
+  const [oldLinks, newLinks] = [gone, added].map((lines) => new Set(lines.map(withoutAddress)));
+  const isNews = (line: string, others: Set<string> | undefined) =>
+    !(line.includes(' -> ') && others?.has(withoutAddress(line)));
+  const news = {
+    added: added.filter((line) => isNews(line, oldLinks)),
+    gone: gone.filter((line) => isNews(line, newLinks)),
+  };
+  const only = news.added.length + news.gone.length > 0 ? news : { added, gone };
+  return { ...only, now: partOf(before, after, only.added) };
 }
 
 /** Unchanged lines between two changed ones. With more than this, they are two places. */
@@ -391,7 +404,7 @@ function partOf(before: string[], after: string[], added: string[]): string[] {
   const changed = [...news, ...moved(before, after)].toSorted((a, b) => a - b);
   const kept = new Set(changed);
   for (const index of changed) {
-    for (const at of itemOf(after, index, true)) kept.add(at);
+    for (const at of itemOf(after, index, 'nothing')) kept.add(at);
     const head = news.has(index - 1) ? undefined : headOf(after, index);
     if (head !== undefined) kept.add(head);
   }
