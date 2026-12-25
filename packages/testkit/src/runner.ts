@@ -177,6 +177,8 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         const { now, notices } = await runner.act(tab, click(ref('Age')));
         expect(now.join('\n')).toMatch(/1 \| Cy\s+row.*2 \| Bob/);
         expect(notices).toEqual(['This column is sorted now: highest or Z first.']);
+        const { page } = await see(runner, tab);
+        expect(page).toMatch(/columns: button "Age".* \[descending\] \| Name/);
       });
 
       it('types so that a page that only hears keys hears it too', async ({ runner }) => {

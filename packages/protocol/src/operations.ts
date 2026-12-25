@@ -205,7 +205,7 @@ export const operations = {
     input: z.object({
       env,
       url: z.string().describe('An address, like example.com'),
-      ...partOfPage(4000),
+      ...partOfPage(6000),
     }),
     output: looked,
   }),
@@ -217,7 +217,7 @@ export const operations = {
       env,
       tab,
       url: z.string().describe('An address, or a path like /about on the same site'),
-      ...partOfPage(4000),
+      ...partOfPage(6000),
     }),
     output: looked,
   }),
@@ -350,7 +350,7 @@ export const operations = {
       env,
       tab,
       ref,
-      max: z.number().int().min(200).max(2_000_000).default(4000).describe('Most letters to show'),
+      max: z.number().int().min(200).max(2_000_000).default(6000).describe('Most letters to show'),
     }),
     output: z.object({
       inside: z.array(z.string()).describe('From the outside in, like div.results'),

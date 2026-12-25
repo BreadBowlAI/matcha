@@ -203,10 +203,10 @@ const buttons = new Set([...actionable].filter((role) => !fields.has(role)));
 /** Many tables sort when you press the head of a column, and few say so. */
 const isPressed = (node: Node) =>
   actionable.has(node.role) || (node.role === 'columnheader' && !holds(node, buttons));
+const isMadeToPress = ({ role, marks }: Node) =>
+  actionable.has(role) || marks.includes('[cursor=pointer]');
 const suits = ({ node }: Thing, use: Use) =>
-  use === 'set'
-    ? holders.has(node.role)
-    : isPressed(node) || node.marks.includes('[cursor=pointer]');
+  use === 'set' ? holders.has(node.role) : isPressed(node) || isMadeToPress(node);
 
 /** The ones with these words closest to them: in the same row, card or box. */
 function near(things: Thing[], words: string, roots: Node[]): Thing[] {
@@ -240,7 +240,10 @@ export function findNamed(outline: string, called: string, use: Use): Named {
     return things.some(({ ref }) => ref === called) ? { ref: called } : { close: [] };
   const words = called.split(/\s+>\s+/);
   const target = words.at(-1) ?? '';
-  const useful = things.filter((one) => suits(one, use));
+  let useful = things.filter((one) => suits(one, use));
+  // Any head of a column can be pressed, but a button that is called that is a better guess.
+  const sure = useful.filter(({ node }) => isMadeToPress(node) && !fields.has(node.role));
+  if (use === 'click' && sure.some((one) => fit(one, target, use) >= OWN)) useful = sure;
   const alike = useful.map((one) => fit(one, target, use));
   const best = Math.max(0, ...alike);
   let found = best > 0 ? useful.filter((_, at) => alike[at] === best) : [];
@@ -268,8 +271,15 @@ export function findNamed(outline: string, called: string, use: Use): Named {
   if (others.every(({ node }) => url !== undefined && urlOf(node) === url)) {
     return { ref: first.ref, ...(best < IN_COLUMN && first.name && { as: first.name }) };
   }
-  const named = ready.map((one) => mark(one, without(ready, one)) ?? one.ref);
-  return { many: named.map((one) => (isRef(one) ? one : `${one} > ${target}`)) };
+  const marks = ready.map((one) => mark(one, without(ready, one)));
+  // Words that several have near them tell nobody which one is meant.
+  const isOwn = (words: string) => marks.filter((other) => other === words).length === 1;
+  return {
+    many: ready.map(({ ref }, at) => {
+      const words = marks[at];
+      return words && isOwn(words) ? `${words} > ${target}` : ref;
+    }),
+  };
 }
 
 const without = <T>(all: T[], one: T) => all.filter((other) => other !== one);

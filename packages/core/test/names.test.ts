@@ -145,6 +145,17 @@ describe('finding things by name', () => {
     expect(find('Kind', 'click')).toEqual({ ref: 'e32' });
   });
 
+  it('presses the button in the head of a table, and not the plain words at its foot', () => {
+    const table = `
+- table [ref=e1]:
+  - row [ref=e2]:
+    - columnheader "Salary: press to sort" [ref=e3]:
+      - button "Salary: press to sort" [ref=e4]
+  - row [ref=e5]:
+    - columnheader "Salary" [ref=e6]`;
+    expect(findNamed(table, 'Salary', 'click')).toMatchObject({ ref: 'e4' });
+  });
+
   it('knows a card by its title, and a field by what it shows while it is empty', () => {
     const page = `
 - link [ref=e1] [cursor=pointer]:
@@ -186,6 +197,19 @@ describe('finding things by name', () => {
   it('knows what can not be used right now', () => {
     expect(findNamed(form, 'Continue', 'click')).toEqual({ off: true });
     expect(findNamed(shop, 'Log out', 'click')).toEqual({ off: true });
+  });
+
+  it('says which ones there are by ref when they all look the same', () => {
+    const item = (at: number, name: string) => `
+    - listitem [ref=e${at}]:
+      - checkbox "Done" [ref=e${at + 1}]
+      - text: ${name}`;
+    const list = (...names: string[]) =>
+      `- list [ref=e1]:${names.map((name, at) => item(10 * (at + 1), name)).join('')}`;
+    expect(findNamed(list('milk', 'milk'), 'milk > Done', 'set')).toEqual({ many: ['e11', 'e21'] });
+    expect(findNamed(list('milk', 'tea', 'milk'), 'Done', 'set')).toEqual({
+      many: ['e11', 'tea > Done', 'e31'],
+    });
   });
 
   it('does not choose when the words are as close to one as to the other', () => {

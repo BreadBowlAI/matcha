@@ -1,5 +1,6 @@
 import { type Action, MatchaError } from '@matcha/protocol';
 import { describe, expect, it, vi } from 'vitest';
+import { BOT_CHECK } from '../src/bots.ts';
 import type { Use } from '../src/names.ts';
 import type { Runner, Target } from '../src/ports.ts';
 import { doSteps, readSteps } from '../src/steps.ts';
@@ -11,6 +12,7 @@ function page(things: Record<string, Target | (() => Target)>, more: string[] = 
   const done: string[] = [];
   const info = { tab: 't1', url: 'https://shop.example.com/', title: 'Shop' };
   let isNew = false;
+  let isDead = false;
   let { tab } = info;
   let next = tab;
   const look = async () => ({
@@ -29,7 +31,8 @@ function page(things: Record<string, Target | (() => Target)>, more: string[] = 
       const { do: what, ...rest } = action;
       done.push([what, ...Object.values(rest).filter((one) => one !== false)].join(' '));
       const lines = isNew ? (await look()).lines : undefined;
-      const change = { added: [], gone: [], now: [], hidden: [], notices: [] };
+      const now = isDead ? [] : [`+ did "${done.at(-1)}"`];
+      const change = { added: now, gone: [], now, hidden: [], notices: [] };
       return { ...info, tab, ...change, ...(lines && { lines }) };
     }),
     wait: vi.fn(async (_tab: string, wanted: string) => ({
@@ -44,7 +47,10 @@ function page(things: Record<string, Target | (() => Target)>, more: string[] = 
     isNew = true;
     next = to;
   };
-  return { done, runner, at, run, leads };
+  const dies = () => {
+    isDead = true;
+  };
+  return { done, runner, at, run, leads, dies };
 }
 
 const button = (ref: string): Target => ({ ref, is: 'button' });
@@ -166,6 +172,33 @@ describe('doing steps', () => {
       seen: [],
       problems: [{ name: 'see:Thank you', problem: '"Thank you" did not show up.' }],
     });
+  });
+
+  it('says when a press changed nothing', async () => {
+    const { run, dies } = page({ Salary: button('e1'), Name: { ref: 'e2', is: 'field' } });
+    dies();
+    expect(await run('Name=Ada', 'Salary')).toMatchObject({
+      did: ['Name', 'Salary (nothing changed)'],
+    });
+  });
+
+  it('stops at once at a check for robots', async () => {
+    const { runner, at, done } = page({ Buy: button('e1') });
+    const look = await runner.open();
+    runner.open.mockResolvedValueOnce({ ...look, notices: [BOT_CHECK] as never[] });
+    expect(await at('shop.example.com', 'Buy')).toMatchObject({
+      ...{ did: [], problems: [{ name: 'Buy', problem: BOT_CHECK }], not_done: ['Buy'] },
+    });
+    expect(done).toEqual([]);
+  });
+
+  it('shows what it was asked to see only once', async () => {
+    const long = `row: Total | ${'$7 and more '.repeat(5)}`;
+    const { at } = page({}, [long]);
+    const { seen, page: rest } = await at('shop.example.com', 'see:Total');
+    expect(seen.join('\n')).toContain(long);
+    expect(rest).not.toContain(long);
+    expect(rest).toContain('Shop');
   });
 
   it('shows the new page when a step led to one', async () => {

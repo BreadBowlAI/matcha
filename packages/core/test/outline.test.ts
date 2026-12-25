@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { compare, cut, folded, lineOf, linesWith, narrow, startOf, tidy } from '../src/index.ts';
+import {
+  compare,
+  cut,
+  folded,
+  lineOf,
+  linesWith,
+  mentions,
+  narrow,
+  startOf,
+  tidy,
+  withOrder,
+} from '../src/index.ts';
 
 const outline = `- generic [ref=e1]:
   - banner [ref=e2]:
@@ -63,7 +74,7 @@ describe('tidy', () => {
     const link = (url: string) =>
       tidy(`- link "A" [ref=e1]:\n  - /url: ${url}`, 'https://a.test/shop/tea?x=1')[0];
     expect(link('cups')).toBe('link "A" [e1] -> /shop/cups');
-    expect(link('"#top"')).toBe('link "A" [e1] -> /shop/tea?x=1#top');
+    expect(link('"#top"')).toBe('link "A" [e1] -> #top');
     expect(link('https://a.test/b')).toBe('link "A" [e1] -> /b');
     expect(link('https://b.test/b')).toBe('link "A" [e1] -> https://b.test/b');
     expect(link('javascript:void(0)')).toBe('link "A" [e1]');
@@ -167,6 +178,60 @@ describe('tidy', () => {
     ]);
   });
 
+  it('finds a short word only where a word starts, if it is there', () => {
+    const lines = ['Next page', 'one', 'Ages: 3', 'two', 'three', 'four', 'Language'];
+    expect(narrow(lines, { find: 'age' })).toEqual(['one', 'Ages: 3', 'two']);
+    expect(narrow(lines, { find: 'gua' })).toContain('Language');
+  });
+
+  it('names a box to tick once, and leaves out the hidden one behind it', () => {
+    const page = `- generic [ref=e1]:
+  - checkbox "Linux" [ref=e2]
+  - checkbox [aria-hidden] [ref=e3]
+  - generic [ref=e4]: Linux
+- combobox "Tag" [ref=e5]:
+  - generic [ref=e6]: latest`;
+    expect(tidy(page)).toEqual(['checkbox "Linux" [e2]', 'combobox "Tag" [e5]: latest']);
+  });
+
+  it('folds many boxes to tick, but shows those that are on', () => {
+    const lines = Array.from({ length: 9 }, (_, at) => [
+      `checkbox "Kind ${at}"${at === 7 ? ' [checked]' : ''} [e${at}]`,
+      `link "Kind ${at}" [e${at + 20}] -> /kind/${at}`,
+    ]).flat();
+    expect(folded([...lines, 'Tea pot'])).toEqual([
+      'checkbox "Kind 0" [e0]',
+      'checkbox "Kind 1" [e1]',
+      'checkbox "Kind 2" [e2]',
+      'checkbox "Kind 7" [checked] [e7]',
+      '(5 more to tick: --find shows them)',
+      'Tea pot',
+    ]);
+    expect(folded(lines.slice(0, 10))).toEqual(lines.slice(0, 10));
+  });
+
+  it('writes data as lines, when an address gives that and no page', () => {
+    const data = { name: 'redis', pull_count: 12, tags: [{ id: 1 }], about: 'x'.repeat(120) };
+    const lines = tidy(`- generic [ref=e2]: ${JSON.stringify(JSON.stringify(data))}`);
+    expect(lines).toEqual([
+      'name: redis',
+      'pull_count: 12',
+      'tags: [{"id":1}]',
+      `about: ${'x'.repeat(120)}`,
+    ]);
+    expect(linesWith(lines, ['pull count'])).toEqual(['pull_count: 12']);
+    expect(tidy('- generic [ref=e2]: "{not data"')).toEqual(['{not data']);
+  });
+
+  it('knows a word with and without its last s', () => {
+    expect(mentions('Star this 10K+', 'stars')).toBe(true);
+    expect(mentions('Start here', 'stars')).toBe(false);
+    expect(mentions('"pull_count": 3', 'pull count')).toBe(true);
+    expect(linesWith(['one', 'two', 'Star this 10K+', 'Start here'], ['stars'])).toEqual([
+      'Star this 10K+',
+    ]);
+  });
+
   it('never drops a line it does not understand', () => {
     expect(tidy('- something: new\n- ??? odd [ref=e1] line')).toHaveLength(2);
   });
@@ -204,6 +269,31 @@ describe('tables', () => {
       '  row: Amy | - | cell "Buy" [e16]',
       '  row: link "A" [e19] link "B" [e20] | 2',
     ]);
+  });
+
+  it('say what they are sorted by', () => {
+    const outline = `- table [ref=e1]:
+  - row [ref=e2]:
+    - columnheader "Name" [ref=e3]
+    - columnheader "Age" [ref=e4]
+- table [ref=e5]:
+  - row [ref=e6]:
+    - columnheader "Name" [ref=e7]
+    - 'columnheader "Age: press to sort" [ref=e8]':
+      - 'button "Age: press to sort" [ref=e9]'`;
+    const heads = [{ name: 'Name' }, { name: 'Age' }, { name: 'Name' }];
+    const age = { name: ' Age ', order: 'descending' } as const;
+    expect(tidy(withOrder(outline, [...heads, age]))).toEqual([
+      'columns: Name | Age',
+      'columns: Name | button "Age: press to sort" [e9] [descending]',
+    ]);
+    // Which "Age" is it? Better to say nothing.
+    expect(withOrder(outline, [age])).toBe(outline);
+    const first = { name: 'Age', order: 'ascending' } as const;
+    const lines = tidy(
+      withOrder(outline, [{ name: 'Name' }, first, { name: 'Name' }, { name: 'Age' }]),
+    );
+    expect(lines[0]).toBe('columns: Name | Age [ascending]');
   });
 
   it('know what a ref in a row is', () => {

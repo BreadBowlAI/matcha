@@ -13,7 +13,7 @@ import {
   stillReads,
   valuesIn,
 } from '@matcha/blanks';
-import { type Found, type Glance, tidy, type Visit } from '@matcha/core';
+import { type Found, type Glance, mentions, tidy, type Visit } from '@matcha/core';
 import { checkAddress } from '@matcha/courier';
 import { sameSite } from '@matcha/protocol';
 import type { BrowserContext, ElementHandle, Page } from 'playwright-core';
@@ -100,8 +100,8 @@ export class Reader {
       const look = async () =>
         tidy(await this.#options.hideText(await outlineOf(page)), page.url());
       const missing = (lines: string[]) => {
-        const text = lines.join('\n').toLowerCase();
-        return words.filter((word) => !text.includes(word.toLowerCase())).length;
+        const text = lines.join('\n');
+        return words.filter((word) => !mentions(text, word)).length;
       };
       await loading.settle(SETTLE_MS);
       let lines = await look();

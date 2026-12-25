@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
+import { type Head, withOrder } from '@matcha/core';
 import { sameSite } from '@matcha/protocol';
 import type { Frame, JSHandle, Page, Request } from 'playwright-core';
 
@@ -41,6 +42,11 @@ export const framesOf = (page: Page) => page.frames().filter((frame) => frame.ur
  * inside it too, and gives nothing at all when one of those never answers. So hide it from sight.
  */
 export async function outlineOf(page: Page): Promise<string> {
+  const outline = await snapshotOf(page);
+  return outline.includes('columnheader') ? withOrder(outline, await headsIn(page)) : outline;
+}
+
+async function snapshotOf(page: Page): Promise<string> {
   const read = (timeout: number) => page.ariaSnapshot({ mode: 'ai', timeout });
   const inside = page.frames().filter((frame) => frame !== page.mainFrame());
   if (inside.length === 0) return read(READ_MS);
@@ -56,6 +62,24 @@ export async function outlineOf(page: Page): Promise<string> {
     await Promise.all(inside.filter((_, at) => !answers[at]).map(hideStuck));
     return read(READ_MS);
   }
+}
+
+/** Which column a table is sorted by. The page as text leaves that out. */
+async function headsIn(page: Page): Promise<Head[]> {
+  return page
+    .evaluate((): Head[] =>
+      [...document.querySelectorAll('th, [role=columnheader]')]
+        .filter((head) => head.checkVisibility())
+        .map((head) => {
+          // Wikipedia and many others only tell it with a class.
+          const said = head.getAttribute('aria-sort') ?? head.className;
+          const isUp = /^ascending$|\bheaderSortUp\b/.test(said);
+          const isDown = /^descending$|\bheaderSortDown\b/.test(said);
+          const order = isUp ? 'ascending' : isDown ? 'descending' : undefined;
+          return { name: head.textContent ?? '', order };
+        }),
+    )
+    .catch(() => []);
 }
 
 /** Until it has loaded after all. There is nothing to see in it before that. */

@@ -30,7 +30,7 @@ import {
   type SecretInfo,
 } from '@matcha/protocol';
 import { BOT_CHECK, isBotCheck } from './bots.ts';
-import { cut, linesWith, START_OF_PAGE, withoutRefs } from './outline.ts';
+import { cut, linesWith, mentions, START_OF_PAGE, withoutRefs } from './outline.ts';
 import type { Found, Look, Moved, Principal, Runner, SiteMaps } from './ports.ts';
 import { sideBySide } from './side-by-side.ts';
 
@@ -211,13 +211,13 @@ export class Blanks {
         if ((seen.status ?? 200) >= 400) throw new Refused(host, seen.status ?? 0);
         if (isBotCheck(seen.title)) return { ...without(BOT_CHECK), title: seen.title };
         const lines = linesWith(seen.lines, words).map(withoutRefs);
-        const text = lines.join('\n').toLowerCase();
+        const text = lines.join('\n');
         return {
           ...page,
           ...{ url: seen.url, title: seen.title, lines: cut(lines, SOME_LINES).text },
           problems: open.map((name) => {
             const word = name.replaceAll('_', ' ');
-            return text.includes(word.toLowerCase())
+            return mentions(text, word)
               ? { name, problem: `Matcha has not learned ${name} here yet.`, shown: true }
               : { name, problem: `The page does not say "${word}".`, shown: false };
           }),

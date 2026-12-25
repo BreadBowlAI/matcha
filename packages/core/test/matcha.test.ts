@@ -135,8 +135,10 @@ describe('answers stay short', () => {
     const { matcha, browsers } = setup();
     const opened = await matcha.call(agent, 'open', { url: 'https://www.example.com' });
     expect(opened.page).toMatch(/^link "Line 0" \[e0\]\n/);
-    expect(opened.page.length).toBeLessThanOrEqual(4000);
-    expect(opened.left_out).toBeGreaterThan(0);
+    expect(opened.left_out).toBe(0);
+    const cut = await matcha.call(agent, 'open', { url: 'https://www.example.com', max: 1000 });
+    expect(cut.page.length).toBeLessThanOrEqual(1000);
+    expect(cut.left_out).toBeGreaterThan(0);
 
     const click = () => matcha.call(agent, 'click', { tab: 't1', ref: 'e1' });
     const same = await click();

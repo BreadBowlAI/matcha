@@ -31,10 +31,36 @@ export const actionable = new Set(
  * Links to the same site as `address` become paths, like /about.
  */
 export function tidy(outline: string, address?: string): string[] {
-  return readOutline(outline)
-    .flatMap((node) => shrink(node, address))
-    .flatMap((node) => print(node, 0));
+  const roots = readOutline(outline);
+  const data = dataIn(roots);
+  if (data) return data;
+  return roots.flatMap((node) => shrink(node, address)).flatMap((node) => print(node, 0));
 }
+
+/** Some addresses give data and no page. Then there is a line for each thing it says. */
+function dataIn([only, ...others]: Node[]): string[] | undefined {
+  if (!only || others.length > 0 || only.children.length > 0) return undefined;
+  const text = unquote(only.text);
+  if (!/^\s*[{[]/.test(text)) return undefined;
+  try {
+    return dataLines(JSON.parse(text), '', 0);
+  } catch {
+    return undefined;
+  }
+}
+
+function dataLines(value: unknown, name: string, depth: number): string[] {
+  const start = '  '.repeat(depth) + (name && `${name}: `);
+  const short = typeof value === 'string' ? value : JSON.stringify(value);
+  if (typeof value !== 'object' || value === null || short.length <= SHORT_DATA) {
+    return [start + short.replaceAll('\n', ' ')];
+  }
+  const inside = Object.entries(value).flatMap(([key, one]) =>
+    dataLines(one, Array.isArray(value) ? '-' : key, name ? depth + 1 : depth),
+  );
+  return name ? [start.trimEnd(), ...inside] : inside;
+}
+const SHORT_DATA = 100;
 
 export function readOutline(outline: string): Node[] {
   const root: Node = { role: '', name: '', marks: '', text: '', children: [] };
@@ -125,6 +151,8 @@ const LONGEST_NAME = 300;
 const SIGN = /^([#¶§🔗\s]*|\[\w{1,3}\])$/u;
 
 function shrink(node: Node, address: string | undefined): Node[] {
+  // The real box behind one that the site drew itself. Nobody sees it, and the other one has the name.
+  if (node.marks.includes('[aria-hidden]') && !node.name) return [];
   const row = rowOf(node, address);
   if (row) return /[^-| ]/.test(row.text) ? [row] : [];
   const url = node.children.find((child) => child.role === '/url')?.text;
@@ -143,7 +171,7 @@ function shrink(node: Node, address: string | undefined): Node[] {
   const isShort = isWhole && words.length <= LONGEST_NAME;
   // What is in a link is what it is called. Pages often don't give it another name.
   const isNamed = isShort && !node.name && words !== '';
-  const children = isShort ? [] : withoutTwins(inside);
+  const children = isShort ? [] : withoutEchoes(withoutTwins(inside));
   // A box that can be pressed as a whole, with things to press in it, is only a box.
   if (isBox && isUsed && !node.name && !node.text && inside.some(hasUse)) return children;
   if (url && /^"?#/.test(url) && SIGN.test(nameOf(node) + words)) return [];
@@ -203,6 +231,17 @@ function withoutTwins(children: Node[]): Node[] {
     });
   });
 }
+
+/** The words next to a box to tick are what the box is called. Once is enough. */
+function withoutEchoes(children: Node[]): Node[] {
+  const isEcho = (words: Node, box: Node | undefined) =>
+    box !== undefined && ticked.has(box.role) && nameOf(box) === words.text;
+  return children.filter(
+    (one, at) =>
+      one.role !== 'text' || ![children[at - 1], children[at + 1]].some((box) => isEcho(one, box)),
+  );
+}
+const ticked = new Set('checkbox radio switch'.split(' '));
 
 const fields = new Set('textbox searchbox combobox spinbutton slider listbox'.split(' '));
 /** Words that only look different: bold, slanted, or like code. */
@@ -281,7 +320,7 @@ function withOptions(node: Node): Node {
 
 /** "textbox "Mail" [e3] (you@example.com): ada@tea.test". */
 function withHint(node: Node): Node {
-  if (!fields.has(node.role) || !node.children.some(isHint)) return node;
+  if (!fields.has(node.role) || node.children.length === 0) return node;
   const { marks, text } = node;
   const hint = node.children.find(isHint)?.text ?? '';
   const rest = node.children.filter((one) => !isHint(one));
@@ -302,8 +341,11 @@ function rowOf({ role, marks, children }: Node, address: string | undefined): No
   if (!children.every((cell) => cells.has(cell.role))) return undefined;
   const parts = children.map((cell) => {
     const isText = cell.children.length === 0 && !isClickable(cell);
-    if (isText) return nameOf(cell) || cell.text;
-    return lineIn({ ...cell, name: '', text: '', children: shrink(cell, address) }, ' ');
+    const text = isText
+      ? nameOf(cell) || cell.text
+      : lineIn({ ...cell, name: '', text: '', children: shrink(cell, address) }, ' ');
+    const order = / \[(a|de)scending\]/.exec(cell.marks)?.[0] ?? '';
+    return text && order && !text.includes(order) ? text + order : text;
   });
   if (parts.some((part) => part === undefined)) return undefined;
   const text = parts.map((one) => one || '-').join(BETWEEN);
@@ -353,8 +395,9 @@ function isRepeated(name: string, children: Node[]): boolean {
   );
 }
 
-function lineFor({ role, name, marks, text }: Node): string {
-  if (role === 'text') return text;
+function lineFor({ role, name, marks, text: all }: Node): string {
+  if (role === 'text') return all;
+  const text = all && lettersOf(all) === lettersOf(name) ? '' : all;
   if (role !== 'heading') return `${role}${name}${marks}${text ? `: ${text}` : ''}`;
   const level = Number(/\[level=(\d)\]/.exec(marks)?.[1] ?? 2);
   const rest = marks.replace(/ \[level=\d\]/, '');
@@ -371,19 +414,51 @@ function shorten(link: string, address: string | undefined): string {
   if (/^javascript:/i.test(link)) return '';
   const url = address ? URL.parse(link, address) : null;
   if (!url || !address) return link;
+  // A place on this same page. Its address is often long, and says nothing new.
+  if (url.hash && url.href.startsWith(`${address.split('#')[0]}#`)) return url.hash;
   return url.origin === new URL(address).origin ? url.pathname + url.search + url.hash : url.href;
 }
 
 export const unquote = (text: string) => text.replace(/^"(.*)"$/s, '$1');
 
 const MOST_AROUND = 8;
+/** The head of a column, and how the table is sorted by it. */
+export interface Head {
+  name: string;
+  order?: 'ascending' | 'descending' | undefined;
+}
+
+/** Puts in what the outline leaves out: 'columnheader "Age" [descending] [ref=e7]'. */
+export function withOrder(outline: string, heads: Head[]): string {
+  if (!heads.some(({ order }) => order)) return outline;
+  const nameIn = (line: string) => {
+    const name = /^\s*- '?columnheader "((?:[^"\\]|\\.)*)"/.exec(line)?.[1];
+    return name === undefined ? undefined : lettersOf(name);
+  };
+  const lines = outline.split('\n');
+  const names = lines.map(nameIn);
+  for (const [at, { name, order }] of heads.entries()) {
+    if (!order) continue;
+    // Several tables can have a column "Age". The third here is the third there, if there are as many.
+    const isIt = (one = '') => one !== '' && one.startsWith(lettersOf(name));
+    const [here, there] = [names, heads.map((head) => lettersOf(head.name))].map((all) =>
+      all.flatMap((one, index) => (isIt(one) ? [index] : [])),
+    );
+    const line = here?.[there?.indexOf(at) ?? -1];
+    if (line === undefined || here?.length !== there?.length) continue;
+    lines[line] = (lines[line] ?? '').replace(/(columnheader "(?:[^"\\]|\\.)*")/, `$1 [${order}]`);
+  }
+  return lines.join('\n');
+}
+const lettersOf = (text: string) => text.toLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, '');
+
 const depthOf = (line: string) => line.length - line.trimStart().length;
 
 /** Things that belong together: one row, one search result, one question of a form. */
 const TOGETHER = /^\s*(row|listitem|article|group|paragraph|figure)\b/;
 
 /** A search result with its tags. */
-const MOST_IN_ITEM = 14;
+const MOST_IN_ITEM = 20;
 /** What something is called is at its start. */
 const START_OF_ITEM = 4;
 const LONGEST_ITEM = 60;
@@ -408,6 +483,26 @@ function itemOf(lines: string[], index: number, big: 'start' | 'ends' | 'nothing
   return [];
 }
 
+/** A shop has a hundred boxes to filter by, and they come before what it sells. */
+const MOST_BOXES = 5;
+const FIRST_BOXES = 3;
+
+/** Boxes to tick that follow each other, each with the link that is called the same. */
+function boxesFrom(lines: string[], from: number): { line: string; end: number }[] {
+  const nameIn = (line: string | undefined) =>
+    /^\s*[\w-]+ ("(?:[^"\\]|\\.)*")/.exec(line ?? '')?.[1];
+  const boxes: { line: string; end: number }[] = [];
+  for (let at = from; at < lines.length; at++) {
+    const line = lines[at] ?? '';
+    if (!/^\s*(listitem: )?checkbox\b/.test(line) || depthOf(line) !== depthOf(lines[from] ?? ''))
+      break;
+    const isTwin = /^\s*link /.test(lines[at + 1] ?? '') && nameIn(lines[at + 1]) === nameIn(line);
+    if (isTwin) at++;
+    boxes.push({ line, end: at });
+  }
+  return boxes;
+}
+
 const MOST_OPTIONS = 12;
 const FIRST_OPTIONS = 5;
 
@@ -416,6 +511,18 @@ export function folded(lines: string[]): string[] {
   const isOption = (line: string | undefined) => /^[\s+]*option\b/.test(line ?? '');
   const all: string[] = [];
   for (let at = 0; at < lines.length; at++) {
+    const boxes = boxesFrom(lines, at);
+    if (boxes.length > MOST_BOXES) {
+      const kept = boxes.filter(({ line }, nth) => nth < FIRST_BOXES || line.includes('[checked]'));
+      const [space = ''] = /^[\s+]*/.exec(lines[at] ?? '') ?? [];
+      const left = boxes.length - kept.length;
+      all.push(
+        ...kept.map(({ line }) => line),
+        `${' '.repeat(space.length)}(${left} more to tick: --find shows them)`,
+      );
+      at = boxes.at(-1)?.end ?? at;
+      continue;
+    }
     if (!isOption(lines[at])) {
       all.push(lines[at] ?? '');
       continue;
@@ -435,6 +542,8 @@ export function folded(lines: string[]): string[] {
   return all;
 }
 
+const SHORT_WORD = 3;
+
 /** Keeps the lines that match, what they are inside of, and the lines right around them. */
 export function narrow(
   lines: string[],
@@ -442,7 +551,13 @@ export function narrow(
 ) {
   const find = [options.find ?? []].flat().map((one) => one.toLowerCase());
   if (find.length === 0 && !options.actions) return lines;
-  const isFound = (line: string) => find.some((one) => line.toLowerCase().includes(one));
+  const wanted = find.map((one) => {
+    // "Age" is in every "Page" and "Language" as well.
+    const starts = new RegExp(`(?<![\\p{L}\\p{N}])${escaped(one)}`, 'iu');
+    if (one.length <= SHORT_WORD && lines.some((line) => starts.test(line))) return starts;
+    return new RegExp(escaped(one), 'i');
+  });
+  const isFound = (line: string) => wanted.some((one) => one.test(line));
   const kept = new Set<number>();
   const inside: number[] = [];
   /** The line with the names of the columns, and if someone looks for one of those. */
@@ -509,14 +624,16 @@ export function linesWith(lines: string[], words: string[]): string[] {
     line
       .replace(REFS, '')
       .replace(/ -> \S+/, '')
+      .replaceAll('_', ' ')
       .trim(),
   );
   for (const [index, line] of lines.entries()) if (/^\s*# /.test(line)) keep(index, false);
   for (const word of words) {
-    const wanted = word.toLowerCase();
-    const whole = new RegExp(`(?<![\\p{L}\\p{N}])${escaped(wanted)}(?![\\p{L}\\p{N}])`, 'iu');
+    const isThere = (one: string) => said.some((line) => isIn(line, one));
+    const asked = spaced(word);
+    const wanted = !isThere(asked) && mentions(said.join('\n'), asked) ? asked.slice(0, -1) : asked;
     const all = said.map((_, index) => index);
-    const exact = all.filter((index) => whole.test(said[index] ?? ''));
+    const exact = all.filter((index) => wholeWord(wanted).test(said[index] ?? ''));
     const found = exact.length > 0 ? exact : all.filter((index) => isIn(said[index], wanted));
     const best = found.toSorted((a, b) => (said[a]?.length ?? 0) - (said[b]?.length ?? 0));
     for (const index of best.slice(0, MOST_LINES)) {
@@ -540,6 +657,17 @@ export function linesWith(lines: string[], words: string[]): string[] {
 }
 
 const isIn = (line: string | undefined, word: string) => line?.toLowerCase().includes(word);
+const spaced = (text: string) => text.toLowerCase().replaceAll('_', ' ');
+
+/** Is this word there? "Star" is what someone means with "stars". */
+export function mentions(text: string, word: string): boolean {
+  const [all, wanted] = [spaced(text), spaced(word)];
+  return (
+    all.includes(wanted) || (/[^s]s$/.test(wanted) && wholeWord(wanted.slice(0, -1)).test(all))
+  );
+}
+const wholeWord = (word: string) =>
+  new RegExp(`(?<![\\p{L}\\p{N}])${escaped(word)}(?![\\p{L}\\p{N}])`, 'iu');
 const escaped = (text: string) => text.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Without where the keyboard is, because moving that changes nothing. */
@@ -696,7 +824,7 @@ export function startOf(lines: string[], max: number): { text: string; left_out:
 }
 
 /** Letters. Enough to decide if there is more to look at. */
-export const START_OF_PAGE = 4000;
+export const START_OF_PAGE = 6000;
 /** Lines that are gone. What came instead says more, when there is any. */
 const MOST_GONE = 20;
 const FEW_GONE = 5;

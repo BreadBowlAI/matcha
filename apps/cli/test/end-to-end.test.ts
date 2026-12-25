@@ -428,13 +428,14 @@ do ${site.origin}/slow-shop "Your name=Bob" Save see:Saved   # another tab
 open ${site.origin}/list --find Swap
 look t99`;
     const { out, err, code } = await run(['all'], { input });
-    expect({ err, code }).toEqual({ err: '', code: 1 });
+    expect({ err, code }).toEqual({ err: '', code: 0 });
     const answers = out.split(/\n\n(?==== )/);
-    expect(answers).toHaveLength(4);
+    expect(answers).toHaveLength(5);
     expect(answers[0]).toMatch(/Did: Your name, Save, see:Saved.*: Ada/s);
     expect(answers[1]).toMatch(/Did: Your name, Save, see:Saved.*: Bob/s);
     expect(answers[2]).toContain('button "Swap"');
     expect(answers[3]).toContain('There is no tab t99.');
+    expect(answers[4]).toBe('=== 1 of 4 not done, or not completely:\n4. look t99');
     for (const [, tab = ''] of out.matchAll(/^(t\d+) {2}/gm)) await matcha('close', tab);
     expect(await run(['all', 'open a.test'])).toMatchObject({ code: 2 });
   });

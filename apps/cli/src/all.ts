@@ -78,7 +78,8 @@ export async function all(
   const lines = linesOf(text).map((words, at) => ({ words, at }));
   if (lines.length === 0) throw new UsageError('There are no commands to carry out.', 'help all');
   const jobs = Map.groupBy(lines, ({ words, at }) => words.find((word) => TAB.test(word)) ?? at);
-  const most = Math.max(LEAST_LETTERS, Math.floor(MOST_LETTERS / lines.length));
+  // Some say little. The others can have what those leave over.
+  const most = Math.max(LEAST_LETTERS, Math.floor((2 * MOST_LETTERS) / lines.length));
   const answers: Said[] = [];
   await sideBySide([...jobs.values()], siteOf, async (job) => {
     let isStuck = false;
@@ -90,9 +91,40 @@ export async function all(
       isStuck ||= answers[at].code > 0;
     }
   });
-  const out = lines
-    .map(({ words, at }) => [`=== ${shown(words)}`, answers[at]?.out, answers[at]?.err])
-    .map((parts) => parts.filter((part) => part !== undefined).join('\n'))
-    .join('\n\n');
-  return { out, code: Math.max(...answers.map(({ code }) => code)) };
+  const said = lines.map(({ at }) =>
+    [answers[at]?.out, answers[at]?.err].filter((part) => part !== undefined).join('\n'),
+  );
+  const fair = shareOf(said, MOST_LETTERS);
+  const parts = lines.map(
+    ({ words }, nth) => `=== ${shown(words)}\n${upTo(said[nth] ?? '', fair)}`,
+  );
+  const failed = lines.flatMap(({ words, at }, nth) =>
+    answers[at]?.code ? [`${nth + 1}. ${shown(words).slice(0, 80)}`] : [],
+  );
+  if (failed.length > 0) {
+    parts.push(
+      `=== ${failed.length} of ${lines.length} not done, or not completely:\n${failed.join('\n')}`,
+    );
+  }
+  // Programs that agents run in show much less of a command that ends with 1. Most of the answers
+  // would be lost, and all of them are asked again.
+  return { out: parts.join('\n\n'), code: failed.length < lines.length ? 0 : 1 };
+}
+
+/** How much each may say, so that all together fit. Short ones leave room for the others. */
+function shareOf(texts: string[], most: number): number {
+  const sizes = texts.map((text) => text.length).toSorted((a, b) => a - b);
+  let left = most;
+  for (const [at, size] of sizes.entries()) {
+    const share = Math.floor(left / (sizes.length - at));
+    if (size > share) return share;
+    left -= size;
+  }
+  return Number.POSITIVE_INFINITY;
+}
+
+function upTo(text: string, most: number): string {
+  if (text.length <= most) return text;
+  const start = text.slice(0, Math.max(1, text.lastIndexOf('\n', most)));
+  return `${start}\n--- ${text.length - start.length} more letters, which did not fit with the others ---`;
 }

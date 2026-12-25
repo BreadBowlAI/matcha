@@ -238,7 +238,7 @@ lines"`;
       return rest[1] === 'Buy' ? { err: 'no', code: 1 } : { out: `did ${name}`, code: 0 };
     });
     expect(begun).toEqual(['open a.test', 'click t1 Buy', 'serve', 'click t2 Go', 'look t1']);
-    expect(said.code).toBe(2);
+    expect(said.code).toBe(0);
     expect(said.out?.split('\n\n')).toEqual([
       '=== open a.test\ndid open',
       '=== click t1 Buy\nno',
@@ -246,9 +246,23 @@ lines"`;
       '=== look t1\ndid look',
       '=== serve\nThis one only works by itself.',
       '=== click t2 Go\ndid click',
+      '=== 3 of 6 not done, or not completely:\n2. click t1 Buy\n3. click t1 Pay\n5. serve',
     ]);
+    const none = await all('look t1', async () => ({ err: 'no', code: 1 }));
+    expect(none.code).toBe(1);
     await expect(all('# nothing', async () => ({ code: 0 }))).rejects.toThrow('no commands');
   });
+});
+
+it('gives short answers whole, when several at once say too much', async () => {
+  const long = Array.from({ length: 3000 }, (_, at) => `line ${at}`).join('\n');
+  const { out = '' } = await all('look t1\nlook t2\nlook t3', async ([, tab]) => ({
+    ...{ out: tab === 't2' ? 'short' : long, code: 0 },
+  }));
+  expect(out.length).toBeLessThan(29_000);
+  expect(out.length).toBeGreaterThan(27_000);
+  expect(out).toContain('=== look t2\nshort\n');
+  expect(out.match(/more letters, which did not fit/g)).toHaveLength(2);
 });
 
 describe('the guide', () => {

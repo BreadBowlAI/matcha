@@ -47,7 +47,7 @@ export function parseAddress(address: string): URL | undefined {
  * the same site as the page you are on.
  */
 export function finishAddress(address: string, page?: string): string {
-  if (address.startsWith('/')) return URL.parse(address, page)?.href ?? address;
+  if (/^[/#]/.test(address)) return URL.parse(address, page)?.href ?? address;
   // A colon and then a number is a port: "localhost:3000" has no "http:" yet.
   if (/^[a-z][a-z0-9+.-]*:(?!\d)/i.test(address)) return address;
   const [host = ''] = address.split(/[/?#]/);

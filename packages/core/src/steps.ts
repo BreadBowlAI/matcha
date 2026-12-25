@@ -6,6 +6,7 @@ import {
   type OutputOf,
   parseAddress,
 } from '@matcha/protocol';
+import { BOT_CHECK } from './bots.ts';
 import { namesIn } from './hide.ts';
 import { isRef, type Use } from './names.ts';
 import { brief, compare, fitting, NO_CHANGE, narrow, START_OF_PAGE, startOf } from './outline.ts';
@@ -111,15 +112,17 @@ class Walk {
   tab: string;
   readonly #runner: Runner;
   readonly #ms: number;
+  #url: string;
   #isQuick = false;
 
-  constructor(runner: Runner, tab: string, ms: number) {
+  constructor(runner: Runner, { tab, url }: Look, ms: number) {
     this.#runner = runner;
     this.tab = tab;
+    this.#url = url;
     this.#ms = ms;
   }
 
-  /** Says what was used, when the page has another name for it. */
+  /** Says what is good to know: another name that the page has for it, or that nothing happened. */
   async take(step: Step, next?: Step): Promise<string | undefined> {
     // The next step waits for what it needs. But what is read next could still be the old answer.
     this.#isQuick = next !== undefined && next.do !== 'see';
@@ -129,12 +132,18 @@ class Walk {
     return undefined;
   }
 
-  async #act(action: Action): Promise<void> {
+  /** Says if anything on the page is different now. */
+  async #act(action: Action): Promise<boolean> {
     const quick = this.#isQuick && action.do === 'type';
+    const from = this.#url;
     const change = await this.#runner.act(this.tab, action, { quick });
+    this.#url = change.url;
     this.isElsewhere ||= change.lines !== undefined;
     if (change.lines) this.tab = change.tab;
     this.notices.push(...change.notices);
+    // A filter is often only in the address, like "#/active".
+    const isElsewhere = change.lines !== undefined || change.url !== from;
+    return isElsewhere || change.now.length + change.gone.length > 0;
   }
 
   async #see(text: string): Promise<void> {
@@ -147,8 +156,9 @@ class Walk {
   #click(name: string): Promise<string | undefined> {
     return this.#fresh(async () => {
       const { ref, as } = await findIt(this.#runner, this.tab, name, 'click', this.#ms);
-      await this.#act({ do: 'click', ref });
-      return as;
+      const isChanged = await this.#act({ do: 'click', ref });
+      const notes = [as && `${JSON.stringify(as)} here`, !isChanged && 'nothing changed'];
+      return notes.filter(Boolean).join(', ');
     });
   }
 
@@ -167,7 +177,7 @@ class Walk {
         await this.#act({ do: 'click', ref });
         await this.#click(value);
       }
-      return as;
+      return as && `${JSON.stringify(as)} here`;
     });
   }
 
@@ -203,6 +213,10 @@ class Walk {
   }
 }
 
+const REST_OF_PAGE = 2000;
+/** Short lines are what others belong to, like "table". Those stay. */
+const isLong = (line: string) => line.trim().length > 40;
+
 /** "matcha do": a whole form, or a whole order, in one command. */
 export async function doSteps(
   runner: Runner,
@@ -213,27 +227,37 @@ export async function doSteps(
     throw new MatchaError('BAD_INPUT', `${where} is not a tab or an address.`, { next: 'status' });
   }
   const before: Look = isTab(where) ? await runner.look(where) : await runner.open(where);
-  const walk = new Walk(runner, before.tab, seconds * 1000);
+  const walk = new Walk(runner, before, seconds * 1000);
   const did: string[] = [];
   let problem: { problem: string; next?: string | undefined } | undefined;
+  const isStopped = before.notices.includes(BOT_CHECK);
   for (const [at, step] of steps.entries()) {
-    let as: string | undefined;
+    if (isStopped) {
+      problem = { problem: BOT_CHECK };
+      break;
+    }
+    let note: string | undefined;
     try {
-      as = await walk.take(step, steps[at + 1]);
+      note = await walk.take(step, steps[at + 1]);
     } catch (error) {
       if (!(error instanceof Stuck || error instanceof MatchaError)) throw error;
       const next = error instanceof MatchaError ? error.next : undefined;
       problem = { problem: error.message, next };
       break;
     }
-    did.push(as ? `${say(step)} (${JSON.stringify(as)} here)` : say(step));
+    did.push(note ? `${say(step)} (${note})` : say(step));
   }
 
   const after = await runner.look(walk.tab).catch(() => undefined);
   const { lines = [], ...info } = after ?? { ...before, lines: [], hidden: [], notices: [] };
   const change = compare(before.lines, lines);
   const isNew = !isTab(where) || walk.isElsewhere || problem !== undefined;
-  const page = startOf(lines, START_OF_PAGE);
+  const said = new Set(walk.seen.flatMap((part) => part.split('\n')).filter(isLong));
+  const page = startOf(
+    lines.filter((line) => !said.has(line)),
+    // Whoever says what they want to see needs little of the rest.
+    said.size > 0 && !problem ? REST_OF_PAGE : START_OF_PAGE,
+  );
   const part = brief(change);
   const text = isNew ? page.text : part.now;
   const shown = new Set(text.split('\n').map((line) => line.replace(/^\+/, '').trim()));
