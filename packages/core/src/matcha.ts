@@ -10,28 +10,36 @@ import {
   type OperationName,
   type OutputOf,
   operations,
+  originOf,
   parseAddress,
   type RequestOf,
+  type SecretInfo,
+  sameSite,
+  siteCovers,
 } from '@matcha/protocol';
 import { checkInputs, parseSheet, type Sheet, writeSheet } from '@matcha/shortcuts';
 import { Asks, infoOf, randomId } from './asks.ts';
-import { hideRandom } from './hide.ts';
+import { hideRandom, namesIn } from './hide.ts';
 import { cut, narrow } from './outline.ts';
 import { PersonDoor } from './person.ts';
-import type {
-  Change,
-  EnvironmentStore,
-  Look,
-  People,
-  Principal,
-  Runner,
-  RunnerHost,
-  SheetSource,
-  Timeline,
-  Vault,
+import {
+  type Change,
+  type Environment,
+  type EnvironmentStore,
+  type Look,
+  type People,
+  type Principal,
+  type Runner,
+  type RunnerHost,
+  type SheetSource,
+  secretInfo,
+  type Timeline,
+  type Vault,
 } from './ports.ts';
 
 const IDLE_MS = 30 * 60_000;
+/** After a login was refused, nobody tries it again by themselves for this long. */
+const REFUSED_MS = 60 * 60_000;
 /** How much of a new page to show at once. Enough for most, and "look" gives the rest. */
 const START_OF_PAGE = 4000;
 const MOST_ADDED = 60;
@@ -68,6 +76,8 @@ export class Matcha {
   readonly #asks = new Asks();
   readonly #live = new Map<string, Promise<Live>>();
   readonly #idle = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Logins that did not work, and when. */
+  readonly #refused = new Map<string, number>();
 
   constructor(parts: Parts) {
     this.#parts = parts;
@@ -168,9 +178,10 @@ export class Matcha {
       const mine = all.filter(({ id }) => mayUse(who, id));
       return {
         environments: await Promise.all(
-          mine.map(async ({ id }) => {
+          mine.map(async ({ id, temporary = false }) => {
             const live = await this.#live.get(keyOf(who.tenant, id))?.catch(() => undefined);
-            return { env: id, open: live !== undefined, tabs: (await live?.runner.tabs()) ?? [] };
+            const tabs = (await live?.runner.tabs()) ?? [];
+            return { env: id, temporary, open: live !== undefined, tabs };
           }),
         ),
         asks: this.#asks
@@ -202,9 +213,19 @@ export class Matcha {
     },
     wait: async (who, { env, tab, text, seconds }) =>
       (await this.#runner(who.tenant, env)).wait(tab, text, seconds * 1000),
-    click: (who, input) => this.#act(who, input, { do: 'click', ref: input.ref }),
+    click: async (who, input) => {
+      // A passkey that could not be saved would lock its owner out, so check that first.
+      if (input.passkey) await this.#mine(who.tenant, input.env, input.passkey);
+      return this.#act(who, input, { do: 'click', ref: input.ref });
+    },
     type: (who, input) => {
       const { ref, text, enter } = input;
+      const [secret] = namesIn(text);
+      if (secret) {
+        throw new MatchaError('BAD_INPUT', 'Typing does not put in secrets, but "fill" does.', {
+          next: `fill ${input.tab} ${ref} ${secret}`,
+        });
+      }
       return this.#act(who, input, { do: 'type', ref, text, enter });
     },
     choose: (who, input) => {
@@ -246,26 +267,46 @@ export class Matcha {
     },
     run: (who, input) => this.#runShortcut(who, input),
 
-    secrets: async (who, { env }) => ({
-      secrets: await this.#parts.vault.names(who.tenant, env),
-    }),
-    fill: async (who, { env, tab, ref, secret, user, enter }) =>
-      changed(await (await this.#runner(who.tenant, env)).fill(tab, ref, secret, { user, enter })),
-    'secret.new': async (who, { env, name, site, username, length }) => {
-      const info = { name, kind: 'login' as const, sites: checkSites(site) };
-      const secret = { ...info, ...(username && { username }) };
-      await this.#keep(who.tenant, env, { ...secret, value: strongPassword(length) });
-      return secret;
+    secrets: async (who, { env }) => {
+      const all = await this.#parts.vault.list(who.tenant);
+      return {
+        secrets: usableIn(env, all),
+        elsewhere: all
+          .filter(({ environments }) => who.environments === 'all' && !environments.includes(env))
+          .map(({ name, sites }) => ({ name, sites })),
+      };
     },
-    'secret.save': async (who, { env, tab, ref, name, kind, username }) =>
-      (await this.#runner(who.tenant, env)).save(tab, ref, {
-        name,
-        kind,
-        ...(username && { username }),
-      }),
+    'sign-in': async (who, { env, secret, tab }) =>
+      start(await (await this.#runner(who.tenant, env)).signIn(secret, tab)),
+    fill: async (who, { env, tab, ref, secret, user, code, enter }) => {
+      const runner = await this.#runner(who.tenant, env);
+      return changed(await runner.fill(tab, ref, secret, { user, code, enter }));
+    },
+    'secret.new': async (who, { env, name, site, username, length }) => {
+      const sites = checkSites(site);
+      const value = strongPassword(length);
+      const secret = { name, kind: 'login' as const, sites, value, username };
+      await this.#parts.vault.put(who.tenant, env, secret);
+      return secretInfo(secret);
+    },
+    'secret.save': async (who, { env, tab, ref, name, as, username }) =>
+      (await this.#runner(who.tenant, env)).save(tab, ref, { name, as, username }),
+    'secret.share': async (who, { env, name }) => {
+      needsAll(who, 'share secrets');
+      await this.#exists(who.tenant, env);
+      await this.#parts.vault.share(who.tenant, name, env);
+      return this.#mine(who.tenant, env, name) as Promise<SecretInfo>;
+    },
+    request: async (who, { env, url, method, header, body, max }) => {
+      const runner = await this.#runner(who.tenant, env);
+      const answer = await runner.request({ url, method, headers: header, body });
+      const left_out = Math.max(0, answer.body.length - max);
+      return { ...answer, body: answer.body.slice(0, max), left_out };
+    },
 
     ask: async (who, { env, kind, about, tab, name, site, username, secret_kind }) => {
       const wanted = { tenant: who.tenant, agent: who.agent, env, kind, about };
+      const known = name ? await this.#mine(who.tenant, env, name) : undefined;
       if (kind === 'help') {
         if (!tab) throw new MatchaError('BAD_INPUT', 'Say which tab to show them: --tab t1');
         const tabs = await (await this.#runner(who.tenant, env)).tabs();
@@ -276,10 +317,18 @@ export class Matcha {
       if (kind === 'secret' && !name) {
         throw new MatchaError('BAD_INPUT', 'Say what to call it: --name github');
       }
-      const secret =
-        kind === 'secret' && name
-          ? { name, kind: secret_kind, sites: checkSites(site), ...(username && { username }) }
-          : undefined;
+      if (kind === 'show' && !name) {
+        throw new MatchaError('BAD_INPUT', 'Say which secret to show them: --name github');
+      }
+      if ((kind === 'show' || (kind === 'yes' && name)) && !known) {
+        throw new MatchaError('NOT_FOUND', `There is no secret called ${name} here.`, {
+          next: 'secrets',
+        });
+      }
+      const isNew = kind === 'secret' && name;
+      const secret = isNew
+        ? { name, kind: known?.kind ?? secret_kind, sites: checkSites(site), username }
+        : known && { ...known, sites: kind === 'yes' ? checkSites(site) : known.sites };
       const ask = this.#asks.make({ ...wanted, tab, ...(secret && { secret }) });
       return { ask: ask.id, link: this.#parts.linkFor(ask.token) };
     },
@@ -287,7 +336,10 @@ export class Matcha {
       const ask = this.#asks.get(who.tenant, id);
       if (!mayUse(who, ask.env)) throw new MatchaError('NOT_ALLOWED', "That isn't your ask.");
       await this.#asks.settled(ask, seconds * 1000);
-      const given = ask.state === 'done' && ask.secret;
+      const given =
+        ask.state === 'done' && ask.kind === 'secret' && ask.secret
+          ? await this.#mine(who.tenant, ask.env, ask.secret.name)
+          : undefined;
       return {
         ...infoOf(ask),
         ...(ask.note && { note: ask.note }),
@@ -295,30 +347,149 @@ export class Matcha {
       };
     },
 
-    'env.new': async (who, { env, locale, timezone }) => {
-      if (who.environments !== 'all') {
-        throw new MatchaError('NOT_ALLOWED', "This key can't make environments.");
-      }
-      await this.#parts.environments.create({
-        tenant: who.tenant,
-        id: env,
-        settings: { ...(locale && { locale }), ...(timezone && { timezone }) },
-      });
-      return {};
+    'env.new': (who, input) => {
+      needsAll(who, 'make environments');
+      return this.#newEnvironment(who.tenant, input);
     },
+    'env.show': (who, { env }) => this.#showEnvironment(who.tenant, env),
     'env.close': async (who, { env }) => {
+      const { temporary = false } = await this.#exists(who.tenant, env);
+      const live = this.#live.get(keyOf(who.tenant, env));
+      if (live) await (await live).stop();
+      else if (temporary) await this.#throwAway(who.tenant, env);
+      return { temporary };
+    },
+    'env.delete': async (who, { env }) => {
+      needsAll(who, 'throw environments away');
+      if (env === MAIN) {
+        throw new MatchaError(
+          'NOT_ALLOWED',
+          `${MAIN} holds the everyday logins, so it stays. For a clean start, make another.`,
+          { next: 'env new fresh --temporary' },
+        );
+      }
+      await this.#exists(who.tenant, env);
+      if (this.#asks.needs(who.tenant, env)) {
+        throw new MatchaError('PERSON_BUSY', `A person is still needed in ${env}.`, {
+          next: 'status',
+        });
+      }
       await (await this.#live.get(keyOf(who.tenant, env)))?.stop();
+      // A temporary one is gone by now.
+      await this.#exists(who.tenant, env).then(
+        () => this.#throwAway(who.tenant, env),
+        () => {},
+      );
       return {};
     },
   };
 
+  /** Only what a job needs: some logins, or a copy of another environment, or a part of one. */
+  async #newEnvironment(
+    tenant: string,
+    { env, from, site, secret, temporary, locale, timezone }: InputOf<'env.new'>,
+  ): Promise<OutputOf<'env.new'>> {
+    const { environments, runners, vault } = this.#parts;
+    if (site.length > 0 && !from) {
+      throw new MatchaError('BAD_INPUT', 'Say where to copy those sites from, like --from main');
+    }
+    const sites = site.length > 0 ? checkSites(site) : undefined;
+    const source = from ? await this.#exists(tenant, from) : undefined;
+    const all = await vault.list(tenant);
+    for (const name of secret) {
+      if (!all.some((item) => item.name === name)) {
+        throw new MatchaError('NOT_FOUND', `There is no secret called ${name}.`, {
+          next: 'secrets',
+        });
+      }
+    }
+    const isWanted = (item: SecretInfo) =>
+      !sites || item.sites.some((one) => sites.some((other) => sameSite(one, other)));
+    const names = usableIn(from, all)
+      .filter(isWanted)
+      .map(({ name }) => name);
+
+    const made = {
+      tenant,
+      id: env,
+      settings: {
+        ...source?.settings,
+        ...(locale && { locale }),
+        ...(timezone && { timezone }),
+      },
+      ...(temporary && { temporary }),
+    };
+    await environments.create(made);
+    try {
+      const notices = source
+        ? (await runners.copy(await this.#runner(tenant, source.id), made, sites)).notices
+        : [];
+      for (const name of new Set([...names, ...secret])) await vault.share(tenant, name, env);
+      const shown = await this.#showEnvironment(tenant, env);
+      return { ...shown, notices: [...notices, ...shown.notices] };
+    } catch (error) {
+      await (await this.#live.get(keyOf(tenant, env))?.catch(() => undefined))?.stop();
+      await this.#throwAway(tenant, env).catch(() => {});
+      throw error;
+    }
+  }
+
+  async #showEnvironment(tenant: string, env: string): Promise<OutputOf<'env.show'>> {
+    const runner = await this.#runner(tenant, env);
+    const { settings, temporary = false } = await this.#exists(tenant, env);
+    const { locale, timezone } = settings;
+    return {
+      env,
+      temporary,
+      ...(locale && { locale }),
+      ...(timezone && { timezone }),
+      sites: await runner.sites(),
+      secrets: usableIn(env, await this.#parts.vault.list(tenant)),
+      notices: [],
+    };
+  }
+
+  /** The environment itself, which is all of its logins. Its secrets live on in the vault. */
+  async #throwAway(tenant: string, env: string): Promise<void> {
+    await this.#parts.environments.delete(tenant, env);
+    await this.#parts.vault.leave(tenant, env);
+  }
+
+  /** The main one counts too, before anyone has used it. */
+  async #exists(tenant: string, env: string): Promise<Environment> {
+    const all = await this.#parts.environments.list(tenant);
+    const found = all.find(({ id }) => id === env);
+    if (found) return found;
+    if (env === MAIN) return { tenant, id: env, settings: {} };
+    throw new MatchaError('NOT_FOUND', `There is no environment called ${env}.`, {
+      next: 'status',
+    });
+  }
+
+  /** What is known about a secret here. Throws when the name belongs to one we can't use. */
+  async #mine(tenant: string, env: string, name: string): Promise<SecretInfo | undefined> {
+    const found = (await this.#parts.vault.list(tenant)).find((item) => item.name === name);
+    if (!found) return undefined;
+    if (found.environments.includes(env)) return usableIn(env, [found])[0];
+    throw new MatchaError(
+      'NOT_ALLOWED',
+      `Another environment has a secret called ${name}. Pick another name, or share that one.`,
+      { next: `secret share ${name} --env ${env}` },
+    );
+  }
+
   async #act(
     who: Principal,
-    { env, tab, private: hides = false }: { env: string; tab: string; private?: boolean },
+    {
+      env,
+      tab,
+      private: hides = false,
+      passkey,
+    }: { env: string; tab: string; private?: boolean; passkey?: string | undefined },
     action: Action,
   ): Promise<OutputOf<'click'>> {
     const runner = await this.#runner(who.tenant, env);
-    return changed(await runner.act(tab, action, { private: hides }));
+    return changed(await runner.act(tab, action, { private: hides, passkey }));
   }
 
   async #runShortcut(
@@ -340,14 +511,23 @@ export class Matcha {
     const next = `open https://${site}`;
     const tried: { way: string; problem: string }[] = [];
     let code: ErrorCode = 'SITE_CHANGED';
+    let again: string | undefined;
     for (const [index, way] of shortcut.ways.entries()) {
-      const outcome = await runner.tryWay(sheet, name, index, inputs, limit);
+      let outcome = await runner.tryWay(sheet, name, index, inputs, limit);
+      if (!outcome.ok && outcome.reason === 'signed_out' && !again) {
+        again = await this.#signInAgain(who.tenant, env, site, runner);
+        if (again) outcome = await runner.tryWay(sheet, name, index, inputs, limit);
+      }
       if (outcome.ok) {
-        const { rows, more, notices } = outcome;
+        const { rows, more } = outcome;
+        const notices = [...outcome.notices, ...(again ? [`Signed in again with ${again}.`] : [])];
         return { rows, more, notices, used: way.via, tried };
       }
       if (outcome.reason === 'signed_out') {
-        throw new MatchaError('LOGIN_EXPIRED', outcome.problem, { next });
+        const login = await this.#loginFor(who.tenant, env, site);
+        throw new MatchaError('LOGIN_EXPIRED', outcome.problem, {
+          next: login ? `sign-in ${login.name}` : next,
+        });
       }
       // An input that isn't on the page is not the site's fault.
       if (outcome.reason === 'not_found') code = 'NOT_FOUND';
@@ -357,16 +537,43 @@ export class Matcha {
     throw new MatchaError(code, `The shortcut did not work. ${reasons}`, { next });
   }
 
+  async #loginFor(tenant: string, env: string, site: string): Promise<SecretInfo | undefined> {
+    const all = usableIn(env, await this.#parts.vault.list(tenant));
+    return all.find(
+      ({ kind, sites }) =>
+        kind === 'login' && sites.some((known) => siteCovers(known, originOf(site))),
+    );
+  }
+
+  /**
+   * Logins run out. With the login in the vault that needs nobody, but a wrong password tried
+   * over and over gets an account locked, so after one refusal this waits for the agent.
+   */
+  async #signInAgain(
+    tenant: string,
+    env: string,
+    site: string,
+    runner: Runner,
+  ): Promise<string | undefined> {
+    const login = await this.#loginFor(tenant, env, site);
+    if (!login) return undefined;
+    const key = JSON.stringify([tenant, login.name]);
+    if (Date.now() - (this.#refused.get(key) ?? 0) < REFUSED_MS) return undefined;
+    // Fails when nobody has signed in with it yet. Then the agent has to do that first.
+    const done = await runner.signIn(login.name).catch(() => undefined);
+    if (!done) return undefined;
+    await runner.close(done.tab).catch(() => {});
+    if (done.signed_in) return login.name;
+    this.#refused.set(key, Date.now());
+    return undefined;
+  }
+
   /** The sheet for a host, with the site's shared rules filled in. */
   async #sheet(tenant: string, host: string): Promise<Sheet | undefined> {
     const { own, shared } = await this.#parts.sheets.find(tenant, host.toLowerCase());
     if (!own) return undefined;
     const signedOut = own.signed_out ?? shared?.signed_out;
     return signedOut ? { ...own, signed_out: signedOut } : own;
-  }
-
-  #keep(tenant: string, env: string, secret: Parameters<Vault['put']>[2]): Promise<void> {
-    return this.#parts.vault.put(tenant, env, secret, false);
   }
 
   /**
@@ -419,7 +626,7 @@ export class Matcha {
       const runner = await this.#parts.runners.start({
         environment: lease.environment,
         secrets: () => this.#parts.vault.granted(tenant, env),
-        keep: (secret) => this.#keep(tenant, env, secret),
+        keep: (secret) => this.#parts.vault.put(tenant, env, secret),
       });
       const finished = runner.gone.then(async () => {
         clearTimeout(this.#idle.get(keyOf(tenant, env)));
@@ -429,6 +636,7 @@ export class Matcha {
       const stop = async () => {
         await runner.stop();
         await finished;
+        if (lease.environment.temporary) await this.#throwAway(tenant, env);
       };
       return { runner, stop };
     } catch (error) {
@@ -439,7 +647,7 @@ export class Matcha {
 }
 
 /** The first part of a page. */
-function start({ lines, ...seen }: Look): OutputOf<'look'> {
+function start<T extends Look>({ lines, ...seen }: T) {
   const { text, left_out } = cut(lines, START_OF_PAGE);
   return { ...seen, page: text, left_out };
 }
@@ -471,6 +679,17 @@ const keyOf = (tenant: string, env: string) => JSON.stringify([tenant, env]);
 const mayUse = (who: Principal, env: string) =>
   who.environments === 'all' || who.environments.includes(env);
 
+function needsAll(who: Principal, what: string): void {
+  if (who.environments === 'all') return;
+  throw new MatchaError('NOT_ALLOWED', `This key can't ${what}.`);
+}
+
+/** The secrets of one environment, without saying who else has them. */
+const usableIn = (env: string | undefined, all: Awaited<ReturnType<Vault['list']>>) =>
+  all
+    .filter(({ environments }) => env !== undefined && environments.includes(env))
+    .map(({ environments: _, ...info }): SecretInfo => info);
+
 /** Has every kind of letter that sites like to insist on. */
 function strongPassword(length: number): string {
   const kinds = ['abcdefghijkmnpqrstuvwxyz', 'ABCDEFGHJKLMNPQRSTUVWXYZ', '23456789', '-_!'];
@@ -494,7 +713,7 @@ function describe(name: string, request: unknown, what: string | undefined) {
   const path = url?.pathname.replace(/\/$/, '').split('/').map(hideRandom).join('/');
   const place = url?.host === 'same-site.invalid' ? path || '/' : url && url.host + path;
   const target = [text(input.tab), text(input.ref), text(what), place, text(input.site)]
-    .concat(text(input.name), text(input.secret), text(input.ask))
+    .concat(text(input.name), text(input.secret), text(input.passkey), text(input.ask))
     .filter(Boolean)
     .join(' ');
   const why = text(input.why);

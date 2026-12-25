@@ -1,4 +1,4 @@
-import type { Action, LogEvent, RequestInfo, SecretInfo, TabInfo } from '@matcha/protocol';
+import type { Action, EnvInfo, LogEvent, RequestInfo, SecretInfo, TabInfo } from '@matcha/protocol';
 import type { PagesResult, Sheet } from '@matcha/shortcuts';
 
 /**
@@ -38,6 +38,8 @@ export interface Environment {
   tenant: string;
   id: string;
   settings: EnvironmentSettings;
+  /** Thrown away when its browser closes. */
+  temporary?: boolean | undefined;
 }
 
 /** Holding this means nobody else may run a browser for the environment. */
@@ -52,21 +54,79 @@ export interface EnvironmentStore {
   create(environment: Environment): Promise<void>;
   /** Throws ENV_BUSY when someone else holds it, NOT_FOUND when it doesn't exist. */
   lease(tenant: string, id: string): Promise<Lease>;
+  /** Everything about it, for good. Throws like `lease` does. */
+  delete(tenant: string, id: string): Promise<void>;
 }
 
-/** A secret with its real value. Only a runner may hold one of these. */
-export interface Secret extends SecretInfo {
-  value: string;
+/** Makes one-time codes, like an authenticator app does. */
+export interface CodeSeed {
+  /** What sites call the "setup key", in capitals and without spaces. */
+  secret: string;
+  digits: number;
+  /** Seconds until the next code. */
+  period: number;
+  algorithm: 'SHA-1' | 'SHA-256' | 'SHA-512';
 }
 
-/** Secrets belong to one environment, like everything else about an identity. */
+export interface Passkey {
+  id: string;
+  /** The only site it works on. The browser itself makes sure of that. */
+  site: string;
+  /** The private half, as PKCS#8 in base64. */
+  key: string;
+  user: string;
+  /** How often it was used. Sites notice when this goes down. */
+  count: number;
+}
+
+/**
+ * One account somewhere, with every way to prove it is yours. Or one key for an API.
+ * Only a runner, or the person it belongs to, may hold one of these.
+ */
+export interface Secret extends Omit<SecretInfo, 'has'> {
+  /** The password, or the key. */
+  value?: string | undefined;
+  code?: CodeSeed | undefined;
+  passkeys?: Passkey[] | undefined;
+  /** The sign-in page that worked last time. */
+  page?: string | undefined;
+}
+
+/** What an agent may know: everything but the values. */
+export const secretInfo = ({ name, kind, sites, username, ...held }: Secret): SecretInfo => ({
+  name,
+  kind,
+  sites,
+  ...(username !== undefined && { username }),
+  has: [
+    ...(held.value ? [kind === 'login' ? ('password' as const) : ('key' as const)] : []),
+    ...(held.code ? ['code' as const] : []),
+    ...(held.passkeys?.length ? ['passkey' as const] : []),
+  ],
+});
+
+/**
+ * What can't be made again: passwords, code seeds, passkeys and API keys. Each one is kept once,
+ * and lists the environments that may use it. So a new password is new everywhere, and an
+ * environment can be thrown away without losing one.
+ */
 export interface Vault {
-  /** Safe to show an agent. */
-  names(tenant: string, environment: string): Promise<SecretInfo[]>;
-  /** Real values. Only ever passed to a runner. */
+  /** All of them, safe to show, with who may use them. */
+  list(tenant: string): Promise<(SecretInfo & { environments: string[] })[]>;
+  /** Real values, for one environment. */
   granted(tenant: string, environment: string): Promise<Secret[]>;
-  /** Throws NEEDS_PERSON when the name is taken, unless `replace` is on. */
-  put(tenant: string, environment: string, secret: Secret, replace: boolean): Promise<void>;
+  /**
+   * Keeps a secret, or adds to one: a passkey to a login that only had a password.
+   * Throws NEEDS_PERSON when that would change something that is there, unless `replace` is on.
+   * Throws NOT_ALLOWED when the name belongs to a secret this environment can't use.
+   */
+  put(tenant: string, environment: string, secret: Secret, replace?: boolean): Promise<void>;
+  /** Lets one more environment use a secret. Throws NOT_FOUND when there is no such secret. */
+  share(tenant: string, name: string, environment: string): Promise<void>;
+  /** For an environment that is thrown away. Its secrets stay. */
+  leave(tenant: string, environment: string): Promise<void>;
+  /** Only for the person it belongs to. */
+  remove(tenant: string, name: string): Promise<void>;
 }
 
 export interface RunnerHost {
@@ -74,9 +134,15 @@ export interface RunnerHost {
     environment: Environment;
     /** The secrets this environment may use, fresh each time. */
     secrets: () => Promise<Secret[]>;
-    /** Keeps a new secret the runner read off a page. */
+    /** Keeps a new secret, or adds to one: a passkey, or the sign-in page that worked. */
     keep: (secret: Secret) => Promise<void>;
   }): Promise<Runner>;
+  /**
+   * Fills a new environment with the logins and site data of one that is running, or only
+   * those of some sites. Cookies are as good as passwords, so they go straight from one to the
+   * other and never through the gateway. Gives back what could not be copied.
+   */
+  copy(from: Runner, to: Environment, sites?: string[]): Promise<{ notices: string[] }>;
 }
 
 export interface Look extends TabInfo {
@@ -95,6 +161,30 @@ export interface Change extends TabInfo {
   notices: string[];
   /** What was used, like: button "Buy". For the log. */
   what?: string | undefined;
+}
+
+/** How far signing in got. */
+export interface SignedIn extends Look {
+  signed_in: boolean;
+  did: string[];
+  problem?: string | undefined;
+  next?: string | undefined;
+}
+
+/** A question for an API. Everything but the body may hold `[secret: name]`. */
+export interface WebRequest {
+  url: string;
+  method: string;
+  /** Like "Accept: application/json". */
+  headers: string[];
+  body?: string | undefined;
+}
+
+export interface WebAnswer {
+  status: number;
+  type: string;
+  headers: Record<string, string>;
+  body: string;
 }
 
 /** What a person does with their mouse and keyboard. Places are in the picture's own pixels. */
@@ -123,21 +213,34 @@ export interface Runner {
   close(tab: string): Promise<void>;
   look(tab: string): Promise<Look>;
   wait(tab: string, text: string, ms: number): Promise<TabInfo & { found: boolean }>;
-  /** `private` hides random-looking text on this page until a secret is saved. */
-  act(tab: string, action: Action, more?: { private?: boolean }): Promise<Change>;
+  /**
+   * `private` hides random-looking text on this page until a secret is saved. `passkey` names the
+   * login that answers if the page asks for one. Without it, a page that asks just waits.
+   */
+  act(
+    tab: string,
+    action: Action,
+    more?: { private?: boolean; passkey?: string | undefined },
+  ): Promise<Change>;
   /** Must check the secret's allowed sites against the page AND the field's frame. */
   fill(
     tab: string,
     ref: string,
     secret: string,
-    more?: { user?: string | undefined; enter?: boolean },
+    more?: { user?: string | undefined; enter?: boolean; code?: boolean },
   ): Promise<Change>;
+  /** Does all of `fill` and more, on as many pages as it takes. Same checks. */
+  signIn(secret: string, tab?: string): Promise<SignedIn>;
   /** Reads a secret off the page and keeps it. Only its length comes back. */
   save(
     tab: string,
     ref: string,
-    as: Omit<SecretInfo, 'sites'>,
+    as: { name: string; as: 'key' | 'password' | 'code'; username?: string | undefined },
   ): Promise<SecretInfo & { letters: number }>;
+  /** Must check a secret's allowed sites against the address, and follow no one elsewhere. */
+  request(wanted: WebRequest): Promise<WebAnswer>;
+  /** What websites keep in this environment. Never the values. */
+  sites(): Promise<EnvInfo['sites']>;
   html(tab: string, ref: string): Promise<{ inside: string[]; html: string }>;
   requests(tab: string): Promise<RequestInfo[]>;
   body(tab: string, request: string): Promise<string>;

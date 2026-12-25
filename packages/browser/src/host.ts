@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { type Environment, type RunnerHost, sealed } from '@matcha/core';
+import { type Environment, type Runner, type RunnerHost, sealed } from '@matcha/core';
 import { MatchaError } from '@matcha/protocol';
 import { chromium } from 'playwright-core';
 import { ChromiumRunner } from './runner.ts';
@@ -18,6 +18,9 @@ export interface ChromiumOptions {
 
 /** Runs one Chromium per environment on this machine. */
 export function chromiumHost(options: ChromiumOptions): RunnerHost {
+  /** What is behind each sealed door, for the one thing that may not come out of it. */
+  const behind = new WeakMap<Runner, ChromiumRunner>();
+  const sessionFile = (folder: string) => join(folder, 'session.json');
   return {
     async start({ environment, secrets, keep }) {
       const folder = options.folder(environment);
@@ -47,12 +50,21 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
         context,
         secrets,
         keep,
-        sessionFile: join(folder, 'session.json'),
+        sessionFile: sessionFile(folder),
         allowPrivate: options.allowPrivateNetwork ?? false,
         saveEveryMs: options.saveEveryMs ?? 15_000,
       });
       await runner.restore();
-      return sealed(runner, () => runner.toHide());
+      const door = sealed(runner, () => runner.toHide());
+      behind.set(door, runner);
+      return door;
+    },
+    async copy(from, to, sites) {
+      const runner = behind.get(from);
+      if (!runner) throw new Error('That runner is not from this host.');
+      const folder = options.folder(to);
+      await mkdir(folder, { recursive: true, mode: 0o700 });
+      return runner.copyTo(sessionFile(folder), sites);
     },
   };
 }

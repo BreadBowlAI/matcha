@@ -36,6 +36,9 @@ describe('reading a command', () => {
     ],
     [['env', 'new', 'work'], { env: 'work' }],
     [['env', 'close', '--env', 'work'], { env: 'work' }],
+    [['env', 'close', 'work'], { env: 'work' }],
+    [['click', '--tab', 't1', 'e1'], { tab: 't1', ref: 'e1' }],
+    [['sign-in', 'github', 't1'], { secret: 'github', tab: 't1' }],
     [
       ['ask', 'secret', 'Login', '--name', 'x', '--secret-kind', 'api_key'],
       { kind: 'secret', about: 'Login', name: 'x', secret_kind: 'api_key' },
@@ -49,6 +52,8 @@ describe('reading a command', () => {
       text: 'a long\nletter',
     });
     expect(read(['press', 't1', '-']).input).toMatchObject({ key: '-' });
+    const line = ['request', 'https://a.test', '--body', '-', '--header', 'X: -'];
+    expect(read(line, '{}').input).toMatchObject({ body: '{}', header: ['X: -'] });
   });
 
   it('reads a cheat sheet from its file', () => {
@@ -66,11 +71,11 @@ describe('reading a command', () => {
 
   it.each([
     [['clik', 't1'], /no command "clik"/, 'help'],
-    [['secret'], /secret new, secret save/, 'help secret'],
+    [['secret'], /secret new, secret save, secret share/, 'help secret'],
     [['click', 't1'], /<ref> is missing/, 'help click'],
     [['click', 't1', 'e1', 'e2'], /Too many words: e2/, 'help click'],
     [['click', 't1', 'e1', '--fast'], /no --fast/, 'help click'],
-    [['click', '--tab', 't1', 'e1'], /no --tab/, 'help click'],
+    [['run', 'a.test', 'find', '--inputs', 'q=tea'], /no --inputs/, 'help run'],
     [['look', 't1', '--max', 'lots'], /needs a number/, 'help look'],
     [['look', 't1', '--find'], /needs a value/, 'help look'],
     [['look', 't1', '--actions=no'], /takes no value/, 'help look'],

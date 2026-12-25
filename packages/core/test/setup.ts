@@ -10,6 +10,8 @@ import {
   type Principal,
   type Runner,
   type Secret,
+  type SignedIn,
+  secretInfo,
   type TimelineEvent,
 } from '../src/index.ts';
 
@@ -50,7 +52,7 @@ export function setup(outcomes: PagesResult[] = [], more: Partial<Parts> = {}) {
   const log: TimelineEvent[] = [];
   const released = vi.fn();
   const tab = { tab: 't1', url: 'https://www.example.com/', title: 'Example' };
-  const secrets: (Secret & { env: string })[] = [];
+  const secrets: (Secret & { environments: string[] })[] = [];
   const browsers: ReturnType<typeof browser>[] = [];
 
   const browser = () => {
@@ -68,6 +70,11 @@ export function setup(outcomes: PagesResult[] = [], more: Partial<Parts> = {}) {
       look: vi.fn(look),
       act: vi.fn(act),
       fill: vi.fn(act),
+      signIn: vi.fn(
+        async (): Promise<SignedIn> => ({ ...(await look()), signed_in: true, did: [] }),
+      ),
+      sites: vi.fn(async () => [{ site: 'example.com', cookies: 2, storage: true }]),
+      close: vi.fn(async () => {}),
       requests: vi.fn(async () =>
         ['fetch', 'image', 'document'].map((type, index) => ({
           request: `r${index}`,
@@ -93,6 +100,7 @@ export function setup(outcomes: PagesResult[] = [], more: Partial<Parts> = {}) {
     return made as unknown as Runner;
   });
 
+  const copy = vi.fn(async () => ({ notices: ['Not everything.'] }));
   const environments: Environment[] = ['work', 'home'].map((id) => ({
     tenant: 'local',
     id,
@@ -108,16 +116,34 @@ export function setup(outcomes: PagesResult[] = [], more: Partial<Parts> = {}) {
         if (!environment) throw new MatchaError('NOT_FOUND', 'No such environment.');
         return { environment, release: async () => released() };
       },
+      delete: async (_tenant, id) => {
+        const at = environments.findIndex((item) => item.id === id);
+        environments.splice(at, 1);
+      },
     },
-    runners: { start },
+    runners: { start, copy },
     vault: {
-      names: async (_tenant, env) =>
-        secrets.filter((item) => item.env === env).map(({ value: _, env: __, ...info }) => info),
-      granted: async () => [],
+      list: async () =>
+        secrets.map((item) => ({ ...secretInfo(item), environments: item.environments })),
+      granted: async (_tenant, env) => secrets.filter(({ environments: all }) => all.includes(env)),
       put: async (_tenant, env, secret, replace) => {
-        const at = secrets.findIndex((item) => item.env === env && item.name === secret.name);
-        if (at >= 0 && !replace) throw new MatchaError('NEEDS_PERSON', 'Taken.');
-        secrets.splice(at >= 0 ? at : secrets.length, 1, { ...secret, env });
+        const old = secrets.find(({ name }) => name === secret.name);
+        if (old && !replace) throw new MatchaError('NEEDS_PERSON', 'Taken.');
+        if (old) Object.assign(old, secret);
+        else secrets.push({ ...secret, environments: [env] });
+      },
+      share: async (_tenant, name, env) => {
+        secrets.find((item) => item.name === name)?.environments.push(env);
+      },
+      leave: async (_tenant, env) => {
+        for (const item of secrets)
+          item.environments = item.environments.filter((id) => id !== env);
+      },
+      remove: async (_tenant, name) => {
+        secrets.splice(
+          secrets.findIndex((item) => item.name === name),
+          1,
+        );
       },
     },
     sheets: {
@@ -139,5 +165,5 @@ export function setup(outcomes: PagesResult[] = [], more: Partial<Parts> = {}) {
     linkFor: (token) => `https://matcha.test/ask/${token}`,
     ...more,
   });
-  return { matcha, browsers, start, released, log, secrets };
+  return { matcha, browsers, start, copy, released, log, secrets, environments };
 }

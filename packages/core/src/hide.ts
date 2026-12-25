@@ -1,5 +1,5 @@
 import { MatchaError } from '@matcha/protocol';
-import type { Runner } from './ports.ts';
+import type { Runner, Secret } from './ports.ts';
 
 /** Shorter values can't be hidden safely: they would match ordinary words. */
 export const SHORTEST_SECRET = 6;
@@ -13,6 +13,7 @@ const shapes: [label: string, pattern: RegExp][] = [
   ['Google API key', /\bAIza[\w-]{35}/g],
   ['AI provider key', /\bsk-[\w-]{20,}/g],
   ['login token', /\beyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}/g],
+  ['one-time code setup', /\botpauth:\/\/[^\s"'<>]+/gi],
   ['private key', /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*-----|$)/g],
 ];
 
@@ -26,6 +27,26 @@ export interface ToHide {
   name: string;
   value: string;
 }
+
+/** Everything in a secret that must never show. Sites write setup keys in small groups. */
+export function toHideOf({ name, value, code, passkeys = [] }: Secret): ToHide[] {
+  const seed = code?.secret ?? '';
+  const groups = seed.match(/.{1,4}/g) ?? [];
+  const seeds = [seed, groups.join(' '), groups.join('-')];
+  return [value, ...seeds, ...seeds.map((text) => text.toLowerCase())]
+    .concat(passkeys.map(({ key }) => key))
+    .flatMap((text) => (text ? [{ name, value: text }] : []));
+}
+
+const placeholder = /\[secret: ([a-z0-9][a-z0-9-]*)\]/g;
+
+/** The names of the secrets that have to be put in a text, written the way `hide` shows them. */
+export const namesIn = (text: string): string[] =>
+  [...text.matchAll(placeholder)].map(([, name]) => name ?? '');
+
+/** The way back from `hide`. Only for something that is on its way to the secret's own site. */
+export const putIn = (text: string, value: (name: string) => string): string =>
+  text.replaceAll(placeholder, (_, name: string) => value(name));
 
 /** Swaps secrets for their names, in any plain data. */
 export function hide<T>(data: T, secrets: ToHide[]): Hidden<T> {
@@ -99,7 +120,10 @@ function formsOf(value: string): Set<string> {
 
 /** Hides the values of things called "token", "password" and so on, in data and addresses. */
 export function hideTokens(text: string): string {
-  const name = '[\\w.-]*(?:token|secret|passw|api_?key|session|credential|signature)[\\w.-]*';
+  // A "next page token" is how you get the rest of a list. It opens nothing else.
+  const paging = '(?![\\w.-]*(?:page|cursor|continu|sync)[\\w.-]*token)';
+  const words = 'token|secret|passw|api_?key|session|credential|signature';
+  const name = `${paging}[\\w.-]*(?:${words})[\\w.-]*`;
   const swap = (_: string, before: string, value: string) => before + lettersHidden(value);
   return text
     .replace(new RegExp(`("${name}"\\s*:\\s*")((?:[^"\\\\]|\\\\.){8,})(?=")`, 'gi'), swap)
@@ -108,11 +132,16 @@ export function hideTokens(text: string): string {
 
 const lettersHidden = (value: string) => `[hidden: ${value.length} letters]`;
 
-/** Hides text that looks like a key: long, unbroken, with both letters and numbers. */
+/**
+ * Hides text that looks like a key: long, unbroken, with both letters and numbers. Or in groups
+ * of four, the way sites show the setup key for one-time codes.
+ */
 export function hideRandom(text: string): string {
-  return text.replace(/[A-Za-z0-9+/_=-]{16,}/g, (word) =>
-    /[A-Za-z]/.test(word) && /\d/.test(word) ? lettersHidden(word) : word,
-  );
+  const swap = (word: string) =>
+    /[A-Za-z]/.test(word) && /\d/.test(word) ? lettersHidden(word) : word;
+  return text
+    .replace(/\b(?:[A-Za-z2-7]{4}[ -]){3,}[A-Za-z2-7]{1,4}\b/g, swap)
+    .replace(/[A-Za-z0-9+/_=-]{16,}/g, swap);
 }
 
 /** Wraps a runner so nothing leaves it with a secret inside. This is the only door out. */
@@ -148,7 +177,10 @@ export function sealed(runner: Runner, toHide: () => Promise<ToHide[]>): Runner 
     wait: (tab, text, ms) => door(() => runner.wait(tab, text, ms)),
     act: (tab, action, more) => named(() => runner.act(tab, action, more)),
     fill: (...args) => named(() => runner.fill(...args)),
+    signIn: (secret, tab) => named(() => runner.signIn(secret, tab)),
     save: (tab, ref, as) => door(() => runner.save(tab, ref, as)),
+    request: (wanted) => door(() => runner.request(wanted)),
+    sites: () => door(() => runner.sites()),
     html: (tab, ref) => door(() => runner.html(tab, ref)),
     requests: (tab) => door(() => runner.requests(tab)),
     body: (tab, request) => door(() => runner.body(tab, request)),

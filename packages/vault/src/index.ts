@@ -7,23 +7,44 @@ import {
 } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { type Secret, SHORTEST_SECRET, type Vault } from '@matcha/core';
-import { checkSites, MatchaError, type SecretInfo } from '@matcha/protocol';
+import { type Passkey, type Secret, SHORTEST_SECRET, secretInfo, type Vault } from '@matcha/core';
+import { checkSites, MatchaError, siteCovers } from '@matcha/protocol';
 import { z } from 'zod';
 
 const storedSecret = z.object({
   tenant: z.string(),
-  environment: z.string(),
+  /** Who may use it. Empty when its only environment was thrown away. */
+  environments: z.array(z.string()),
   name: z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'Use small letters, numbers and dashes.'),
   kind: z.enum(['login', 'api_key']),
   sites: z.array(z.string()).min(1),
   username: z.string().optional(),
-  value: z.string().min(SHORTEST_SECRET, 'Too short to hide safely.'),
+  value: z.string().min(SHORTEST_SECRET, 'Too short to hide safely.').optional(),
+  code: z
+    .object({
+      secret: z.string(),
+      digits: z.number(),
+      period: z.number(),
+      algorithm: z.enum(['SHA-1', 'SHA-256', 'SHA-512']),
+    })
+    .optional(),
+  passkeys: z
+    .array(
+      z.object({
+        id: z.string(),
+        site: z.string(),
+        key: z.string(),
+        user: z.string(),
+        count: z.number(),
+      }),
+    )
+    .optional(),
+  page: z.string().optional(),
 });
 type StoredSecret = z.output<typeof storedSecret>;
 
 const fileSchema = z.object({
-  version: z.literal(1),
+  version: z.literal(2),
   salt: z.string(),
   iv: z.string(),
   tag: z.string(),
@@ -47,47 +68,85 @@ export class FileVault implements Vault {
     this.#passphrase = options.passphrase;
   }
 
-  async names(tenant: string, environment: string): Promise<SecretInfo[]> {
-    return (await this.granted(tenant, environment)).map(({ value: _, ...info }) => info);
+  async list(tenant: string) {
+    return (await this.#read())
+      .filter((item) => item.tenant === tenant)
+      .map((item) => ({ ...secretInfo(item), environments: item.environments }));
   }
 
   async granted(tenant: string, environment: string): Promise<Secret[]> {
     return (await this.#read())
-      .filter((item) => item.tenant === tenant && item.environment === environment)
-      .map(({ name, kind, sites, username, value }) => ({
-        name,
-        kind,
-        sites,
-        value,
-        ...(username !== undefined && { username }),
-      }));
+      .filter((item) => item.tenant === tenant && item.environments.includes(environment))
+      .map(({ tenant: _, environments: __, ...secret }) => secret);
   }
 
-  async put(tenant: string, environment: string, secret: Secret, replace: boolean): Promise<void> {
+  async put(tenant: string, environment: string, secret: Secret, replace = false): Promise<void> {
     const sites = checkSites(secret.sites);
-    const parsed = storedSecret.safeParse({ ...secret, sites, tenant, environment });
-    if (!parsed.success) {
-      throw new MatchaError('BAD_INPUT', parsed.error.issues.map((i) => i.message).join(' '));
-    }
-    // One change at a time, so two at once can't lose one.
-    const change = async () => {
-      const all = await this.#read();
-      const isSame = (item: StoredSecret) =>
-        item.tenant === tenant && item.environment === environment && item.name === secret.name;
-      if (!replace && all.some(isSame)) {
-        throw new MatchaError('NEEDS_PERSON', `There is already a secret called ${secret.name}.`, {
-          next: `ask secret "a new value for ${secret.name}" --name ${secret.name} --site ${secret.sites[0]}`,
-        });
+    return this.#change((all) => {
+      const old = all.find((item) => item.tenant === tenant && item.name === secret.name);
+      if (old && !old.environments.includes(environment)) {
+        throw new MatchaError(
+          'NOT_ALLOWED',
+          `Another environment has a secret called ${secret.name}. Pick another name, or share that one.`,
+          { next: `secret share ${secret.name} --env ${environment}` },
+        );
       }
-      await this.#write([...all.filter((item) => !isSame(item)), parsed.data]);
-    };
-    this.#changing = this.#changing.catch(() => {}).then(change);
-    return this.#changing;
+      const made = replace || !old ? { ...old, ...given({ ...secret, sites }) } : add(old, secret);
+      const passkeys = merge(old?.passkeys, secret.passkeys);
+      const parsed = storedSecret.safeParse({
+        ...made,
+        tenant,
+        environments: old?.environments ?? [environment],
+        ...(passkeys.length > 0 && { passkeys }),
+      });
+      if (!parsed.success) {
+        throw new MatchaError('BAD_INPUT', parsed.error.issues.map((i) => i.message).join(' '));
+      }
+      return [...all.filter((item) => item !== old), parsed.data];
+    });
+  }
+
+  share(tenant: string, name: string, environment: string): Promise<void> {
+    return this.#change((all) => {
+      const found = this.#find(all, tenant, name);
+      const environments = [...new Set([...found.environments, environment])];
+      return all.map((item) => (item === found ? { ...found, environments } : item));
+    });
+  }
+
+  leave(tenant: string, environment: string): Promise<void> {
+    return this.#change((all) =>
+      all.map((item) =>
+        item.tenant === tenant
+          ? { ...item, environments: item.environments.filter((id) => id !== environment) }
+          : item,
+      ),
+    );
+  }
+
+  remove(tenant: string, name: string): Promise<void> {
+    return this.#change((all) => {
+      const found = this.#find(all, tenant, name);
+      return all.filter((item) => item !== found);
+    });
   }
 
   /** Fails early if the passphrase is wrong. */
   async check(): Promise<void> {
     await this.#read();
+  }
+
+  #find(all: StoredSecret[], tenant: string, name: string): StoredSecret {
+    const found = all.find((item) => item.tenant === tenant && item.name === name);
+    if (found) return found;
+    throw new MatchaError('NOT_FOUND', `There is no secret called ${name}.`, { next: 'secrets' });
+  }
+
+  /** One change at a time, so two at once can't lose one. */
+  #change(work: (all: StoredSecret[]) => StoredSecret[]): Promise<void> {
+    const change = async () => this.#write(work(await this.#read()));
+    this.#changing = this.#changing.catch(() => {}).then(change);
+    return this.#changing;
   }
 
   async #read(): Promise<StoredSecret[]> {
@@ -121,7 +180,7 @@ export class FileVault implements Vault {
     const cipher = createCipheriv('aes-256-gcm', await this.#keyFor(salt), iv);
     const data = Buffer.concat([cipher.update(JSON.stringify(secrets), 'utf8'), cipher.final()]);
     const file: z.output<typeof fileSchema> = {
-      version: 1,
+      version: 2,
       salt,
       iv: iv.toString('base64'),
       tag: cipher.getAuthTag().toString('base64'),
@@ -145,3 +204,38 @@ export class FileVault implements Vault {
     return this.#key.key;
   }
 }
+
+/** Adds what was missing to a secret. What is there already takes a person to change. */
+function add(old: StoredSecret, secret: Secret): Omit<StoredSecret, 'tenant' | 'environments'> {
+  const { value, code, username, page } = secret;
+  const elsewhere = secret.sites.some(
+    (site) => !old.sites.some((known) => siteCovers(known, `https://${site}`)),
+  );
+  const changes =
+    old.kind !== secret.kind ||
+    elsewhere ||
+    (value !== undefined && old.value !== undefined) ||
+    (code && old.code) ||
+    (username && old.username && username !== old.username);
+  if (changes) {
+    throw new MatchaError('NEEDS_PERSON', `There is already a secret called ${old.name}.`, {
+      next: `ask secret "a new value for ${old.name}" --name ${old.name} --site ${secret.sites[0]}`,
+    });
+  }
+  return { ...old, ...given({ value, code, username, page }) };
+}
+
+/** The same passkey may only count up. */
+function merge(old: Passkey[] = [], more: Passkey[] = []): Passkey[] {
+  const all = new Map(old.map((passkey) => [passkey.id, passkey]));
+  for (const passkey of more) {
+    const known = all.get(passkey.id);
+    const count = Math.max(known?.count ?? 0, passkey.count);
+    all.set(passkey.id, { ...(known ?? passkey), count });
+  }
+  return [...all.values()];
+}
+
+/** Without what was left open, so it can't wipe out what is there. */
+const given = <T extends object>(object: T) =>
+  Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined)) as T;

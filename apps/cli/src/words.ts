@@ -69,8 +69,9 @@ export function readWords(
     }
     const [flag = '', ...joined] = word.split('=');
     const key = Object.keys(fields).find((field) => flagOf(field) === flag);
-    const field = key && !places.includes(key) && fields[key];
-    if (!key || !field) throw new UsageError(`${typed(name)} has no ${flag}.`, help);
+    const field = key && fields[key];
+    if (!key || !field || field.type === 'object')
+      throw new UsageError(`${typed(name)} has no ${flag}.`, help);
     if (field.type === 'boolean') {
       if (joined.length > 0) throw new UsageError(`${flag} takes no value.`, help);
       input[key] = true;
@@ -79,10 +80,11 @@ export function readWords(
     const value = joined.length > 0 ? joined.join('=') : words[++at];
     if (value === undefined) throw new UsageError(`${flag} needs a value.`, help);
     if (field.type === 'array') input[key] = [...((input[key] as string[]) ?? []), value];
-    else input[key] = convert(flag, value, field, help);
+    else input[key] = readsInput(value, field) ? read() : convert(flag, value, field, help);
   }
 
   for (const field of places) {
+    if (input[field] !== undefined) continue; // Given as a flag.
     if (fields[field]?.type === 'object') {
       input[field] = Object.fromEntries(
         plain.splice(0).map((pair) => {
@@ -98,15 +100,17 @@ export function readWords(
       if (optional.includes(field)) continue;
       throw new UsageError(`<${field}> is missing. Usage: matcha ${usage}`, help);
     }
-    const about = fields[field]?.description ?? '';
-    if (word === '-' && about.includes('standard input')) input[field] = read();
-    else input[field] = about.includes('its file') ? read(word) : word;
+    if (readsInput(word, fields[field])) input[field] = read();
+    else input[field] = fields[field]?.description?.includes('its file') ? read(word) : word;
   }
   if (plain.length > 0) {
     throw new UsageError(`Too many words: ${plain.join(' ')}. Put quotes around text.`, help);
   }
   return input;
 }
+
+const readsInput = (word: string, field: Field | undefined) =>
+  word === '-' && field?.description?.includes('standard input');
 
 function convert(flag: string, value: string, field: Field, help: string): unknown {
   if (field.type !== 'number' && field.type !== 'integer') return value;
@@ -145,9 +149,11 @@ const parts: [title: string, commands: OperationName[]][] = [
   ['See', ['look', 'wait', 'network', 'html']],
   ['Do', ['click', 'type', 'choose', 'press', 'scroll']],
   ['Skip the clicking', ['shortcuts', 'run', 'shortcuts.save']],
-  ['Secrets', ['secrets', 'fill', 'secret.new', 'secret.save']],
+  ['Sign in', ['sign-in', 'secrets', 'fill']],
+  ['Keep secrets', ['secret.new', 'secret.save', 'secret.share']],
+  ['Use an API', ['request']],
   ['When you need a person', ['ask', 'answer']],
-  ['Environments', ['env.new', 'env.close']],
+  ['Environments', ['env.new', 'env.show', 'env.close', 'env.delete']],
 ];
 
 export function helpForAll(): string {

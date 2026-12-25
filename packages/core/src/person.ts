@@ -1,6 +1,7 @@
 import { MatchaError, key as pressable, type TabInfo } from '@matcha/protocol';
 import { type Ask, type Asks, infoOf, randomId } from './asks.ts';
-import type { Hand, People, Picture, Runner, Vault } from './ports.ts';
+import { codeAt, readSeed } from './codes.ts';
+import type { Hand, People, Picture, Runner, Secret, Vault } from './ports.ts';
 
 const TRIES = 5;
 const LOCKED_MS = 5 * 60_000;
@@ -15,6 +16,15 @@ export interface Situation {
   tab?: string | undefined;
   tabs: TabInfo[];
   secret?: Ask['secret'];
+}
+
+/** A secret, for the person it belongs to. */
+export interface Shown {
+  username?: string | undefined;
+  value?: string | undefined;
+  /** The code of this moment. */
+  code?: string | undefined;
+  passkeys: number;
 }
 
 interface Options {
@@ -92,18 +102,61 @@ export class PersonDoor {
     await (await this.#runner(ask)).hand(tab, input);
   }
 
-  /** The value goes straight to the vault. The agent only learns that it is there. */
-  async giveSecret(token: string, pass: string, value: string, username?: string): Promise<void> {
+  /** It goes straight to the vault. The agent only learns that it is there. */
+  async giveSecret(
+    token: string,
+    pass: string,
+    given: { value?: string | undefined; username?: string | undefined; code?: string | undefined },
+  ): Promise<void> {
     const ask = this.#open(token, pass);
-    if (!ask.secret) throw new MatchaError('BAD_INPUT', 'Nobody asked for a secret here.');
-    const secret = { ...ask.secret, ...(username && { username }) };
-    await this.#options.vault.put(ask.tenant, ask.env, { ...secret, value }, true);
-    ask.secret = secret;
+    if (ask.kind !== 'secret' || !ask.secret) {
+      throw new MatchaError('BAD_INPUT', 'Nobody asked for a secret here.');
+    }
+    const { value, username, code } = given;
+    if (!value && !code) throw new MatchaError('BAD_INPUT', 'Fill in at least one of the two.');
+    const secret: Secret = {
+      ...ask.secret,
+      ...(username && { username }),
+      ...(value && { value }),
+      ...(code && { code: readSeed(code) }),
+    };
+    await this.#options.vault.put(ask.tenant, ask.env, secret, true);
     await this.finish(token, pass, 'done');
+  }
+
+  /** Nobody gets locked out of their own things: what an agent made is still theirs to see. */
+  async showSecret(token: string, pass: string): Promise<Shown> {
+    const ask = this.#show(token, pass);
+    const all = await this.#options.vault.granted(ask.tenant, ask.env);
+    const secret = all.find(({ name }) => name === ask.secret?.name);
+    if (!secret) throw new MatchaError('NOT_FOUND', 'That secret is gone.');
+    await this.#options.log(ask, 'saw the secret');
+    const { username, value, code, passkeys = [] } = secret;
+    return {
+      username,
+      value,
+      code: code && (await codeAt(code, Date.now())),
+      passkeys: passkeys.length,
+    };
+  }
+
+  async deleteSecret(token: string, pass: string): Promise<void> {
+    const ask = this.#show(token, pass);
+    await this.#options.vault.remove(ask.tenant, ask.secret?.name ?? '');
+    await this.finish(token, pass, 'done', 'I deleted it.');
   }
 
   async finish(token: string, pass: string, state: 'done' | 'no', note?: string): Promise<void> {
     const ask = this.#open(token, pass);
+    const { vault } = this.#options;
+    if (state === 'done' && ask.kind === 'yes' && ask.secret) {
+      const all = await vault.granted(ask.tenant, ask.env);
+      const old = all.find(({ name }) => name === ask.secret?.name);
+      if (!old) throw new MatchaError('NOT_FOUND', 'That secret is gone.');
+      const sites = [...new Set([...old.sites, ...ask.secret.sites])];
+      const { name, kind } = old;
+      await vault.put(ask.tenant, ask.env, { name, kind, sites }, true);
+    }
     this.#options.asks.finish(ask, state, note?.trim().slice(0, 1000) || undefined);
     await this.#options.log(ask, state === 'done' ? 'finished' : 'said no');
   }
@@ -115,6 +168,13 @@ export class PersonDoor {
     }
     if (ask.state !== 'waiting') throw new MatchaError('NOT_FOUND', 'This one is finished.');
     ask.personAt = Date.now();
+    return ask;
+  }
+
+  #show(token: string, pass: string): Ask {
+    const ask = this.#open(token, pass);
+    if (ask.kind !== 'show')
+      throw new MatchaError('NOT_ALLOWED', 'There is no secret to see here.');
     return ask;
   }
 

@@ -49,7 +49,9 @@ async function main(words: string[]): Promise<void> {
   wantsJson = json >= 0 && (end < 0 || json < end);
   const command = findCommand(wantsJson ? words.filter((_, at) => at !== json) : words);
   const input = readWords(command.name, command.rest, readText);
-  if (process.env.MATCHA_ENV && command.name !== 'env.new') input.env ??= process.env.MATCHA_ENV;
+  if (process.env.MATCHA_ENV && !['env.new', 'env.delete'].includes(command.name)) {
+    input.env ??= process.env.MATCHA_ENV;
+  }
   const output = await connect(await reach()).call(command.name, input as never);
   console.log(wantsJson ? JSON.stringify(output) : print(command.name, output));
 }

@@ -1,7 +1,8 @@
-import { readFile, rename, writeFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
   type Change,
+  type CodeSeed,
+  codeAt,
   compare,
   type Hand,
   hide,
@@ -10,18 +11,27 @@ import {
   type Look,
   type Picture,
   type Runner,
+  readSeed,
   type Secret,
   SHORTEST_SECRET,
+  type SignedIn,
+  secretInfo,
   type ToHide,
   tidy,
+  toHideOf,
+  turnAt,
+  type WebAnswer,
+  type WebRequest,
 } from '@matcha/core';
 import {
   type Action,
+  type EnvInfo,
   finishAddress,
   MatchaError,
   type RequestInfo,
   type SecretInfo,
   siteCovers,
+  siteOf,
   type TabInfo,
 } from '@matcha/protocol';
 import {
@@ -37,7 +47,6 @@ import {
 import type {
   BrowserContext,
   ElementHandle,
-  Frame,
   JSHandle,
   Locator,
   Page,
@@ -45,7 +54,21 @@ import type {
   Response,
 } from 'playwright-core';
 import { checkAddress } from './addresses.ts';
+import { type AskedField, findAsked } from './fields.ts';
 import { Loading } from './loading.ts';
+import { PasskeyDevice, type Touched } from './passkeys.ts';
+import { askApi } from './request.ts';
+import {
+  countState,
+  isPartOf,
+  newSession,
+  openBlank,
+  readSession,
+  type Session,
+  takeState,
+  writeSession,
+} from './session.ts';
+import { type Progress, signIn } from './signing-in.ts';
 
 const ACT_MS = 5_000;
 const LOAD_MS = 20_000;
@@ -55,6 +78,14 @@ const SETTLE_MS = 3_000;
 const SHORTCUT_SETTLE_MS = 10_000;
 const BIGGEST_BODY = 10_000_000;
 const MOST_REQUESTS = 300;
+/** Sites need a moment between a click and asking for a passkey. */
+const PASSKEY_MS = 8_000;
+/** Codes stay hidden for a while after they were used. Later, the number means nothing. */
+const CODE_HIDDEN_MS = 5 * 60_000;
+/** A code this close to its end could be too late when it arrives. */
+const CODE_LEFT_MS = 3_000;
+/** An address that sounds like a place to sign in. */
+const SIGN_IN_PAGE = /log.?in|sign.?in|auth|session|account/i;
 
 interface Options {
   context: BrowserContext;
@@ -76,12 +107,9 @@ interface Tab {
   /** `from` is the page that made it. */
   requests: { id: string; from: string; request: Request; response?: Response }[];
   loading: Loading;
-}
-
-interface Session {
-  cookies: Awaited<ReturnType<BrowserContext['cookies']>>;
-  tabs: { id: string; url: string }[];
-  nextTab: number;
+  device: Promise<PasskeyDevice>;
+  /** The address we already said "you have a login for this" about. */
+  hinted?: string | undefined;
 }
 
 /** Drives one Chromium. Wrap it in `sealed` before giving it to anyone. */
@@ -91,8 +119,12 @@ export class ChromiumRunner implements Runner {
   readonly #context: BrowserContext;
   readonly #tabs = new Map<string, Tab>();
   readonly #typed = new Set<string>();
+  /** One-time codes that were filled in, and when to stop hiding them. */
+  readonly #codes = new Map<string, number>();
+  /** The last turn each login used a code for. Sites take a code only once. */
+  readonly #turns = new Map<string, number>();
+  #session: Session = newSession();
   readonly #timer: NodeJS.Timeout;
-  #nextTab = 1;
   #nextRequest = 1;
   #saving: Promise<void> = Promise.resolve();
   #stopping: Promise<void> | undefined;
@@ -116,10 +148,13 @@ export class ChromiumRunner implements Runner {
    */
   async toHide(): Promise<ToHide[]> {
     const typed = [...this.#typed].map((value) => ({ name: 'typed password', value }));
+    for (const [code, until] of this.#codes) if (until < Date.now()) this.#codes.delete(code);
+    const codes = [...this.#codes.keys()].map((value) => ({ name: 'one-time code', value }));
     const cookies = (await this.#context.cookies().catch(() => []))
       .filter(({ httpOnly, value }) => httpOnly && value.length >= 16)
       .map(({ name, value }) => ({ name: `cookie ${name}`, value }));
-    return [...(await this.#options.secrets()), ...cookies, ...typed];
+    const secrets = (await this.#options.secrets()).flatMap(toHideOf);
+    return [...secrets, ...codes, ...cookies, ...typed];
   }
 
   async tabs(): Promise<TabInfo[]> {
@@ -161,6 +196,7 @@ export class ChromiumRunner implements Runner {
     const tab = this.#tab(id);
     await tab.page.waitForLoadState('domcontentloaded', { timeout: LOAD_MS }).catch(() => {});
     const lines = await this.#remember(tab);
+    await this.#hint(id);
     return {
       ...(await this.#info(id)),
       lines: tab.private ? lines.map(hideRandom) : lines,
@@ -183,12 +219,52 @@ export class ChromiumRunner implements Runner {
     }
   }
 
-  async act(id: string, action: Action, more: { private?: boolean } = {}): Promise<Change> {
+  async act(
+    id: string,
+    action: Action,
+    more: { private?: boolean; passkey?: string | undefined } = {},
+  ): Promise<Change> {
     const tab = this.#tab(id);
     if (more.private) tab.private = true;
+    const { passkey } = more;
     return this.#change(id, 'ref' in action ? action.ref : undefined, () =>
-      this.#do(tab.page, action),
+      passkey
+        ? this.#withPasskey(tab, passkey, () => this.#do(tab.page, action))
+        : this.#do(tab.page, action),
     );
+  }
+
+  /** The device answers for one login only, and only while this one thing is done. */
+  async #withPasskey(tab: Tab, name: string, work: () => Promise<void>): Promise<void> {
+    const login = (await this.#options.secrets()).find((item) => item.name === name);
+    const address = tab.page.url();
+    if (login) checkUse(login, [address]);
+    if (login && login.kind !== 'login') {
+      throw new MatchaError('BAD_INPUT', `${name} is a key for an API. Pick another name.`);
+    }
+    const touched = await (await tab.device).touch(login?.passkeys ?? [], async (answered) => {
+      await work();
+      await answered(PASSKEY_MS);
+    });
+    if (touched) await this.#keepPasskey(name, login, touched);
+    tab.notices.push(
+      !touched
+        ? 'The page did not ask for a passkey.'
+        : touched.made
+          ? `Made a passkey and saved it in ${name}.`
+          : `Used the passkey of ${name}.`,
+    );
+  }
+
+  async #keepPasskey(name: string, login: Secret | undefined, touched: Touched): Promise<void> {
+    const { passkey, username } = touched;
+    await this.#options.keep({
+      name,
+      kind: 'login',
+      sites: login?.sites ?? [passkey.site],
+      ...(!login?.username && username && { username }),
+      passkeys: [passkey],
+    });
   }
 
   /** Does something, and says what it changed. A whole new page is shown as it is. */
@@ -252,31 +328,13 @@ export class ChromiumRunner implements Runner {
     id: string,
     ref: string,
     name: string,
-    more: { user?: string | undefined; enter?: boolean } = {},
+    more: { user?: string | undefined; enter?: boolean; code?: boolean } = {},
   ): Promise<Change> {
     const { page } = this.#tab(id);
-    const secret = (await this.#options.secrets()).find((item) => item.name === name);
-    if (!secret) {
-      throw new MatchaError('NOT_FOUND', `There is no secret called ${name} here.`, {
-        next: 'secrets',
-      });
-    }
-    const { field, addresses } = await this.#hold(page, ref);
-    for (const address of addresses) {
-      if (!secret.sites.some((site) => siteCovers(site, address))) {
-        const sites = secret.sites.join(', ');
-        throw new MatchaError('NOT_ALLOWED', `${name} may only be used on ${sites}, over https.`, {
-          next: `ask secret "why ${name} is needed on another site" --name ${name} --site <host>`,
-        });
-      }
-    }
-    // Otherwise a page could talk the agent into posting a password as a comment.
-    if (
-      secret.kind === 'login' &&
-      (await field.getAttribute('type'))?.toLowerCase() !== 'password'
-    ) {
-      throw new MatchaError('NOT_ALLOWED', `${name} is a login. It only goes in password fields.`);
-    }
+    const secret = await this.#secret(name);
+    const field = await (await this.#find(page, ref)).elementHandle({ timeout: ACT_MS });
+    if (!field) throw stale(ref);
+    const put = await this.#preparePut(field, secret, more.code ? 'code' : 'value');
     const { user, enter } = more;
     const { username: text } = secret;
     if (user && !text) {
@@ -286,41 +344,186 @@ export class ChromiumRunner implements Runner {
     }
     return this.#change(id, ref, async () => {
       if (user && text) await this.#do(page, { do: 'type', ref: user, text, enter: false });
-      try {
-        await field.fill(secret.value, { timeout: ACT_MS });
-      } catch {
-        throw new MatchaError('BAD_INPUT', `${ref} is not a field that can be filled.`);
+      await put();
+      if (enter) await field.press('Enter', { timeout: ACT_MS }).catch(() => {});
+    });
+  }
+
+  async #secret(name: string): Promise<Secret> {
+    const secret = (await this.#options.secrets()).find((item) => item.name === name);
+    if (secret) return secret;
+    throw new MatchaError('NOT_FOUND', `There is no secret called ${name} here.`, {
+      next: 'secrets',
+    });
+  }
+
+  /**
+   * Every value a page gets goes through here. Checks first, against the exact element that is
+   * then filled. If the page changes in between, filling fails instead of landing somewhere
+   * we did not check.
+   */
+  async #preparePut(
+    field: ElementHandle,
+    secret: Secret,
+    what: 'value' | 'code',
+  ): Promise<() => Promise<void>> {
+    const { name, kind, value, code } = secret;
+    checkUse(secret, await addressesOf(field));
+    const type = (await field.getAttribute('type'))?.toLowerCase();
+    if (what === 'code') {
+      if (!code) {
+        throw new MatchaError(
+          'BAD_INPUT',
+          `${name} has no one-time codes. A person may have them.`,
+          {
+            next: `ask secret "The setup key for the codes of ${name}" --name ${name} --site ${secret.sites[0]}`,
+          },
+        );
       }
-      if ((await field.inputValue()) !== secret.value) {
+      return async () => putCode(field, await this.#freshCode(name, code));
+    }
+    if (!value) {
+      const { has } = secretInfo(secret);
+      const other = has.includes('passkey') ? '--passkey' : '--code';
+      throw new MatchaError('BAD_INPUT', `${name} has no password, only a ${has}. See ${other}.`);
+    }
+    // Otherwise a page could talk the agent into posting a password as a comment.
+    if (kind === 'login' && type !== 'password') {
+      throw new MatchaError('NOT_ALLOWED', `${name} is a login. It only goes in password fields.`);
+    }
+    return async () => {
+      try {
+        await field.fill(value, { timeout: ACT_MS });
+      } catch {
+        throw new MatchaError('BAD_INPUT', 'That is not a field that can be filled.');
+      }
+      if ((await field.inputValue()) !== value) {
         throw new MatchaError('SITE_CHANGED', 'The field did not keep the full value.');
       }
-      if (enter) await field.press('Enter', { timeout: ACT_MS });
-    });
+    };
+  }
+
+  /** A code that was not used yet and will not run out on the way. May wait for the next one. */
+  async #freshCode(name: string, seed: CodeSeed): Promise<string> {
+    const now = Date.now();
+    const next = (turnAt(seed, now) + 1) * seed.period * 1000;
+    const isUsed = this.#turns.get(name) === turnAt(seed, now);
+    if (isUsed || next - now < CODE_LEFT_MS) await sleep(next - now + 100);
+    const at = Date.now();
+    this.#turns.set(name, turnAt(seed, at));
+    const code = await codeAt(seed, at);
+    this.#codes.set(code, at + CODE_HIDDEN_MS);
+    return code;
+  }
+
+  async signIn(name: string, given?: string): Promise<SignedIn> {
+    const login = await this.#secret(name);
+    if (login.kind !== 'login') {
+      throw new MatchaError('BAD_INPUT', `${name} is a key for an API, not a login.`, {
+        next: 'help request',
+      });
+    }
+    if (!given && !login.page) {
+      throw new MatchaError(
+        'NOT_FOUND',
+        `Nobody has signed in with ${name} yet, so its sign-in page is not known. Open that page, then: matcha sign-in ${name} <tab>`,
+        { next: `open ${login.sites[0]}` },
+      );
+    }
+    const id = given ?? (await this.open(login.page ?? '')).tab;
+    const tab = this.#tab(id);
+    const { page, loading } = tab;
+    const start = page.url();
+    checkUse(login, [start]);
+
+    const put = async (field: AskedField['field'], what: 'password' | 'code') =>
+      (await this.#preparePut(field, login, what === 'code' ? 'code' : 'value'))();
+    const requests = () => tab.requests.at(-1)?.id;
+    const parts = { page, loading, login, put, requests };
+    let progress: Progress | undefined;
+    if (login.passkeys?.length) {
+      const touched = await (await tab.device).touch(login.passkeys, async (answered) => {
+        progress = await signIn({ ...parts, answered });
+      });
+      if (touched) await this.#keepPasskey(name, login, touched);
+    } else {
+      progress = await signIn(parts);
+    }
+    const { signed_in = false, did = [], stopped } = progress ?? {};
+    if (signed_in) {
+      const { origin, pathname } = new URL(start);
+      this.#session.logins[siteOf(new URL(start).host)] = {
+        secret: name,
+        at: new Date().toISOString(),
+      };
+      await this.#options.keep({
+        ...{ name, kind: 'login', sites: login.sites },
+        page: origin + pathname,
+      });
+    }
+    // The hint would only repeat what was just done.
+    tab.hinted = page.url();
+    return { ...(await this.look(id)), signed_in, did, ...explain(login, id, did, stopped) };
   }
 
   async save(
     id: string,
     ref: string,
-    as: Omit<SecretInfo, 'sites'>,
+    { name, as, username }: { name: string; as: 'key' | 'password' | 'code'; username?: string },
   ): Promise<SecretInfo & { letters: number }> {
     const tab = this.#tab(id);
-    const { field, addresses } = await this.#hold(tab.page, ref);
-    const site = new URL(addresses[0] ?? '').host;
-    if (!addresses.every((address) => siteCovers(site, address))) {
+    const field = await (await this.#find(tab.page, ref)).elementHandle({ timeout: ACT_MS });
+    if (!field) throw stale(ref);
+    const addresses = await addressesOf(field);
+    const { host } = new URL(addresses[0] ?? '');
+    if (!addresses.every((address) => siteCovers(host, address))) {
       throw new MatchaError('NOT_ALLOWED', 'A secret can only be saved from a secure page.');
     }
+    const link = await field.getAttribute('href');
     const shown = await field.inputValue().catch(() => field.textContent());
-    const value = shown?.trim() ?? '';
-    if (value.length < SHORTEST_SECRET || /\s/.test(value)) {
+    const value = (link?.startsWith('otpauth:') ? link : shown)?.trim() ?? '';
+    if (as !== 'code' && (value.length < SHORTEST_SECRET || /\s/.test(value))) {
       throw new MatchaError(
         'BAD_INPUT',
         `${ref} does not hold just a secret: ${value.length} letters${/\s/.test(value) ? ', with spaces' : ''}. Pick the ref of the value itself.`,
       );
     }
-    await this.#options.keep({ ...as, sites: [site], value });
+    const secret: Secret = {
+      name,
+      kind: as === 'key' ? 'api_key' : 'login',
+      // Keys are shown on one part of a site and used on another, like api.example.com.
+      sites: [as === 'key' ? siteOf(host) : host],
+      ...(username && { username }),
+      ...(as === 'code' ? { code: readSeed(value) } : { value }),
+    };
+    await this.#options.keep(secret);
     // From now on the vault knows it, so it is hidden by name.
     tab.private = false;
-    return { ...as, sites: [site], letters: value.length };
+    const saved = await this.#secret(name);
+    return { ...secretInfo(saved), letters: value.length };
+  }
+
+  async request(wanted: WebRequest): Promise<WebAnswer> {
+    const url = finishAddress(wanted.url);
+    const secrets = await this.#options.secrets();
+    return askApi({ ...wanted, url }, secrets, this.#options.allowPrivate);
+  }
+
+  async sites(): Promise<EnvInfo['sites']> {
+    return countState(this.#context, this.#session);
+  }
+
+  /** Writes what another environment needs to start with the same logins. */
+  async copyTo(sessionFile: string, sites?: string[]): Promise<{ notices: string[] }> {
+    const { origins, logins } = this.#session;
+    const { state, notices } = await takeState(this.#context, origins, sites);
+    await writeSession(sessionFile, {
+      ...newSession(),
+      origins: origins.filter((origin) => isPartOf(new URL(origin).host, sites)),
+      logins: Object.fromEntries(Object.entries(logins).filter(([site]) => isPartOf(site, sites))),
+      arrived: state,
+    });
+    return { notices };
   }
 
   async html(id: string, ref: string): Promise<{ inside: string[]; html: string }> {
@@ -443,15 +646,19 @@ export class ChromiumRunner implements Runner {
 
   /** Brings back what Chromium forgets: cookies without an end date, and open tabs. */
   async restore(): Promise<void> {
-    const text = await readFile(this.#options.sessionFile, 'utf8').catch(() => undefined);
-    if (!text) return;
-    const session = JSON.parse(text) as Session;
+    const { arrived, ...session } = await readSession(this.#options.sessionFile);
+    this.#session = session;
+    if (arrived) {
+      await this.#context.setStorageState(arrived);
+      await this.#save();
+    }
     await this.#context.addCookies(session.cookies);
     // Tabs keep their names, or an agent could come back and act on the wrong one.
-    this.#nextTab = session.nextTab;
     await Promise.all(
-      session.tabs.map(async ({ id, url }) => {
-        this.#adopt(await this.#context.newPage(), id);
+      session.tabs.map(async ({ id, url, storage }) => {
+        const page = await this.#context.newPage();
+        if (storage) await putStorage(page, url, storage).catch(() => {});
+        this.#adopt(page, id);
         await this.#visit(id, url).catch(() => {
           this.#tabs.get(id)?.notices.push(`Could not reopen ${url}`);
         });
@@ -470,28 +677,38 @@ export class ChromiumRunner implements Runner {
     return this.#stopping;
   }
 
-  /** One save at a time, and never a half-written file. */
+  /** One save at a time. */
   #save(): Promise<void> {
     const save = async () => {
-      const cookies = (await this.#context.cookies()).filter((cookie) => cookie.expires === -1);
-      const tabs = [...this.#tabs]
-        .map(([id, { page }]) => ({ id, url: page.url() }))
-        .filter(({ url }) => /^https?:/.test(url));
-      const file = this.#options.sessionFile;
-      const session: Session = { cookies, tabs, nextTab: this.#nextTab };
-      await writeFile(`${file}.new`, JSON.stringify(session), { mode: 0o600 });
-      await rename(`${file}.new`, file);
+      const all = (await this.#context.cookies()) as Session['cookies'];
+      const cookies = all.filter((cookie) => cookie.expires === -1);
+      const open = [...this.#tabs].filter(([, { page }]) => /^https?:/.test(page.url()));
+      const tabs = await Promise.all(
+        open.map(async ([id, { page }]) => {
+          const storage = await readStorage(page);
+          return { id, url: page.url(), ...(storage && { storage }) };
+        }),
+      );
+      await writeSession(this.#options.sessionFile, { ...this.#session, cookies, tabs });
     };
     this.#saving = this.#saving.catch(() => {}).then(save);
     return this.#saving;
   }
 
-  #adopt(page: Page, id = `t${this.#nextTab++}`): string {
+  #adopt(page: Page, id = `t${this.#session.nextTab++}`): string {
     const notices: string[] = [];
     const loading = new Loading(page);
-    const tab: Tab = { page, notices, private: false, requests: [], loading };
+    const device = PasskeyDevice.plugIn(this.#context, page);
+    // It is only missed when a passkey is needed, and then the error comes up again.
+    device.catch(() => {});
+    const tab: Tab = { page, notices, private: false, requests: [], loading, device };
     this.#tabs.set(id, tab);
     page.on('close', () => this.#tabs.delete(id));
+    page.on('framenavigated', (frame) => {
+      const { origin } = new URL(frame.url());
+      if (frame !== page.mainFrame() || !origin.startsWith('http')) return;
+      if (!this.#session.origins.includes(origin)) this.#session.origins.push(origin);
+    });
     page.on('crash', () => notices.push('The page crashed. Go to an address to start again.'));
     page.on('popup', (popup) => notices.push(`A new tab opened: ${this.#adopt(popup)}`));
     page.on('download', () => notices.push('The page offered a download. Downloads are off.'));
@@ -528,6 +745,22 @@ export class ChromiumRunner implements Runner {
     return { tab: id, url: page.url(), title, ...(status !== undefined && { status }) };
   }
 
+  /** An agent that sees a sign-in page should not have to remember what is in the vault. */
+  async #hint(id: string): Promise<void> {
+    const tab = this.#tab(id);
+    const address = tab.page.url();
+    if (tab.hinted === address) return;
+    tab.hinted = address;
+    const login = (await this.#options.secrets()).find(
+      ({ kind, sites }) => kind === 'login' && sites.some((site) => siteCovers(site, address)),
+    );
+    const asked = login && (await findAsked(tab.page, login.sites).catch(() => undefined));
+    const isSignIn = asked?.asks === 'password' || SIGN_IN_PAGE.test(new URL(address).pathname);
+    if (login && asked && asked.asks !== 'new password' && isSignIn) {
+      tab.notices.push(`You have a login for this page: matcha sign-in ${login.name} ${id}`);
+    }
+  }
+
   /** Reads the page, and keeps it to compare with later. */
   async #remember(tab: Tab): Promise<string[]> {
     const page = await tab.page.evaluateHandle(() => globalThis);
@@ -544,24 +777,11 @@ export class ChromiumRunner implements Runner {
     return tidy(await page.ariaSnapshot({ mode: 'ai', timeout: LOAD_MS }), page.url());
   }
 
-  /**
-   * Holds on to one exact element, and says where it lives: its own frame first, then every
-   * frame around it. If the page changes under us, using it fails instead of landing
-   * somewhere we did not check.
-   */
-  async #hold(page: Page, ref: string): Promise<{ field: ElementHandle; addresses: string[] }> {
-    const field = await (await this.#find(page, ref)).elementHandle({ timeout: ACT_MS });
-    const frame = await field?.ownerFrame();
-    if (!field || !frame) throw stale(ref);
-    const addresses: string[] = [];
-    for (let at: Frame | null = frame; at; at = at.parentFrame()) addresses.push(at.url());
-    return { field: field as ElementHandle, addresses };
-  }
-
   async #visit(id: string, address: string): Promise<void> {
     const tab = this.#tab(id);
     const { page } = tab;
     tab.loading.forget();
+    await tab.device.catch(() => {});
     try {
       await page.goto(address, { waitUntil: 'domcontentloaded', timeout: LOAD_MS });
     } catch (error) {
@@ -604,11 +824,7 @@ async function requestFrom(
   address: string,
   headers: Record<string, string>,
 ): Promise<Fetched> {
-  const blank = new URL('/__matcha_blank', address).href;
-  await page.route(blank, (route) =>
-    route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html>' }),
-  );
-  await page.goto(blank, { timeout: LOAD_MS });
+  await openBlank(page, address, LOAD_MS);
   return page.evaluate(
     async ({ address, headers, timeout, biggest }) => {
       const signal = AbortSignal.timeout(timeout);
@@ -657,6 +873,81 @@ async function clickText(page: Page, text: string): Promise<void> {
     });
   const found = (await exact.count()) > 0 ? exact : any;
   await found.first().click({ timeout: ACT_MS });
+}
+
+/** Where an element lives: its own frame first, then every frame around it. */
+async function addressesOf(field: ElementHandle): Promise<string[]> {
+  const addresses: string[] = [];
+  for (let at = await field.ownerFrame(); at; at = at.parentFrame()) addresses.push(at.url());
+  return addresses.length > 0 ? addresses : ['about:blank'];
+}
+
+/** The one rule for every secret: it only goes to its own sites. */
+function checkUse({ name, sites }: Secret, addresses: string[]): void {
+  for (const address of addresses) {
+    if (sites.some((site) => siteCovers(site, address))) continue;
+    const host = URL.parse(address)?.hostname || '<host>';
+    throw new MatchaError(
+      'NOT_ALLOWED',
+      `${name} may only be used on ${sites.join(', ')}, over https.`,
+      { next: `ask yes "why ${host} needs ${name}" --name ${name} --site ${host}` },
+    );
+  }
+}
+
+/** Some sites have one small box for each digit, and move on by themselves. */
+async function putCode(field: ElementHandle, code: string): Promise<void> {
+  if ((await field.getAttribute('maxlength')) === '1') {
+    await field.focus();
+    await field.type(code, { delay: 20 });
+    return;
+  }
+  await field.fill(code, { timeout: ACT_MS }).catch(() => {
+    throw new MatchaError('BAD_INPUT', 'That is not a field that can be filled.');
+  });
+}
+
+/** What happened when signing in did not work out, and the best thing to do about it. */
+function explain(
+  { name, sites }: Secret,
+  tab: string,
+  did: string[],
+  stopped: Progress['stopped'],
+): Pick<SignedIn, 'problem' | 'next'> {
+  if (!stopped && did.length === 0) {
+    return { problem: 'Nothing here asks for a login. Maybe you are signed in already.' };
+  }
+  if (!stopped) {
+    if (did.some((step) => step !== 'user name')) return {};
+    return { problem: `The page took the user name of ${name}, but then asked for nothing.` };
+  }
+  const { asks, why } = stopped;
+  if (why === 'new password') {
+    return { problem: 'This page is for making an account or a new password, not for signing in.' };
+  }
+  if (why === 'refused') {
+    return {
+      problem: `The page asks for the ${asks} again, so it was not accepted. Do not keep trying: sites lock accounts for that.`,
+      next: `ask help "Sign in to ${name}" --tab ${tab}`,
+    };
+  }
+  const next: Record<string, string> = {
+    code: `ask help "Type the code for ${name}" --tab ${tab}`,
+    password: `ask secret "The password for ${name}" --name ${name} --site ${sites[0]}`,
+    'user name': `look ${tab} --actions`,
+  };
+  return { problem: `The page asks for a ${asks}, and ${name} has none.`, next: next[asks] };
+}
+
+/** Some sites keep your login in the tab itself, and Chromium forgets that on restart. */
+const readStorage = (page: Page) =>
+  page
+    .evaluate(() => (sessionStorage.length > 0 ? { ...sessionStorage } : undefined))
+    .catch(() => undefined) as Promise<Record<string, string> | undefined>;
+
+async function putStorage(page: Page, url: string, storage: Record<string, string>) {
+  await openBlank(page, url, LOAD_MS);
+  await page.evaluate((all) => Object.assign(sessionStorage, all), storage);
 }
 
 const stale = (ref: string) =>

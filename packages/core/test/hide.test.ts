@@ -1,6 +1,15 @@
 import { MatchaError } from '@matcha/protocol';
 import { describe, expect, it } from 'vitest';
-import { hide, hideRandom, hideTokens, type Runner, sealed } from '../src/index.ts';
+import {
+  hide,
+  hideRandom,
+  hideTokens,
+  namesIn,
+  putIn,
+  type Runner,
+  sealed,
+  toHideOf,
+} from '../src/index.ts';
 
 const value = 'p&ss "w0rd"/<1>+é';
 const secrets = [{ name: 'bank', value }];
@@ -52,6 +61,26 @@ describe('hide', () => {
     expect(hide(value, twice).names).toEqual(['bank']);
   });
 
+  it('finds a setup key for codes however the page writes it', () => {
+    const code = { secret: 'JBSWY3DPEHPK3PXP', digits: 6, period: 30, algorithm: 'SHA-1' } as const;
+    const list = toHideOf({ name: 'bank', kind: 'login', sites: [], code });
+    for (const text of ['JBSWY3DPEHPK3PXP', 'jbsw y3dp ehpk 3pxp', 'JBSW-Y3DP-EHPK-3PXP']) {
+      expect(hide(`Key: ${text}.`, list).value, text).toBe('Key: [secret: bank].');
+      // Also before anyone has saved it.
+      expect(hideRandom(`Key: ${text}.`), text).toMatch(/^Key: \[hidden: \d+ letters\]\.$/);
+    }
+    expect(hide('<a href="otpauth://totp/x?secret=ABC">', []).value).toBe(
+      '<a href="[hidden: looks like a one-time code setup]">',
+    );
+  });
+
+  it('writes secrets the way they are put back in', () => {
+    const { value: hidden } = hide(`Bearer ${value}`, secrets);
+    expect(namesIn(hidden)).toEqual(['bank']);
+    expect(putIn(hidden, () => value)).toBe(`Bearer ${value}`);
+    expect(namesIn('[secret: cookie session] [secret: ]')).toEqual([]);
+  });
+
   it('leaves ordinary text alone', () => {
     const text = 'The task-list for skiing: see https://example.com/a?b=c';
     expect(hide(text, secrets)).toEqual({ value: text, names: [] });
@@ -66,6 +95,8 @@ describe('secrets nobody told us about', () => {
     expect(hideTokens('https://a.test/?page=2&api_key=abc12345678&x=1')).toBe(
       'https://a.test/?page=2&api_key=[hidden: 11 letters]&x=1',
     );
+    const paging = '{"next_page_token": "CAUQAA12345", "nextPageToken": "CAUQAA12345"}';
+    expect(hideTokens(paging)).toBe(paging);
     expect(hideTokens('{"tokens": 12, "session": "short"}')).toBe(
       '{"tokens": 12, "session": "short"}',
     );

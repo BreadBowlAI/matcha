@@ -38,17 +38,72 @@ describe('asking a person', () => {
       site: ['github.com'],
     });
     const { pass } = await person.enter(token, code);
-    await person.giveSecret(token, pass, 'their own password', 'sam');
+    const seed = 'jbsw y3dp ehpk 3pxp';
+    await expect(person.giveSecret(token, pass, { username: 'sam' })).rejects.toThrow(/at least/);
+    await person.giveSecret(token, pass, {
+      ...{ value: 'their own password', username: 'sam', code: seed },
+    });
     const answer = await matcha.call(agent, 'answer', { ask });
     expect(answer).toMatchObject({
       state: 'done',
-      secret: { name: 'github', username: 'sam', sites: ['github.com'] },
+      secret: {
+        ...{ name: 'github', username: 'sam', sites: ['github.com'] },
+        has: ['password', 'code'],
+      },
     });
     expect(secrets).toMatchObject([
-      { env: 'main', name: 'github', username: 'sam', value: 'their own password' },
+      { environments: ['main'], name: 'github', username: 'sam', value: 'their own password' },
     ]);
     const all = JSON.stringify([answer, log, await matcha.call(agent, 'secrets', {})]);
-    expect(all).not.toContain('their own password');
+    expect(all).not.toMatch(/their own password|jbsw/i);
+  });
+
+  it('shows someone their own secret, and lets them delete it', async () => {
+    const { matcha, secrets, log } = setup();
+    const { person } = matcha;
+    await matcha.call(agent, 'secret.new', { name: 'shop', site: ['a.example.com'] });
+    const ask = async (request: RequestOf<'ask'>) => {
+      const { link, ...rest } = await matcha.call(agent, 'ask', request);
+      const token = link.split('/').at(-1) ?? '';
+      return { ...rest, token, ...(await person.enter(token, code)) };
+    };
+    const show = await ask({ kind: 'show', about: 'Your new login', name: 'shop' });
+    const shown = await person.showSecret(show.token, show.pass);
+    expect(shown).toMatchObject({ value: secrets[0]?.value, passkeys: 0 });
+    expect(log.map(({ call }) => call)).toContain('saw the secret');
+    expect(JSON.stringify(log)).not.toContain(shown.value);
+
+    // Only this kind of link shows anything.
+    const other = await ask({ kind: 'yes', about: 'Buy it?' });
+    await expect(person.showSecret(other.token, other.pass)).rejects.toMatchObject({
+      code: 'NOT_ALLOWED',
+    });
+    await person.deleteSecret(show.token, show.pass);
+    expect(secrets).toEqual([]);
+    expect(await matcha.call(agent, 'answer', { ask: show.ask })).toMatchObject({
+      note: 'I deleted it.',
+    });
+    await expect(ask({ kind: 'show', about: 'x', name: 'shop' })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+  });
+
+  it('lets a secret be used on one more site, only after a yes', async () => {
+    const { matcha, secrets } = setup();
+    const { person } = matcha;
+    await matcha.call(agent, 'secret.new', { name: 'key', site: ['a.example.com'] });
+    for (const [answer, sites] of [
+      ['no', ['a.example.com']],
+      ['done', ['a.example.com', 'api.example.net']],
+    ] as const) {
+      const more = { name: 'key', site: ['api.example.net'] };
+      const { link } = await matcha.call(agent, 'ask', { kind: 'yes', about: 'x', ...more });
+      const token = link.split('/').at(-1) ?? '';
+      const { pass } = await person.enter(token, code);
+      expect(await person.see(token, pass)).toMatchObject({ secret: { sites: more.site } });
+      await person.finish(token, pass, answer);
+      expect(secrets[0]?.sites).toEqual(sites);
+    }
   });
 
   it('needs to know which tab, and which secret', async () => {
@@ -59,6 +114,7 @@ describe('asking a person', () => {
       { kind: 'secret', about: 'x', name: 'a', site: ['co.uk'] },
       { kind: 'secret', about: 'x', name: 'a', site: ['https://co.uk/login'] },
       { kind: 'secret', about: 'x', name: 'a' },
+      { kind: 'show', about: 'x' },
     ] as const) {
       await expect(matcha.call(agent, 'ask', request)).rejects.toMatchObject({ code: 'BAD_INPUT' });
     }
@@ -120,7 +176,7 @@ describe('the link alone is not enough', () => {
       () => person.picture(token, 'guess', 't1'),
       () => person.hand(token, 'guess', 't1', { do: 'key', key: 'Enter' }),
       () => person.finish(token, 'guess', 'done'),
-      () => person.giveSecret(token, 'guess', 'a new value'),
+      () => person.giveSecret(token, 'guess', { value: 'a new value' }),
     ]) {
       await expect(work()).rejects.toThrow('Give your code first.');
     }

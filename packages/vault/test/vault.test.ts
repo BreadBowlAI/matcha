@@ -64,6 +64,6 @@ describe('the vault file', () => {
     await expect(put(vault, { sites: ['git hub'] })).rejects.toThrow(/host/);
     await expect(put(vault, { sites: [] })).rejects.toThrow();
     await put(vault, { sites: ['https://github.com/login'] });
-    expect(await vault.names('local', 'work')).toMatchObject([{ sites: ['github.com'] }]);
+    expect(await vault.list('local')).toMatchObject([{ sites: ['github.com'] }]);
   });
 });

@@ -1,0 +1,126 @@
+import { readFile, rename, writeFile } from 'node:fs/promises';
+import { sameSite, siteOf } from '@matcha/protocol';
+import type { BrowserContext, Page } from 'playwright-core';
+
+type State = Awaited<ReturnType<BrowserContext['storageState']>>;
+
+/** What Matcha remembers next to Chromium's own files. */
+export interface Session {
+  /** Only cookies without an end date. Chromium keeps the others itself. */
+  cookies: State['cookies'];
+  tabs: { id: string; url: string; storage?: Record<string, string> }[];
+  nextTab: number;
+  /** Every place that was opened in a tab. Chromium has no list of these. */
+  origins: string[];
+  /** Which login was used where, by site. */
+  logins: Record<string, { secret: string; at: string }>;
+  /** Copied from another environment, and not put in yet. */
+  arrived?: State | undefined;
+}
+
+export const newSession = (): Session => ({
+  cookies: [],
+  tabs: [],
+  nextTab: 1,
+  origins: [],
+  logins: {},
+});
+
+export async function readSession(file: string): Promise<Session> {
+  const text = await readFile(file, 'utf8').catch(() => undefined);
+  return { ...newSession(), ...(text && (JSON.parse(text) as Session)) };
+}
+
+/** Never leaves a half-written file. */
+export async function writeSession(file: string, session: Session): Promise<void> {
+  await writeFile(`${file}.new`, JSON.stringify(session), { mode: 0o600 });
+  await rename(`${file}.new`, file);
+}
+
+/** An empty page of our own on a site's origin, so none of the site's code runs next to ours. */
+export async function openBlank(page: Page, address: string, timeout: number): Promise<void> {
+  const blank = new URL('/__matcha_blank', address).href;
+  await page.route(blank, (route) =>
+    route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html>' }),
+  );
+  await page.goto(blank, { timeout });
+}
+
+/** Does something on the origin of each place, one after the other, in a page nobody sees. */
+export async function onEach<T>(
+  context: BrowserContext,
+  origins: string[],
+  work: (page: Page, origin: string) => Promise<T>,
+): Promise<Map<string, T>> {
+  const done = new Map<string, T>();
+  if (origins.length === 0) return done;
+  const page = await context.newPage();
+  try {
+    for (const origin of origins) {
+      const result = await openBlank(page, origin, 5000).then(
+        () => work(page, origin),
+        () => undefined,
+      );
+      if (result !== undefined) done.set(origin, result);
+    }
+  } finally {
+    await page.close();
+  }
+  return done;
+}
+
+const withoutPort = (host: string) => host.replace(/:\d+$/, '');
+const hostOf = (cookie: { domain: string }) => cookie.domain.replace(/^\./, '');
+
+/** Is a host part of one of the sites someone named? Without a port, every port counts. */
+export const isPartOf = (host: string, sites: string[] | undefined): boolean =>
+  !sites || sites.some((site) => sameSite(site, host) || site === withoutPort(host));
+
+/**
+ * The logins and site data of a running browser, as plain data: cookies, localStorage and
+ * IndexedDB. Keeps only what belongs to the sites, when any are named.
+ */
+export async function takeState(
+  context: BrowserContext,
+  origins: string[],
+  sites?: string[],
+): Promise<{ state: State; notices: string[] }> {
+  const isWanted = (origin: string) => isPartOf(new URL(origin).host, sites);
+  // Playwright only reads places this browser has been since it started.
+  await onEach(context, origins.filter(isWanted), async () => true);
+  const notices: string[] = [];
+  const { cookies, origins: places } = await context
+    .storageState({ indexedDB: true })
+    .catch(async () => {
+      notices.push('Some sites keep data in IndexedDB that could not be copied.');
+      return context.storageState();
+    });
+  // Cookies do not care about ports.
+  const names = sites?.map(withoutPort);
+  const state: State = {
+    cookies: cookies.filter((cookie) => isPartOf(hostOf(cookie), names)),
+    origins: places.filter(({ origin }) => isWanted(origin)),
+  };
+  return { state, notices };
+}
+
+/** What each site keeps in this browser, without any of the values. */
+export async function countState(
+  context: BrowserContext,
+  { origins, logins }: Pick<Session, 'origins' | 'logins'>,
+) {
+  const kept = await onEach(context, origins, (page) =>
+    page.evaluate(async () => localStorage.length + (await indexedDB.databases()).length > 0),
+  );
+  const cookies = await context.cookies();
+  const sites = [...new Set(origins.map((origin) => siteOf(new URL(origin).host)))].sort();
+  return sites.map((site) => ({
+    site,
+    cookies: cookies.filter((cookie) => sameSite(withoutPort(site), hostOf(cookie))).length,
+    storage: origins.some((origin) => kept.get(origin) && siteOf(new URL(origin).host) === site),
+    ...(logins[site] && {
+      signed_in_with: logins[site].secret,
+      signed_in_at: logins[site].at,
+    }),
+  }));
+}

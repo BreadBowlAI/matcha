@@ -17,8 +17,9 @@ const hand = z.discriminatedUnion('do', [
 const code = z.object({ code: z.string().max(200) });
 const tab = z.object({ tab: z.string() });
 const secret = z.object({
-  value: z.string().max(10_000),
+  value: z.string().max(10_000).optional(),
   username: z.string().max(500).optional(),
+  code: z.string().max(2000).optional(),
 });
 const finish = z.object({ state: z.enum(['done', 'no']), note: z.string().max(1000).optional() });
 
@@ -85,10 +86,14 @@ export function personRoutes(door: PersonDoor) {
         return send(response, 200, {});
       }
       case 'secret': {
-        const { value, username } = await read(secret);
-        await door.giveSecret(token, pass, value, username);
+        await door.giveSecret(token, pass, await read(secret));
         return send(response, 200, {});
       }
+      case 'show':
+        return send(response, 200, await door.showSecret(token, pass));
+      case 'delete':
+        await door.deleteSecret(token, pass);
+        return send(response, 200, {});
       case 'finish': {
         const { state, note } = await read(finish);
         await door.finish(token, pass, state, note);

@@ -75,7 +75,7 @@ export function matchaServer({ matcha, access, hosts = [] }: ServerOptions): Nod
       await server.connect(transport as Parameters<typeof server.connect>[0]);
       return transport.handleRequest(request, response, body);
     }
-    const name = /^\/v1\/([a-z.]+)$/.exec(path)?.[1];
+    const name = /^\/v1\/([a-z.-]+)$/.exec(path)?.[1];
     if (!name)
       return send(response, 404, problem(new MatchaError('NOT_FOUND', 'No such address.')));
     return send(response, 200, await matcha.call(who, name, body));

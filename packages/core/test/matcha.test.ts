@@ -1,4 +1,4 @@
-import { operations } from '@matcha/protocol';
+import { operations, type RequestOf } from '@matcha/protocol';
 import type { PagesResult } from '@matcha/shortcuts';
 import { describe, expect, it, vi } from 'vitest';
 import { agent, owner, rowsOf, setup } from './setup.ts';
@@ -9,7 +9,7 @@ describe('who may do what', () => {
   it('shows and uses only the environments a key covers', async () => {
     const { matcha } = setup();
     expect((await matcha.call(agent, 'status', {})).environments).toEqual([
-      { env: 'work', open: false, tabs: [] },
+      { env: 'work', temporary: false, open: false, tabs: [] },
     ]);
     const home = matcha.call(agent, 'look', { env: 'home', tab: 't1' });
     await expect(home).rejects.toMatchObject({ code: 'NOT_ALLOWED', next: 'status' });
@@ -33,12 +33,16 @@ describe('who may do what', () => {
       ['secret.new', { name: 's', site: ['example.com'] }],
       ['secret.save', { ...act, name: 's' }],
       ['shortcuts.save', { sheet: '' }],
+      ['sign-in', { secret: 's' }],
+      ['secret.share', { name: 's' }],
+      ['request', { url: 'https://api.example.com' }],
       ['env.new', { env: 'x' }],
+      ['env.delete', { env: 'work' }],
     ] as const) {
       await expect(matcha.call(reader, name as string, input), name).rejects.toThrow(/only read/);
     }
     const writes = Object.values(operations).filter(({ kind }) => kind === 'write');
-    expect(writes).toHaveLength(9);
+    expect(writes).toHaveLength(13);
     expect(start).toHaveBeenCalledTimes(1);
   });
 
@@ -165,6 +169,7 @@ describe('secrets', () => {
       kind: 'login',
       sites: ['github.com'],
       username: 'sam',
+      has: ['password'],
     });
     expect(secrets[0]?.value).toMatch(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[-_!]).{24}$/);
     expect(JSON.stringify(await matcha.call(agent, 'secrets', {}))).not.toContain(
@@ -180,7 +185,179 @@ describe('secrets', () => {
   });
 });
 
+describe('sharing secrets', () => {
+  const github = { name: 'github', site: ['github.com'] };
+
+  it('shows what is elsewhere, and brings it in', async () => {
+    const { matcha } = setup();
+    await matcha.call(owner, 'secret.new', { ...github, env: 'home' });
+    const before = await matcha.call(owner, 'secrets', { env: 'work' });
+    expect(before).toEqual({
+      secrets: [],
+      elsewhere: [{ name: 'github', sites: ['github.com'] }],
+    });
+    // A key for one environment hears nothing about the others, and can't reach into them.
+    expect(await matcha.call(agent, 'secrets', { env: 'work' })).toEqual({
+      secrets: [],
+      elsewhere: [],
+    });
+    const share = { name: 'github', env: 'work' };
+    await expect(matcha.call(agent, 'secret.share', share)).rejects.toMatchObject({
+      code: 'NOT_ALLOWED',
+    });
+    expect(await matcha.call(owner, 'secret.share', share)).toMatchObject({ name: 'github' });
+    const after = await matcha.call(owner, 'secrets', { env: 'work' });
+    expect(after).toMatchObject({ secrets: [{ name: 'github' }], elsewhere: [] });
+    expect(JSON.stringify(after)).not.toContain('home');
+  });
+
+  it('does not let a name from another environment be used by mistake', async () => {
+    const { matcha, browsers } = setup();
+    await matcha.call(owner, 'secret.new', { ...github, env: 'home' });
+    for (const [name, input] of [
+      ['ask', { kind: 'secret', about: 'x', ...github }],
+      ['click', { tab: 't1', ref: 'e1', passkey: 'github' }],
+    ] as const) {
+      await expect(matcha.call(agent, name as string, { ...input, env: 'work' })).rejects.toThrow(
+        /Another environment/,
+      );
+    }
+    expect(browsers).toHaveLength(0);
+  });
+
+  it('points to "fill" when someone tries to type one', async () => {
+    const { matcha } = setup();
+    const text = 'Bearer [secret: github]';
+    await expect(matcha.call(agent, 'type', { tab: 't1', ref: 'e5', text })).rejects.toMatchObject({
+      next: 'fill t1 e5 github',
+    });
+  });
+});
+
+describe('environments', () => {
+  const logins = async (matcha: ReturnType<typeof setup>['matcha']) => {
+    for (const [name, site] of [
+      ['github', 'github.com'],
+      ['shop', 'shop.example.com'],
+    ] as const) {
+      await matcha.call(owner, 'secret.new', { env: 'work', name, site: [site] });
+    }
+  };
+  const names = ({ secrets }: { secrets: { name: string }[] }) => secrets.map(({ name }) => name);
+
+  it('start empty, with the settings and secrets they are given', async () => {
+    const { matcha, copy, environments } = setup();
+    await logins(matcha);
+    const wanted = { env: 'job', secret: ['github'], timezone: 'Europe/London' };
+    expect(await matcha.call(owner, 'env.new', wanted)).toEqual({
+      ...{ env: 'job', temporary: false, timezone: 'Europe/London', notices: [] },
+      sites: [{ site: 'example.com', cookies: 2, storage: true }],
+      secrets: [{ name: 'github', kind: 'login', sites: ['github.com'], has: ['password'] }],
+    });
+    expect(copy).not.toHaveBeenCalled();
+    expect(environments.at(-1)?.settings).toEqual({ timezone: 'Europe/London' });
+  });
+
+  it('copy another one, or only the part that belongs to a site', async () => {
+    const { matcha, copy, environments } = setup();
+    await logins(matcha);
+    const all = await matcha.call(owner, 'env.new', { env: 'all', from: 'work' });
+    expect(names(all)).toEqual(['github', 'shop']);
+    expect(all.notices).toEqual(['Not everything.']);
+    const wanted: RequestOf<'env.new'> = {
+      env: 'some',
+      from: 'work',
+      site: ['example.com'],
+      locale: 'nl-NL',
+    };
+    const some = await matcha.call(owner, 'env.new', wanted);
+    expect(names(some)).toEqual(['shop']);
+    expect(copy).toHaveBeenLastCalledWith(
+      expect.anything(),
+      { tenant: 'local', id: 'some', settings: { locale: 'nl-NL' } },
+      ['example.com'],
+    );
+    expect(environments.map(({ id }) => id)).toEqual(['work', 'home', 'all', 'some']);
+  });
+
+  it('are not left half made when something is wrong', async () => {
+    const { matcha, copy, environments } = setup();
+    copy.mockRejectedValueOnce(new Error('disk full'));
+    for (const wrong of [
+      { from: 'work' },
+      { from: 'wrok' },
+      { secret: ['nope'] },
+      { site: ['github.com'] },
+    ]) {
+      await expect(matcha.call(owner, 'env.new', { env: 'new', ...wrong })).rejects.toThrow();
+    }
+    expect(environments.map(({ id }) => id)).toEqual(['work', 'home']);
+  });
+
+  it('that are temporary go when they close, and the secrets made there stay', async () => {
+    const { matcha, environments, secrets } = setup();
+    const env = 'quick';
+    expect(await matcha.call(owner, 'env.new', { env, temporary: true })).toMatchObject({
+      temporary: true,
+    });
+    await matcha.call(owner, 'secret.new', { env, name: 'made-there', site: ['a.example.com'] });
+    expect(await matcha.call(owner, 'env.close', { env })).toEqual({ temporary: true });
+    expect(environments.map(({ id }) => id)).toEqual(['work', 'home']);
+    expect(secrets).toMatchObject([{ name: 'made-there', environments: [] }]);
+    expect((await matcha.call(owner, 'secrets', {})).elsewhere).toHaveLength(1);
+  });
+
+  it('can be thrown away, but never the main one, or one a person is needed in', async () => {
+    const { matcha, environments } = setup();
+    await expect(matcha.call(owner, 'env.delete', { env: 'main' })).rejects.toMatchObject({
+      code: 'NOT_ALLOWED',
+    });
+    await expect(matcha.call(agent, 'env.delete', { env: 'work' })).rejects.toMatchObject({
+      code: 'NOT_ALLOWED',
+    });
+    await matcha.call(owner, 'ask', { env: 'work', kind: 'help', about: 'x', tab: 't1' });
+    await expect(matcha.call(owner, 'env.delete', { env: 'work' })).rejects.toMatchObject({
+      code: 'PERSON_BUSY',
+    });
+    await matcha.call(owner, 'env.delete', { env: 'home' });
+    await expect(matcha.call(owner, 'env.show', { env: 'home' })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    expect(environments.map(({ id }) => id)).toEqual(['work']);
+  });
+});
+
 describe('shortcuts', () => {
+  const signedOut: PagesResult = { ok: false, reason: 'signed_out', problem: 'Signed out.' };
+
+  it('sign in again by themselves when the login is there', async () => {
+    const { matcha, browsers } = setup([signedOut, rowsOf('Jane')]);
+    const login = { env: 'work', name: 'example', site: ['www.example.com'] };
+    await matcha.call(agent, 'secret.new', login);
+    expect(await matcha.call(agent, 'run', find)).toMatchObject({
+      rows: [{ name: 'Jane' }],
+      notices: ['Signed in again with example.'],
+    });
+    expect(browsers[0]?.close).toHaveBeenCalledWith('t1');
+  });
+
+  it('do not keep trying a login that is refused', async () => {
+    const { matcha, browsers } = setup([signedOut, signedOut]);
+    const login = { env: 'work', name: 'example', site: ['www.example.com'] };
+    await matcha.call(agent, 'secret.new', login);
+    await matcha.call(agent, 'look', { env: 'work', tab: 't1' });
+    const [browser] = browsers;
+    const refused = { ...(await browser?.signIn()), signed_in: false } as never;
+    browser?.signIn.mockClear().mockResolvedValue(refused);
+    for (let turn = 0; turn < 2; turn++) {
+      await expect(matcha.call(agent, 'run', find)).rejects.toMatchObject({
+        code: 'LOGIN_EXPIRED',
+        next: 'sign-in example',
+      });
+    }
+    expect(browser?.signIn).toHaveBeenCalledTimes(1);
+  });
+
   const brokenWay: PagesResult = { ok: false, reason: 'broken', problem: 'changed' };
 
   it('falls back to the next way, and says so', async () => {

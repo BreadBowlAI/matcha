@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Environment, EnvironmentStore } from '@matcha/core';
 import { environmentId, MatchaError } from '@matcha/protocol';
@@ -13,6 +13,7 @@ const schema = z.object({
     timezone: z.string().optional(),
     screen: z.object({ width: z.number().int(), height: z.number().int() }).optional(),
   }),
+  temporary: z.boolean().optional(),
 });
 
 /** One folder per environment. This store is for one owner, so the tenant is always the same. */
@@ -54,6 +55,17 @@ export class FolderEnvironments implements EnvironmentStore {
     }
     const lock = join(this.folder(id), 'lock');
     return { environment, release: await takeLock(lock, `${id} is open in another Matcha.`) };
+  }
+
+  async delete(tenant: string, id: string): Promise<void> {
+    const { release } = await this.lease(tenant, id);
+    // Out of the way in one step, so half an environment is never found under this name.
+    const gone = join(this.#root, `.deleted-${id}-${process.pid}`);
+    await rename(this.folder(id), gone).catch(async (error) => {
+      await release();
+      throw error;
+    });
+    await rm(gone, { recursive: true, force: true, maxRetries: 5 });
   }
 
   async #read(id: string): Promise<Environment | undefined> {

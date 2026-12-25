@@ -1,14 +1,26 @@
+import { createHash, createPublicKey, verify } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { type CodeSeed, codeAt } from '@matcha/core';
 
 const people = ['Jane Doe', 'Janet Roe', 'Sam Poe'];
 
 /** What the "new API key" page shows. */
 export const newKey = 'kX7pQ2mN9rT4vW8zB3cD';
 
+/** What makes the codes that the longer sign-in asks for. Short turns, so tests need not wait. */
+export const codeSeed: CodeSeed = {
+  secret: 'JBSWY3DPEHPK3PXP',
+  digits: 6,
+  period: 2,
+  algorithm: 'SHA-1',
+};
+
 export interface TestSite {
   origin: string;
   host: string;
+  /** The same site under a name, for passkeys: they don't work on bare numbers. */
+  named: string;
   /** Every request it got, as "GET /path". */
   seen: string[];
   close(): Promise<void>;
@@ -20,15 +32,18 @@ export interface TestSite {
  */
 export async function startTestSite(): Promise<TestSite> {
   const seen: string[] = [];
+  const known: Known = { passkeys: new Map(), usedCodes: new Set() };
   const server = createServer((request, response) => {
     seen.push(`${request.method} ${request.url}`);
-    respond(request, response).catch(() => response.destroy());
+    respond(request, response, known).catch(() => response.destroy());
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const host = `127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const { port } = server.address() as AddressInfo;
+  const host = `127.0.0.1:${port}`;
   return {
     origin: `http://${host}`,
     host,
+    named: `http://localhost:${port}`,
     seen,
     close: () =>
       new Promise((resolve) => {
@@ -38,7 +53,54 @@ export async function startTestSite(): Promise<TestSite> {
   };
 }
 
-async function respond(request: IncomingMessage, response: ServerResponse): Promise<void> {
+/** What the site remembers. */
+interface Known {
+  passkeys: Map<string, { key: Buffer; count: number }>;
+  usedCodes: Set<string>;
+}
+
+/** Checks a passkey the way a real site does: the signature, and that the counter went up. */
+function isGenuine(sent: Record<string, string>, { passkeys }: Known): boolean {
+  const bytes = (name: string) => Buffer.from(sent[name] ?? '', 'base64');
+  const passkey = passkeys.get(sent.id ?? '');
+  if (!passkey) return false;
+  const [data, client] = [bytes('data'), bytes('client')];
+  const signed = Buffer.concat([data, createHash('sha256').update(client).digest()]);
+  const key = createPublicKey({ key: passkey.key, format: 'der', type: 'spki' });
+  const count = data.readUInt32BE(33);
+  if (!verify('sha256', signed, key, bytes('signature')) || count <= passkey.count) return false;
+  passkey.count = count;
+  return true;
+}
+
+const passkeyPage = `
+  <button id="make">Make a passkey</button> <button id="use">Sign in with a passkey</button>
+  <p id="say"></p>
+  <script>
+    const text = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer)));
+    const send = async (path, sent) => (await fetch(path, { method: 'POST', body: JSON.stringify(sent) })).ok;
+    const challenge = new Uint8Array(32);
+    make.onclick = async () => {
+      const made = await navigator.credentials.create({ publicKey: {
+        challenge, rp: { name: 'Test' }, user: { id: new Uint8Array([7]), name: 'sam', displayName: 'Sam' },
+        pubKeyCredParams: [{ type: 'public-key', alg: -7 }], authenticatorSelection: { residentKey: 'required' } } });
+      await send('/passkeys/make', { id: made.id, key: text(made.response.getPublicKey()) });
+      say.textContent = 'Passkey added';
+    };
+    use.onclick = async () => {
+      say.textContent = 'Waiting for your passkey';
+      const { id, response } = await navigator.credentials.get({ publicKey: { challenge } });
+      const ok = await send('/passkeys/use', { id, data: text(response.authenticatorData),
+        client: text(response.clientDataJSON), signature: text(response.signature) });
+      if (ok) location = '/account'; else say.textContent = 'That passkey is not right';
+    };
+  </script>`;
+
+async function respond(
+  request: IncomingMessage,
+  response: ServerResponse,
+  known: Known,
+): Promise<void> {
   const url = new URL(request.url ?? '/', 'http://site.test');
   const signedIn = /\bsession=yes\b/.test(request.headers.cookie ?? '');
   const query = url.searchParams.get('q') ?? '';
@@ -52,6 +114,16 @@ async function respond(request: IncomingMessage, response: ServerResponse): Prom
     response.writeHead(302, { location, ...headers });
     response.end();
   };
+  const json = (status: number, data: object) => {
+    response.writeHead(status, { 'content-type': 'application/json' });
+    response.end(JSON.stringify(data));
+  };
+  const sent = async () => {
+    let text = '';
+    for await (const chunk of request) text += chunk;
+    return text;
+  };
+  const welcome = { 'set-cookie': 'session=yes; Path=/; HttpOnly' };
 
   switch (url.pathname) {
     case '/login': {
@@ -63,13 +135,86 @@ async function respond(request: IncomingMessage, response: ServerResponse): Prom
            <button>Sign in</button></form>`,
         );
       }
-      let form = '';
-      for await (const chunk of request) form += chunk;
-      const ok = new URLSearchParams(form).get('password') === 'correct horse';
-      return ok
-        ? redirect('/account', { 'set-cookie': 'session=yes; Path=/; HttpOnly' })
-        : redirect('/login');
+      const ok = new URLSearchParams(await sent()).get('password') === 'correct horse';
+      return ok ? redirect('/account', welcome) : redirect('/login');
     }
+    // One question per page: the email, the password, and a code from an app.
+    case '/enter': {
+      const form = new URLSearchParams(request.method === 'POST' ? await sent() : '');
+      const ask = (title: string, field: string) =>
+        page(
+          title,
+          `<form method="post">${field}<button>Next</button></form>
+          <form><input type="email" placeholder="Subscribe to our newsletter"></form>`,
+        );
+      if (form.get('password') === 'correct horse') {
+        return ask('Two steps', '<input name="otp" inputmode="numeric" aria-label="6-digit code">');
+      }
+      if (form.get('email') === 'sam') {
+        return ask('Welcome', '<input name="password" type="password" aria-label="Password">');
+      }
+      const otp = form.get('otp') ?? '';
+      const now = Date.now();
+      const codes = await Promise.all([0, 1].map((ago) => codeAt(codeSeed, now - ago * 2000)));
+      if (codes.includes(otp) && !known.usedCodes.has(otp)) {
+        known.usedCodes.add(otp);
+        return redirect('/account', welcome);
+      }
+      return ask('Sign in', '<input name="email" autocomplete="username" aria-label="Email">');
+    }
+    // A web app that only listens to its button, and says no without leaving the page.
+    case '/enter-app':
+      return page(
+        'App',
+        `<input id="user" aria-label="Email"><input id="pass" type="password" aria-label="Password">
+         <button onclick="fetch('/login', { method: 'POST', body: new URLSearchParams({ password: pass.value }) })
+           .then((r) => { if (r.url.endsWith('/account')) location = '/account'; else say.textContent = 'Wrong'; })">
+           Log in</button><p id="say"></p>`,
+      );
+    case '/setup-codes':
+      return page(
+        'Two steps',
+        `<button onclick="key.textContent = 'jbsw y3dp ehpk 3pxp'">Set up codes</button>
+         <button id="key"></button><input aria-label="Code from your app">`,
+      );
+    case '/passkeys':
+      return page('Passkeys', passkeyPage);
+    case '/passkeys/make': {
+      const { id, key } = JSON.parse(await sent());
+      known.passkeys.set(id, { key: Buffer.from(key, 'base64'), count: 0 });
+      return json(200, {});
+    }
+    case '/passkeys/use': {
+      const ok = isGenuine(JSON.parse(await sent()), known);
+      response.writeHead(ok ? 200 : 401, ok ? welcome : {});
+      response.end();
+      return;
+    }
+    // Web apps keep things in the browser, in three more places than cookies.
+    case '/keep':
+      return page(
+        'Keep',
+        `<p id="p">Working</p><script>
+          document.cookie = 'kept=yes; max-age=3600';
+          localStorage.kept = 'local'; sessionStorage.kept = 'session';
+          const open = indexedDB.open('kept', 1);
+          open.onupgradeneeded = () => open.result.createObjectStore('all').put({ is: 'database' }, 'kept');
+          open.onsuccess = () => { p.textContent = 'All kept'; };
+        </script>`,
+      );
+    case '/kept':
+      return page(
+        'Kept',
+        `<p id="p">Working</p><script>
+          const open = indexedDB.open('kept', 1);
+          open.onupgradeneeded = () => open.result.createObjectStore('all');
+          open.onsuccess = () => {
+            const get = open.result.transaction('all').objectStore('all').get('kept');
+            get.onsuccess = () => { p.textContent = ['Kept:', document.cookie, localStorage.kept,
+              sessionStorage.kept, get.result?.is].join(' '); };
+          };
+        </script>`,
+      );
     case '/account':
       return signedIn ? page('Your account', '<p>Welcome back</p>') : redirect('/login');
 
@@ -100,9 +245,14 @@ async function respond(request: IncomingMessage, response: ServerResponse): Prom
       );
       return;
     case '/api/private':
-      response.writeHead(signedIn ? 200 : 401, { 'content-type': 'application/json' });
-      response.end(JSON.stringify({ results: signedIn ? [{ name: 'Only for you' }] : [] }));
-      return;
+      return json(signedIn ? 200 : 401, { results: signedIn ? [{ name: 'Only for you' }] : [] });
+    // For programs: takes a key in a header or in the address, and repeats what it got.
+    case '/api/echo': {
+      const key = request.headers.authorization ?? `Bearer ${url.searchParams.get('key')}`;
+      const echo = { method: request.method, key, type: request.headers['content-type'] };
+      const more = { body: await sent(), next_page_token: 'page-2-of-the-list' };
+      return json(key === `Bearer ${newKey}` ? 200 : 401, { ...echo, ...more });
+    }
 
     // Pages that change without going anywhere.
     case '/list':

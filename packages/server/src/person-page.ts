@@ -41,6 +41,7 @@ button:disabled { opacity: .5; cursor: default; }
 :focus-visible { outline: 3px solid var(--leaf); outline-offset: 2px; }
 .row { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1rem; align-items: center; }
 .row input { flex: 1 1 14rem; width: auto; min-width: 0; }
+.row.tight { margin-top: 0; }
 .top { display: flex; flex-wrap: wrap; gap: .75rem 2rem; align-items: end; justify-content: space-between; margin-bottom: 1rem; }
 .top > div:first-child { flex: 1 1 20rem; min-width: 0; }
 .top .row { margin: 0; }
@@ -66,6 +67,7 @@ const body = `
 <main id="yes" hidden>
   <p class="soft who"></p>
   <h1 class="about"></h1>
+  <p id="yes-say"></p>
   <label for="yes-note">Anything to add? You can leave this empty.</label>
   <textarea id="yes-note" rows="2"></textarea>
   <p class="stop" role="alert"></p>
@@ -80,11 +82,25 @@ const body = `
     <label for="secret-user">User name or email</label>
     <input id="secret-user" autocomplete="off">
     <label for="secret-value" id="secret-name"></label>
-    <input id="secret-value" type="password" autocomplete="off" required>
+    <input id="secret-value" type="password" autocomplete="off">
+    <div id="secret-code">
+      <label for="secret-seed">Setup key for one-time codes</label>
+      <input id="secret-seed" type="password" autocomplete="off" aria-describedby="secret-seed-say">
+      <p class="soft" id="secret-seed-say">Only if this login asks for a code from an app. The site shows this key when you add an app, under "can't scan the QR code?".</p>
+    </div>
     <p class="soft">The agent can use this, but never see it.</p>
     <p class="stop" role="alert"></p>
     <div class="row"><button class="main">Save</button><button type="button" data-finish="no">No</button></div>
   </form>
+</main>
+
+<main id="show" hidden>
+  <p class="soft who"></p>
+  <h1 class="about"></h1>
+  <p id="show-say"></p>
+  <div id="show-list"></div>
+  <p class="stop" role="alert"></p>
+  <div class="row"><button class="main" data-finish="done">Done</button><button id="show-delete">Delete it</button></div>
 </main>
 
 <main id="help" class="wide" hidden>
@@ -152,15 +168,45 @@ async function open() {
   for (const line of document.querySelectorAll('.about')) line.textContent = now.about;
   for (const line of document.querySelectorAll('.who')) line.textContent = (now.agent === 'agent' ? 'Your agent' : now.agent) + ' asks' + (now.env === 'main' ? '' : ', in ' + now.env);
   show(now.kind);
+  if (now.kind === 'yes' && now.secret) {
+    $('yes-say').textContent = 'If you say yes, "' + now.secret.name + '" may also be used on ' + now.secret.sites.join(', ') + '.';
+  }
+  if (now.kind === 'show') await reveal(now.secret);
   if (now.kind === 'secret') {
     const { name, kind, sites, username } = now.secret;
     $('secret-name').textContent = kind === 'login' ? 'Password' : 'Key';
+    $('secret-code').hidden = kind !== 'login';
     $('secret-user').value = username ?? '';
     $('secret-say').textContent = 'It will be saved as "' + name + '", and only works on ' + sites.join(', ') + '.';
     $('secret-value').focus();
   }
   if (now.kind === 'help') { tabs(now); watch(); }
 }
+
+async function reveal({ name, sites }) {
+  const { username, value, code, passkeys } = await data('show');
+  $('show-say').textContent = 'Saved as "' + name + '", for ' + sites.join(', ') + '. Only you see this.' +
+    (passkeys ? ' It also has a passkey, which stays in Matcha.' : '');
+  const rows = [['User name', username], ['Password or key', value], ['Code right now', code]];
+  $('show-list').replaceChildren(...rows.filter(([, text]) => text).flatMap(([label, text], at) => {
+    const title = document.createElement('label'), row = document.createElement('div'), field = document.createElement('input'), copy = document.createElement('button');
+    title.textContent = label;
+    title.htmlFor = field.id = 'show-' + at;
+    field.readOnly = true;
+    field.value = text;
+    copy.textContent = 'Copy';
+    copy.setAttribute('aria-label', 'Copy ' + label.toLowerCase());
+    copy.onclick = async () => { field.select(); await navigator.clipboard.writeText(text); copy.textContent = 'Copied'; };
+    row.className = 'row tight';
+    row.append(field, copy);
+    return [title, row];
+  }));
+}
+let sure = false;
+$('show-delete').onclick = async () => {
+  if (!sure) { sure = true; $('show-delete').textContent = 'Really delete it? Nobody can undo that'; return; }
+  try { await call('delete'); end('Deleted. The agent can carry on.'); } catch (error) { say(error.message); }
+};
 
 function tabs(now) {
   tab = now.tab;
@@ -256,7 +302,7 @@ sent($('code-form'), async () => {
   await open();
 });
 sent($('secret-form'), async () => {
-  await call('secret', { value: $('secret-value').value, username: $('secret-user').value || undefined });
+  await call('secret', { value: $('secret-value').value || undefined, username: $('secret-user').value || undefined, code: $('secret-seed').value || undefined });
   end('Saved. The agent can carry on.');
 });
 for (const button of document.querySelectorAll('[data-finish]')) {

@@ -1,4 +1,5 @@
 import { type AskInfo, MatchaError } from '@matcha/protocol';
+import type { Secret } from './ports.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** No picture asked for in this long means the person has left. */
@@ -16,7 +17,11 @@ export interface Ask {
   about: string;
   /** For help: the tab the person has in front of them. */
   tab?: string | undefined;
-  secret?: { name: string; kind: 'login' | 'api_key'; sites: string[]; username?: string };
+  /**
+   * For secret: what to save. For show: what to show. For yes: the sites it may be used on
+   * from now on, if they agree.
+   */
+  secret?: Omit<Secret, 'value' | 'code' | 'passkeys'>;
   state: 'waiting' | 'done' | 'no';
   note?: string | undefined;
   madeAt: number;

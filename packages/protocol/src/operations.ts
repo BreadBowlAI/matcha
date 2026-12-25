@@ -72,11 +72,40 @@ const shortcutList = z.array(
   }),
 );
 
+const usableSites = z
+  .array(z.string())
+  .describe('Where it may be used, like github.com. Can repeat');
+
 const secretInfo = z.object({
   name: z.string(),
   kind: z.enum(['login', 'api_key']),
   sites: z.array(z.string()),
   username: z.string().optional(),
+  has: z
+    .array(z.enum(['password', 'code', 'passkey', 'key']))
+    .describe('What is saved. A code is one that changes every 30 seconds'),
+});
+/** A secret of yours that this environment can't use yet. */
+const elsewhere = z.object({ name: z.string(), sites: z.array(z.string()) });
+
+const envInfo = z.object({
+  env: z.string(),
+  temporary: z.boolean(),
+  locale: z.string().optional(),
+  timezone: z.string().optional(),
+  sites: z
+    .array(
+      z.object({
+        site: z.string(),
+        cookies: z.number(),
+        storage: z.boolean().describe('The site keeps other data here too'),
+        signed_in_with: z.string().optional().describe('The login "sign-in" used here'),
+        signed_in_at: z.string().optional(),
+      }),
+    )
+    .describe('What websites keep here. Never the values'),
+  secrets: z.array(secretInfo),
+  notices,
 });
 
 const requestInfo = z.object({
@@ -94,7 +123,7 @@ const askState = z
 const askInfo = z.object({
   ask: z.string(),
   env: z.string(),
-  kind: z.enum(['help', 'secret', 'yes']),
+  kind: z.enum(['help', 'secret', 'yes', 'show']),
   about: z.string(),
   state: askState,
 });
@@ -136,7 +165,12 @@ export const operations = {
     input: nothing,
     output: z.object({
       environments: z.array(
-        z.object({ env: z.string(), open: z.boolean(), tabs: z.array(tabInfo) }),
+        z.object({
+          env: z.string(),
+          temporary: z.boolean(),
+          open: z.boolean(),
+          tabs: z.array(tabInfo),
+        }),
       ),
       asks: z.array(askInfo),
     }),
@@ -223,7 +257,15 @@ export const operations = {
     usage: 'click <tab> <ref>',
     about: 'Click something. Says what changed on the page.',
     kind: 'write',
-    input: z.object({ env, tab, ref, private: hides }),
+    input: z.object({
+      env,
+      tab,
+      ref,
+      private: hides,
+      passkey: secretName
+        .optional()
+        .describe('If the page then asks for a passkey: use the one of this login, or make one'),
+    }),
     output: changed,
   }),
   type: operation({
@@ -352,7 +394,27 @@ export const operations = {
     about: 'The secrets you can use. Names only: nobody can show you a value.',
     kind: 'read',
     input: z.object({ env }),
-    output: z.object({ secrets: z.array(secretInfo) }),
+    output: z.object({
+      secrets: z.array(secretInfo),
+      elsewhere: z.array(elsewhere).describe('Yours too, but not shared with this environment'),
+    }),
+  }),
+  'sign-in': operation({
+    usage: 'sign-in <secret> [<tab>]',
+    about:
+      'Sign in with a saved login: user name, password, code or passkey, on as many pages as it takes. Without a tab, it goes to the page that worked before.',
+    kind: 'write',
+    input: z.object({
+      env,
+      secret: z.string().describe("The login's name"),
+      tab: z.string().optional().describe('A tab that shows the sign-in page, like t1'),
+    }),
+    output: looked.extend({
+      signed_in: z.boolean().describe('False when the site still wants something'),
+      did: z.array(z.string()).describe('What was filled in, in order'),
+      problem: z.string().optional(),
+      next: z.string().optional().describe('A command that may help'),
+    }),
   }),
   fill: operation({
     usage: 'fill <tab> <ref> <secret>',
@@ -364,6 +426,7 @@ export const operations = {
       ref,
       secret: z.string().describe("The secret's name"),
       user: z.string().optional().describe('The ref of the field for its user name, if any'),
+      code: z.boolean().default(false).describe('Fill in its one-time code, not its password'),
       enter,
     }),
     output: changed,
@@ -375,10 +438,7 @@ export const operations = {
     input: z.object({
       env,
       name: secretName.describe('A name for it'),
-      site: z
-        .array(z.string())
-        .min(1)
-        .describe('Where it may be used, like github.com. Can repeat'),
+      site: usableSites.min(1),
       username,
       length: z.number().int().min(12).max(64).default(24).describe('How many letters'),
     }),
@@ -386,34 +446,81 @@ export const operations = {
   }),
   'secret.save': operation({
     usage: 'secret save <tab> <ref> <name>',
-    about: 'Save a secret the page shows, like a new API key. You will not see it.',
+    about:
+      'Save a secret the page shows: a new API key, or the setup key for one-time codes. You will not see it.',
     kind: 'write',
     input: z.object({
       env,
       tab,
       ref,
-      name: secretName.describe('A name for it'),
-      kind: secretKind.default('api_key'),
+      name: secretName.describe('A name for it, or the login it belongs to'),
+      as: z
+        .enum(['key', 'password', 'code'])
+        .default('key')
+        .describe('key, password, or code: the setup key an authenticator app would ask for'),
       username,
     }),
     output: secretInfo.extend({ letters: z.number().describe('How long the saved value is') }),
+  }),
+  'secret.share': operation({
+    usage: 'secret share <name>',
+    about: 'Let the environment in --env use a secret of yours that it could not use yet.',
+    kind: 'write',
+    input: z.object({ env, name: z.string().describe("The secret's name") }),
+    output: secretInfo,
+  }),
+  request: operation({
+    usage: 'request <url>',
+    about:
+      'Ask an API something, with a saved key. Write [secret: name] where the key goes, and Matcha puts it in.',
+    kind: 'write',
+    input: z.object({
+      env,
+      url: z.string().describe('The full address'),
+      method: z
+        .enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'])
+        .default('GET')
+        .describe('GET, POST, PUT, PATCH, DELETE or HEAD'),
+      header: z
+        .array(z.string())
+        .default([])
+        .describe('Like "Authorization: Bearer [secret: openai-key]". Can repeat'),
+      body: z.string().optional().describe('What to send, or - to read it from standard input'),
+      max: z
+        .number()
+        .int()
+        .min(200)
+        .max(2_000_000)
+        .default(20_000)
+        .describe('Most letters to show'),
+    }),
+    output: z.object({
+      status: z.number(),
+      type: z.string().describe('What came back, like application/json'),
+      headers: z.record(z.string(), z.string()).describe('Only those you may need to go on'),
+      body: z.string(),
+      left_out: z.number(),
+    }),
   }),
 
   ask: operation({
     usage: 'ask <kind> <about>',
     about:
-      'Ask a person. Gives a link: send it to them, then use "answer". Kinds: help (they take over a tab), secret (they type in a user name and a password or key), yes (they decide).',
+      'Ask a person. Gives a link: send it to them, then use "answer". Kinds: help (they take over a tab), secret (they type in a user name and a password or key), yes (they decide), show (they see a secret of theirs).',
     kind: 'read',
     input: z.object({
       env,
-      kind: z.enum(['help', 'secret', 'yes']).describe('help, secret or yes'),
+      kind: z.enum(['help', 'secret', 'yes', 'show']).describe('help, secret, yes or show'),
       about: z.string().min(1).max(500).describe('What you need, in plain words'),
       tab: z.string().optional().describe('For help: the tab to show them'),
-      name: secretName.optional().describe('For secret: what to call it'),
-      site: z
-        .array(z.string())
+      name: secretName
+        .optional()
+        .describe('For secret: what to call it. For yes and show: the secret it is about'),
+      site: usableSites
         .default([])
-        .describe('For secret: where it may be used, like github.com. Can repeat'),
+        .describe(
+          'For secret: where it may be used, like github.com. For yes: where else it may be used, if they agree. Can repeat',
+        ),
       username,
       secret_kind: secretKind,
     }),
@@ -435,20 +542,50 @@ export const operations = {
 
   'env.new': operation({
     usage: 'env new <env>',
-    about: 'Make another environment: a separate person as far as websites can tell.',
+    about:
+      'Make another environment, with only the logins and secrets a job needs. Empty, unless you say --from or --secret.',
     kind: 'write',
     input: z.object({
       env: environmentId.describe('A name for it'),
+      from: environmentId
+        .optional()
+        .describe('Copy the logins, site data and secrets of this environment'),
+      site: z
+        .array(z.string())
+        .default([])
+        .describe('With --from: only what belongs to this site, like github.com. Can repeat'),
+      secret: z
+        .array(z.string())
+        .default([])
+        .describe('A secret of yours it may use too, by name. Can repeat'),
+      temporary: z
+        .boolean()
+        .default(false)
+        .describe('Throw it away when it closes. Secrets are always kept'),
       locale: z.string().optional().describe('Like en-GB'),
       timezone: z.string().optional().describe('Like Europe/London'),
     }),
-    output: nothing,
+    output: envInfo,
+  }),
+  'env.show': operation({
+    usage: 'env show [<env>]',
+    about: 'What an environment has: sites with their cookies and data, and secrets. No values.',
+    kind: 'read',
+    input: z.object({ env }),
+    output: envInfo,
   }),
   'env.close': operation({
-    usage: 'env close',
+    usage: 'env close [<env>]',
     about: 'Save an environment and stop its browser. The next command opens it again.',
     kind: 'read',
     input: z.object({ env }),
+    output: z.object({ temporary: z.boolean().describe('It was thrown away') }),
+  }),
+  'env.delete': operation({
+    usage: 'env delete <env>',
+    about: 'Throw an environment away, with its cookies and tabs. Its secrets are kept.',
+    kind: 'write',
+    input: z.object({ env: environmentId.describe('Which environment') }),
     output: nothing,
   }),
 } as const;
@@ -463,6 +600,7 @@ export type OutputOf<N extends OperationName> = z.output<(typeof operations)[N][
 export type TabInfo = z.output<typeof tabInfo>;
 export type Changed = z.output<typeof changed>;
 export type SecretInfo = z.output<typeof secretInfo>;
+export type EnvInfo = z.output<typeof envInfo>;
 export type RequestInfo = z.output<typeof requestInfo>;
 export type AskInfo = z.output<typeof askInfo>;
 export type LogEvent = z.output<typeof event>;

@@ -1,7 +1,7 @@
-import type { Look, Runner, RunnerHost, Secret } from '@matcha/core';
+import type { Environment, Look, Runner, RunnerHost, Secret } from '@matcha/core';
 import { parseSheet } from '@matcha/shortcuts';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { newKey, startTestSite, type TestSite } from './site.ts';
+import { codeSeed, newKey, startTestSite, type TestSite } from './site.ts';
 
 /**
  * Every RunnerHost must pass these. The host has to allow private network addresses,
@@ -24,6 +24,7 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
     });
 
     const password = 'correct horse';
+    const environment = (id: string): Environment => ({ tenant: 'local', id, settings: {} });
     const it = test
       .extend('vault', (): Secret[] => [
         { name: 'site-login', kind: 'login', sites: [site.host], username: 'sam', value: password },
@@ -35,9 +36,14 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         });
         return async (id = `env-${++count}`) => {
           const runner = await host.start({
-            environment: { tenant: 'local', id, settings: {} },
+            environment: environment(id),
             secrets: async () => vault,
-            keep: async (secret) => void vault.push(secret),
+            // Adds to what is there, like a real vault does.
+            keep: async (secret) => {
+              const old = vault.find(({ name }) => name === secret.name);
+              if (old) Object.assign(old, secret);
+              else vault.push(secret);
+            },
           });
           started.push(runner);
           return runner;
@@ -205,7 +211,7 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         expect(filled.hidden).toEqual(['site-login']);
       });
 
-      it('signs in with one command, user name and all', async ({ runner }) => {
+      it('fills user name and password at once, and presses Enter', async ({ runner }) => {
         const { tab, ref } = await visit(runner, `${site.origin}/login`);
         const more = { user: ref('Username'), enter: true };
         const done = await runner.fill(tab, ref('Password'), 'site-login', more);
@@ -232,10 +238,12 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         const { tab, ref } = await visit(runner, `${site.origin}/new-key`);
         const made = await runner.act(tab, click(ref('Make a key')), { private: true });
         const before = await see(runner, tab);
-        const as = { name: 'new-key', kind: 'api_key' } as const;
+        const as = { name: 'new-key', as: 'key' } as const;
         expect(await runner.save(tab, before.ref('Key'), as)).toEqual({
-          ...as,
+          name: 'new-key',
+          kind: 'api_key',
           sites: [site.host],
+          has: ['key'],
           letters: newKey.length,
         });
         const after = await see(runner, tab);
@@ -265,6 +273,275 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
           });
         }
       });
+    });
+
+    describe('signing in', () => {
+      it('takes one command, and the page is known from then on', async ({ runner, vault }) => {
+        await expect(runner.signIn('site-login')).rejects.toMatchObject({
+          code: 'NOT_FOUND',
+          next: `open ${site.host}`,
+        });
+        const { tab, notices } = await runner.open(`${site.origin}/login?from=home`);
+        expect(notices.join()).toContain(`matcha sign-in site-login ${tab}`);
+        const done = await runner.signIn('site-login', tab);
+        expect(done).toMatchObject({
+          title: 'Your account',
+          signed_in: true,
+          did: ['user name', 'password'],
+        });
+        expect(done).not.toHaveProperty('problem');
+        expect(vault[0]?.page).toBe(`${site.origin}/login`);
+        expect(await runner.signIn('site-login')).toMatchObject({ signed_in: true });
+        expect(await runner.sites()).toMatchObject([
+          { site: site.host, cookies: 1, storage: false, signed_in_with: 'site-login' },
+        ]);
+      });
+
+      it('goes through several pages, and makes the code itself', async ({ runner, vault }) => {
+        Object.assign(vault[0] ?? {}, { code: codeSeed });
+        const { tab } = await runner.open(`${site.origin}/enter`);
+        const done = await runner.signIn('site-login', tab);
+        expect(done).toMatchObject({
+          title: 'Your account',
+          signed_in: true,
+          did: ['user name', 'password', 'code'],
+        });
+        // The site takes every code only once.
+        await runner.go(tab, `${site.origin}/enter`);
+        expect(await runner.signIn('site-login', tab)).toMatchObject({ signed_in: true });
+      });
+
+      it('stops when the page wants something it does not have', async ({ runner }) => {
+        const { tab } = await runner.open(`${site.origin}/enter`);
+        expect(await runner.signIn('site-login', tab)).toMatchObject({
+          title: 'Two steps',
+          signed_in: false,
+          did: ['user name', 'password'],
+          problem: 'The page asks for a code, and site-login has none.',
+          next: `ask help "Type the code for site-login" --tab ${tab}`,
+        });
+      });
+
+      it('works on pages that only listen to their button', async ({ runner }) => {
+        const { tab } = await runner.open(`${site.origin}/enter-app`);
+        expect(await runner.signIn('site-login', tab)).toMatchObject({
+          title: 'Your account',
+          signed_in: true,
+        });
+      });
+
+      it('tries a password only once, and does not leave it behind', async ({ start, vault }) => {
+        // A site of its own, to count what it was sent.
+        const strict = await startTestSite();
+        const wrong = { value: 'not the password', sites: [strict.host] };
+        Object.assign(vault[0] ?? {}, wrong);
+        const tryAt = async (path: string) => {
+          const runner = await start();
+          const { tab } = await runner.open(strict.origin + path);
+          const done = await runner.signIn('site-login', tab);
+          expect(done).toMatchObject({
+            signed_in: false,
+            problem: expect.stringContaining('was not accepted'),
+            next: expect.stringContaining('ask help'),
+          });
+          expect(done.lines.join()).not.toContain('[secret:');
+          expect(vault[0]).not.toHaveProperty('page');
+        };
+        await Promise.all(['/login', '/enter-app'].map(tryAt));
+        expect(strict.seen.filter((line) => line === 'POST /login')).toHaveLength(2);
+        await strict.close();
+      });
+
+      it('refuses on another site, and says when there is nothing to do', async ({ runner }) => {
+        const wrong = await runner.open(`${other.origin}/login`);
+        expect(wrong.notices).toEqual([]);
+        await expect(runner.signIn('site-login', wrong.tab)).rejects.toMatchObject({
+          code: 'NOT_ALLOWED',
+        });
+        const { tab } = await runner.open(`${site.origin}/list`);
+        expect(await runner.signIn('site-login', tab)).toMatchObject({
+          signed_in: false,
+          did: [],
+          problem: expect.stringContaining('signed in already'),
+        });
+      });
+
+      it('sets up one-time codes from the key a page shows', async ({ runner, vault }) => {
+        const { tab, ref } = await visit(runner, `${site.origin}/setup-codes`);
+        const shown = await runner.act(tab, click(ref('Set up codes')), { private: true });
+        const line = shown.added.find((text) => text.includes('[hidden:')) ?? '';
+        const key = /\[(e\d+)\]/.exec(line)?.[1] ?? '';
+        const saved = await runner.save(tab, key, { name: 'site-login', as: 'code' });
+        expect(saved).toMatchObject({ name: 'site-login', has: ['password', 'code'] });
+        expect(vault[0]?.code).toEqual({ ...codeSeed, period: 30 });
+
+        const field = ref('Code from your app');
+        const filled = await runner.fill(tab, field, 'site-login', { code: true });
+        expect(filled.added.join()).toContain('[secret: one-time code]');
+        const all = JSON.stringify([shown, saved, filled, await runner.look(tab)]);
+        expect(all).not.toMatch(/jbsw|y3dp|JBSW/);
+        await expect(runner.fill(tab, field, 'site-login')).rejects.toMatchObject({
+          code: 'NOT_ALLOWED',
+        });
+      });
+    });
+
+    describe('passkeys', () => {
+      it('are made and used only when the agent says so', async ({ runner, vault }) => {
+        const { tab, ref } = await visit(runner, `${site.named}/passkeys`);
+        const waiting = await runner.act(tab, click(ref('Sign in with a passkey')));
+        expect(waiting.added.join()).toContain('Waiting for your passkey');
+
+        await runner.go(tab, `${site.named}/passkeys`);
+        const page = await see(runner, tab);
+        const more = { passkey: 'named' };
+        const made = await runner.act(tab, click(page.ref('Make a passkey')), more);
+        expect(made.added.join()).toContain('Passkey added');
+        expect(made.notices).toEqual(['Made a passkey and saved it in named.']);
+        expect(vault.at(-1)).toMatchObject({
+          ...{ name: 'named', kind: 'login', sites: ['localhost'], username: 'sam' },
+          passkeys: [{ site: 'localhost' }],
+        });
+        const used = await runner.act(tab, click(page.ref('Sign in with a passkey')), more);
+        expect(used).toMatchObject({ title: 'Your account' });
+        expect(used.notices).toEqual(['Used the passkey of named.']);
+      });
+
+      it('still work in another browser, and when signing in', async ({ start }) => {
+        const first = await start();
+        const { tab, ref } = await visit(first, `${site.named}/passkeys`);
+        await first.act(tab, click(ref('Make a passkey')), { passkey: 'named' });
+
+        const second = await start();
+        const opened = await second.open(`${site.named}/passkeys`);
+        const done = await second.signIn('named', opened.tab);
+        expect(done).toMatchObject({ title: 'Your account', signed_in: true, did: ['passkey'] });
+        // The site wants to see the counter go up, so what was used has to be saved.
+        await second.go(opened.tab, `${site.named}/passkeys`);
+        expect(await second.signIn('named', opened.tab)).toMatchObject({ signed_in: true });
+      });
+
+      it('say so when the page did not ask, and stay with their own site', async ({ runner }) => {
+        const { tab, ref } = await visit(runner, `${site.origin}/list`);
+        await expect(
+          runner.act(tab, click(ref('Swap')), { passkey: 'new-one' }),
+        ).resolves.toMatchObject({ notices: ['The page did not ask for a passkey.'] });
+        const away = await visit(runner, `${other.origin}/passkeys`);
+        await expect(
+          runner.act(away.tab, click(away.ref('Make a passkey')), { passkey: 'site-login' }),
+        ).rejects.toMatchObject({ code: 'NOT_ALLOWED' });
+      });
+    });
+
+    describe('asking an API', () => {
+      const echo = (more: object = {}) => ({
+        url: `${site.origin}/api/echo`,
+        method: 'GET',
+        headers: ['Authorization: Bearer [secret: api]'],
+        ...more,
+      });
+      const withKey = it.extend('vault', (): Secret[] => [
+        { name: 'api', kind: 'api_key', sites: [site.host], value: newKey },
+        { name: 'site-login', kind: 'login', sites: [site.host], value: password },
+      ]);
+
+      withKey(
+        'puts the key in on the way out, and hides it on the way back',
+        async ({ runner }) => {
+          const { status, type, body } = await runner.request(echo());
+          expect({ status, type }).toEqual({ status: 200, type: 'application/json' });
+          expect(JSON.parse(body)).toMatchObject({
+            key: 'Bearer [secret: api]',
+            // This one is no secret: it is how you get the rest.
+            next_page_token: 'page-2-of-the-list',
+          });
+          const url = `${site.origin}/api/echo?key=[secret: api]`;
+          expect(await runner.request(echo({ url, headers: [] }))).toMatchObject({ status: 200 });
+          const post = await runner.request(echo({ method: 'POST', body: '{"a":1}' }));
+          expect(JSON.parse(post.body)).toMatchObject({
+            ...{ method: 'POST', body: '{"a":1}', type: 'application/json' },
+          });
+        },
+      );
+
+      withKey('sends it nowhere else, and never where others may read it', async ({ runner }) => {
+        for (const [wrong, code] of [
+          [{ url: `${other.origin}/api/echo` }, 'NOT_ALLOWED'],
+          [{ url: `${site.origin.replace('http:', 'ftp:')}/` }, 'NOT_ALLOWED'],
+          [{ method: 'POST', body: 'see [secret: api]' }, 'NOT_ALLOWED'],
+          [{ headers: ['X-Password: [secret: site-login]'] }, 'NOT_ALLOWED'],
+          [{ headers: ['Authorization: Bearer [secret: nope]'] }, 'NOT_FOUND'],
+          [{ headers: ['no colon here'] }, 'BAD_INPUT'],
+        ] as const) {
+          const asked = runner.request(echo(wrong));
+          await expect(asked, JSON.stringify(wrong)).rejects.toMatchObject({ code });
+        }
+        expect(other.seen.join()).not.toContain('/api/echo');
+        const url = `${site.origin}/away?to=${other.origin}/api/echo`;
+        expect(await runner.request(echo({ url }))).toMatchObject({
+          status: 302,
+          headers: { location: `${other.origin}/api/echo` },
+        });
+        expect(other.seen.join()).not.toContain('/api/echo');
+      });
+    });
+
+    describe('copying an environment', () => {
+      /** The same page under two names counts as two sites. */
+      const fillUp = async (runner: Runner) => {
+        for (const origin of [site.origin, site.named]) {
+          const { tab } = await runner.open(`${origin}/keep`);
+          expect(await runner.wait(tab, 'All kept', 5000)).toMatchObject({ found: true });
+          await runner.close(tab);
+        }
+        await signIn(runner);
+      };
+      const kept = async (runner: Runner, origin: string) => {
+        const { tab } = await runner.open(`${origin}/kept`);
+        await runner.wait(tab, 'Kept:', 5000);
+        const { lines } = await runner.look(tab);
+        return /Kept:[^"]*/.exec(lines.join('\n'))?.[0].trim();
+      };
+
+      it('brings cookies, both kinds of storage, and logins', async ({ start }) => {
+        const from = await start();
+        await fillUp(from);
+        expect(await host.copy(from, environment('copy-all'))).toEqual({ notices: [] });
+        await from.stop();
+
+        const to = await start('copy-all');
+        expect(await to.tabs()).toEqual([]);
+        expect((await to.open(`${site.origin}/account`)).title).toBe('Your account');
+        for (const origin of [site.origin, site.named]) {
+          expect(await kept(to, origin)).toMatch(/^Kept: kept=yes local .*database$/);
+        }
+        await to.stop();
+        // And it is really its own: still there after a restart.
+        expect(await kept(await start('copy-all'), site.named)).toMatch(/local .*database$/);
+      });
+
+      it('can bring only what belongs to some sites', async ({ start }) => {
+        const from = await start();
+        await fillUp(from);
+        await host.copy(from, environment('copy-some'), ['localhost']);
+        const to = await start('copy-some');
+        expect(await to.sites()).toEqual([
+          { site: site.named.slice(7), cookies: 1, storage: true },
+        ]);
+        expect(await kept(to, site.named)).toMatch(/^Kept: kept=yes local .*database$/);
+        expect(await kept(to, site.origin)).toBe('Kept:');
+        expect((await to.open(`${site.origin}/account`)).title).toBe('Sign in');
+      });
+    });
+
+    it('remembers what a tab kept for itself', async ({ start }) => {
+      const first = await start('tab-storage');
+      const { tab } = await first.open(`${site.origin}/keep`);
+      await first.stop();
+      const second = await start('tab-storage');
+      await second.go(tab, '/kept');
+      await second.wait(tab, 'Kept:', 5000);
+      expect((await second.look(tab)).lines.join()).toContain('kept=yes local session database');
     });
 
     describe('for a person', () => {

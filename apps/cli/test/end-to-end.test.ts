@@ -2,7 +2,7 @@ import { execFile, spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { startTestSite, type TestSite } from '@matcha/testkit';
+import { newKey, startTestSite, type TestSite } from '@matcha/testkit';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { type Browser, chromium, type Page } from 'playwright-core';
@@ -106,10 +106,11 @@ describe('matcha, from end to end', () => {
     await page.getByLabel('User name or email').fill('sam');
     await page.getByLabel('Password').fill(password);
     await page.getByRole('button', { name: 'Save' }).click();
-    expect(await matcha('answer', askOf(asked))).toBe('They saved site (user name: sam).');
+    const line = `site  login with password  for ${site.host}  user name: sam`;
+    expect(await matcha('answer', askOf(asked))).toBe(`They saved it. ${line}`);
     await page.getByText('Saved. The agent can carry on.').waitFor();
     await page.close();
-    expect(await matcha('secrets')).toBe(`site  login  for ${site.host}  user name: sam`);
+    expect(await matcha('secrets')).toBe(line);
 
     const form = await matcha('open', `${site.origin}/login`);
     const [user, field] = [refOf(form, 'Username'), refOf(form, 'Password')];
@@ -135,7 +136,9 @@ describe('matcha, from end to end', () => {
     const asked = await matcha('ask', 'help', 'Type your name', '--tab', 't6');
     const page = await visit(asked);
     const screen = page.getByAltText('The page, live. Click it, then type.');
-    await expect.poll(() => screen.evaluate((image) => image.naturalWidth)).toBeGreaterThan(1000);
+    await expect
+      .poll(() => screen.evaluate((image) => (image as HTMLImageElement).naturalWidth))
+      .toBeGreaterThan(1000);
 
     const busy = await run(['click', 't6', refOf(form, 'Sign in')]);
     expect(busy).toMatchObject({
@@ -157,10 +160,59 @@ describe('matcha, from end to end', () => {
     expect(filled).toContain('[secret: site]');
   });
 
+  it('sets up an environment for one job, with only what the job needs', async () => {
+    const made = await matcha('env', 'new', 'job', '--from', 'main', '--site', site.host);
+    expect(made).toContain('Made job. Use it with --env job.');
+    expect(made).toMatch(new RegExp(`${site.host}  1 cookies\n.*\n  site  login with password`));
+    const account = ['open', `${site.origin}/account`, '--env', 'job'];
+    expect(await matcha(...account)).toContain('Welcome back');
+    expect(await matcha('env', 'delete', 'job')).toContain('Its secrets are kept');
+    expect((await run(account)).err).toContain('There is no environment called job');
+
+    await matcha('env', 'new', 'fresh', '--secret', 'site', '--temporary');
+    const env = { MATCHA_ENV: 'fresh' };
+    const form = await run(['open', `${site.origin}/login`], { env });
+    expect(form.out).toContain('! You have a login for this page: matcha sign-in site t1');
+    const done = await run(['sign-in', 'site', 't1'], { env });
+    expect(done.err).toBe('');
+    expect(done.out).toMatch(/^Signed in with user name and password\.\nt1 {2}Your account/);
+    expect((await run(['env', 'show'], { env })).out).toMatch(/signed in with site on \d{4}/);
+    expect((await run(['env', 'close'], { env })).out).toContain('thrown away');
+    expect(await matcha('status')).not.toContain('fresh');
+  });
+
+  it('gets a key off a page, and asks the API with it, without ever seeing it', async () => {
+    const page = await matcha('open', `${site.origin}/new-key`);
+    const tab = page.slice(0, 2);
+    const shown = await matcha('click', tab, refOf(page, 'Make a key'), '--private');
+    const next = /Next: matcha (secret save .*) <name>/.exec(shown)?.[1]?.split(' ') ?? [];
+    expect(await matcha(...next, 'api')).toContain('[secret: api]');
+    const header = 'Authorization: Bearer [secret: api]';
+    const asked = await run(
+      ['request', `${site.origin}/api/echo`, '--header', header, '--method', 'POST', '--body', '-'],
+      { input: '{"name":"Jane"}' },
+    );
+    expect(asked.out).toMatch(/^200 {2}application\/json/);
+    expect(asked.out).toContain('"key":"Bearer [secret: api]"');
+    expect(asked.out).toContain('Jane');
+    await matcha('close', tab);
+  });
+
+  it('shows the person what is theirs', async () => {
+    const page = await visit(await matcha('ask', 'show', 'Your login', '--name', 'site'));
+    await expect.poll(() => page.getByLabel('User name', { exact: true }).inputValue()).toBe('sam');
+    expect(await page.getByLabel('Password or key', { exact: true }).inputValue()).toBe(password);
+    await page.getByRole('button', { name: 'Done' }).click();
+    await page.getByText('Thanks. The agent can carry on.').waitFor();
+    await page.close();
+  });
+
   it('writes a shortcut from what it found, and runs it', async () => {
-    expect(await matcha('open', `${site.origin}/app?q=jan`)).toContain('Janet Roe');
-    const [request = ''] = (await matcha('network', 't7', '--find', '/api/')).split(' ');
-    expect(await matcha('network', 't7', request)).toContain('"results":[{"name":"Jane Doe"}');
+    const app = await matcha('open', `${site.origin}/app?q=jan`);
+    expect(app).toContain('Janet Roe');
+    const [tab = ''] = app.split(' ');
+    const [request = ''] = (await matcha('network', tab, '--find', '/api/')).split(' ');
+    expect(await matcha('network', tab, request)).toContain('"results":[{"name":"Jane Doe"}');
     const read = 'read: { from: json, rows: results, fields: { name: name } }';
     const sheet = `
 version: 1
@@ -274,6 +326,7 @@ shortcuts:
 
   it('never told the agent the password, and never wrote it down', async () => {
     expect(heard).not.toContain(password);
+    expect(heard).not.toContain(newKey);
     for (const file of ['log.jsonl', 'matcha.log', 'vault.json', 'person.json']) {
       const text = await readFile(join(home, file), 'utf8');
       expect(text, file).not.toContain(password);
