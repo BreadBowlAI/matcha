@@ -235,6 +235,21 @@ describe('sharing secrets', () => {
   });
 });
 
+describe('programs', () => {
+  it('get a pass for one environment, without starting a browser', async () => {
+    const { matcha, admit, browsers, log } = setup();
+    const given = await matcha.call(agent, 'exec', { env: 'work', program: 'node' });
+    expect(given).toEqual({ pass: 'a pass', certificate: 'PEM' });
+    expect(admit).toHaveBeenCalledWith({ tenant: 'local', agent: 'a', env: 'work' });
+    expect(browsers).toHaveLength(0);
+    expect(log.at(-1)).toMatchObject({ call: 'exec', target: 'node', env: 'work' });
+    await expect(
+      matcha.call(owner, 'exec', { env: 'wrok', program: 'node' }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(admit).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('environments', () => {
   const logins = async (matcha: ReturnType<typeof setup>['matcha']) => {
     for (const [name, site] of [

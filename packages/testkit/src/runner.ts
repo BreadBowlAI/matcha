@@ -495,6 +495,7 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
           [{ headers: ['X-Password: [secret: site-login]'] }, 'NOT_ALLOWED'],
           [{ headers: ['Authorization: Bearer [secret: nope]'] }, 'NOT_FOUND'],
           [{ headers: ['no colon here'] }, 'BAD_INPUT'],
+          [{ headers: [`Host: ${other.host}`] }, 'NOT_ALLOWED'],
         ] as const) {
           const asked = runner.request(echo(wrong));
           await expect(asked, JSON.stringify(wrong)).rejects.toMatchObject({ code });

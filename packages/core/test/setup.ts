@@ -167,5 +167,5 @@ export function setup(outcomes: PagesResult[] = [], more: Partial<Parts> = {}) {
     linkFor: (token) => `https://matcha.test/ask/${token}`,
     ...more,
   });
-  return { matcha, browsers, start, copy, released, log, secrets, environments };
+  return { matcha, browsers, start, copy, admit, released, log, secrets, environments };
 }
