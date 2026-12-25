@@ -33,6 +33,9 @@ function partsOf(url: URL): Parts {
   };
 }
 
+/** The parts of the path, as people read them: "/packages/dio" has "packages" and "dio". */
+export const stepsOf = (address: string) => partsOf(new URL(address)).path;
+
 function partsOfForm(form: AddressForm): Parts {
   const [path = '', query = ''] = form.split('?');
   const pairs = query.split('&').filter(Boolean);

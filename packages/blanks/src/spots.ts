@@ -1,3 +1,4 @@
+import { stepsOf } from './address.ts';
 import { type Page, type Piece, type Read, type WayName, wayNames } from './page.ts';
 
 /** One way to find a blank: a place on the page, and the fixed words around the blank there. */
@@ -5,7 +6,7 @@ export interface Spot {
   way: WayName;
   place: string;
   read?: Exclude<Read, 'text'> | undefined;
-  /** Fixed words before the blank, in the same text. */
+  /** Fixed words before the blank, in the same text. "{2}" is the second part of the page's path. */
   start?: string | undefined;
   /** Fixed words after it. */
   end?: string | undefined;
@@ -44,15 +45,32 @@ const held = (piece: Piece | undefined, read: Read) => piece?.[read];
 
 /** What a spot says here. Two different answers at one place are no answer. */
 export function readSpot(page: Page, spot: Spot, row?: number): string | undefined {
+  const here = { ...spot, start: said(page, spot.start), end: said(page, spot.end) };
   let answer: string | undefined;
   for (const at of page.at(spot.way, spot.place, row)) {
-    const value = cutOut(held(page.pieces[at], spot.read ?? 'text'), spot);
+    const value = cutOut(held(page.pieces[at], spot.read ?? 'text'), here);
     if (value === undefined) continue;
     if (answer !== undefined && answer !== value) return undefined;
     answer = value;
   }
   return answer;
 }
+
+/**
+ * A page often says its own name next to a value: "dio: ^5.11.1" on /packages/dio. On the next page
+ * that is another name, so those words are remembered as "{2}: ^".
+ */
+function named(page: Page, words: string): string {
+  const steps = stepsOf(page.address);
+  const some = steps.filter(Boolean).toSorted((a, b) => b.length - a.length);
+  if (some.length === 0) return words;
+  const names = some.map((step) => step.replaceAll(/[\\^$.*+?()[\]{}|]/g, '\\$&')).join('|');
+  const whole = new RegExp(`(?<![\\p{L}\\p{N}])(${names})(?![\\p{L}\\p{N}])`, 'gu');
+  return words.replaceAll(whole, (step) => `{${steps.indexOf(step) + 1}}`);
+}
+
+const said = (page: Page, words: string | undefined) =>
+  words?.replaceAll(/\{(\d)\}/g, (all, nth) => stepsOf(page.address)[nth - 1] ?? all);
 
 const COMMAS = /^\d{1,3}(,\d{3})+$/;
 const withCommas = (text: string) => text.replaceAll(/\B(?=(\d{3})+$)/g, ',');
@@ -201,7 +219,7 @@ export function spotsFor(page: Page, found: Found[], row?: number): Spot[] {
     for (const way of wayNames) {
       const place = page.place(way, one.at, row);
       if (place === undefined) continue;
-      for (const words of wordsAround(page.pieces[one.at], one)) {
+      for (const words of wordsAround(page, one)) {
         const spot = { way, place, ...(one.read !== 'text' && { read: one.read }), ...words };
         // The row itself has one place, whatever way you say it.
         const key = JSON.stringify({ ...spot, ...(place === 'row' && { way: 'row' }) });
@@ -213,15 +231,26 @@ export function spotsFor(page: Page, found: Found[], row?: number): Spot[] {
   return [...spots.values()].slice(0, MOST_SPOTS);
 }
 
-function wordsAround(piece: Piece | undefined, { read, from, value, commas }: Found) {
+function wordsAround(page: Page, { at, read, from, value, commas }: Found) {
   if (commas) return [{ commas }];
-  const text = held(piece, read) ?? '';
+  const text = held(page.pieces[at], read) ?? '';
   const start = text.slice(0, from);
   const end = text.slice(from + value.length);
-  const before = start && { start };
-  if (!end) return [{ ...before }];
   // What follows may change too, like the time in "edited on 3 May, at 10:15". A space alone says
   // too little, so the next word comes along: "4 comment", which "1 comment" has as well.
   const mark = /^(\s+[\p{L}\p{N}]+?(?=s?(?![\p{L}\p{N}]))|[^\p{L}\p{N}]+)/u.exec(end)?.[0];
-  return [{ ...before, end }, ...(mark ? [{ ...before, end: mark, open: true as const }] : [])];
+  type Words = Pick<Spot, 'start' | 'end' | 'open'>;
+  const after: Words[] = end
+    ? [{ end }, ...(mark ? [{ end: mark, open: true as const }] : [])]
+    : [{}];
+  const ways = after.map((words): Words => ({ ...(start && { start }), ...words }));
+  // Both, because it could be chance. The next lesson shows which one is right.
+  return ways.flatMap((way) => {
+    const own = {
+      ...way,
+      ...(way.start && { start: named(page, way.start) }),
+      ...(way.end && { end: named(page, way.end) }),
+    };
+    return own.start === way.start && own.end === way.end ? [way] : [own, way];
+  });
 }

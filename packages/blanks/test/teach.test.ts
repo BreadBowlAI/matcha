@@ -56,6 +56,33 @@ describe('learning', () => {
     });
   });
 
+  it('knows the name of the page in the words around a value', () => {
+    const library = (name: string, version: string) =>
+      pageOf(
+        `https://pub.test/packages/${name}`,
+        ['h1', `${name} ${version} `, ['span.copy', `${name}: ^${version} copied`]],
+        ['p.about', `${name} was made in 2019`],
+      );
+    const lessons = [
+      [library('http', '1.7.0'), { version: ['1.7.0'] }],
+      [library('dio', '5.11.1'), { version: ['5.11.1'] }],
+    ] as Parameters<typeof learn>;
+    const { kind, map } = learn(...lessons);
+    expect(kind.address).toBe('/packages/{id}');
+    expect(map.pages).toHaveLength(1);
+    expect(read(library('get_it', '9.3.0'), kind).values).toEqual({ version: '9.3.0' });
+  });
+
+  it('is not fooled by a word that is only by chance in the address', () => {
+    const part = (nth: number, title: string) =>
+      pageOf(`https://book.test/part/${nth}`, ['h1', `Part 1 of 9: ${title}`]);
+    const { kind } = learn(
+      [part(1, 'Tea'), { title: ['Tea'] }],
+      [part(2, 'Milk'), { title: ['Milk'] }],
+    );
+    expect(read(part(3, 'Sugar'), kind).values).toEqual({ title: 'Sugar' });
+  });
+
   it('gets surer with every page, and does not count one page twice', () => {
     const once = learn([mug, { name: ['Mug'] }]).kind;
     expect(isConfirmed(once.blanks.name)).toBe(false);
