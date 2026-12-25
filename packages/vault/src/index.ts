@@ -8,38 +8,16 @@ import {
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { type Passkey, type Secret, SHORTEST_SECRET, secretInfo, type Vault } from '@matcha/core';
-import { checkSites, MatchaError, siteCovers } from '@matcha/protocol';
+import { checkSites, MatchaError, secret, siteCovers } from '@matcha/protocol';
 import { z } from 'zod';
 
-const storedSecret = z.object({
+export * from './format.ts';
+
+const storedSecret = secret.extend({
   tenant: z.string(),
   /** Who may use it. Empty when its only environment was thrown away. */
   environments: z.array(z.string()),
-  name: z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'Use small letters, numbers and dashes.'),
-  kind: z.enum(['login', 'api_key']),
-  sites: z.array(z.string()).min(1),
-  username: z.string().optional(),
   value: z.string().min(SHORTEST_SECRET, 'Too short to hide safely.').optional(),
-  code: z
-    .object({
-      secret: z.string(),
-      digits: z.number(),
-      period: z.number(),
-      algorithm: z.enum(['SHA-1', 'SHA-256', 'SHA-512']),
-    })
-    .optional(),
-  passkeys: z
-    .array(
-      z.object({
-        id: z.string(),
-        site: z.string(),
-        key: z.string(),
-        user: z.string(),
-        count: z.number(),
-      }),
-    )
-    .optional(),
-  page: z.string().optional(),
 });
 type StoredSecret = z.output<typeof storedSecret>;
 

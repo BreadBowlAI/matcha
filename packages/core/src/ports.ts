@@ -1,6 +1,20 @@
-import type { Action, EnvInfo, LogEvent, RequestInfo, SecretInfo, TabInfo } from '@matcha/protocol';
+import type {
+  Action,
+  Box,
+  EnvInfo,
+  Lock,
+  LogEvent,
+  RequestInfo,
+  Secret,
+  SecretInfo,
+  TabInfo,
+  VaultHead,
+  VaultItem,
+} from '@matcha/protocol';
 import type { PagesResult, Sheet } from '@matcha/shortcuts';
 import type { ToHide } from './hide.ts';
+
+export type { CodeSeed, Passkey, Secret } from '@matcha/protocol';
 
 /**
  * The parts you can swap. See docs/09-building-on-matcha.md.
@@ -59,40 +73,6 @@ export interface EnvironmentStore {
   delete(tenant: string, id: string): Promise<void>;
 }
 
-/** Makes one-time codes, like an authenticator app does. */
-export interface CodeSeed {
-  /** What sites call the "setup key", in capitals and without spaces. */
-  secret: string;
-  digits: number;
-  /** Seconds until the next code. */
-  period: number;
-  algorithm: 'SHA-1' | 'SHA-256' | 'SHA-512';
-}
-
-export interface Passkey {
-  id: string;
-  /** The only site it works on. The browser itself makes sure of that. */
-  site: string;
-  /** The private half, as PKCS#8 in base64. */
-  key: string;
-  user: string;
-  /** How often it was used. Sites notice when this goes down. */
-  count: number;
-}
-
-/**
- * One account somewhere, with every way to prove it is yours. Or one key for an API.
- * Only a runner, or the person it belongs to, may hold one of these.
- */
-export interface Secret extends Omit<SecretInfo, 'has'> {
-  /** The password, or the key. */
-  value?: string | undefined;
-  code?: CodeSeed | undefined;
-  passkeys?: Passkey[] | undefined;
-  /** The sign-in page that worked last time. */
-  page?: string | undefined;
-}
-
 /** What an agent may know: everything but the values. */
 export const secretInfo = ({ name, kind, sites, username, ...held }: Secret): SecretInfo => ({
   name,
@@ -131,6 +111,75 @@ export interface Vault {
   /** Only for the person it belongs to. */
   remove(tenant: string, name: string): Promise<void>;
 }
+
+/**
+ * The database under a vault. It keeps closed boxes and can't open them, so it never has to be
+ * trusted with a secret. See docs/11-vault-protocol.md.
+ */
+export interface VaultStore {
+  /** The head, and the boxes written after revision `since`. Undefined when there is no such vault. */
+  read(
+    vault: string,
+    since?: number,
+  ): Promise<{ revision: number; head: VaultHead; boxes: Box[] } | undefined>;
+  /**
+   * Writes all of this or nothing, as revision `after + 1`. False when the vault is not at `after`
+   * any more: someone else was first, so read again and redo it. A new vault is at 0 and needs a head.
+   */
+  write(
+    vault: string,
+    change: { after: number; head?: VaultHead; boxes?: Omit<Box, 'revision'>[] },
+  ): Promise<boolean>;
+  /** Everything about it, for good. */
+  delete(vault: string): Promise<void>;
+}
+
+/** Opens a vault with nobody around, like after a restart in the night. */
+export interface VaultOpener {
+  lock(vault: string, key: Uint8Array): Promise<Lock>;
+  /** The vault key. Undefined when it is not a lock for this opener. */
+  open(vault: string, lock: Lock): Promise<Uint8Array | undefined>;
+}
+
+/**
+ * How a person shows that a vault is theirs. The secret key is only asked for where the vault
+ * can't find it: on one machine, it is in a file.
+ */
+export type Proof = { password: string; secret_key?: string | undefined } | { recovery: string };
+
+/**
+ * The vault as its person sees it: a password manager. Agents never get this. Whoever calls
+ * anything but `state` and `unlock` has made sure that this person unlocked it a moment ago.
+ */
+export interface VaultDesk {
+  /** `new` means that no password was picked yet. Agents can use the vault when it is not `locked`. */
+  state(tenant: string): Promise<'new' | 'locked' | 'open'>;
+  /** Opens it, for agents too. False when the proof is wrong. */
+  unlock(tenant: string, proof: Proof): Promise<boolean>;
+  /** Closes it for agents too, until someone unlocks it. */
+  lock(tenant: string): Promise<void>;
+  /**
+   * Picks a password, or a new one. Everything that opens the vault is made new, so this gives back
+   * a new recovery code to show once. And the new secret key, if the person has to keep that
+   * themselves. `alone` lets the vault open with nobody around.
+   */
+  setPassword(
+    tenant: string,
+    password: string,
+    options: { alone: boolean },
+  ): Promise<{ recovery: string; secret_key?: string | undefined }>;
+  items(tenant: string): Promise<(SecretInfo & Pick<VaultItem, 'id' | 'environments'>)[]>;
+  /** With its values. One at a time, so that each look can be written in the log. */
+  item(tenant: string, id: string): Promise<VaultItem | undefined>;
+  /** Adds those without an id and changes the others, all or none. So a big import is one write. */
+  save(tenant: string, items: ItemDraft[]): Promise<void>;
+  remove(tenant: string, id: string): Promise<void>;
+}
+
+/** What a person fills in. The vault does the rest. */
+export type ItemDraft = Omit<VaultItem, 'id' | 'past' | 'made_at' | 'changed_at'> & {
+  id?: string | undefined;
+};
 
 export interface RunnerHost {
   start(options: {

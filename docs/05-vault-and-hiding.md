@@ -158,8 +158,10 @@ the whole folder.
 
 Want more? Set `MATCHA_PASSPHRASE`, and keep that somewhere else.
 
+This file will become a password manager with a database of its own. [Its protocol](11-vault-protocol.md) is settled.
+
 ## Later
 
-- Bring in logins from a password manager.
+- [A password manager](11-vault-protocol.md) for the person, and bringing in logins from another one.
 - Setup keys that a site only shows as a QR code.
 - Signing for programs, so AWS keys work too.

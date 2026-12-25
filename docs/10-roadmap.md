@@ -16,11 +16,20 @@
 - [x] MCP and HTTP as side doors, with keys that can be read-only
 - [x] Tests that any swapped-in part must pass
 
-## Next: files and pictures
+## Next: a password manager
+
+- [x] [The protocol](11-vault-protocol.md): items, boxes, locks and the store
+- [ ] The vault in a database of its own, and today's file moved over
+- [ ] One password for the person, and a recovery code
+- [ ] The person's page: search, look, change, delete
+- [ ] Bring in logins from another password manager
+
+_Done when: a person moves all their logins in, and an agent signs in with one of them the same minute._
+
+## Then: files and pictures
 
 - [ ] Files: upload, and download to a folder
 - [ ] Screenshots for agents that can see, with secrets covered
-- [ ] Bring in logins from a password manager
 
 _Done when: an agent downloads last month's invoices from three sites, alone._
 

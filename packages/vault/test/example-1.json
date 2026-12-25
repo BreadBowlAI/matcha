@@ -1,0 +1,64 @@
+{
+  "about": "A made-up vault. If this stops opening, so do the vaults people have. Never change it: add another.",
+  "vault": "example-vault",
+  "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "password": "Pässword ½",
+  "code": "ABCD-EFGH-IJKL-MNOP-QRST-UVWX-YZ23-4567",
+  "head": {
+    "format": 1,
+    "locks": [
+      {
+        "kind": "password",
+        "salt": "lp1kJtuycpmmIsE1IDAMRw==",
+        "sealed": "iqcC/Pp716PHYEq3jMak+dbJa2mpKwD/bM2TznTVnMr1N4PvwR+bS6HP7OOrYHM2Sn8tjBp4HubsKvGy"
+      },
+      {
+        "kind": "recovery",
+        "sealed": "6XYq56Z/BB/ydrLrUo7xxNbe12pgGaWIPKu2xyJjTrklRmrc18WHxzQ2CARb1Q7f+CXDhLmKU+GPHCoQ"
+      },
+      {
+        "kind": "machine",
+        "sealed": "BuOboDYXsAgye/G0KWCVTTGifPCRSMb+2Nx5Bo4uqPBK0kX7vNTi6mxKNhoEgd+H0Q1cMj2Kz455udQ1"
+      }
+    ]
+  },
+  "box": {
+    "id": "example",
+    "revision": 7,
+    "sealed": "E900EEkFoUO+tRid+LrEin6OLu2soCnWUdpK5y0P2N0FeUH0WrsmYqmasMcVcqNaWAISBxTuja2U5CzQF+Didxfef1s7E61u3c9D4ZQAXzy+TVcn7DY3e6VyNvSZ+PLXjFRZri7sDCaIsu/JpsV2W4nCGYbxeZ8zi/Fakn2ArxW/6x4Jp7H7ykF06xmhTVbjRz/EWnFmv4ihJhQXZQHrjG0YGGFBUQDHZA11LKGXrOgqbjuGI+ZHhqYyXjEhtRMCoDp6TET277D0l7WpdtgxrhPma9MiBraCh3VP6A56RFKGYJ+6XngALFoh7PGOcc7NTamvvHKc1AVPs8ZHGBSVRa11MlORCKLo+PXbJEiDbDqdjTB+5rqncRpmVKkYc9koxsE5b84LAIi94dkgGXDnZNoE681rFFmpQcukTNRJACmGf0K3j9ePxHaLorBgtku/TfeKxxChuB6Y9gu53uldHtD3yABVDHcuPyhrNKX/760FqfL71CAZv/HA+SAFKEh2eUgUnVusLN7nMocqHnfClOw5CjhNM9EpuIBNayyx+TrwKNDUdq8WRgX3iAZK0xtfLZ7w//jyRh4/izdoI+cqDcQk6XLqR7UgSngK0qamoYquhkT7f7njDrjrjymt4a7aiGdFaJ5m8ei9UprJDkvEewZk6v0i+JFicoAu8eBX1swojZkfHI7wEitzn5XYylqVMcPLJzfKjVPJm+fDAHikpB2p/lBkEzx4rlQXM76bwTC6AVbaIrVj+EM/734nC1MHCkdpRviRONNUbogBbIIsPqjoGNAhiYxQbGKaPEboj7AbC7sxxu5GuApJNbHgVhCdIJPIgJ8z2W0JwC025O2t1fwSDAPtJIGxVikJosdrrT0GaRUlXeMYzndyiJsnqbkCuYJtbWGGpusd7a/JnVMfESa+xLxrEsJ8hMM6HleoNFFSB7K7bNL5TKhCAEyVeDk1/2YbpZFVYswdgkORk6LRBLhZu7K9WjnAJoMZ8w5lN4zK2Ofhh8P0gMyY5A25rz6gO282Q9lTkXL83LRp5hNiNtzZmVW84d8dgDHuGw=="
+  },
+  "item": {
+    "id": "example",
+    "name": "github",
+    "kind": "login",
+    "sites": ["github.com"],
+    "username": "sam",
+    "value": "correct horse battery",
+    "code": {
+      "secret": "JBSWY3DPEHPK3PXP",
+      "digits": 6,
+      "period": 30,
+      "algorithm": "SHA-1"
+    },
+    "passkeys": [
+      {
+        "id": "aWQ=",
+        "site": "github.com",
+        "key": "a2V5",
+        "user": "dXNlcg==",
+        "count": 1
+      }
+    ],
+    "page": "https://github.com/login",
+    "environments": ["main"],
+    "note": "Zoë’s account",
+    "past": [
+      {
+        "value": "an older one",
+        "until": "2026-12-01T09:00:00.000Z"
+      }
+    ],
+    "made_at": "2026-11-01T09:00:00.000Z",
+    "changed_at": "2026-12-01T09:00:00.000Z"
+  }
+}

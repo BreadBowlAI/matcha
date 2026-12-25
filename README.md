@@ -104,19 +104,20 @@ Then see [contributing](CONTRIBUTING.md).
 
 ## Read the design
 
-|                                                          |                                            |
-| -------------------------------------------------------- | ------------------------------------------ |
-| [1. What and why](docs/01-what-and-why.md)               | The idea, and the words we use             |
-| [2. Architecture](ARCHITECTURE.md)                       | The parts and how they connect             |
-| [3. Environments](docs/03-environments.md)               | Keys and sessions, copying, saving         |
-| [4. Commands](docs/04-commands.md)                       | How commands are designed                  |
-| [5. Vault and hiding](docs/05-vault-and-hiding.md)       | How secrets stay secret                    |
-| [6. Blind mode](docs/06-blind-mode.md)                   | Cheat sheets and shortcuts                 |
-| [7. When a person helps](docs/07-when-a-person-helps.md) | The rare fallback                          |
-| [8. Security](docs/08-security.md)                       | What we protect against, and what we don't |
-| [9. Building on Matcha](docs/09-building-on-matcha.md)   | Swapping parts without forking             |
-| [10. Roadmap](docs/10-roadmap.md)                        | What is built, what is next                |
-| [Decisions](docs/decisions.md)                           | Every big choice, and why                  |
+|                                                          |                                                     |
+| -------------------------------------------------------- | --------------------------------------------------- |
+| [1. What and why](docs/01-what-and-why.md)               | The idea, and the words we use                      |
+| [2. Architecture](ARCHITECTURE.md)                       | The parts and how they connect                      |
+| [3. Environments](docs/03-environments.md)               | Keys and sessions, copying, saving                  |
+| [4. Commands](docs/04-commands.md)                       | How commands are designed                           |
+| [5. Vault and hiding](docs/05-vault-and-hiding.md)       | How secrets stay secret                             |
+| [6. Blind mode](docs/06-blind-mode.md)                   | Cheat sheets and shortcuts                          |
+| [7. When a person helps](docs/07-when-a-person-helps.md) | The rare fallback                                   |
+| [8. Security](docs/08-security.md)                       | What we protect against, and what we don't          |
+| [9. Building on Matcha](docs/09-building-on-matcha.md)   | Swapping parts without forking                      |
+| [10. Roadmap](docs/10-roadmap.md)                        | What is built, what is next                         |
+| [11. Vault protocol](docs/11-vault-protocol.md)          | The password manager to come, here and in the cloud |
+| [Decisions](docs/decisions.md)                           | Every big choice, and why                           |
 
 ## Licence
 

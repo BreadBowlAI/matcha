@@ -23,12 +23,16 @@ They are all in `packages/core/src/ports.ts`.
 | ------------------ | ------------------------ | --------------------------------------- |
 | `RunnerHost`       | Chromium on this machine | A small virtual machine per environment |
 | `EnvironmentStore` | Files                    | A database, and file storage            |
-| `Vault`            | One encrypted file       | A cloud key service                     |
+| `Vault`            | One encrypted file       | The same, on your store and opener      |
+| `VaultStore`       | Not in use yet           | Postgres                                |
+| `VaultOpener`      | Not in use yet           | A cloud key service                     |
 | `SheetSource`      | The `sheets/` folder     | A shared library with health data       |
 | `Courier`          | A proxy on this machine  | One next to each customer's agents      |
 | `Access`           | A file of keys           | Your accounts                           |
 | `People`           | One person, one code     | Your sign-in                            |
 | `Timeline`         | A log file               | Your event system, metering             |
+
+The three vault parts fit together as in [the vault protocol](11-vault-protocol.md).
 
 `apps/cli/src/compose.ts` plugs in the local ones. Write your own version of that one file.
 

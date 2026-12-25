@@ -14,7 +14,7 @@ const ref = z.string().describe('A ref from the last look, like e3');
 const why = z.string().max(200).optional().describe('Your reason, in a few words, for the log');
 const enter = z.boolean().default(false).describe('Press Enter afterwards');
 const site = z.string().describe('A host, like en.wikipedia.org');
-const secretName = z
+export const secretName = z
   .string()
   .regex(/^[a-z0-9][a-z0-9-]{0,62}$/, 'Use small letters, numbers and dashes.');
 const username = z.string().optional().describe('The user name or email, if you know it');

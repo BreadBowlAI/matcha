@@ -1,4 +1,5 @@
-import type { EnvironmentStore, Secret, Vault } from '@matcha/core';
+import type { EnvironmentStore, Secret, Vault, VaultStore } from '@matcha/core';
+import type { VaultHead } from '@matcha/protocol';
 import { describe, expect, it } from 'vitest';
 
 /** Every EnvironmentStore must pass these. `make` gives a new, empty store. */
@@ -159,6 +160,79 @@ export function vaultContract(name: string, make: () => Promise<Vault>): void {
       await Promise.all(names.map((name) => vault.put('local', 'work', { ...github, name })));
       const saved = await vault.list('local');
       expect(saved.map((secret) => secret.name).sort()).toEqual(names);
+    });
+  });
+}
+
+/** Every VaultStore must pass these. `make` gives a new, empty store. */
+export function vaultStoreContract(name: string, make: () => Promise<VaultStore>): void {
+  describe(`${name} keeps the vault store promises`, () => {
+    const head: VaultHead = { format: 1, locks: [{ kind: 'machine', sealed: 'b25l' }] };
+    const other: VaultHead = { format: 1, locks: [{ kind: 'recovery', sealed: 'dHdv' }] };
+    const a = { id: 'a', sealed: 'YWFh' };
+    const b = { id: 'b', sealed: 'YmJi' };
+
+    it('makes a vault with the first write, which needs a head', async () => {
+      const store = await make();
+      expect(await store.read('mine')).toBeUndefined();
+      expect(await store.write('mine', { after: 3, head })).toBe(false);
+      await expect(store.write('mine', { after: 0, boxes: [a] })).rejects.toThrow();
+      expect(await store.read('mine')).toBeUndefined();
+      expect(await store.write('mine', { after: 0, head, boxes: [a] })).toBe(true);
+      const boxes = [{ ...a, revision: 1 }];
+      expect(await store.read('mine')).toEqual({ revision: 1, head, boxes });
+    });
+
+    it('gives only what is newer, also what was deleted', async () => {
+      const store = await make();
+      await store.write('mine', { after: 0, head, boxes: [a, b] });
+      expect(await store.write('mine', { after: 1, boxes: [{ id: 'a' }] })).toBe(true);
+      expect(await store.write('mine', { after: 2, head: other })).toBe(true);
+      const now = { revision: 3, head: other };
+      const gone = { id: 'a', revision: 2 };
+      expect(await store.read('mine', 1)).toEqual({ ...now, boxes: [gone] });
+      expect(await store.read('mine', 3)).toEqual({ ...now, boxes: [] });
+      const all = await store.read('mine');
+      expect(all?.boxes.toSorted((x, y) => x.id.localeCompare(y.id))).toEqual([
+        gone,
+        { ...b, revision: 1 },
+      ]);
+    });
+
+    it('writes nothing at all when someone else was first', async () => {
+      const store = await make();
+      await store.write('mine', { after: 0, head, boxes: [a] });
+      await store.write('mine', { after: 1, boxes: [b] });
+      const before = await store.read('mine');
+      for (const after of [0, 1, 3]) {
+        const late = { after, head: other, boxes: [{ id: 'a' }, { id: 'c', sealed: 'Y2Nj' }] };
+        expect(await store.write('mine', late)).toBe(false);
+      }
+      expect(await store.read('mine')).toEqual(before);
+    });
+
+    it('lets exactly one of many win', async () => {
+      const store = await make();
+      await store.write('mine', { after: 0, head });
+      const ids = ['a', 'b', 'c', 'd', 'e'];
+      const won = await Promise.all(
+        ids.map((id) => store.write('mine', { after: 1, boxes: [{ id, sealed: 'YWFh' }] })),
+      );
+      expect(won.filter(Boolean)).toHaveLength(1);
+      const now = await store.read('mine');
+      expect(now).toMatchObject({ revision: 2, boxes: [{ id: ids[won.indexOf(true)] }] });
+    });
+
+    it('keeps vaults apart, and forgets one for good', async () => {
+      const store = await make();
+      await store.write('mine', { after: 0, head, boxes: [a] });
+      await store.write('yours', { after: 0, head: other, boxes: [{ ...a, sealed: 'eW91' }] });
+      await store.delete('mine');
+      expect(await store.read('mine')).toBeUndefined();
+      const boxes = [{ id: 'a', sealed: 'eW91', revision: 1 }];
+      expect(await store.read('yours')).toEqual({ revision: 1, head: other, boxes });
+      await store.write('mine', { after: 0, head });
+      expect(await store.read('mine')).toEqual({ revision: 1, head, boxes: [] });
     });
   });
 }

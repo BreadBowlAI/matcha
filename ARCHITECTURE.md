@@ -103,19 +103,19 @@ apps/cli ─► server ─► core ─► shortcuts ─► protocol
     └──► client ──────────────────────────────┘
 ```
 
-| Package     | Job                                                     | Touches the outside world? | Open first      |
-| ----------- | ------------------------------------------------------- | -------------------------- | --------------- |
-| `protocol`  | The words: every command, input, answer and error       | No                         | `operations.ts` |
-| `shortcuts` | Cheat sheet format, and readers for JSON and HTML       | No                         | `sheet.ts`      |
-| `core`      | The rules, and the list of swappable parts              | **No**                     | `ports.ts`      |
-| `browser`   | The runner. The only place that knows Playwright        | Chromium                   | `runner.ts`     |
-| `courier`   | Puts keys in requests, for `request` and for programs   | Network                    | `programs.ts`   |
-| `vault`     | An encrypted file of secrets                            | Disk                       | `index.ts`      |
-| `local`     | Environments, keys, cheat sheets and the log, as files  | Disk                       | `index.ts`      |
-| `server`    | Turns core into HTTP and MCP, and has the person's page | Network                    | `http.ts`       |
-| `client`    | A small typed client                                    | Network                    | `index.ts`      |
-| `testkit`   | A fake website, and tests that every part must pass     | For tests                  | `runner.ts`     |
-| `apps/cli`  | The `matcha` command, and the guide for agents          | All                        | `compose.ts`    |
+| Package     | Job                                                                               | Touches the outside world? | Open first      |
+| ----------- | --------------------------------------------------------------------------------- | -------------------------- | --------------- |
+| `protocol`  | The words: every command, input, answer and error                                 | No                         | `operations.ts` |
+| `shortcuts` | Cheat sheet format, and readers for JSON and HTML                                 | No                         | `sheet.ts`      |
+| `core`      | The rules, and the list of swappable parts                                        | **No**                     | `ports.ts`      |
+| `browser`   | The runner. The only place that knows Playwright                                  | Chromium                   | `runner.ts`     |
+| `courier`   | Puts keys in requests, for `request` and for programs                             | Network                    | `programs.ts`   |
+| `vault`     | An encrypted file of secrets, and [the format to come](docs/11-vault-protocol.md) | Disk                       | `index.ts`      |
+| `local`     | Environments, keys, cheat sheets and the log, as files                            | Disk                       | `index.ts`      |
+| `server`    | Turns core into HTTP and MCP, and has the person's page                           | Network                    | `http.ts`       |
+| `client`    | A small typed client                                                              | Network                    | `index.ts`      |
+| `testkit`   | A fake website, and tests that every part must pass                               | For tests                  | `runner.ts`     |
+| `apps/cli`  | The `matcha` command, and the guide for agents                                    | All                        | `compose.ts`    |
 
 `core` must stay free of files, networks and Playwright. A test checks this. That rule is what lets someone
 [build on Matcha without forking it](docs/09-building-on-matcha.md).
