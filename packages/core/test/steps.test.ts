@@ -13,7 +13,7 @@ function page(things: Record<string, Target | (() => Target)>, more: string[] = 
   let isNew = false;
   const look = async () => ({
     ...{ ...info, hidden: [], notices: [] },
-    lines: ['heading "Shop"', ...done.map((one) => `did "${one}"`), `"${text}"`, ...more],
+    lines: ['heading "Shop"', ...done.map((one) => `did "${one}"`), ...more, `"${text}"`],
   });
   const runner = {
     look: vi.fn(look),
@@ -33,12 +33,13 @@ function page(things: Record<string, Target | (() => Target)>, more: string[] = 
       found: text.toLowerCase().includes(wanted.toLowerCase()),
     })),
   };
-  const run = (...steps: string[]) =>
-    doSteps(runner as unknown as Runner, { tab: 't1', steps, seconds: 0 });
+  const at = (tab: string, ...steps: string[]) =>
+    doSteps(runner as unknown as Runner, { tab, steps, seconds: 0 });
+  const run = (...steps: string[]) => at('t1', ...steps);
   const leads = () => {
     isNew = true;
   };
-  return { done, runner, run, leads };
+  return { done, runner, at, run, leads };
 }
 
 const button = (ref: string): Target => ({ ref, is: 'button' });
@@ -125,15 +126,19 @@ describe('doing steps', () => {
     expect((await run('News=maybe')).problems[0]?.problem).toContain('on or off');
   });
 
-  it('shows what was asked for, and then keeps the rest short', async () => {
-    const { run, leads } = page({ Pay: button('e1') }, Array(500).fill('"Something else"'));
-    leads();
-    const { seen, problems, page: rest = '', left_out } = await run('Pay', 'see:total');
-    expect(seen).toEqual([expect.stringContaining('Total $7')]);
-    expect(problems).toEqual([]);
-    expect(rest.length).toBeLessThanOrEqual(800);
-    expect(left_out).toBeGreaterThan(5000);
-    expect(await run('see:Thank you')).toMatchObject({
+  it('shows what was asked for, once', async () => {
+    const start = page({});
+    const { page: all, ...rest } = await start.at('shop.example.com', 'see:total');
+    expect(all).toContain('Total $7');
+    expect(rest).toMatchObject({ did: ['see:total'], seen: [], problems: [] });
+    // Too far down to be shown with the rest.
+    const long = page({}, Array(500).fill('"Something else"'));
+    const far = await long.at('shop.example.com', 'see:total');
+    expect(far.page).not.toContain('Total $7');
+    expect(far.seen).toEqual([expect.stringContaining('Total $7')]);
+    // It was there all along, so it is not in what changed.
+    expect((await page({}).run('see:total')).seen).toEqual([expect.stringContaining('Total $7')]);
+    expect(await start.run('see:Thank you')).toMatchObject({
       seen: [],
       problems: [{ name: 'see:Thank you', problem: '"Thank you" did not show up.' }],
     });
@@ -157,12 +162,16 @@ describe('doing steps', () => {
   });
 
   it('opens an address first, and knows one from a typing mistake', async () => {
-    const { runner, run } = page({});
-    const at = (tab: string) =>
-      doSteps(runner as unknown as Runner, { tab, steps: ['key:Tab'], seconds: 0 });
-    expect(await at('shop.example.com')).toMatchObject({ did: ['Tab'], page: expect.anything() });
+    const { runner, at, run } = page({});
+    expect(await at('shop.example.com', 'key:Tab')).toMatchObject({
+      did: ['Tab'],
+      page: expect.anything(),
+    });
     expect(runner.open).toHaveBeenCalledWith('shop.example.com');
-    await expect(at('Continue')).rejects.toMatchObject({ code: 'BAD_INPUT', next: 'status' });
+    await expect(at('Continue', 'key:Tab')).rejects.toMatchObject({
+      code: 'BAD_INPUT',
+      next: 'status',
+    });
     await run('key:Tab');
     expect(runner.open).toHaveBeenCalledTimes(1);
   });

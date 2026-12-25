@@ -36,6 +36,8 @@ import type { Found, Look, Moved, Principal, Runner, SiteMaps } from './ports.ts
 /** A page that did not move is not looked up again for this long. */
 const SAME_MS = 60 * 60_000;
 const START_OF_PAGE = 4000;
+const LINES_ONLY =
+  'These are the heading and the lines with your words. If they answer you, you are done.';
 /** Sites need a moment before a change shows for everyone. */
 const CHECKS = [0, 700, 2000];
 const NO_LESSON = { learned: [], moves: [], problems: [] };
@@ -472,11 +474,16 @@ function unmoved(name: string, from: string, moves: Move[] | undefined): string 
   return `${name} is "${from}" now, and Matcha does not know how to change that yet.${seen} Do it once in this tab, and it remembers how.`;
 }
 
-/** The start of a page. Or just the part with these words, when they are all there. */
-function start({ lines, ...seen }: Look, words: string[] = []) {
-  const plain = words.map((word) => word.replaceAll('_', ' '));
+/** The start of a page. Or its heading and the lines with these words, when there are any. */
+function start({ lines, notices, ...seen }: Look, words: string[] = []) {
   const isThere = (word: string) => lines.some((line) => line.toLowerCase().includes(word));
-  const isShort = plain.length > 0 && plain.every(isThere);
-  const { text } = cut(isShort ? narrow(lines, { find: plain }) : lines, START_OF_PAGE);
-  return { ...seen, page: text, left_out: lines.join('\n').length - text.length };
+  const found = words.map((word) => word.replaceAll('_', ' ').toLowerCase()).filter(isThere);
+  const shown = found.length > 0 ? narrow(lines, { find: [...found, '[level=1]'] }) : lines;
+  const { text } = cut(shown, START_OF_PAGE);
+  return {
+    ...seen,
+    notices: found.length > 0 ? [...notices, LINES_ONLY] : notices,
+    page: text,
+    left_out: lines.join('\n').length - text.length,
+  };
 }

@@ -275,7 +275,9 @@ export const operations = {
     }),
     output: changed.extend({
       did: z.array(z.string()).describe('The steps that worked. Never what was typed'),
-      seen: z.array(z.string()).describe('What was there for each see: step'),
+      seen: z
+        .array(z.string())
+        .describe('What was there for see: steps, when the rest does not show it'),
       problems: z.array(z.object({ name: z.string(), problem: z.string() })),
       not_done: z.array(z.string()).describe('The steps that are left'),
       next: z.string().optional().describe('A command that may help'),

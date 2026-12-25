@@ -19,8 +19,6 @@ type Step =
   | { do: 'see'; text: string };
 
 const START_OF_PAGE = 4000;
-/** When someone said what they want to see, the rest of the page is only for finding their way. */
-const LITTLE = 800;
 const MOST_CHOICES = 8;
 /** A page can draw a button again between finding it and pressing it. */
 const TRIES = 3;
@@ -222,14 +220,16 @@ export async function doSteps(
   const { lines = [], ...info } = after ?? { ...before, lines: [], hidden: [], notices: [] };
   const change = compare(before.lines, lines);
   const isNew = !isTab(where) || walk.isElsewhere || problem !== undefined;
-  const isEnough = walk.seen.length > 0 && !problem;
-  const page = cut(lines, isEnough ? LITTLE : START_OF_PAGE);
+  const page = cut(lines, START_OF_PAGE);
+  const shown = new Set((isNew ? page.text.split('\n') : change.added).map((line) => line.trim()));
+  const isShown = (part: string) => part.split('\n').every((line) => shown.has(line.trim()));
   const failed = steps[did.length];
   return {
     ...info,
     notices: [...new Set([...before.notices, ...walk.notices, ...info.notices])],
     did,
-    seen: walk.seen,
+    // Not twice.
+    seen: walk.seen.filter((part) => !isShown(part)),
     ...(isNew ? { page: page.text, added: [], gone: [] } : change),
     left_out: isNew ? page.left_out : 0,
     problems: problem && failed ? [{ name: say(failed), problem: problem.problem }] : [],

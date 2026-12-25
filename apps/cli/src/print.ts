@@ -180,8 +180,9 @@ const printers: Printers = {
     ...problems.map(({ problem }) => `? ${problem}`),
   ],
   map: ({ site, pages }, { say }) => [
-    pages.length === 0 && `Matcha knows no pages of ${site} yet.`,
-    pages.length === 0 && next(say(`open ${site}`)),
+    pages.length === 0 &&
+      `Matcha has learned nothing on ${site} yet. Ask anyway: you get the lines with your words.`,
+    pages.length === 0 && next(say(`${site}/<page> <what you want to know>...`)),
     ...pages.flatMap(({ address, blanks, leads_to }) => [
       site + address,
       ...blanks.map(({ name, list, can_be, sure }) =>

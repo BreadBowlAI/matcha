@@ -66,7 +66,8 @@ describe('reading blanks', () => {
 
   it('shows just the part of the page that has it, when there is one', async () => {
     const { matcha } = setup([], {}, map);
-    const { look } = await matcha.call(agent, 'at', at(['line_7']));
+    const { look } = await matcha.call(agent, 'at', at(['line_7', 'colour']));
+    expect(look?.notices).toEqual([expect.stringContaining('lines with your words')]);
     expect(look?.page).toMatch(/^.*Line 6.*\n.*Line 7/);
     expect(look?.page).not.toContain('Line 0');
     expect(look?.left_out).toBeGreaterThan(0);
