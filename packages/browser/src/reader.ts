@@ -148,11 +148,17 @@ export class Reader {
   async #fromSent(page: Page, kind: PageKind, visit: Visit): Promise<Found | undefined> {
     await openBlank(page, visit.address, LOAD_MS);
     const get = async (address: string) => (await this.#fetchPage(page, address)).found;
-    const first = await get(this.#check(visit.address));
-    const reading = first && readBlanks(first, kind.blanks, visit.names);
+    const { found, moved } = await this.#fetchPage(page, this.#check(visit.address));
+    const first = found ?? moved;
+    if (!first) return undefined;
+    // Sites send old addresses on to new ones. What came is a whole page, so read it as what it is.
+    const kinds = [...visit.kinds, ...(visit.others ?? [])];
+    const at = found ? 0 : kinds.findIndex(({ address }) => valuesIn(address, first.address));
+    const here = found ? kind : kinds[at];
+    const reading = here?.finished && readBlanks(first, here.blanks, visit.names);
     if (!reading || !isWhole(reading)) return undefined;
-    const list = await this.#readOn(first, reading, kind, visit, get);
-    return { ...reading, ...list, url: first.address, by: 'finished', kind: 0 };
+    const list = await this.#readOn(first, reading, here, visit, get);
+    return { ...reading, ...list, url: first.address, by: 'finished', kind: at };
   }
 
   async #drawn(page: Page, visit: Visit): Promise<Found> {
@@ -250,13 +256,14 @@ export class Reader {
     return { rows: rows.slice(0, limit), more: rows.length > limit || next.isThere, notices };
   }
 
-  async #fetchPage(page: Page, address: string) {
+  /** The page there. Or the one on the same site that it leads to, and that can be anything. */
+  async #fetchPage(page: Page, address: string): Promise<{ found?: Pieces; moved?: Pieces }> {
     const asked = { fetch: { address, timeout: LOAD_MS, biggest: BIGGEST_BODY } };
     const taken = await page.evaluate(takePieces, asked);
     const [wanted, got] = [new URL(address), new URL(taken.url)];
-    const isSame = got.host === wanted.host && got.pathname === wanted.pathname;
-    if (taken.status !== 200 || !isSame) return { found: undefined };
-    return { found: await this.#piecesOf(taken) };
+    if (taken.status !== 200 || got.host !== wanted.host) return {};
+    const pieces = await this.#piecesOf(taken);
+    return got.pathname === wanted.pathname ? { found: pieces } : { moved: pieces };
   }
 
   async #fetchData(page: Page, address: string): Promise<Pieces | undefined> {

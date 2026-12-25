@@ -262,6 +262,8 @@ export interface Visit {
   address: string;
   /** What kind of page it is, or could be. Best first. */
   kinds: PageKind[];
+  /** The other kinds on this site, for when the address leads to one of those. */
+  others?: PageKind[];
   /** The blanks in its address. */
   values: Record<string, string>;
   names: string[];
@@ -278,7 +280,7 @@ export interface Found extends Reading {
   notices: string[];
   /** The site's own data, the page as it was sent, or the page as the browser draws it. */
   by: 'data' | 'finished' | 'page';
-  /** Which of the kinds it was. */
+  /** Which of the kinds it was. The others come after them. */
   kind: number;
   /** It wants a login, and shows nothing else. */
   signed_out?: boolean;

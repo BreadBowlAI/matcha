@@ -33,7 +33,7 @@ describe('reading blanks', () => {
     });
     expect(browsers[0]?.read).toHaveBeenCalledWith({
       ...{ address: 'https://www.example.com/tea/7', kinds: [tea], names: ['title'] },
-      ...{ values: { number: '7' }, limit: undefined },
+      ...{ values: { number: '7' }, limit: undefined, others: [] },
     });
     expect(browsers[0]?.open).not.toHaveBeenCalled();
   });

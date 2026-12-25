@@ -160,7 +160,11 @@ export class Blanks {
     };
     if (toRead.length === 0) return answer;
 
-    const visit = { address, kinds: place.kinds, values: place.values, names: toRead, limit };
+    const others = place.map.pages.filter((kind) => !place.kinds.includes(kind));
+    const visit = {
+      ...{ address, kinds: place.kinds, others },
+      ...{ values: place.values, names: toRead, limit },
+    };
     let found = await runner.read(visit);
     if (found.signed_out) {
       const again = await this.#needs.signInAgain(here.who.tenant, here.env, here.host, runner);
@@ -175,7 +179,8 @@ export class Blanks {
     // Some addresses lead to a page of another kind, and that may be known as well.
     const other = Object.keys(found.missing).length > 0 && kindAt(place.map, found.url);
     if (other && !place.kinds.includes(other)) {
-      const better = await runner.read({ ...visit, address: found.url, kinds: [other] });
+      const there = { ...visit, address: found.url, kinds: [other], others: [] };
+      const better = await runner.read(there);
       if (Object.keys(better.missing).length < Object.keys(found.missing).length) {
         found = better;
         answer.kind = other;
@@ -183,7 +188,7 @@ export class Blanks {
     } else if (Object.keys(found.missing).length > 0) {
       const again = await this.#findAgain(here, place, found);
       if (again) {
-        const better = await runner.read({ ...visit, kinds: [again] });
+        const better = await runner.read({ ...visit, kinds: [again], others: [] });
         const lost = Object.keys(found.missing).filter((name) => !better.missing[name]);
         if (lost.length > 0) {
           await this.#save(here, again);
@@ -195,7 +200,7 @@ export class Blanks {
         }
       }
     }
-    answer.kind ??= place.kinds[found.kind];
+    answer.kind ??= [...place.kinds, ...others][found.kind];
     answer.url = found.url;
     answer.more = found.more;
     answer.notices.push(...found.notices);

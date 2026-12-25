@@ -125,6 +125,27 @@ export function blanksContract(name: string, makeHost: () => Promise<RunnerHost>
       expect(await runner.tabs()).toEqual([]);
     });
 
+    it('reads what an old address leads to, without asking for it twice', async ({
+      runner,
+      site,
+    }) => {
+      const { kind } = await teach(runner, site, [
+        ['/tickets/1', ticket1],
+        ['/tickets/2', ticket2],
+      ]);
+      const old = { ...kind, address: '/problems/{id}' };
+      const visit = { address: `${site.origin}/problems/3`, kinds: [old], values: { id: '3' } };
+      const names = ['title', 'state'];
+      site.seen.length = 0;
+      expect(await runner.read({ ...visit, others: [kind], names })).toMatchObject({
+        ...{ values: { title: 'No hot water', state: 'Open' }, missing: {}, by: 'finished' },
+        ...{ kind: 1, url: `${site.origin}/tickets/3` },
+      });
+      expect(site.seen).toEqual(['GET /problems/3', 'GET /tickets/3']);
+      // Nothing is known there? Then it still looks at the page itself.
+      expect(await runner.read({ ...visit, names })).toMatchObject({ by: 'page' });
+    });
+
     it('finds the data a web app loads, and asks for that itself', async ({ runner, site }) => {
       const { kind } = await teach(runner, site, [
         ['/goods/1', { name: ['Mug'], price: ['$4.00'] }],

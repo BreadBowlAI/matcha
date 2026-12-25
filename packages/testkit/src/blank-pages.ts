@@ -67,6 +67,8 @@ export async function answerDesk(asked: Asked, desk: Desk): Promise<Answer | und
     }
     return { title: 'Ticket', body: desk.isRedesigned ? newLook(id, ticket) : look(id, ticket) };
   }
+  // Its old address.
+  if (area === 'problems') return { to: `/tickets/${id}` };
   if (area === 'orders') {
     if (!signedIn) return { to: '/login' };
     return { title: `Order ${id}`, body: `<p>Total: <b class="total">$${id}4.50</b></p>` };
