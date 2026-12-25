@@ -1,12 +1,14 @@
-import { spawn } from 'node:child_process';
+import { type ChildProcess, spawn } from 'node:child_process';
 import { closeSync, mkdirSync, openSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { MatchaError } from '@matcha/protocol';
-import { type Here, hereFile, home, logFile } from './places.ts';
+import { type Here, hereFile, home, logFile } from './places.js';
 
 const START_MS = 20_000;
+/** When ours stopped because another was first, that one is nearly there. */
+const OTHER_MS = 3_000;
 
 /** The Matcha to talk to: one on a server, or the one here, started if it isn't running. */
 export async function reach(): Promise<{ url: string; key: string }> {
@@ -31,34 +33,35 @@ export async function running(): Promise<Here | undefined> {
   }
 }
 
-async function start(): Promise<Here> {
+/** Starts the one here without waiting for it, so that it is ready when a command needs it. */
+export async function prepare(): Promise<void> {
+  if (!process.env.MATCHA_URL && !(await running())) launch();
+}
+
+function launch(): ChildProcess {
   mkdirSync(home(), { recursive: true, mode: 0o700 });
   const log = openSync(logFile(), 'a', 0o600);
-  // The same file that is running now: main.ts here, main.js once built.
-  const main = process.argv[1] ?? join(import.meta.dirname, 'main.ts');
-  const child = spawn(process.execPath, [main, 'serve', '--port', '0'], {
+  const matcha = join(import.meta.dirname, 'matcha.js');
+  const child = spawn(process.execPath, [matcha, 'serve', '--port', '0', '--ready'], {
     detached: true,
     stdio: ['ignore', log, log],
     cwd: home(),
   });
   closeSync(log);
   child.unref();
-  let ended = false;
-  child.once('exit', () => {
-    ended = true;
+  return child;
+}
+
+async function start(): Promise<Here> {
+  let deadline = Date.now() + START_MS;
+  // Another command may have started one at the same moment. Ours then stops, and that is fine.
+  launch().once('exit', () => {
+    deadline = Date.now() + OTHER_MS;
   });
-  const deadline = Date.now() + START_MS;
   while (Date.now() < deadline) {
     const here = await running();
     if (here) return here;
-    // Another command may have started one at the same moment. Ours then stops, and that is fine.
-    if (ended) {
-      await sleep(500);
-      const other = await running();
-      if (other) return other;
-      break;
-    }
-    await sleep(50);
+    await sleep(25);
   }
   throw new MatchaError('INTERNAL', `Matcha could not start. Its log is ${logFile()}`);
 }

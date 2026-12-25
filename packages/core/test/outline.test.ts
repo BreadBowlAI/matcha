@@ -45,6 +45,25 @@ describe('tidy', () => {
     expect(page.length).toBeLessThan(outline.length / 2);
   });
 
+  it('puts words back together that only look different', () => {
+    const count = '- generic [ref=e1]:\n  - strong [ref=e2]: "2"\n  - text: items left';
+    expect(tidy(count)).toEqual(['2 items left']);
+    const mixed = `- paragraph [ref=e1]:
+  - text: Read
+  - strong [ref=e2]: this
+  - text: ", then the"
+  - link "guide" [ref=e3]:
+    - /url: /guide
+  - text: or run
+  - code [ref=e4]: npm i`;
+    expect(tidy(mixed)).toEqual([
+      'paragraph [e1]',
+      '  Read this, then the',
+      '  link "guide" [e3] -> /guide',
+      '  or run npm i',
+    ]);
+  });
+
   it('writes links to the same site as paths', () => {
     const link = (url: string) =>
       tidy(`- link "A" [ref=e1]:\n  - /url: ${url}`, 'https://a.test/shop/tea?x=1')[0];

@@ -66,7 +66,7 @@ You need Node 22.18 or newer, and pnpm.
 ```sh
 pnpm install
 pnpm browser:install                                        # downloads Chromium
-ln -s "$PWD/apps/cli/src/main.ts" ~/.local/bin/matcha       # any folder on your PATH
+ln -s "$PWD/apps/cli/src/matcha.js" ~/.local/bin/matcha       # any folder on your PATH
 matcha open example.com
 ```
 

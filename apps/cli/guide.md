@@ -52,7 +52,7 @@ matcha github.com/nodejs/node/issues/58000 python.org/downloads title
 Use your own words for the names. `matcha map github.com` shows what Matcha has learned there.
 
 - **Is it so already?** Then nothing is pressed. You can say it twice, and nothing happens twice.
-- **Exit code 0** means that everything was read, and is as you asked.
+- **Exit code 0** means that everything is as you asked, and that what you wanted to read is in the answer.
 - **Not known yet?** The page opens in a tab. Say what is true there, and Matcha knows where to
   look on every page like it:
 

@@ -8,7 +8,7 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "matcha": "node apps/cli/src/main.ts",
+    "matcha": "node apps/cli/src/matcha.js",
     "browser:install": "pnpm --filter @matcha/browser exec playwright-core install --no-shell chromium",
     "check": "pnpm lint && pnpm typecheck && pnpm test",
     "lint": "biome check .",

@@ -24,6 +24,8 @@ import { openBlank } from './session.ts';
 const LOAD_MS = 20_000;
 /** Longer than for an agent's own tab: nobody is looking, so half a page would pass for all of it. */
 const SETTLE_MS = 10_000;
+/** Something is not there, so give the page more time to bring it. */
+const SURE_MS = 300;
 /** Some sites load the main part last. */
 const LATE_MS = 3_000;
 /** When it is all there, but the page says two things, waiting rarely helps. */
@@ -101,10 +103,10 @@ export class Reader {
         const text = lines.join('\n').toLowerCase();
         return words.filter((word) => !text.includes(word.toLowerCase())).length;
       };
-      await loading.settle(SETTLE_MS, 2);
+      await loading.settle(SETTLE_MS);
       let lines = await look();
       if (missing(lines) > 0 && (status ?? 200) < 400) {
-        await loading.settle(SETTLE_MS);
+        await loading.settle(SETTLE_MS, { quiet: SURE_MS });
         lines = await look();
         const late = missing(lines) === words.length ? LATE_MS : DOUBT_MS;
         for (const end = Date.now() + late; missing(lines) > 0 && Date.now() < end; ) {
@@ -154,7 +156,7 @@ export class Reader {
         waitUntil: 'domcontentloaded',
         timeout: LOAD_MS,
       });
-      await loading.settle(SETTLE_MS);
+      await loading.settle(SETTLE_MS, { quiet: SURE_MS });
       return { page: (await this.take(page)).page, example };
     });
   }
@@ -199,17 +201,17 @@ export class Reader {
     const isDoubt = (now: Pieces) =>
       readAll(now).some(({ missing }) => Object.values(missing).every(({ length }) => length > 0));
     const draw = async (address: string, isDone: (page: Pieces) => boolean) => {
-      loading.forget();
+      await loading.watch();
       const answer = await page.goto(this.#check(address), {
         waitUntil: 'domcontentloaded',
         timeout: LOAD_MS,
       });
       status = answer?.status();
       // Everything there already? Then there is no need to wait for the last picture.
-      await loading.settle(SETTLE_MS, 2);
+      await loading.settle(SETTLE_MS);
       let now = (await this.take(page)).page;
       if (isDone(now)) return now;
-      await loading.settle(SETTLE_MS);
+      await loading.settle(SETTLE_MS, { quiet: SURE_MS });
       // Refused, or sent on to some other page? Then nothing more is coming.
       const isRefused = (status ?? 200) >= 400;
       const late = isRefused || !fits(now.address) ? 0 : isDoubt(now) ? DOUBT_MS : LATE_MS;

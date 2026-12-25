@@ -7,6 +7,8 @@ import type { Loading } from './loading.ts';
 /** How long a site may think about what it was given. */
 const REACT_MS = 8_000;
 const SETTLE_MS = 10_000;
+/** Reading a sign-in page too early costs a try, and there are only a few. */
+const QUIET = { quiet: 300, fromNow: true };
 /** A page that knows about passkeys asks for one as soon as it is there. */
 const PASSKEY_MS = 1_500;
 /** Like "Sign in with a passkey", or only "Passkey". Not "passkeys.dev". */
@@ -46,7 +48,7 @@ export interface Progress {
 export async function signIn(parts: Parts): Promise<Progress> {
   const { page, loading, login, answered } = parts;
   const did: string[] = [];
-  const settle = () => loading.settle(SETTLE_MS);
+  const settle = () => loading.settle(SETTLE_MS, QUIET);
   const usedPasskey = async (ms: number) => {
     if (did.includes('passkey') || !(await answered?.(ms))) return false;
     did.push('passkey');
@@ -115,8 +117,9 @@ export async function signIn(parts: Parts): Promise<Progress> {
 /** Presses Enter. Some pages only listen to their button, so that is the second try. */
 async function submit({ page, loading, requests }: Parts, field: AskedField['field']) {
   const before = requests();
+  await loading.watch();
   await field.press('Enter');
-  await loading.settle(SETTLE_MS);
+  await loading.settle(SETTLE_MS, QUIET);
   const nothingHappened =
     requests() === before &&
     (await field.evaluate((input) => input.value !== '').catch(() => false));

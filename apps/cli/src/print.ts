@@ -154,7 +154,7 @@ const printers: Printers = {
     rows && `${rows.length} row${rows.length === 1 ? '' : 's'}.`,
     rows && more && `There may be more: --limit ${Math.min(500, Math.max(20, rows.length * 5))}`,
     ...news(notices),
-    ...problems.map(({ problem }) => `? ${problem}`),
+    ...problems.filter(({ shown }) => !shown).map(({ problem }) => `? ${problem}`),
     command && next(here.say(command)),
     ...(look ? opened(look, here) : [url]),
   ],

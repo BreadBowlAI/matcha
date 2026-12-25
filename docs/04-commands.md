@@ -50,7 +50,7 @@ something is left out, the answer says how much.
 `https://example.com`.
 
 **5. It can be piped.** Text by default, `--json` for programs, `-` reads from another command. Exit code 1
-means it did not work. 2 means it was typed wrong.
+means it did not work, or that something you asked for is not there. 2 means it was typed wrong.
 
 **6. It says why, for people.** `--why "Comparing prices"` goes in the log. That is how a person can later
 follow what an agent did.

@@ -121,6 +121,13 @@ describe('doing steps', () => {
     expect(done).toEqual([]);
   });
 
+  it('does not wait for a field on a page where nothing happens any more', async () => {
+    const { run, runner } = page({ Nmae: { close: ['Name'], isStill: true } });
+    const { problems } = await run('Nmae=Ada');
+    expect(problems).toEqual([{ name: 'Nmae', problem: expect.stringContaining('"Name"') }]);
+    expect(runner.find).toHaveBeenCalledTimes(3);
+  });
+
   it('only turns things on and off that can be', async () => {
     const { run } = page({ News: { ref: 'e1', is: 'on' } });
     expect((await run('News=maybe')).problems[0]?.problem).toContain('on or off');

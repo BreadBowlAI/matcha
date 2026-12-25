@@ -6,7 +6,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "bin": {
-    "matcha": "./src/main.ts"
+    "matcha": "./src/matcha.js"
   },
   "files": [
     "dist",
@@ -14,7 +14,7 @@
   ],
   "publishConfig": {
     "bin": {
-      "matcha": "./dist/main.js"
+      "matcha": "./dist/matcha.js"
     }
   },
   "dependencies": {

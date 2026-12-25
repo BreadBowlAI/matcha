@@ -333,8 +333,12 @@ export interface Watched {
   unsaved: Moved[];
 }
 
-/** Where something is that was asked for by name, and what kind of thing. Or why it is not found. */
-export type Target = { ref: string; is: Kind } | Exclude<Named, { ref: string }>;
+/**
+ * Where something is that was asked for by name, and what kind of thing. Or why it is not found,
+ * and if the page has been still for so long that it will not come any more.
+ */
+export type Target =
+  { ref: string; is: Kind } | (Exclude<Named, { ref: string }> & { isStill?: boolean });
 /** A `menu` is a button that opens a list. */
 export type Kind = 'field' | 'list' | 'on' | 'off' | 'menu' | 'button';
 

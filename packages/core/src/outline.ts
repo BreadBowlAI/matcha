@@ -108,7 +108,7 @@ function shrink(node: Node, address: string | undefined): Node[] {
   if (row) return /[^-| ]/.test(row.text) ? [row] : [];
   const url = node.children.find((child) => child.role === '/url')?.text;
   const to = url && shorten(url, address);
-  const children = node.children
+  const children = joined(node.children)
     .filter((child) => child.role !== '/url')
     // A frame is another page, with an address we don't know here.
     .flatMap((child) => shrink(child, node.role === 'iframe' ? undefined : address))
@@ -130,6 +130,32 @@ function shrink(node: Node, address: string | undefined): Node[] {
   if (isBox) return children;
   if (isGroup) return children.length > 1 ? [small] : children;
   return [small];
+}
+
+/** Words that only look different: bold, slanted, or like code. */
+const styled = new Set(
+  'text strong emphasis code superscript subscript mark time insertion deletion'.split(' '),
+);
+const isWords = ({ role, name, marks, text, children }: Node) =>
+  styled.has(role) && !name && text !== '' && !marks.includes('cursor=pointer') && !children.length;
+
+/** "**2** items left" is one sentence. Chromium gives it in two parts, and then nobody finds it. */
+function joined(children: Node[]): Node[] {
+  const all: Node[] = [];
+  for (const child of children) {
+    const before = all.at(-1);
+    if (!before || !isWords(before) || !isWords(child)) {
+      all.push(child);
+      continue;
+    }
+    const isTight =
+      child.role.endsWith('script') ||
+      /^[,.;:!?)\]%’]/.test(child.text) ||
+      /[([$€£#]$/.test(before.text);
+    const text = before.text + (isTight ? '' : ' ') + child.text;
+    all[all.length - 1] = { role: 'text', name: '', marks: '', text, children: [] };
+  }
+  return all;
 }
 
 const isPlain = ({ role, name, marks, children }: Node) =>

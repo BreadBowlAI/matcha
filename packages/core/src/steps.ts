@@ -164,9 +164,9 @@ class Walk {
       const pick = await this.#runner.find(this.#tab, `${name} > ${value}`, 'set', 0);
       if ('ref' in pick && ['on', 'off'].includes(pick.is)) return { ...pick, isPick: true };
       const left = end - Date.now();
-      const isLast = left <= LOOK_AGAIN_MS;
       const found = await this.#runner.find(this.#tab, name, 'set', Math.min(LOOK_AGAIN_MS, left));
       if ('ref' in found) return { ...found, isPick: false };
+      const isLast = left <= LOOK_AGAIN_MS || found.isStill;
       // Many sites make a drop-down out of a button. Pressing any other button would be a guess.
       const opens = await this.#runner.find(this.#tab, name, 'click', 0);
       if ('ref' in opens && opens.is === 'menu') return { ...opens, isPick: false };

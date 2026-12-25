@@ -308,9 +308,9 @@ async function respond(
         'Slow shop',
         `<ul id="list">${rows('Tea')}</ul><p id="say"></p><div id="more"></div>
          <script>
-           const ask = (then) => fetch('/api/people?q=').then(() => setTimeout(then, 1200));
-           const swap = () => { list.innerHTML = ''; ask(() => { list.innerHTML = '${rows('Mug')}'; }); };
-           const save = () => ask(() => { say.textContent = 'Saved'; });
+           const ask = (then, ms) => fetch('/api/people?q=').then(() => setTimeout(then, ms));
+           const swap = () => { list.innerHTML = ''; ask(() => { list.innerHTML = '${rows('Mug')}'; }, 1200); };
+           const save = () => ask(() => { say.textContent = 'Saved'; }, 500);
            const pick = (one) => { size.textContent = one; sizes.hidden = true; };
            const app = () => { history.pushState(0, '', '/slow-shop/all');
              list.innerHTML = '${rows('A rather long name for a cup, number').repeat(4)}'; };
@@ -333,6 +333,24 @@ async function respond(
           setTimeout(() => { const end = Date.now() + 500; while (Date.now() < end); add(5); });
         </script>`,
       );
+    // The box fades away first, and is only gone at the end.
+    case '/fade':
+      return page(
+        'Fade',
+        `<style>#box { transition: opacity 500ms } #box.out { opacity: 0.1 }</style>
+         <div id="box"><p>Are you sure?</p></div>
+         <button onclick="box.ontransitionend = () => box.remove(); box.className = 'out'">Close</button>`,
+      );
+    // What another site's box does for itself says nothing about this page.
+    case '/busy-box':
+      return page(
+        'Busy box',
+        `<p>All here</p><iframe src="http://localhost:${url.port}/never-done"></iframe>`,
+      );
+    case '/never-done':
+      return page('Never done', `<script>fetch('/never')</script>`);
+    case '/never':
+      return; // No answer, on purpose.
     case '/endless':
       return page(
         'Endless',

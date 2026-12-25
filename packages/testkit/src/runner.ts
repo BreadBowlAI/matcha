@@ -162,6 +162,13 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         });
       });
 
+      it('stops looking for a name when nothing happens on the page any more', async ({
+        runner,
+      }) => {
+        const { tab } = await runner.open(`${site.origin}/list`);
+        expect(await runner.find(tab, 'Swop', 'click', 60_000)).toMatchObject({ isStill: true });
+      });
+
       it('looks at a page without a tab, and waits for late words', async ({ runner }) => {
         const { origin } = site;
         const { lines, title, status } = await runner.glance(`${origin}/later`, ['ready now']);
@@ -708,6 +715,30 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
     it('waits for a page that is still building itself', async ({ runner }) => {
       const { lines } = await runner.open(`${site.origin}/heavy`);
       expect(lines.join()).toContain('Part 1');
+    });
+
+    it('waits for a box that fades away', async ({ runner }) => {
+      const { tab, ref } = await visit(runner, `${site.origin}/fade`);
+      const { gone } = await runner.act(tab, click(ref('Close')));
+      expect(gone.join()).toContain('Are you sure?');
+    });
+
+    it('does not wait for a box from another site', async ({ runner }) => {
+      const { lines, notices } = await runner.open(`${site.origin}/busy-box`);
+      expect(lines.join()).toContain('All here');
+      expect(notices).toEqual([]);
+    });
+
+    it('is as quick in a tab that is behind another', async ({ runner }) => {
+      const { tab, ref } = await visit(runner, `${site.origin}/list`);
+      await runner.open(site.origin);
+      const swap = click(ref('Swap'));
+      for (let times = 0; times < 3; times++) await runner.act(tab, swap);
+      // Chromium only lets a tab fall asleep after it was behind for a while.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const started = Date.now();
+      await runner.act(tab, swap);
+      expect(Date.now() - started).toBeLessThan(1200);
     });
 
     it('says so when a page never finishes', async ({ runner }) => {

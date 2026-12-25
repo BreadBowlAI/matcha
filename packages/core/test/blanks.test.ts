@@ -66,7 +66,10 @@ describe('reading blanks', () => {
 
   it('shows just the part of the page that has it, when there is one', async () => {
     const { matcha } = setup([], {}, map);
-    const { look } = await matcha.call(agent, 'at', at(['line_7', 'colour']));
+    const { look, problems } = await matcha.call(agent, 'at', at(['Line 7', 'colour']));
+    expect(problems.map(({ name, shown = false }) => [name, shown])).toEqual([
+      ...[['line_7', true] as const, ['colour', false] as const],
+    ]);
     expect(look?.notices).toEqual([expect.stringContaining('lines with your words')]);
     expect(look?.page).toMatch(/^.*Line 6.*\n.*Line 7/);
     expect(look?.page).not.toContain('Line 0');
@@ -197,9 +200,11 @@ describe('reading blanks', () => {
     expect(notices).toEqual([expect.stringContaining('one page only: title')]);
   });
 
-  it('refuses names that are not names', async () => {
-    const { matcha } = setup();
-    await expect(matcha.call(agent, 'at', at(['The Title']))).rejects.toMatchObject({
+  it('takes names the way people write them, and refuses what is not a name', async () => {
+    const { matcha } = setup([found({ title: 'Sencha' })], {}, map);
+    const { values } = await matcha.call(agent, 'at', at([' Title']));
+    expect(values).toEqual({ title: 'Sencha' });
+    await expect(matcha.call(agent, 'at', at(['9 > 8']))).rejects.toMatchObject({
       code: 'BAD_INPUT',
     });
   });

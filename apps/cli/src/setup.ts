@@ -3,7 +3,7 @@ import { Writable } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { MatchaError } from '@matcha/protocol';
-import { home, logFile } from './places.ts';
+import { home, logFile } from './places.js';
 import { running } from './reach.ts';
 import { UsageError } from './words.ts';
 
@@ -32,13 +32,16 @@ export const setup: Record<string, (words: string[]) => Promise<void>> = {
         port: { type: 'string', default: '4319' },
         listen: { type: 'string', default: '127.0.0.1' },
         address: { type: 'string', default: process.env.MATCHA_ADDRESS },
+        // For when a command starts it: that command wants a browser at once.
+        ready: { type: 'boolean', default: false },
       },
     });
     if (values.address && !URL.canParse(values.address)) {
       throw new UsageError('--address must be a full address, like https://…', 'help serve');
     }
     const { serve } = await import('./serve.ts');
-    await serve({ port: Number(values.port), listen: values.listen, address: values.address });
+    const { listen, address, ready } = values;
+    await serve({ port: Number(values.port), listen, address, ready });
   },
 
   async stop() {

@@ -65,18 +65,19 @@ The agent types `matcha click t1 e3`. Open these files in this order, and you ha
 
 | Step | What happens                                                              | Where                                   |
 | ---- | ------------------------------------------------------------------------- | --------------------------------------- |
-| 1    | The words become a command and its input                                  | `apps/cli/src/words.ts`                 |
-| 2    | It finds the running Matcha, or starts one                                | `apps/cli/src/reach.ts`                 |
-| 3    | The server checks the key                                                 | `packages/server/src/http.ts`           |
+| 1    | A small door hands the words to the running Matcha, or starts one         | `apps/cli/src/matcha.js`, `reach.ts`    |
+| 2    | The server checks the key                                                 | `packages/server/src/http.ts`           |
+| 3    | The words become a command and its input                                  | `apps/cli/src/run.ts`, `words.ts`       |
 | 4    | The gateway checks the rules: may this key do that, and is a person busy? | `packages/core/src/matcha.ts`           |
 | 5    | It gets the environment's browser, and starts it if needed                | `packages/browser/src/host.ts`          |
-| 6    | The runner clicks, waits for the page to go quiet, and reads it           | `packages/browser/src/runner.ts`        |
+| 6    | The runner clicks, waits for the page to go quiet, and reads it           | `runner.ts`, `loading.ts` in the same   |
 | 7    | The page becomes short text, and is compared with what the agent last saw | `packages/core/src/outline.ts`          |
 | 8    | Every known secret is swapped for its name                                | `sealed` in `packages/core/src/hide.ts` |
 | 9    | The gateway writes a line in the log                                      | `packages/core/src/matcha.ts`           |
 | 10   | The answer is printed as short text                                       | `apps/cli/src/print.ts`                 |
 
-Most of the time goes to the website. The command itself adds about a tenth of a second.
+Most of the time goes to the website. The command itself adds about 0.03 seconds, and a click about 0.1 more, to
+be sure that the page is done.
 
 **Other paths** worth knowing:
 

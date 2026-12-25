@@ -1,8 +1,11 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Matcha, Principal } from '@matcha/core';
 import { isOperation, MatchaError, type OperationName, operations } from '@matcha/protocol';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
+import { problem } from './problem.ts';
 
 const instructions = `Matcha is a web browser for you.
 1. Try at first: an address and the names of what you want. One call, and no page to read. map says
@@ -53,12 +56,19 @@ export function mcpServer(matcha: Matcha, who: Principal): Server {
   return server;
 }
 
-export function problem(error: unknown): {
-  error: { code: string; message: string; next?: string };
-} {
-  if (error instanceof MatchaError) {
-    const { code, message, next } = error;
-    return { error: { code, message, ...(next && { next }) } };
-  }
-  return { error: { code: 'INTERNAL', message: 'Something went wrong inside Matcha.' } };
+/** Answers one request. No session id: each one stands alone, and the key decides who is calling. */
+export async function answerMcp(
+  matcha: Matcha,
+  who: Principal,
+  {
+    request,
+    response,
+    body,
+  }: { request: IncomingMessage; response: ServerResponse; body: unknown },
+): Promise<void> {
+  const server = mcpServer(matcha, who);
+  const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true });
+  response.on('close', () => void server.close());
+  await server.connect(transport as Parameters<typeof server.connect>[0]);
+  await transport.handleRequest(request, response, body);
 }

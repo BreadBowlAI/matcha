@@ -147,6 +147,11 @@ export class Matcha {
     }
   }
 
+  /** Starts a browser before anyone asks for it, so that the first command need not wait. */
+  async prepare(tenant: string, env: string): Promise<void> {
+    await this.#runner(tenant, env);
+  }
+
   /** Saves and stops every browser. */
   async stop(): Promise<void> {
     for (const timer of [...this.#idle.values(), ...this.#locking.values()]) clearTimeout(timer);

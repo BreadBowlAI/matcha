@@ -7,9 +7,8 @@ import {
 import type { Duplex } from 'node:stream';
 import type { Access, Matcha } from '@matcha/core';
 import { type ErrorCode, MatchaError } from '@matcha/protocol';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { mcpServer, problem } from './mcp.ts';
 import { personRoutes } from './person.ts';
+import { BROKEN, problem } from './problem.ts';
 import { send } from './send.ts';
 
 const BIGGEST_REQUEST = 1_000_000;
@@ -29,6 +28,8 @@ const statuses: Record<ErrorCode, number> = {
   INTERNAL: 500,
 };
 
+type Call = (name: string, input: unknown) => Promise<unknown>;
+
 export interface ServerOptions {
   matcha: Matcha;
   access: Access;
@@ -36,12 +37,15 @@ export interface ServerOptions {
   hosts?: string[];
   /** Whose vault /vault is. */
   owner?: string;
+  /** Carries out a whole typed line, and says what to print. */
+  typed?: (line: unknown, call: Call) => Promise<object>;
   /** Answers programs that ask for a connection to a website. They bring their own pass. */
   connect?: (request: IncomingMessage, socket: Duplex, head: Buffer) => Promise<void>;
 }
 
 /**
- * POST /v1/<command>   plain JSON. The command line uses this
+ * POST /typed          a line as it was typed. The command line uses this
+ * POST /v1/<command>   plain JSON
  * POST /mcp            the same commands, for agents without a command line
  * GET  /ask/<link>     the page where a person helps
  * GET  /vault          the vault, for the person it belongs to
@@ -53,6 +57,7 @@ export function matchaServer({
   access,
   hosts = [],
   owner = 'local',
+  typed,
   connect,
 }: ServerOptions): NodeServer {
   const allowed = new Set(['localhost', '127.0.0.1', '[::1]', ...hosts]);
@@ -82,12 +87,17 @@ export function matchaServer({
     }
     const body = await readJson(request);
     if (path === '/mcp') {
-      const server = mcpServer(matcha, who);
-      // No session id: every request stands alone, and the key decides who is calling.
-      const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true });
-      response.on('close', () => void server.close());
-      await server.connect(transport as Parameters<typeof server.connect>[0]);
-      return transport.handleRequest(request, response, body);
+      // Only loaded when someone comes this way. Matcha starts much sooner without it.
+      const { answerMcp } = await import('./mcp.ts');
+      return answerMcp(matcha, who, { request, response, body });
+    }
+    if (path === '/typed' && typed) {
+      const call: Call = (name, input) =>
+        matcha.call(who, name, input).catch((error: unknown) => {
+          note(error);
+          throw error instanceof MatchaError ? error : new MatchaError('INTERNAL', BROKEN);
+        });
+      return send(response, 200, await typed(body, call));
     }
     const name = /^\/v1\/([a-z.-]+)$/.exec(path)?.[1];
     if (!name)
@@ -97,8 +107,7 @@ export function matchaServer({
 
   const server = createServer((request, response) => {
     handle(request, response).catch((error: unknown) => {
-      if (!(error instanceof MatchaError)) console.error(error);
-      else if (error.code === 'INTERNAL') console.error(error.cause ?? error.message);
+      note(error);
       if (response.headersSent) return response.end();
       const status = error instanceof MatchaError ? statuses[error.code] : 500;
       send(response, status, problem(error));
@@ -113,6 +122,12 @@ export function matchaServer({
     });
   }
   return server;
+}
+
+/** For the log of whoever runs this. The caller only hears that something went wrong. */
+function note(error: unknown): void {
+  if (!(error instanceof MatchaError)) console.error(error);
+  else if (error.code === 'INTERNAL') console.error(error.cause ?? error.message);
 }
 
 async function readJson(request: IncomingMessage): Promise<unknown> {

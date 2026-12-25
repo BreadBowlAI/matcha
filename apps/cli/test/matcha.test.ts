@@ -1,0 +1,77 @@
+import { execFile } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createServer, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { afterEach, beforeEach, expect, it } from 'vitest';
+
+const matcha = resolve(import.meta.dirname, '../src/matcha.js');
+
+let home: string;
+let server: Server;
+/** What the Matcha that seems to be running was sent. */
+let asked: { path?: string | undefined; key?: string | undefined; body: string }[];
+let answer: (response: ServerResponse) => void;
+
+beforeEach(async () => {
+  home = await mkdtemp(join(tmpdir(), 'matcha-door-'));
+  asked = [];
+  server = createServer(async (request, response) => {
+    let body = '';
+    for await (const part of request) body += part;
+    asked.push({ path: request.url, key: request.headers.authorization, body });
+    answer(response);
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  await writeFile(join(home, 'here.json'), JSON.stringify({ url, key: 'abc', pid: process.pid }));
+});
+
+afterEach(async () => {
+  server.closeAllConnections();
+  server.close();
+  await rm(home, { recursive: true, force: true });
+});
+
+const run = (args: string[], env: object = {}) =>
+  new Promise<{ code: number; out: string; err: string }>((done) => {
+    const around = { ...process.env, MATCHA_HOME: home, ...env };
+    execFile(process.execPath, [matcha, ...args], { env: around }, (error, out, err) =>
+      done({ code: Number(error?.code ?? 0), out, err }),
+    );
+  });
+
+it('hands the words to the Matcha that runs, and prints what it says', async () => {
+  answer = (response) => response.end(JSON.stringify({ out: 'tē', err: 'no', code: 3 }));
+  expect(await run(['look', 't1', '--find', 'tē'], { MATCHA_ENV: 'job' })).toEqual({
+    ...{ code: 3, out: 'tē\n', err: 'no\n' },
+  });
+  expect(asked).toEqual([
+    { path: '/typed', key: 'Bearer abc', body: expect.stringContaining('"--find"') },
+  ]);
+  expect(JSON.parse(asked[0]?.body ?? '')).toEqual({
+    ...{ words: ['look', 't1', '--find', 'tē'], env: 'job' },
+  });
+});
+
+it('does by itself what only works in its own terminal', async () => {
+  answer = (response) => response.end('{}');
+  expect(await run(['exec'])).toMatchObject({ code: 2, err: expect.stringMatching(/Which/) });
+});
+
+it('does it by itself when the one that runs is older and knows no typed words', async () => {
+  answer = (response) => response.writeHead(404).end('{}');
+  expect(await run(['help', 'look'])).toMatchObject({
+    code: 0,
+    out: expect.stringMatching(/look/),
+  });
+});
+
+it('never does something twice when the answer is lost', async () => {
+  answer = (response) => response.destroy();
+  const { code, err } = await run(['click', 't1', 'Pay']);
+  expect({ code, asked: asked.length }).toEqual({ code: 1, asked: 1 });
+  expect(err).toContain('Look first at what did happen');
+});

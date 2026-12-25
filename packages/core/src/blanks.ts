@@ -124,6 +124,11 @@ export class Blanks {
     if (isNew || output.problems.length > 0) {
       output.look ??= start(await here.runner.open(answer.url), teachable);
     }
+    const page = output.look?.page.toLowerCase() ?? '';
+    for (const one of output.problems) {
+      const isAnswer = one.teach && !Object.hasOwn(place.changes, one.name);
+      if (isAnswer && page.includes(one.name.replaceAll('_', ' ').toLowerCase())) one.shown = true;
+    }
     if (output.look && isBotCheck(output.look.title)) {
       const problems = output.problems.slice(0, 1).map(({ name }) => ({ name, teach: false }));
       return {
@@ -536,7 +541,8 @@ const plainName = (said: string) => {
 };
 
 function split(word: string): { name: string; value?: string } {
-  const [name = '', ...value] = word.split('=');
+  const [said = '', ...value] = word.split('=');
+  const name = plainName(said);
   const parsed = blankName.safeParse(name);
   if (!parsed.success) {
     throw new MatchaError('BAD_INPUT', `${name}: ${parsed.error.issues[0]?.message}`);

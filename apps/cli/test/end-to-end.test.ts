@@ -12,7 +12,7 @@ import { type Browser, type BrowserContext, chromium, type Page } from 'playwrig
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Authority } from '../../../packages/courier/src/certificates.ts';
 
-const main = resolve(import.meta.dirname, '../src/main.ts');
+const main = resolve(import.meta.dirname, '../src/matcha.js');
 const password = 'correct horse';
 /** What opens the person's vault. */
 const theirs = 'green tea in the morning';
@@ -333,7 +333,7 @@ describe('matcha, from end to end', () => {
     const page = (id: number) => `${site.host}/tickets/${id}`;
     const strange = await run([page(1), 'title', 'state']);
     expect(strange).toMatchObject({ code: 1, err: '' });
-    expect(strange.out).toContain('? Matcha does not know title on this page yet.');
+    expect(strange.out).toContain('? Matcha does not know state on this page yet.');
     const [, one = ''] = /Next: matcha learn (t\d+) title="<what it says>"/.exec(strange.out) ?? [];
     expect(strange.out).toContain('Door squeaks');
     expect(await matcha('learn', one, 'title=Door squeaks', 'state=Open')).toMatch(/One page can/);

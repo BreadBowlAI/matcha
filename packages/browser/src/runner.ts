@@ -66,6 +66,7 @@ import {
 import type {
   BrowserContext,
   ElementHandle,
+  Frame,
   JSHandle,
   Locator,
   Page,
@@ -92,10 +93,14 @@ import { Trail } from './trail.ts';
 const ACT_MS = 5_000;
 /** How long a page may take to show what it asked its site for. */
 const LATE_MS = 2_500;
+/** The same, when nothing changed at all. Most often nothing will. */
+const LATE_SIGN_MS = 800;
 /** Lines. When more than this go away and nothing comes, the rest is still on its way. */
 const MOST_GONE = 10;
 /** Letters. More changes than this, at another address, is a new page. */
 const MOST_CHANGED = 2_000;
+/** A page where nothing moved for this long will not bring what is missing any more. */
+const STILL_MS = 1_500;
 const LOAD_MS = 20_000;
 /** The longest we watch a page after an action before saying what changed. */
 const SETTLE_MS = 3_000;
@@ -207,13 +212,12 @@ export class ChromiumRunner implements Runner {
     const id = this.#adopt(await this.#context.newPage());
     try {
       await this.#visit(id, address);
-      void this.#arrive(this.#tab(id));
     } catch (error) {
       // The agent never hears of this tab, so don't leave it behind.
       await this.#tabs.get(id)?.page.close();
       throw error;
     }
-    return this.look(id);
+    return this.#arrived(id);
   }
 
   async go(id: string, url: string): Promise<Look> {
@@ -225,14 +229,20 @@ export class ChromiumRunner implements Runner {
     const isSameSite = host === URL.parse(from)?.host;
     if (isSameSite) tab.trail.add({ do: 'go', to: pathname + search });
     else tab.trail.end();
-    void this.#arrive(tab);
-    return this.look(id);
+    return this.#arrived(id);
+  }
+
+  /** Answers first, and takes notes for later after that. Both keep the page busy. */
+  async #arrived(id: string): Promise<Look> {
+    const seen = await this.look(id);
+    void this.#arrive(this.#tab(id));
+    return seen;
   }
 
   async back(id: string): Promise<Look> {
     const tab = this.#tab(id);
     tab.trail.end();
-    tab.loading.forget();
+    await tab.loading.watch();
     await tab.page.goBack({ waitUntil: 'domcontentloaded', timeout: LOAD_MS });
     await settle(tab);
     return this.look(id);
@@ -293,7 +303,8 @@ export class ChromiumRunner implements Runner {
         passkey
           ? this.#withPasskey(tab, passkey, () => this.#do(tab.page, action))
           : this.#do(tab.page, action),
-      more.quick,
+      // Suggestions come a moment after the last letter.
+      { isQuick: more.quick, isPatient: action.do === 'type' && !action.enter },
     );
     if (isPrivate || tab.private) tab.trail.end();
     else if (action.do !== 'scroll') {
@@ -329,7 +340,9 @@ export class ChromiumRunner implements Runner {
         const is = await (await this.#find(tab.page, found.ref)).evaluate(kindOfThing);
         return { ...found, is };
       }
-      if ('many' in found || Date.now() >= end) return found;
+      if ('many' in found) return found;
+      const isStill = (await tab.loading.idleFor()) > STILL_MS;
+      if (isStill || Date.now() >= end) return { ...found, ...(isStill && { isStill }) };
     }
   }
 
@@ -371,15 +384,18 @@ export class ChromiumRunner implements Runner {
     id: string,
     ref: string | undefined,
     work: () => Promise<void>,
-    isQuick = false,
+    {
+      isQuick = false,
+      isPatient = false,
+    }: { isQuick?: boolean | undefined; isPatient?: boolean } = {},
   ): Promise<Change> {
     const tab = this.#tab(id);
     const { seen } = tab;
     const what = ref && seen && lineOf(seen.lines, ref);
     const done = { what: what ? what.split(' [')[0] : undefined, added: [], gone: [], hidden: [] };
-    tab.loading.forget();
+    await tab.loading.watch(await this.#frameOf(tab.page, ref));
     await work();
-    if (!isQuick) await settle(tab);
+    if (!isQuick) await settle(tab, isPatient);
     if (tab.page.isClosed()) {
       const notices = [...tab.notices.splice(0), 'The page closed this tab.'];
       return { ...done, tab: id, url: '', title: '', notices };
@@ -389,11 +405,15 @@ export class ChromiumRunner implements Runner {
     }
     let { added, gone } = compare(seen.lines, await this.#remember(tab));
     // It asked the site for something, but shows nothing yet, or only took the old list away. Some
-    // pages take their time for that.
-    const isHalf = () => added.length === 0 && (gone.length === 0 || gone.length > MOST_GONE);
-    for (const end = Date.now() + LATE_MS; !isQuick && tab.loading.asked && isHalf(); ) {
-      if (Date.now() >= end || tab.page.isClosed()) break;
-      await sleep(150);
+    // pages take their time for that, and an old list that is gone means that more is coming.
+    const since = Date.now();
+    const isHalf = () =>
+      added.length === 0 &&
+      (gone.length > MOST_GONE
+        ? Date.now() < since + LATE_MS
+        : gone.length === 0 && Date.now() < since + LATE_SIGN_MS);
+    while (!isQuick && tab.loading.asked && isHalf() && !tab.page.isClosed()) {
+      await sleep(100);
       const last = tab.seen;
       if (!last || !(await isStillOpen(tab.page, last.page))) {
         return { ...done, ...(await this.look(id)) };
@@ -715,6 +735,7 @@ export class ChromiumRunner implements Runner {
   async hand(id: string, input: Hand): Promise<void> {
     const { page, trail } = this.#tab(id);
     trail.end();
+    await page.bringToFront().catch(() => {});
     switch (input.do) {
       case 'click':
         await page.mouse.click(input.x, input.y);
@@ -923,7 +944,7 @@ export class ChromiumRunner implements Runner {
     const did: string[] = [];
     for (const step of steps) {
       try {
-        tab.loading.forget();
+        await tab.loading.watch();
         await this.#take(page, step, host);
       } catch (error) {
         return { did, problem: `Could not ${say(step)}. ${firstLine(error)}` };
@@ -1204,7 +1225,7 @@ export class ChromiumRunner implements Runner {
   async #visit(id: string, address: string): Promise<void> {
     const tab = this.#tab(id);
     const { page } = tab;
-    tab.loading.forget();
+    await tab.loading.watch();
     // Sent back to the same sign-in page? Then the hint is news again.
     tab.hinted = undefined;
     await tab.device.catch(() => {});
@@ -1226,17 +1247,20 @@ export class ChromiumRunner implements Runner {
     return found;
   }
 
+  /** The page itself, or the one inside it that a ref like f1e3 is in. */
+  async #frameOf(page: Page, ref: string | undefined): Promise<Frame> {
+    if (!ref?.startsWith('f')) return page.mainFrame();
+    const element = await (await this.#find(page, ref)).elementHandle({ timeout: ACT_MS });
+    return (await element?.ownerFrame()) ?? page.mainFrame();
+  }
+
   async #rememberPasswords(page: Page): Promise<void> {
-    for (const frame of page.frames()) {
-      const fields = await frame
-        .locator('input[type=password]')
-        .all()
-        .catch(() => []);
-      for (const field of fields) {
-        const value = await field.inputValue({ timeout: 500 }).catch(() => '');
-        if (value.length >= SHORTEST_SECRET) this.#typed.add(value);
-      }
-    }
+    const read = async (frame: Frame) => {
+      const fields = await frame.locator('input[type=password]').all();
+      return Promise.all(fields.map((field) => field.inputValue({ timeout: 500 }).catch(() => '')));
+    };
+    const all = await Promise.all(page.frames().map((frame) => read(frame).catch(() => [])));
+    for (const value of all.flat()) if (value.length >= SHORTEST_SECRET) this.#typed.add(value);
   }
 }
 
@@ -1323,9 +1347,10 @@ const stale = (ref: string) =>
   new MatchaError('REF_STALE', `${ref} is not on the page any more. Look at the tab again.`);
 
 /** Gives a page time to finish. When that is not enough, the agent hears it. */
-async function settle({ loading, notices }: Tab): Promise<void> {
+async function settle({ loading, notices }: Tab, isPatient = false): Promise<void> {
   const still = 'The page was still loading, so there may be more. Look again in a moment.';
-  if (!(await loading.settle(SETTLE_MS)) && !notices.includes(still)) notices.push(still);
+  const isQuiet = await loading.settle(SETTLE_MS, { isPatient });
+  if (!isQuiet && !notices.includes(still)) notices.push(still);
 }
 
 /** Runs inside the page. */
@@ -1363,13 +1388,15 @@ async function hears(page: Page): Promise<boolean> {
         WIGGLE_MS,
       )
       // It is moving to another page, so it did hear us.
-      .catch(() => true),
+      .catch(() => true)
+      .then((isHeard) => isHeard || Promise.reject(new Error('Nothing.'))),
   );
+  const first = Promise.any(heard).catch(() => false);
   for (const at of [3, 4, 5, 6]) {
     await page.mouse.move(at, at);
-    await sleep(WIGGLE_MS / 5);
+    if (await Promise.race([first, sleep(WIGGLE_MS / 5, false)])) return true;
   }
-  return (await Promise.all(heard)).includes(true);
+  return first;
 }
 
 async function use(ref: string, work: () => Promise<unknown>): Promise<void> {

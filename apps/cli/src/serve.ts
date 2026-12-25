@@ -2,11 +2,15 @@ import { randomBytes } from 'node:crypto';
 import { rename, rm, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
+import type { MatchaClient } from '@matcha/client';
 import type { Access, Principal } from '@matcha/core';
 import { takeLock } from '@matcha/local';
+import { MAIN } from '@matcha/protocol';
 import { matchaServer } from '@matcha/server';
+import { z } from 'zod';
 import { compose, keysIn } from './compose.ts';
-import { type Here, hereFile, home } from './places.ts';
+import { type Here, hereFile, home } from './places.js';
+import { run } from './run.ts';
 
 export interface ServeOptions {
   port: number;
@@ -14,13 +18,17 @@ export interface ServeOptions {
   listen: string;
   /** How people reach this Matcha from elsewhere, like https://matcha.example.ts.net */
   address?: string | undefined;
+  /** Starts the usual browser now, instead of with the first command that needs it. */
+  ready?: boolean;
 }
 
-export async function serve({ port, listen, address }: ServeOptions): Promise<void> {
+export async function serve({ port, listen, address, ready }: ServeOptions): Promise<void> {
   const release = await takeLock(join(home(), 'lock'), 'Matcha is already running here.');
   let url = '';
   const linkFor = (path: string) => new URL(path, address ?? url).href;
   const { matcha, courier } = await compose(home(), linkFor);
+  // When this fails, the first command tries again and says why.
+  if (ready) matcha.prepare('local', process.env.MATCHA_ENV ?? MAIN).catch(() => {});
 
   // The agent on this machine gets a key made for this run. Others need one from "key new".
   const key = randomBytes(32).toString('base64url');
@@ -32,7 +40,14 @@ export async function serve({ port, listen, address }: ServeOptions): Promise<vo
 
   const hosts = address ? [new URL(address).hostname] : [];
   const connect: typeof courier.connect = (...all) => courier.connect(...all);
-  const server = matchaServer({ matcha, access, hosts, connect });
+  // Reading the words and writing the answer here saves loading all of it for each command.
+  const typed = async (line: unknown, call: (name: string, input: unknown) => Promise<unknown>) => {
+    const { words, env } = z
+      .object({ words: z.array(z.string()), env: z.string().optional() })
+      .parse(line);
+    return (await run(words, { env, call: call as MatchaClient['call'] })) ?? {};
+  };
+  const server = matchaServer({ matcha, access, hosts, typed, connect });
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, listen, resolve);

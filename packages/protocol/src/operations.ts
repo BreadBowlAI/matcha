@@ -417,6 +417,7 @@ export const operations = {
           name: z.string(),
           problem: z.string(),
           teach: z.boolean().describe('It can be taught with "learn"'),
+          shown: z.boolean().optional().describe('The word is on the page in "look"'),
         }),
       ),
       look: looked.optional().describe('When something is missing: the page, open in a tab'),
