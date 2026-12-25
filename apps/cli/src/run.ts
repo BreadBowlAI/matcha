@@ -2,9 +2,18 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { MatchaClient } from '@matcha/client';
 import { MAIN, MatchaError } from '@matcha/protocol';
+import { all, allHelp } from './all.ts';
 import { print, printError } from './print.ts';
 import { setup, setupHelp } from './setup.ts';
-import { findCommand, groupOf, helpFor, helpForAll, readWords, UsageError } from './words.ts';
+import {
+  findCommand,
+  groupOf,
+  helpFor,
+  helpForAll,
+  readWords,
+  UsageError,
+  usualOf,
+} from './words.ts';
 
 /** What a command says, and the code it ends with. */
 export interface Said {
@@ -16,6 +25,10 @@ export interface Said {
 export interface Around {
   /** The environment to use when the words name none. */
   env?: string | undefined;
+  /** Letters to show of a page, when the words don't say how many. */
+  most?: number;
+  /** What was typed or piped into the command, if that was read already. */
+  input?: string | undefined;
   /** Reads a file, or standard input when no file is named. Leave out where there are none. */
   read?: (file?: string) => string;
   call: MatchaClient['call'];
@@ -25,13 +38,23 @@ const docsHelp = `matcha docs [<part>]
 
 The guide. Or one part of it: matcha docs environments`;
 
+/** What comes after this is only for who asks for it. */
+const REST = /<!--.*?-->\n*/s;
+const asWords = (text: string) => text.toLowerCase().replaceAll('-', ' ');
+
 /** The guide, or one part of it: "matcha docs environments". */
 function docs(part?: string): string {
-  const guide = readFileSync(join(import.meta.dirname, '../guide.md'), 'utf8').trim();
-  if (!part) return guide;
-  const found = guide
+  const guide = readFileSync(join(import.meta.dirname, '../guide.md'), 'utf8');
+  if (!part) return guide.split(REST)[0]?.trim() ?? '';
+  const parts = guide
+    .replace(REST, '')
     .split(/^(?=## )/m)
-    .find((text) => text.toLowerCase().startsWith(`## ${part.toLowerCase()}`));
+    .slice(1);
+  const wanted = asWords(part);
+  const headOf = (text: string) => asWords(text.slice(3, text.indexOf('\n')));
+  const found =
+    parts.find((text) => headOf(text).startsWith(wanted)) ??
+    parts.find((text) => headOf(text).includes(wanted));
   if (found) return found.trim();
   throw new UsageError(`The guide has no part called ${part}.`, 'docs');
 }
@@ -41,6 +64,7 @@ function help(words: string[]): string {
   const [one = ''] = words;
   if (Object.hasOwn(setup, one)) return setupHelp;
   if (one === 'docs') return docsHelp;
+  if (one === 'all') return allHelp;
   if (/^<?url>?$/.test(one)) return helpFor('at');
   const group = words.length === 1 ? groupOf(one) : [];
   return group.length > 0 ? group.map(helpFor).join('\n\n') : helpFor(findCommand(words).name);
@@ -68,12 +92,22 @@ export async function run(words: string[], around: Around): Promise<Said | undef
     if (first === 'docs') return { out: docs(rest[0]), code: 0 };
     if (Object.hasOwn(setup, first)) return undefined;
 
-    const { env, call } = around;
-    const read = around.read ?? notHere;
+    const { env, call, most } = around;
+    const read = (file?: string) =>
+      (file === undefined ? around.input : undefined) ?? (around.read ?? notHere)(file);
+    if (first === 'all') {
+      const [flag, name = env, ...more] = rest;
+      if ((flag && flag !== '--env') || more.length > 0) {
+        throw new UsageError('The commands go below "all", one on each line.', 'help all');
+      }
+      return await all(read(), (line, some) => run(line, { call, env: name, most: some }));
+    }
     const command = findCommand(wantsJson ? words.filter((_, at) => at !== json) : words);
     if (command.name === 'exec') return undefined;
     const input = readWords(command.name, command.rest, read);
     if (env && !['env.new', 'env.delete'].includes(command.name)) input.env ??= env;
+    const usual = most && usualOf(command.name, 'max');
+    if (typeof usual === 'number') input.max ??= Math.min(usual, most ?? usual);
     const output = await call(command.name, input as never);
     // Scripts look at the code. 0 has to mean that it is really so, or that the answer is there.
     const parts = 'pages' in output ? output.pages : [output];

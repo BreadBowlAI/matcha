@@ -159,7 +159,7 @@ export function setup(readings: Found[] = [], more: Partial<Parts> = {}, map?: S
       act: vi.fn(act),
       glance: vi.fn(async (url: string, _words: string[]) => ({
         ...{ url, title: 'Example', status: 200 as number | undefined },
-        lines: ['heading "Example" [level=1] [e1]', '"Likes: 7"', '"Something else"'],
+        lines: ['# Example', '"Likes: 7"', '"Something else"'],
       })),
       find: vi.fn(async (): Promise<Target> => ({ ref: 'e1', is: 'button' })),
       wait: vi.fn(async () => ({ ...tab, found: true })),

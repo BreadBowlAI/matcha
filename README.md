@@ -17,6 +17,15 @@ A whole form or order in one command, with the names that the page shows:
 matcha do shop.example.com "Tea pot > Add to cart" Cart "First name=Ada" "Check out" see:Total
 ```
 
+Several jobs at the same time, and all answers together:
+
+```sh
+matcha all <<'END'
+pub.dev/packages/{http,path,dio} version likes
+do shop.example.com "Tea pot > Add to cart" Cart see:Total
+END
+```
+
 And to read or change one page, without looking at it:
 
 ```sh

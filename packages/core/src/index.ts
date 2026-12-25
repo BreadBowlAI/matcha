@@ -8,3 +8,4 @@ export * from './names.ts';
 export * from './outline.ts';
 export type { PersonDoor, Shown, Situation, Typed } from './person.ts';
 export * from './ports.ts';
+export { sideBySide } from './side-by-side.ts';

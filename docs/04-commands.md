@@ -11,7 +11,7 @@ about why they are the way they are.
 | For                | Commands                                      |
 | ------------------ | --------------------------------------------- |
 | Know where you are | `status` `log`                                |
-| In one command     | `<url> <blanks>` `read` `learn` `map`         |
+| In one command     | `<url> <blanks>` `read` `learn` `map` `all`   |
 | Tabs               | `open` `go` `back` `close`                    |
 | See                | `look` `wait` `network` `html`                |
 | Do                 | `do` `click` `type` `choose` `press` `scroll` |
@@ -29,9 +29,9 @@ says what changed. If it led to a new page, it shows the start of that page.
 ```
 $ matcha click t1 e12
 t1  Cart  https://shop.example.com/cart
-- "Your cart is empty"
-  row [e28]: Tea pot | $7
-+ "1 item"
+- Your cart is empty
+  row: Tea pot | $7
++ 1 item
 + button "Check out" [e31]
 ```
 
@@ -46,9 +46,15 @@ There is no tab t9.
 Next: matcha status
 ```
 
-**3. It is short.** Reading costs an agent time and money. Real pages are mostly empty boxes, so we drop
-those. Hacker News shrinks from 44,000 letters to 19,000. Then `--find` and `--actions` cut it further. When
-something is left out, the answer says how much.
+**3. It is short, and one line is one thing.** Reading costs an agent time and money. Real pages are mostly empty
+boxes, so we drop those. What is left goes on one line for each thing: a search result with its price and its button,
+a row of a table, a paragraph with its links. Only what can be used has a ref. Hacker News shrinks from 42,000 letters
+to 14,000, on 65 lines. Then `--find` and `--actions` cut it further. When something is left out, the answer says how
+much.
+
+```
+listitem: link "Green tea" [e9] -> /tea/green | $7 | button "Buy" [e12]
+```
 
 **4. It works the first time.** No setup, no order to learn. `example.com` is as good as
 `https://example.com`.
@@ -127,3 +133,7 @@ matcha look t1       POST /v1/look  {"tab":"t1"}       MCP tool "look"
 ```
 
 These are side doors. They come free from the same list, and nothing is made only for them.
+
+**9. Jobs don't wait for each other.** `matcha all` takes a command on each line and carries them out at the same
+time. Five forms on five sites take 2 seconds together, and 6 one after another. More important: they take one turn, and
+not five. This works because every command names its tab. Nothing is "the current page", so nothing gets in the way.

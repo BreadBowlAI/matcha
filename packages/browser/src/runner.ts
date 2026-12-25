@@ -97,8 +97,9 @@ const ACT_MS = 5_000;
 const LATE_MS = 2_500;
 /** The same, when nothing changed at all. Most often nothing will. */
 const LATE_SIGN_MS = 800;
-/** Lines. When more than this go away and nothing comes, the rest is still on its way. */
+/** Things. When more than this go away and nothing comes, the rest is still on its way. */
 const MOST_GONE = 10;
+const countOf = (lines: string[]) => lines.join(' | ').split(' | ').length;
 /** Letters. More changes than this, at another address, is a new page. */
 const MOST_CHANGED = 2_000;
 /** A page where nothing moved for this long will not bring what is missing any more. */
@@ -445,7 +446,7 @@ export class ChromiumRunner implements Runner {
     const since = Date.now();
     const isHalf = () =>
       now.length === 0 &&
-      (gone.length > MOST_GONE
+      (countOf(gone) > MOST_GONE
         ? Date.now() < since + LATE_MS
         : gone.length === 0 && Date.now() < since + LATE_SIGN_MS);
     while (!isQuick && tab.loading.asked && isHalf() && !tab.page.isClosed()) {

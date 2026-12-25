@@ -42,10 +42,14 @@ export async function serve({ port, listen, address, ready }: ServeOptions): Pro
   const connect: typeof courier.connect = (...all) => courier.connect(...all);
   // Reading the words and writing the answer here saves loading all of it for each command.
   const typed = async (line: unknown, call: (name: string, input: unknown) => Promise<unknown>) => {
-    const { words, env } = z
-      .object({ words: z.array(z.string()), env: z.string().optional() })
+    const { words, env, input } = z
+      .object({
+        words: z.array(z.string()),
+        env: z.string().optional(),
+        input: z.string().optional(),
+      })
       .parse(line);
-    return (await run(words, { env, call: call as MatchaClient['call'] })) ?? {};
+    return (await run(words, { env, input, call: call as MatchaClient['call'] })) ?? {};
   };
   const server = matchaServer({ matcha, access, hosts, typed, connect });
   await new Promise<void>((resolve, reject) => {

@@ -422,6 +422,23 @@ describe('matcha, from end to end', () => {
     await matcha('close', tab);
   });
 
+  it('does several jobs at once, in one command', async () => {
+    const input = `matcha do ${site.origin}/slow-shop "Your name=Ada" Save see:Saved
+do ${site.origin}/slow-shop "Your name=Bob" Save see:Saved   # another tab
+open ${site.origin}/list --find Swap
+look t99`;
+    const { out, err, code } = await run(['all'], { input });
+    expect({ err, code }).toEqual({ err: '', code: 1 });
+    const answers = out.split(/\n\n(?==== )/);
+    expect(answers).toHaveLength(4);
+    expect(answers[0]).toMatch(/Did: Your name, Save, see:Saved.*: Ada/s);
+    expect(answers[1]).toMatch(/Did: Your name, Save, see:Saved.*: Bob/s);
+    expect(answers[2]).toContain('button "Swap"');
+    expect(answers[3]).toContain('There is no tab t99.');
+    for (const [, tab = ''] of out.matchAll(/^(t\d+) {2}/gm)) await matcha('close', tab);
+    expect(await run(['all', 'open a.test'])).toMatchObject({ code: 2 });
+  });
+
   it('reads the same things on many pages, and leaves no tabs', async () => {
     const before = await matcha('status');
     const { out, err, code } = await run([`${site.origin}/tickets/{2,3}`, 'reported by', 'price']);

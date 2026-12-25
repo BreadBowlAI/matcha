@@ -60,7 +60,8 @@ export function blanksContract(name: string, makeHost: () => Promise<RunnerHost>
 
     const lookFor = async (runner: Runner, tab: string, what: string) => {
       const { lines } = await runner.look(tab);
-      const ref = /\[((?:f\d+)?e\d+)\]/.exec(lines.find((line) => line.includes(what)) ?? '')?.[1];
+      const line = lines.find((one) => one.includes(what)) ?? '';
+      const ref = /\[((?:f\d+)?e\d+)\]/.exec(line.slice(line.indexOf(what)))?.[1];
       if (!ref) throw new Error(`No ${what} in:\n${lines.join('\n')}`);
       return ref;
     };

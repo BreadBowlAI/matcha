@@ -7,9 +7,10 @@ import { setup } from './setup.ts';
 import { UsageError } from './words.ts';
 
 /** Everything that matcha.js could not leave to a Matcha that was running already. */
-export async function main(words: string[]): Promise<Said> {
+export async function main(words: string[], input?: string): Promise<Said> {
   const said = await run(words, {
     env: process.env.MATCHA_ENV,
+    input,
     read,
     call: async (name, request) => connect(await reach()).call(name, request),
   });

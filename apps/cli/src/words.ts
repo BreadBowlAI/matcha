@@ -59,6 +59,9 @@ const fieldsOf = (name: OperationName) =>
     Field
   >;
 
+/** What a flag is when nobody says it. */
+export const usualOf = (name: OperationName, field: string) => fieldsOf(name)[field]?.default;
+
 const flagOf = (field: string) => `--${field.replaceAll('_', '-')}`;
 
 /** Reads the words into what Matcha expects. The usage line is the grammar. */
@@ -185,6 +188,7 @@ ${lines.join('\n')}
 
 Matcha itself
   docs                             The guide. Read it once before you start.
+  all                              Several commands at once, one on each line below it.
   help <command>                   Every flag of one command.
   stop                             Save everything and stop Matcha.
   serve, key, password             Set up a server. See: matcha help serve

@@ -65,10 +65,11 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
     const see = async (runner: Runner, tab: string) => usable(await runner.look(tab));
     const usable = ({ lines, ...rest }: Look) => {
       const ref = (label: string) => {
-        const line = lines.find(
-          (text) => /^\s*(textbox|button|combobox) /.test(text) && text.includes(`"${label}"`),
+        const parts = lines.flatMap((line) => line.split(' | '));
+        const part = parts.find((text) =>
+          new RegExp(`(textbox|button|combobox) "[^"]*${label}`).test(text),
         );
-        const found = /\[((?:f\d+)?e\d+)\]/.exec(line ?? '')?.[1];
+        const found = /\[((?:f\d+)?e\d+)\]/.exec(part ?? '')?.[1];
         if (!found) throw new Error(`No ref for ${label} in:\n${lines.join('\n')}`);
         return found;
       };
@@ -166,7 +167,7 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         const { tab, ref } = await visit(runner, `${site.origin}/new-tab`);
         const next = await runner.act(tab, click(ref('Book')));
         expect(next).toMatchObject({ tab: 't2', title: 'Later' });
-        expect(next.lines?.join()).toContain('heading "Later"');
+        expect(next.lines?.join()).toContain('# Later');
         expect(next.notices).toEqual([expect.stringContaining('It opened a new tab, t2')]);
         expect(await runner.tabs()).toHaveLength(2);
       });

@@ -145,6 +145,22 @@ describe('finding things by name', () => {
     expect(find('Kind', 'click')).toEqual({ ref: 'e32' });
   });
 
+  it('knows a card by its title, and a field by what it shows while it is empty', () => {
+    const page = `
+- link [ref=e1] [cursor=pointer]:
+  - /url: /tea
+  - heading "Tea pot" [level=3] [ref=e2]
+  - generic [ref=e3]: Green, $7
+- textbox "Address must have 3 letters" [ref=e4]:
+  - /placeholder: Address
+- generic [ref=e5]: Sort me`;
+    expect(findNamed(page, 'Tea pot', 'click')).toEqual({ ref: 'e1', as: 'Tea pot Green, $7' });
+    expect(findNamed(page, 'Tea', 'click')).toEqual({ close: ['Tea pot Green, $7'] });
+    expect(findNamed(page, 'Address', 'set')).toMatchObject({ ref: 'e4' });
+    // It may still do something. That is for the agent to say.
+    expect(findNamed(page, 'Sort me', 'click')).toEqual({ close: [], words: 'e5' });
+  });
+
   it('does not take what is typed in a field for its name', () => {
     const search = `
 - generic [ref=e1]:

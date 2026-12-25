@@ -36,7 +36,7 @@ function running() {
  */
 function ask({ url, key }, words) {
   const { host, hostname, port } = new URL(url);
-  const body = JSON.stringify({ words, env: process.env.MATCHA_ENV });
+  const body = JSON.stringify({ words, env: process.env.MATCHA_ENV, input });
   return new Promise((resolve) => {
     let isSent = false;
     /** @type {Buffer[]} */
@@ -74,6 +74,16 @@ process.stdout.on('error', (error) => {
 });
 
 const words = process.argv.slice(2);
+const input = words[0] === 'all' || words.includes('-') ? piped() : undefined;
+
+/** What comes in from another command, or from the lines below this one. */
+function piped() {
+  try {
+    return readFileSync(0, 'utf8');
+  } catch {
+    return undefined;
+  }
+}
 
 /** Node keeps what it has compiled, so loading everything takes half as long the next time. */
 async function doItHere() {
@@ -81,7 +91,7 @@ async function doItHere() {
   mkdirSync(home(), { recursive: true, mode: 0o700 });
   enableCompileCache(join(home(), 'compiled'));
   const { main } = await import('./main.ts');
-  return main(words);
+  return main(words, input);
 }
 
 const here = running();

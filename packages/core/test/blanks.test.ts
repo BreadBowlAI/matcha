@@ -93,7 +93,7 @@ describe('reading blanks', () => {
       },
     ]);
     // Refs are of no use without a tab.
-    expect(pages[1]?.lines).toBe('heading "Example" [level=1]\n"Likes: 7"');
+    expect(pages[1]?.lines).toBe('# Example\n"Likes: 7"');
     expect(next).toBe(`open ${url}`);
     expect(browsers[0]?.open).not.toHaveBeenCalled();
     const target = 'www.example.com/tea/7 and 1 more: title, likes, size';

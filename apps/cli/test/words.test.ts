@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { type OperationName, operations } from '@matcha/protocol';
 import { describe, expect, it } from 'vitest';
+import { all, linesOf } from '../src/all.ts';
 import { print } from '../src/print.ts';
+import { run } from '../src/run.ts';
 import { findCommand, groupOf, helpFor, helpForAll, listed, readWords } from '../src/words.ts';
 
 const read = (line: string[], input = '') => {
@@ -199,21 +201,92 @@ describe('an answer', () => {
   });
 });
 
+describe('several commands at once', () => {
+  it('reads lines the way a shell does', () => {
+    const text = `matcha open a.test/#top --find "Tea pot"   # the first
+# nothing here
+do t1 'Your name=O"Neil' "say \\"yes\\"" Green\\ tea \\
+  Save
+
+type t1 e5 "two
+lines"`;
+    expect(linesOf(text)).toEqual([
+      ['open', 'a.test/#top', '--find', 'Tea pot'],
+      ['do', 't1', 'Your name=O"Neil', 'say "yes"', 'Green tea', 'Save'],
+      ['type', 't1', 'e5', 'two\nlines'],
+    ]);
+    expect(() => linesOf('open "a.test')).toThrow('never closed');
+    expect(() => linesOf('look t1 | grep tea')).toThrow('does not work inside "all"');
+    expect(linesOf('do t1 "Tea > Buy" "|"')).toEqual([['do', 't1', 'Tea > Buy', '|']]);
+  });
+
+  it('does them at the same time, and those about one tab in order', async () => {
+    const begun: string[] = [];
+    const lines = [
+      'open a.test',
+      'click t1 Buy',
+      'click t1 Pay',
+      'look t1',
+      'serve',
+      'click t2 Go',
+    ];
+    const said = await all(lines.join('\n'), async ([name = '', ...rest], most) => {
+      begun.push(`${name} ${rest.join(' ')}`.trim());
+      await new Promise((done) => setTimeout(done, 5));
+      expect(most).toBeGreaterThan(4000);
+      if (name === 'serve') return undefined;
+      return rest[1] === 'Buy' ? { err: 'no', code: 1 } : { out: `did ${name}`, code: 0 };
+    });
+    expect(begun).toEqual(['open a.test', 'click t1 Buy', 'serve', 'click t2 Go', 'look t1']);
+    expect(said.code).toBe(2);
+    expect(said.out?.split('\n\n')).toEqual([
+      '=== open a.test\ndid open',
+      '=== click t1 Buy\nno',
+      '=== click t1 Pay\nNot done, because a line before it did not work in this tab.',
+      '=== look t1\ndid look',
+      '=== serve\nThis one only works by itself.',
+      '=== click t2 Go\ndid click',
+    ]);
+    await expect(all('# nothing', async () => ({ code: 0 }))).rejects.toThrow('no commands');
+  });
+});
+
 describe('the guide', () => {
-  const file = (name: string) => readFileSync(resolve(import.meta.dirname, '..', name), 'utf8');
-  const lines = [...file('guide.md').matchAll(/(?:^|`)matcha ([^`\n]+)/gm)]
-    .map(([, line = '']) => line.replace(/\s+#.*$/, '').replace(/ < \S+$/, ''))
+  const guide = readFileSync(resolve(import.meta.dirname, '../guide.md'), 'utf8');
+  const typed = [...guide.matchAll(/(?:^|`|\$ )matcha ([^`\n]+)/gm)].map(([, line = '']) =>
+    line.replace(/ < \S+$/, ''),
+  );
+  const below = [...guide.matchAll(/^matcha all <<'END'\n(.*?)^END$/gms)].map(
+    ([, all = '']) => all,
+  );
+  const lines = linesOf([...typed, ...below].join('\n'))
     // These are not in the list, or take words that are not for Matcha.
-    .filter((line) => !/^(help|docs|exec)\b/.test(line));
+    .filter(([first = '']) => !/^(help|docs|exec|all|<url>)$/.test(first));
 
   it('only shows commands that work', () => {
+    expect(below.length).toBeGreaterThan(0);
     expect(lines.length).toBeGreaterThan(20);
-    for (const line of lines) {
-      const words = [...line.matchAll(/(?:"[^"]*"|\S)+/g)].map(([word]) =>
-        word.replaceAll('"', ''),
-      );
+    for (const words of lines) {
       const { name, input } = read(words, 'text');
-      expect(operations[name].input.safeParse(input), line).toMatchObject({ success: true });
+      expect(operations[name].input.safeParse(input), words.join(' ')).toMatchObject({
+        success: true,
+      });
     }
+  });
+
+  it('is short, and has the rest in parts of its own', async () => {
+    const say = async (...words: string[]) =>
+      (await run(words, { call: () => Promise.reject(new Error('not asked')) }))?.out ?? '';
+    const start = await say('docs');
+    expect(start.length).toBeLessThan(7500);
+    expect(start).not.toContain('<!--');
+    const parts = [...start.matchAll(/`matcha docs ([\w-]+)`/g)].map(([, part = '']) => part);
+    expect(parts.length).toBeGreaterThan(4);
+    for (const part of parts) {
+      const text = await say('docs', part);
+      expect(text, part).toMatch(/^## /);
+      expect(start).not.toContain(text);
+    }
+    expect(await say('docs', 'secrets')).toMatch(/^## Secrets/);
   });
 });

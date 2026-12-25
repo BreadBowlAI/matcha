@@ -1,3 +1,5 @@
+import { hideRandom } from './hide.ts';
+
 /** One line of a page outline, with everything inside it. */
 export interface Node {
   role: string;
@@ -54,9 +56,13 @@ function readLine(line: string): Node {
   const plain = wrapped === undefined ? line : wrapped.replaceAll("''", "'") + after;
   const [, role = '', name = '', marks = '', text = ''] = LINE.exec(plain) ?? [];
   // An unknown kind of line is kept as it is, never dropped.
-  if (!role) return { role: 'text', name: '', marks: '', text: plain, children: [] };
-  return { role, name, marks, text: readText(text), children: [] };
+  if (!role) return { role: 'text', name: '', marks: '', text: seen(plain), children: [] };
+  const isNamed = !/^ "\s*"$/.test(seen(name));
+  return { role, name: isNamed ? seen(name) : '', marks, text: seen(readText(text)), children: [] };
 }
+
+/** Letters that nobody can see, or that only an icon font can draw, get in the way of finding a word. */
+const seen = (text: string) => text.replaceAll(/[\u200b\u2060\ufeff\u00ad\p{Co}]/gu, '');
 
 /** Takes the quotes off, unless there are line breaks to keep. */
 function readText(text: string): string {
@@ -71,95 +77,271 @@ function readText(text: string): string {
 }
 
 const BETWEEN = ' | ';
+/** One thing on one line, so that searching for a word in it brings all of it. */
+const ITEM =
+  /^\s*(?:row|columns|listitem|article|group|figure|term|definition)(?: "(?:[^"\\]|\\.)*")?(?: \[(\w+)\])?: /;
 const ROW = /^\s*(?:row|columns)(?: \[(\w+)\])?: /;
-
-/** A table row as one line: "row [e4]: Tea | $7 | link "Buy" [e8]". Undefined when it holds more. */
-function rowOf({ role, marks, children }: Node, address: string | undefined): Node | undefined {
-  if (role !== 'row' || children.length < 2) return undefined;
-  if (!children.every((cell) => cells.has(cell.role))) return undefined;
-  const parts = children.map((cell) => {
-    const lines = shrink(cell, address).flatMap((node) => print(node, 0));
-    const isText = cell.children.length === 0 && !cell.marks.includes('cursor=pointer');
-    const text = unquote(cell.name.trim()).replaceAll('\\"', '"') || cell.text;
-    return isText ? [text] : lines;
-  });
-  if (parts.some((lines) => lines.length > 1)) return undefined;
-  const isHead = children.every((cell) => cell.role === 'columnheader');
-  return {
-    ...{ role: isHead ? 'columns' : 'row', name: '', children: [] },
-    marks: marks.replace(' [cursor=pointer]', '').replace('[ref=', '['),
-    text: parts.map(([one]) => one || '-').join(BETWEEN),
-  };
-}
-
-/** What stands on a line. Several things, when it is a table row. */
-const partsOf = (line: string) =>
-  ROW.test(line) ? line.replace(ROW, '').split(BETWEEN) : [line.trim()];
+/** One thing in a line that holds several, with everything that belongs to it. */
+const PART = /[\w-]+(?: "(?:[^"\\]|\\.)*")?(?: \[[^\]]*\])+(?: -> \S+)?(?:: [^|]*)?/g;
 
 /** The words about the thing with this ref. */
 export function lineOf(lines: string[], ref: string): string | undefined {
-  const line = lines.find((one) => one.includes(`[${ref}]`));
-  if (line === undefined || ROW.exec(line)?.[1] === ref) return line?.trim();
-  return partsOf(line).find((part) => part.includes(`[${ref}]`));
+  const mark = `[${ref}]`;
+  const line = lines.find((one) => one.includes(mark));
+  if (line === undefined || ITEM.exec(line)?.[1] === ref) return line?.trim();
+  const parts = line.match(PART) ?? [];
+  return (parts.find((part) => part.includes(mark)) ?? line).trim();
 }
+
+const isClickable = ({ role, marks }: Node) =>
+  actionable.has(role) || marks.includes('[cursor=pointer]');
+const hasUse = (node: Node): boolean => isClickable(node) || node.children.some(hasUse);
+
+/** "\\"on\\"" as a page writes it, and not as the outline does. */
+const nameOf = ({ name }: Node) => unquote(name.trim()).replaceAll('\\"', '"');
+const quoted = (words: string) => ` "${words.replaceAll('"', '\\"')}"`;
+
+/** Everything a thing says, in the order of the page. */
+export function wordsIn(node: Node): string {
+  const known = said.get(node);
+  if (known !== undefined) return known;
+  const inside = node.children.filter(({ role }) => !role.startsWith('/')).map(wordsIn);
+  let words = '';
+  for (const part of [nameOf(node) || node.text, ...inside]) {
+    const isSign = SEPARATOR.test(part) && !/^[,.:;]$/.test(part);
+    if (part && !isSign) words += (words && !isTight(words, part) ? ' ' : '') + part;
+  }
+  said.set(node, words);
+  return words;
+}
+const isTight = (before: string, after: string) =>
+  /^[,.;:!?)\]%’]/.test(after) || /[([$€£#]$/.test(before);
+/** Big pages are asked the same thing many times. */
+const said = new WeakMap<Node, string>();
+
+/** A link, button or card that says this much is no name any more, but a text. */
+const LONGEST_NAME = 300;
+/** The sign after a heading, that leads to the heading, and the number of a note, like "[2]". */
+const SIGN = /^([#¶§🔗\s]*|\[\w{1,3}\])$/u;
 
 function shrink(node: Node, address: string | undefined): Node[] {
   const row = rowOf(node, address);
   if (row) return /[^-| ]/.test(row.text) ? [row] : [];
   const url = node.children.find((child) => child.role === '/url')?.text;
   const to = url && shorten(url, address);
-  const children = joined(node.children)
+  const isUsed = isClickable(node);
+  const isBox = boxes.has(node.role);
+  const isGroup = groups.has(node.role);
+  const inside = joined(node.children)
     .filter((child) => child.role !== '/url')
     // A frame is another page, with an address we don't know here.
     .flatMap((child) => shrink(child, node.role === 'iframe' ? undefined : address))
     // A link called "Home" doesn't need the word "Home" inside it as well.
-    .filter((child) => !(isPlain(child) && node.name.includes(child.text)));
-  const clickable = node.marks.includes('[cursor=pointer]') || actionable.has(node.role);
-  const isBox = boxes.has(node.role);
-  const isGroup = groups.has(node.role);
-  const marks = node.marks.replace(' [cursor=pointer]', '').replace('[ref=', '[');
-  const small = {
+    .filter((child) => !(node.name && isSaid(child, nameOf(node))));
+  const isWhole = isUsed && !fields.has(node.role) && !inside.some(hasUse);
+  const words = isWhole ? wordsIn({ ...node, name: '', children: inside }) : '';
+  const isShort = isWhole && words.length <= LONGEST_NAME;
+  // What is in a link is what it is called. Pages often don't give it another name.
+  const isNamed = isShort && !node.name && words !== '';
+  const children = isShort ? [] : withoutTwins(inside);
+  // A box that can be pressed as a whole, with things to press in it, is only a box.
+  if (isBox && isUsed && !node.name && !node.text && inside.some(hasUse)) return children;
+  if (url && /^"?#/.test(url) && SIGN.test(nameOf(node) + words)) return [];
+  const small: Node = {
     ...node,
     // Chromium names a table row after everything in it. Saying it all twice helps nobody.
-    name: (isBox || isGroup) && isRepeated(node.name, children) ? '' : node.name,
-    text: isBox && SEPARATOR.test(node.text) ? '' : node.text,
-    marks: to ? `${marks} -> ${to}` : marks,
+    name: isNamed
+      ? quoted(words)
+      : (isBox || isGroup || cells.has(node.role)) && isRepeated(node.name, children)
+        ? ''
+        : node.name,
+    text:
+      isNamed || (isBox && SEPARATOR.test(node.text)) ? '' : isShort ? wordsOnly(words) : node.text,
+    marks: marksOf(node, to),
     children,
   };
-  if (small.name || small.text || clickable) return [small];
-  if (isBox) return children;
-  if (isGroup) return children.length > 1 ? [small] : children;
-  return [small];
+  if (isUsed) return [withHint(withOptions(small))];
+  if (small.role === 'iframe') return [small];
+  if (!small.name && !small.text && children.length === 0) return [];
+  if (!small.name && !small.text && (isBox || (isGroup && children.length === 1))) return children;
+  return [inOneLine(plainText(small))];
 }
 
+/** Without the arrows and stars that only decorate. */
+const wordsOnly = (text: string) => (/[\p{L}\p{N}]/u.test(text) ? text : '');
+
+/** A ref is for what can be used. And for a key that has to be saved without anyone seeing it. */
+function marksOf(node: Node, to: string | undefined): string {
+  const marks = node.marks.replace(' [cursor=pointer]', '').replace('[ref=', '[');
+  if (to) return `${marks} -> ${to}`;
+  const isSecret = /\[(hidden|secret): /.test(node.text + node.name) || looksRandom(node);
+  return isClickable(node) || isSecret ? marks : withoutRefs(marks);
+}
+const looksRandom = ({ text, name }: Node) => hideRandom(text + name) !== text + name;
+
+/** Is everything it says in there already, and nothing to use? */
+const isSaid = (node: Node, name: string): boolean =>
+  !isClickable(node) &&
+  node.role !== 'iframe' &&
+  name.includes(nameOf(node)) &&
+  name.includes(node.text) &&
+  node.children.every((child) => isSaid(child, name));
+
+/** The picture and the title of a thing often lead to the same page. The title is enough. */
+function withoutTwins(children: Node[]): Node[] {
+  const addressOf = ({ role, marks }: Node) =>
+    role === 'link' ? / -> (\S+)$/.exec(marks)?.[1] : undefined;
+  return children.filter((one, at) => {
+    const to = addressOf(one);
+    if (to === undefined || one.children.length > 0) return true;
+    const words = nameOf(one);
+    return !children.some((other, place) => {
+      if (place === at || Math.abs(place - at) > 4 || addressOf(other) !== to) return false;
+      const others = nameOf(other);
+      if (SEPARATOR.test(words)) return !SEPARATOR.test(others) || place < at;
+      return others !== words ? others.includes(words) : words !== '' && place < at;
+    });
+  });
+}
+
+const fields = new Set('textbox searchbox combobox spinbutton slider listbox'.split(' '));
 /** Words that only look different: bold, slanted, or like code. */
 const styled = new Set(
   'text strong emphasis code superscript subscript mark time insertion deletion'.split(' '),
 );
+const plainRoles = new Set([...boxes, ...styled, 'paragraph', 'caption', 'img']);
+
+/** Words are just words. It doesn't matter what kind of box they are in. */
+function plainText(node: Node): Node {
+  const { role, marks, text, children } = node;
+  if (!plainRoles.has(role) || children.length > 0 || withoutRefs(marks) !== marks) return node;
+  const name = nameOf(node);
+  const words = name && text && !text.includes(name) ? `${name}: ${text}` : text || name;
+  return role === 'img'
+    ? { ...node, marks: '' }
+    : { role: 'text', name: '', marks: '', text: words, children: [] };
+}
+
+/** What can stand on one line, and how much of it. Lists of links are menus. */
+const LONGEST_LINE = 500;
+const LONGEST_TEXT = 3000;
+const LONGEST_LIST = 400;
+const flowing = new Set(['paragraph', 'heading', 'term', 'definition', 'caption', 'blockquote']);
+const lined = new Set([
+  ...flowing,
+  ...styled,
+  ...`row generic cell gridcell rowheader columnheader listitem article group figure list navigation search tablist
+   toolbar menubar menu radiogroup status note`.split(/\s+/),
+]);
+
+/** A whole thing on one line: a search result, a question with its answers, a menu. */
+function inOneLine(node: Node): Node {
+  if (!lined.has(node.role) || node.children.length === 0) return node;
+  const most = flowing.has(node.role)
+    ? LONGEST_TEXT
+    : node.role === 'list'
+      ? LONGEST_LIST
+      : LONGEST_LINE;
+  const text = lineIn(node, BETWEEN);
+  if (text === undefined || withoutAddress(text).length > most) return node;
+  if (node.role === 'paragraph') return { role: 'text', name: '', marks: '', text, children: [] };
+  return { ...node, text, children: [] };
+}
+
+function lineIn(node: Node, between: string): string | undefined {
+  const parts = [node.text];
+  for (const child of node.children) {
+    const isLeaf = child.children.length === 0;
+    if (!isLeaf && !lined.has(child.role)) return undefined;
+    // What is on one line already says what it is. In another line, that is one word too many.
+    const isBare =
+      lined.has(child.role) && child.role !== 'status' && !/\[\w*\d\]/.test(child.marks);
+    const words = child.role === 'img' && flowing.has(node.role) ? nameOf(child) : lineFor(child);
+    const part = !isLeaf ? lineIn(child, ' ') : isBare ? child.text : words;
+    if (part === undefined || (child.role === 'list' && !isLeaf)) return undefined;
+    // Otherwise nobody can see where one thing ends and the next begins.
+    if (node.role === 'list' && part.includes(BETWEEN)) return undefined;
+    parts.push(isBare && child.name ? `${nameOf(child)}: ${part}` : part);
+  }
+  return parts.filter(Boolean).join(flowing.has(node.role) ? ' ' : between);
+}
+
+/** "combobox "Size" [e3]: Small (or: Medium, Large)". */
+function withOptions(node: Node): Node {
+  const { role, children } = node;
+  const isPlainOption = (one: Node) =>
+    one.role === 'option' && one.children.length === 0 && !/\[\w*\d\]/.test(one.marks);
+  if (role !== 'combobox' || children.length === 0 || !children.every(isPlainOption)) return node;
+  const isPicked = ({ marks }: Node) => marks.includes('[selected]');
+  const others = children.filter((one) => !isPicked(one)).map(nameOf);
+  const picked = children.filter(isPicked).map(nameOf).join(', ');
+  const text = `${picked || '-'}${others.length > 0 ? ` (or: ${others.join(', ')})` : ''}`;
+  return text.length > LONGEST_LIST ? node : { ...node, text, children: [] };
+}
+
+/** "textbox "Mail" [e3] (you@example.com): ada@tea.test". */
+function withHint(node: Node): Node {
+  if (!fields.has(node.role) || !node.children.some(isHint)) return node;
+  const { marks, text } = node;
+  const hint = node.children.find(isHint)?.text ?? '';
+  const rest = node.children.filter((one) => !isHint(one));
+  const isValue = rest.length === 1 && rest[0]?.role === 'text';
+  return {
+    ...node,
+    marks: hint && hint !== nameOf(node) ? `${marks} (${hint})` : marks,
+    text: text || (isValue ? (rest[0]?.text ?? '') : ''),
+    children: isValue ? [] : rest,
+  };
+}
+/** What a field shows while it is empty. */
+export const isHint = ({ role }: Node) => role === '/placeholder';
+
+/** A table row as one line: "row: Tea | $7 | link "Buy" [e8]". Undefined when it holds more. */
+function rowOf({ role, marks, children }: Node, address: string | undefined): Node | undefined {
+  if (role !== 'row' || children.length < 2) return undefined;
+  if (!children.every((cell) => cells.has(cell.role))) return undefined;
+  const parts = children.map((cell) => {
+    const isText = cell.children.length === 0 && !isClickable(cell);
+    if (isText) return nameOf(cell) || cell.text;
+    return lineIn({ ...cell, name: '', text: '', children: shrink(cell, address) }, ' ');
+  });
+  if (parts.some((part) => part === undefined)) return undefined;
+  const text = parts.map((one) => one || '-').join(BETWEEN);
+  if (withoutAddress(text).length > LONGEST_LINE) return undefined;
+  const isHead = children.every((cell) => cell.role === 'columnheader');
+  return {
+    ...{ role: isHead ? 'columns' : 'row', name: '', children: [], text },
+    marks: isClickable({ role, name: '', marks, text: '', children: [] })
+      ? marks.replace(' [cursor=pointer]', '').replace('[ref=', '[')
+      : '',
+  };
+}
+
+/** What pages put between two things. */
+const BAR = /^[\s|·•]*$/;
+/** And around one: "[ link ] [ link ]". */
+const BRACKETS = /^[\s[\](){}]*$/;
 const isWords = ({ role, name, marks, text, children }: Node) =>
   styled.has(role) && !name && text !== '' && !marks.includes('cursor=pointer') && !children.length;
 
 /** "**2** items left" is one sentence. Chromium gives it in two parts, and then nobody finds it. */
 function joined(children: Node[]): Node[] {
   const all: Node[] = [];
-  for (const child of children) {
+  for (const [at, child] of children.entries()) {
+    const isAlone = ![children[at - 1], children[at + 1]].some((one) => one && isWords(one));
+    if (isWords(child) && (BAR.test(child.text) || (isAlone && BRACKETS.test(child.text))))
+      continue;
     const before = all.at(-1);
     if (!before || !isWords(before) || !isWords(child)) {
       all.push(child);
       continue;
     }
-    const isTight =
-      child.role.endsWith('script') ||
-      /^[,.;:!?)\]%’]/.test(child.text) ||
-      /[([$€£#]$/.test(before.text);
-    const text = before.text + (isTight ? '' : ' ') + child.text;
+    const isClose = child.role.endsWith('script') || isTight(before.text, child.text);
+    const text = before.text + (isClose ? '' : ' ') + child.text;
     all[all.length - 1] = { role: 'text', name: '', marks: '', text, children: [] };
   }
   return all;
 }
-
-const isPlain = ({ role, name, marks, children }: Node) =>
-  boxes.has(role) && !name && !marks.includes('cursor=pointer') && children.length === 0;
 
 function isRepeated(name: string, children: Node[]): boolean {
   const inside = children.flatMap((child) => print(child, 0)).join('\n');
@@ -171,9 +353,18 @@ function isRepeated(name: string, children: Node[]): boolean {
   );
 }
 
-function print({ role, name, marks, text, children }: Node, depth: number): string[] {
-  const start = role === 'text' ? `${text}` : `${role}${name}${marks}${text ? `: ${text}` : ''}`;
-  return [`${'  '.repeat(depth)}${start}`, ...children.flatMap((child) => print(child, depth + 1))];
+function lineFor({ role, name, marks, text }: Node): string {
+  if (role === 'text') return text;
+  if (role !== 'heading') return `${role}${name}${marks}${text ? `: ${text}` : ''}`;
+  const level = Number(/\[level=(\d)\]/.exec(marks)?.[1] ?? 2);
+  const rest = marks.replace(/ \[level=\d\]/, '');
+  const words = unquote(name.trim()).replaceAll('\\"', '"');
+  return `${'#'.repeat(level)} ${[words, text].filter(Boolean).join(' ')}${rest}`;
+}
+
+function print(node: Node, depth: number): string[] {
+  const inside = node.children.flatMap((child) => print(child, depth + 1));
+  return [`${'  '.repeat(depth)}${lineFor(node)}`, ...inside];
 }
 
 function shorten(link: string, address: string | undefined): string {
@@ -183,7 +374,7 @@ function shorten(link: string, address: string | undefined): string {
   return url.origin === new URL(address).origin ? url.pathname + url.search + url.hash : url.href;
 }
 
-export const unquote = (text: string) => text.replace(/^"(.*)"$/, '$1');
+export const unquote = (text: string) => text.replace(/^"(.*)"$/s, '$1');
 
 const MOST_AROUND = 8;
 const depthOf = (line: string) => line.length - line.trimStart().length;
@@ -260,10 +451,10 @@ export function narrow(
     while (inside.length > 0 && depthOf(lines[inside.at(-1) ?? 0] ?? '') >= depthOf(line)) {
       inside.pop();
     }
-    const roles = partsOf(line).map((part) => /^[\w-]+/.exec(part)?.[0] ?? '');
-    const matches =
-      (!options.actions || roles.some((role) => actionable.has(role))) &&
-      (find.length === 0 || isFound(line));
+    const role = /^\s*([\w-]+)/.exec(line)?.[1] ?? '';
+    // Only what can be used has a ref.
+    const isUsed = actionable.has(role) || withoutRefs(line) !== line;
+    const matches = (!options.actions || isUsed) && (find.length === 0 || isFound(line));
     if (/^\s*columns\b/.test(line)) head = { index, isFound: matches };
     else if (!ROW.test(line) || depthOf(line) !== depthOf(lines[head?.index ?? 0] ?? '')) {
       head = undefined;
@@ -278,7 +469,7 @@ export function narrow(
       if (depthOf(lines[at] ?? '') <= depthOf(lines[index + 1] ?? '')) break;
       next.push(at);
     }
-    const isAlone = !matches || options.actions || ROW.test(line);
+    const isAlone = !matches || options.actions || ITEM.test(line);
     const item = isAlone ? [] : itemOf(lines, index, 'start');
     const around = isAlone || item.includes(index) ? item : [...item, index - 1, ...next];
     // With only --actions, the boxes around a button add little.
@@ -320,7 +511,7 @@ export function linesWith(lines: string[], words: string[]): string[] {
       .replace(/ -> \S+/, '')
       .trim(),
   );
-  for (const [index, line] of lines.entries()) if (line.includes('[level=1]')) keep(index, false);
+  for (const [index, line] of lines.entries()) if (/^\s*# /.test(line)) keep(index, false);
   for (const word of words) {
     const wanted = word.toLowerCase();
     const whole = new RegExp(`(?<![\\p{L}\\p{N}])${escaped(wanted)}(?![\\p{L}\\p{N}])`, 'iu');
@@ -479,7 +670,7 @@ export const fitting = (lines: string[], max: number) => cut(folded(lines), max)
 
 /** Fewer lines than this are not worth leaving out. */
 const LONG_MENU = 10;
-const STAYS = /^\s*(dialog|alertdialog|alert|searchbox|textbox|combobox)\b|\[level=1\]/;
+const STAYS = /^\s*(dialog|alertdialog|alert|# )|\b(searchbox|textbox|combobox)\b/;
 
 /**
  * The start of a page. When it doesn't fit, the menus above the content are the first to go. What

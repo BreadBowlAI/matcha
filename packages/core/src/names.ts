@@ -1,4 +1,4 @@
-import { actionable, type Node, readOutline, unquote } from './outline.ts';
+import { actionable, isHint, type Node, readOutline, unquote, wordsIn } from './outline.ts';
 
 /** `click` looks for something to press, and `set` for something that holds a value. */
 export type Use = 'click' | 'set';
@@ -10,8 +10,8 @@ export type Named =
   | { many: string[] }
   /** It is there, but it can't be used right now. */
   | { off: true }
-  /** Nothing is called that. These come close. */
-  | { close: string[] };
+  /** Nothing is called that. These come close. Or it is there, but only as words on the page. */
+  | { close: string[]; words?: string | undefined };
 
 interface Thing {
   node: Node;
@@ -21,6 +21,8 @@ interface Thing {
   name: string;
   /** The words right before it, if they could be about it. */
   label: string;
+  /** What it shows while it is empty. */
+  hint: string;
   /** The head of the column that it is in. */
   column: string;
 }
@@ -74,13 +76,13 @@ const IN_COLUMN = 3;
  * the words before a field belong to it, and some give a field a whole sentence as its name.
  * Pressing takes more care than filling in: "Delete" is not "Delete account".
  */
-function fit({ node, name, label, column }: Thing, called: string, use: Use): number {
+function fit({ node, name, label, hint, column }: Thing, called: string, use: Use): number {
   const own = likeness(name, called);
   if (own > 0) return own + OWN - 1;
-  if (use !== 'set') return 0;
+  if (use !== 'set') return !fields.has(node.role) && isPartOf(node, called) ? 1 : 0;
   if (fields.has(node.role)) {
     if (likeness(column, called) > 0) return IN_COLUMN;
-    if (likeness(label, called) === 2) return 2;
+    if (likeness(label, called) === 2 || likeness(hint, called) === 2) return 2;
   }
   return startsWith(name, called) || isOneOf(name, called) ? 1 : 0;
 }
@@ -90,6 +92,16 @@ function isOneOf(name: string, called: string): boolean {
   const [has, wanted] = [plain(name), plain(called)];
   return wanted !== '' && (has === `${wanted}s` || wanted === `${has}s`);
 }
+
+/** A card is one big link, but people call it by its title: a whole line in it, word for word. */
+const isPartOf = (node: Node, called: string): boolean =>
+  node.children.some(
+    (child) =>
+      child.role !== '/url' &&
+      (likeness(ownName(child), called) === 2 ||
+        likeness(wordsIn(child), called) === 2 ||
+        isPartOf(child, called)),
+  );
 
 /** The one in a list that someone means: "33.8 oz" can be "33.8 oz  $49.00 (553 left)". */
 export function pickFrom(options: string[], called: string): string | undefined {
@@ -108,16 +120,6 @@ export function pickFrom(options: string[], called: string): string | undefined 
 
 const unquoted = (name: string) => unquote(name.trim()).replaceAll('\\"', '"');
 const ownName = ({ name, text }: Node) => unquoted(name) || text;
-function wordsIn(node: Node): string {
-  const known = said.get(node);
-  if (known !== undefined) return known;
-  const inside = node.children.filter(({ role }) => role !== '/url').map(wordsIn);
-  const words = [ownName(node), ...inside].filter(Boolean).join(' ');
-  said.set(node, words);
-  return words;
-}
-/** Big pages are asked the same thing many times. */
-const said = new WeakMap<Node, string>();
 
 /** Are these whole words in there? */
 function says(node: Node, words: string): boolean {
@@ -177,7 +179,8 @@ function thingsIn(roots: Node[]): Thing[] {
     const own = fields.has(node.role)
       ? unquoted(node.name) || before
       : ownName(title ?? node) || wordsIn(node);
-    if (ref) things.push({ node, around, ref, name: own, label, column });
+    const hint = node.children.find(isHint)?.text ?? '';
+    if (ref) things.push({ node, around, ref, name: own, label, hint, column });
     const words = ownName(node);
     if (actionable.has(node.role)) before = '';
     else if (words) before = words.length <= LONGEST_LABEL ? words : '';
@@ -221,7 +224,7 @@ function mark({ node, around }: Thing, others: Thing[]): string | undefined {
   const isShared = (box: Node) => others.some((one) => one.around.includes(box));
   const alone = around.slice(0, around.findIndex(isShared)).at(-1);
   const inside = (box: Node): string[] =>
-    box.role === '/url' ? [] : [ownName(box), ...box.children.flatMap(inside)];
+    box.role.startsWith('/') ? [] : [ownName(box), ...box.children.flatMap(inside)];
   const words = (alone ? inside(alone) : []).filter((one) => one && one !== ownName(node));
   return words.find((one) => /\p{L}/u.test(one) && one.length <= LONGEST_LABEL);
 }
@@ -253,7 +256,13 @@ export function findNamed(outline: string, called: string, use: Use): Named {
   );
   if (found.length > 0 && ready.length === 0) return { off: true };
   const [first, ...others] = ready;
-  if (!first) return { close: closeTo(target, useful) };
+  if (!first) {
+    const [only, ...more] = things.filter(
+      ({ node, name }) => node.children.length === 0 && likeness(name, target) === 2,
+    );
+    const close = closeTo(target, useful);
+    return use === 'click' && only && more.length === 0 ? { close, words: only.ref } : { close };
+  }
   // A picture and a title often lead to the same page.
   const url = urlOf(first.node);
   if (others.every(({ node }) => url !== undefined && urlOf(node) === url)) {

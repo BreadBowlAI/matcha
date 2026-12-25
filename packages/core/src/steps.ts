@@ -71,6 +71,11 @@ function notFound(name: string, use: Use, found: Exclude<Target, { ref: string }
       `${length} things here are called "${name}". Say which one: ${listed(found.many.slice(0, MOST_CHOICES))}${more}.`,
     );
   }
+  if (found.words) {
+    return new Stuck(
+      `"${name}" is only words here, not a button. If it can be pressed anyway, call it ${found.words}.`,
+    );
+  }
   const what = use === 'set' ? 'No field here is' : 'Nothing to press here is';
   const close = found.close.length > 0 ? ` These come close: ${listed(found.close)}.` : '';
   return new Stuck(`${what} called "${name}".${close}`);

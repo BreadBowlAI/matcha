@@ -33,7 +33,7 @@ describe('tidy', () => {
     expect(page).toContain('link "Tea is good" [e14] -> https://tea.test/a?b=c');
     expect(page).toContain('textbox "Search" [e17]: matcha');
     expect(page).toContain('button [e18]');
-    expect(page).toContain('generic [e19]: Clickable box');
+    expect(page).toContain('generic "Clickable box" [e19]');
   });
 
   it('drops empty boxes and repeated words', () => {
@@ -56,12 +56,7 @@ describe('tidy', () => {
     - /url: /guide
   - text: or run
   - code [ref=e4]: npm i`;
-    expect(tidy(mixed)).toEqual([
-      'paragraph [e1]',
-      '  Read this, then the',
-      '  link "guide" [e3] -> /guide',
-      '  or run npm i',
-    ]);
+    expect(tidy(mixed)).toEqual(['Read this, then the link "guide" [e3] -> /guide or run npm i']);
   });
 
   it('writes links to the same site as paths', () => {
@@ -74,7 +69,7 @@ describe('tidy', () => {
     expect(link('javascript:void(0)')).toBe('link "A" [e1]');
     expect(
       tidy('- iframe [ref=e1]:\n  - link "A" [ref=e2]:\n    - /url: b', 'https://a.test/'),
-    ).toEqual(['iframe [e1]', '  link "A" [e2] -> b']);
+    ).toEqual(['iframe', '  link "A" [e2] -> b']);
   });
 
   it('reads lines that Chromium wraps in quotes', () => {
@@ -89,6 +84,86 @@ describe('tidy', () => {
       'a: b',
       'textbox "Notes" [e2]: one: "two" A',
       'button "Go: now" [e3]',
+    ]);
+  });
+
+  it('writes one thing on one line, with everything it says', () => {
+    const card = `- list [ref=e1]:
+  - listitem [ref=e2]:
+    - link [ref=e3] [cursor=pointer]:
+      - /url: /tea
+      - img "Tea pot" [ref=e4]
+    - link [ref=e5] [cursor=pointer]:
+      - /url: /tea
+      - heading "Tea pot" [level=3] [ref=e6]
+      - generic [ref=e7]: Green
+    - generic [ref=e8]:
+      - text: "$7"
+      - generic [ref=e9]: "|"
+      - button "Buy" [ref=e10]
+  - listitem [ref=e11]:
+    - paragraph [ref=e12]: Nothing more`;
+    expect(tidy(card, 'https://a.test/')).toEqual([
+      'list',
+      '  listitem: link "Tea pot Green" [e5] -> /tea | $7 | button "Buy" [e10]',
+      '  Nothing more',
+    ]);
+  });
+
+  it('keeps a paragraph whole, without the numbers of its notes', () => {
+    const text = `- paragraph [ref=e1]:
+  - text: Green tea is a
+  - link "tea" [ref=e2] [cursor=pointer]:
+    - /url: /tea
+  - superscript [ref=e3]:
+    - link "[2]" [ref=e4] [cursor=pointer]:
+      - /url: "#note-2"
+  - emphasis [ref=e5]:
+    - link "from China" [ref=e6] [cursor=pointer]:
+      - /url: /china
+  - text: "."
+- generic [ref=e7]:
+  - text: "["
+  - link "json" [ref=e8] [cursor=pointer]:
+    - /url: /json
+  - text: "] ["
+  - link "text" [ref=e9] [cursor=pointer]:
+    - /url: /text
+  - text: "]"`;
+    expect(tidy(text, 'https://a.test/')).toEqual([
+      'Green tea is a link "tea" [e2] -> /tea link "from China" [e6] -> /china',
+      'link "json" [e8] -> /json',
+      'link "text" [e9] -> /text',
+    ]);
+  });
+
+  it('writes headings, lists to choose from and fields in few words', () => {
+    const form = `- heading "Tea" [level=2] [ref=e1]:
+  - link "#" [ref=e2]:
+    - /url: "#tea"
+- combobox "Size" [ref=e3]:
+  - option "Small"
+  - option "Large" [selected]
+- textbox "Mail" [ref=e4]:
+  - /placeholder: you@tea.test
+  - text: ada@tea.test
+- separator [ref=e5]
+- img [ref=e6]`;
+    expect(tidy(form, 'https://a.test/')).toEqual([
+      '## Tea',
+      'combobox "Size" [e3]: Large (or: Small)',
+      'textbox "Mail" [e4] (you@tea.test): ada@tea.test',
+    ]);
+  });
+
+  it('gives a ref to what can be used, and to keys that must be saved unseen', () => {
+    const page = `- generic [ref=e1]: Your key
+- generic [ref=e2]: tea9aQ81hdk2Lm77xW
+- generic [ref=e3] [cursor=pointer]: Copy`;
+    expect(tidy(page)).toEqual([
+      'Your key',
+      'generic [e2]: tea9aQ81hdk2Lm77xW',
+      'generic "Copy" [e3]',
     ]);
   });
 
@@ -115,32 +190,32 @@ const films = tidy(`- table [ref=e1]:
       - cell [ref=e15]
       - cell "Buy" [ref=e16] [cursor=pointer]
     - row [ref=e17]:
-      - cell "Two" [ref=e18]:
+      - cell "A B" [ref=e18]:
         - link "A" [ref=e19]
         - link "B" [ref=e20]
       - cell "2" [ref=e21]`);
 
 describe('tables', () => {
   it('have one line for each row, and keep what can be used', () => {
-    expect(films.slice(0, 4)).toEqual([
-      'table [e1]',
-      '  columns [e3]: Title | Awards | Link',
-      '  row [e8]: Hugo | 5 | link "More" [e12] -> /hugo',
-      '  row [e13]: Amy | - | cell "Buy" [e16]',
+    expect(films).toEqual([
+      'table',
+      '  columns: Title | Awards | Link',
+      '  row: Hugo | 5 | link "More" [e12] -> /hugo',
+      '  row: Amy | - | cell "Buy" [e16]',
+      '  row: link "A" [e19] link "B" [e20] | 2',
     ]);
-    // More than one line in a cell? Then the row is written out.
-    expect(films).toContain('      link "B" [e20]');
   });
 
   it('know what a ref in a row is', () => {
     expect(lineOf(films, 'e12')).toBe('link "More" [e12] -> /hugo');
-    expect(lineOf(films, 'e13')).toBe('row [e13]: Amy | - | cell "Buy" [e16]');
+    expect(lineOf(films, 'e20')).toBe('link "B" [e20]');
+    expect(lineOf(films, 'e16')).toBe('cell "Buy" [e16]');
     expect(lineOf(films, 'e99')).toBeUndefined();
   });
 
   it('are found with the names of their columns, and those with their rows', () => {
     expect(narrow(films, { find: 'amy' })).toEqual([films[0], films[1], films[3]]);
-    expect(narrow(films, { find: 'awards' })).toEqual(films.slice(0, 4));
+    expect(narrow(films, { find: 'awards' })).toEqual(films);
     expect(narrow(films, { actions: true })[0]).toBe(films[2]);
     expect(linesWith(films, ['amy'])).toEqual([films[1], films[3]]);
   });
@@ -158,15 +233,15 @@ describe('the best lines for some words', () => {
 
   it('are short, use the whole word, and bring what is next to a label', () => {
     expect(linesWith(page, ['price', 'likes']).map((line) => line.trim())).toEqual([
-      'heading "Tea pot" [level=1] [e2]',
-      'paragraph [e3]: The price of tea was high in 1800, and everyone was talking about it.',
-      'paragraph [e4]: Pricey things.',
-      'generic [e5]: Price',
-      'generic [e6]: $7',
+      '# Tea pot',
+      'The price of tea was high in 1800, and everyone was talking about it.',
+      'Pricey things.',
+      'Price',
+      '$7',
       'link "12 likes" [e7]',
     ]);
     expect(linesWith(page, ['like']).map((line) => line.trim())).toEqual([
-      'heading "Tea pot" [level=1] [e2]',
+      '# Tea pot',
       'link "12 likes" [e7]',
     ]);
     expect(linesWith(page, ['(a'])).toHaveLength(1);
@@ -230,7 +305,7 @@ describe('startOf', () => {
   const menu = Array.from({ length: 30 }, (_, at) => `  link "Menu ${at}" [e${at}]`);
   const top = ['banner', ...menu, '  search', '    searchbox "Search" [e40]'];
   const box = ['dialog "Cookies"', '  button "No" [e41]'];
-  const page = [...top, ...box, 'main', '  heading "Tea" [level=1]', '  "Green"'];
+  const page = [...top, ...box, 'main', '  # Tea', '  "Green"'];
 
   it('leaves out the menus above the content when a page does not fit', () => {
     const { text, left_out } = startOf(page, 300);

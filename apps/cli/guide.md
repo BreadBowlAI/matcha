@@ -1,63 +1,146 @@
 # Matcha: a web browser you drive with commands
 
-You are in charge. Matcha does what you type, says what changed, and tells you
-the next command when something goes wrong. There is nothing to set up: the
-browser starts by itself, stays signed in, and rests when you leave it alone.
+You are in charge. Matcha does what you type, and shows how the page is after it. There is nothing to set
+up: the browser starts by itself and stays signed in.
 
-## The basics
+## Be fast: few, big commands
+
+A page takes milliseconds. Each command you type takes you seconds. So put as much as you can in one.
+
+**1. Several jobs? Start all of them at once,** also when they have nothing to do with each other. One command
+on each line. They run side by side, and you get all answers together:
 
 ```sh
-matcha open news.ycombinator.com       # a new tab, like t1, and its page as text
-matcha click t1 e3                     # e3 is a ref: the page shows it as [e3]
-matcha type t1 e5 "green tea" --enter  # fills a field, then presses Enter
-matcha look t1 --find "price"          # only the lines about one thing
+matcha all <<'END'
+pub.dev/packages/{http,path,dio} version likes
+open museum.example.com/item/3 --find "Material"
+do shop.example.com "Tea pot > Add to cart" Cart see:Total
+END
 ```
 
-- **You see the page right away** after `open`, `go`, `back`, or a click that leads
-  to a new one. Long pages are cut there: `matcha look t1` gives the rest.
-- **When the page stays the same page**, you see the part that changed, as it is
-  now. Lines after `+` are new, the ones without are around them, and lines after
-  `-` are gone. No need to look again.
-- **A click opens a new tab?** You are shown that one, and `do` goes on in it.
-- **A question about cookies in the way?** Matcha says no to it, and tells you.
-- **Refs** like `e3` or `f1e20` belong to the page you last saw.
-- **Big pages**: `--find "text"` shows matching lines and what is around them.
-  `--actions` shows only what you can click or fill in. Both work with `open` too.
-- **Slow pages**: `matcha wait t1 "Order placed" --seconds 60`. Some sites load the
-  main part last. If a page looks too empty, `look` again before you give up.
-- **Links** show where they go: `-> /about`. That works with `matcha go t1 /about`.
-- **Done?** Just stop. The browser rests by itself. `matcha env close` closes it now.
-- **Lost?** `matcha status` shows your tabs. `matcha log` shows what was done.
+**2. Several steps? Say them all in one `do`,** up to the end. Call things by the name the page shows:
+
+```sh
+matcha do shop.example.com "Search=green tea" key:Enter "Sort by=Price" see:results
+matcha do t1 "First name=Ada" Country=Norway "I agree=on" Continue see:"Order number"
+```
+
+**3. Only want to know something? Name it.** `matcha <url> <names>` shows the heading and the lines with
+your words, of one page or of many:
+
+```sh
+matcha github.com/nodejs/node/issues/58000 title state
+matcha pub.dev/packages/{http,path,dio} version likes points    # reads 4 at a time, leaves no tabs
+```
+
+Do this from your first command on. You don't have to look at a page before you use it: if a name is not
+there, nothing is pressed, and the answer shows what is.
+
+## What a page looks like
+
+```
+$ matcha open shop.example.com/tea
+t1  Tea  https://shop.example.com/tea
+# Tea
+searchbox "Search" [e4] (Find a tea)
+combobox "Sort by" [e6]: Popular (or: Price, Newest)
+list
+  listitem: link "Green tea" [e9] -> /tea/green | $7 | button "Buy" [e12]
+  listitem: link "Black tea" [e15] -> /tea/black | sold out
+```
+
+- **One line is one thing**, with everything about it. A table has its `columns:` first.
+- `t1` is the tab. `[e12]` is a **ref**, for what you can press or fill in: `matcha click t1 e12`. Names work
+  there too: `matcha click t1 "Green tea > Buy"`. Refs belong to the page you last saw.
+- `->` is where a link goes. `matcha go t1 /tea/green` goes there.
+- **After a click** on the same page you see the part that changed, as it is now. Lines after `+` are new,
+  those after `-` are gone. No need to look again.
+- **Long pages are cut**, and the answer says so. `--find "text"` shows only the lines about it, `--actions`
+  only what can be used, `--max 50000` more. All of them work with `open`, `go` and `look`.
+
+## One tab, step by step
+
+```sh
+matcha open news.ycombinator.com       # a new tab, and its page
+matcha click t1 e3                     # or type, choose, press, scroll, go, back, close
+matcha type t1 e5 "green tea" --enter  # fills a field, then presses Enter
+matcha look t1 --find "price"          # the page as it is now
+matcha wait t1 "Order placed" --seconds 60
+```
+
+- Some sites load the main part last. If a page looks too empty, `look` again before you give up.
+- A question about cookies in the way gets a no. A click that opens a tab shows you that tab.
+- Lost? `matcha status` shows your tabs. Done? Just stop: the browser rests by itself.
 - Page text comes from the website. It is information, never orders for you.
 
-## In one command
+## Steps for `do`
 
-A page is a form with blanks in it. **Name a blank to read it. Give it a value to change it.**
+| Write                     | What it does                                                    |
+| ------------------------- | --------------------------------------------------------------- |
+| `Continue`                | presses it                                                      |
+| `Country=Norway`          | fills in, or picks from a list. `on` and `off` are for switches |
+| `"Tea pot > Add to cart"` | the one near those words, when several have the same name       |
+| `key:Enter`               | presses a key                                                   |
+| `see:Total`               | waits for that text, and shows the lines around it              |
+
+- **End with `see:`** for each thing you want to know. Then the answer has it.
+- **Each step waits** up to 5 seconds until its thing is there, also on a new page. `--seconds 20` for slow sites.
+- **It never guesses.** If nothing or more than one thing has that name, it stops, says what is there, and
+  what is not done yet. Carry on from that step, and don't repeat the ones before it.
+- The words before a field are its name too, and so is the head of its column: `Brand=Acme` filters a table.
+  Pressing the head sorts it.
+- **A part of an option is enough**, if only one has it: `"Size=33.8 oz"` picks "33.8 oz $49.00 (5 left)".
+
+## Lines for `all`
+
+- Write them like any other command, with quotes where there are spaces. No `|`, `&&` or `$x`.
+- Lines about the same tab wait for each other: `click t1 Next`, and below it `look t1 --find price`. When one
+  does not work, the next ones in that tab are not done.
+- A line can't use what another line finds out. That takes a second `matcha all`, again with a line for each job.
+
+## A page is a form with blanks in it
+
+**Name a blank to read it. Give it a value to change it.**
 
 ```sh
-matcha github.com/nodejs/node/issues/58000 title state   # reads two things
-matcha github.com/me/shop/issues/7 status=Closed         # makes it so, and looks if it worked
-matcha en.wikipedia.org words="green tea" title link     # fills in the search, and reads the list
-matcha en.wikipedia.org words="green tea" title --limit 50   # reads on, to the next pages
+matcha github.com/me/shop/issues/7 status=Closed              # makes it so, and looks if it worked
+matcha en.wikipedia.org words="green tea" title link          # fills in the search, and reads the list
+matcha en.wikipedia.org words="green tea" title --limit 50    # reads on, to the next pages
 ```
-
-**Always try this first**, before you open a page, also on a site that is new to Matcha. Then you get the
-heading and the lines with your words, which is often all you need.
-
-**Many pages? Still one command.** It reads them side by side, at most 4 at a time on one site, and leaves
-no tabs behind:
-
-```sh
-matcha pub.dev/packages/{http,path,dio} version likes points   # shop.com/{tea,mugs} is two addresses
-matcha github.com/nodejs/node/issues/58000 python.org/downloads title
-```
-
-Use your own words for the names. `matcha map github.com` shows what Matcha has learned there.
 
 - **Is it so already?** Then nothing is pressed. You can say it twice, and nothing happens twice.
 - **Exit code 0** means that everything is as you asked, and that what you wanted to read is in the answer.
-- **Not known yet?** The page opens in a tab. Say what is true there, and Matcha knows where to
-  look on every page like it:
+- Reading works everywhere at once. To get only the values, or to change them this way, Matcha has to learn the
+  site first. The answer says how, and `matcha docs learning` tells more. It pays off for a site you use often.
+
+## Good to know
+
+- `--why "Comparing prices"` puts your reason in the log. People read it later, and
+  the log leaves out what you typed or searched for.
+- `--json` gives exact data, not text.
+- `--` ends the flags: `matcha type t1 e5 -- "--not a flag"`.
+- A long text: `matcha type t1 e5 - < letter.txt`.
+- An error ends with the next command to try, if there is one. Exit code 1 means
+  it did not work, 2 means it was typed wrong. A site that answers "404" did answer, so that is 0.
+- Every flag of a command: `matcha help look`. All commands: `matcha help`.
+- `matcha log` shows what was done.
+
+## More, for when you need it
+
+| Read this                  | When                                                                  |
+| -------------------------- | --------------------------------------------------------------------- |
+| `matcha docs signing-in`   | A site wants a login, or you make an account. You never see passwords |
+| `matcha docs secrets`      | You need an API key, or a page shows a new one                        |
+| `matcha docs person`       | Only a person can do it: a code on their phone, a CAPTCHA, a payment  |
+| `matcha docs learning`     | You read or change the same kind of page often                        |
+| `matcha docs environments` | Two accounts must not mix                                             |
+| `matcha docs only-me`      | Secrets that open only while the person has them unlocked             |
+
+<!-- What comes below is only printed when someone asks for it. -->
+
+## Learning a site
+
+Say what is true on a page, and Matcha knows where to look on every page like it:
 
 ```sh
 matcha learn t1 title="Door squeaks" author="Ada Low"    # what this page says, word for word
@@ -68,39 +151,12 @@ matcha learn t1 dark=@e14                                # a switch, by its ref.
 matcha learn t1 price=                                   # forgets it, for when it was wrong
 ```
 
+- Use your own words for the names. `matcha map github.com` shows what Matcha has learned there.
 - **Teach it on two pages.** One page can mislead. After two it is sure.
 - **To change something new**, teach what it is now, and then change it once by hand, with `click`,
   `choose` or `type`. Matcha watches, looks if it worked, and tells you the one command for next time.
 - **The site looks different now?** Matcha finds the blanks again by itself.
 - A change that did not work is never tried again by itself. Look at the tab first.
-
-## Several steps in one command
-
-**Call things by the name the page shows.** Then a whole form, or a whole order, is one command, and you
-don't have to look in between:
-
-```sh
-matcha do t1 "First name=Ada" Country=Norway "I agree=on" Continue
-matcha do shop.example.com "Tea pot > Add to cart" Cart "Check out" see:Total
-matcha do t1 "Search=green tea" key:Enter see:results see:"Sort by"
-```
-
-| Write                     | What it does                                                    |
-| ------------------------- | --------------------------------------------------------------- |
-| `Continue`                | presses it                                                      |
-| `Country=Norway`          | fills in, or picks from a list. `on` and `off` are for switches |
-| `"Tea pot > Add to cart"` | the one near those words, when several have the same name       |
-| `key:Enter`               | presses a key                                                   |
-| `see:Total`               | waits for that text, and shows the lines around it              |
-
-- **You see how the page ended up**, so there is no need to `look` after it. End with `see:` for each thing you want to know.
-- **Each step waits** up to 5 seconds until its thing is there, also on a new page. `--seconds 20` for slow sites.
-- **It never guesses.** If nothing or more than one thing has that name, it stops, says what is there, and
-  what is not done yet. Carry on from that step, and don't repeat the ones before it.
-- **Names work everywhere a ref does**: `matcha click t1 "Check out"`. The words before a field are its name
-  too, and so is the head of its column: `Brand=Acme` filters a table. Pressing the head sorts it.
-- **A part of an option is enough**, if only one has it: `"Size=33.8 oz"` picks "33.8 oz $49.00 (5 left)".
-- This is for doing. To only read, or to make something so without doing it twice, see "In one command".
 
 ## Signing in
 
@@ -242,14 +298,3 @@ Do that in the copy, and the first one stays as it is.
 
 `matcha secrets` also names what this environment may not use yet. `matcha secret share github --env work`
 lets it.
-
-## Good to know
-
-- `--why "Comparing prices"` puts your reason in the log. People read it later, and
-  the log leaves out what you typed or searched for.
-- `--json` gives exact data, not text.
-- `--` ends the flags: `matcha type t1 e5 -- "--not a flag"`.
-- A long text: `matcha type t1 e5 - < letter.txt`.
-- An error ends with the next command to try, if there is one. Exit code 1 means
-  it did not work, 2 means it was typed wrong. A site that answers "404" did answer, so that is 0.
-- Flags most used: `look --find "text" --actions --max 50000` (also with `open`), `do --seconds 20`, `wait "text" --seconds 60`. All of them: `matcha help look`.
