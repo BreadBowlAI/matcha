@@ -1,5 +1,6 @@
 import type { Action, EnvInfo, LogEvent, RequestInfo, SecretInfo, TabInfo } from '@matcha/protocol';
 import type { PagesResult, Sheet } from '@matcha/shortcuts';
+import type { ToHide } from './hide.ts';
 
 /**
  * The parts you can swap. See docs/09-building-on-matcha.md.
@@ -115,6 +116,8 @@ export interface Vault {
   list(tenant: string): Promise<(SecretInfo & { environments: string[] })[]>;
   /** Real values, for one environment. */
   granted(tenant: string, environment: string): Promise<Secret[]>;
+  /** Real values of all of them, only to know what to hide. */
+  everything(tenant: string): Promise<Secret[]>;
   /**
    * Keeps a secret, or adds to one: a passkey to a login that only had a password.
    * Throws NEEDS_PERSON when that would change something that is there, unless `replace` is on.
@@ -134,6 +137,8 @@ export interface RunnerHost {
     environment: Environment;
     /** The secrets this environment may use, fresh each time. */
     secrets: () => Promise<Secret[]>;
+    /** All that may never show, fresh each time. Also secrets that this environment can't use. */
+    toHide: () => Promise<ToHide[]>;
     /** Keeps a new secret, or adds to one: a passkey, or the sign-in page that worked. */
     keep: (secret: Secret) => Promise<void>;
   }): Promise<Runner>;

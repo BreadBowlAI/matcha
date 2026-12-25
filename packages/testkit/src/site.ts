@@ -349,6 +349,12 @@ async function respond(
       return page('Frame', `<iframe src="${url.searchParams.get('src')}"></iframe>`);
     case '/away':
       return redirect(url.searchParams.get('to') ?? '/');
+    case '/share-screen':
+      return page(
+        'Share',
+        `<button onclick="navigator.mediaDevices.getDisplayMedia({ video: true }).catch(() => {})">Share</button>
+         <button onclick="this.textContent = 'Heard you'">Say hi</button>`,
+      );
     case '/ask':
       return page('Ask', `<button onclick="confirm('Delete it all?')">Delete</button>`);
     default:

@@ -68,7 +68,7 @@ matcha click t1 e4 --passkey shop             # on "Add a passkey". It also uses
 
 `matcha secrets` lists what you can use. Three rules:
 
-- **A secret only goes to its own site.** Anywhere else, Matcha refuses.
+- **A secret only goes to its own site.** Matcha never gives it to another one.
 - You can add to a login. To change what is saved, `ask` a person.
 - In what you read, `[secret: github]` is a secret you have, and `[hidden: 40 letters]` is
   something Matcha hid because it looks like one.
@@ -86,15 +86,18 @@ matcha secret save t1 e12 stripe
 matcha request https://api.stripe.com/v1/payouts --header "Authorization: Bearer [secret: stripe]"
 ```
 
-Or in a program. Put `STRIPE_KEY="[secret: stripe]"` in its `.env` file, and start it like this:
+Or in a program. Give it the name where it expects the key, and start it with `exec`:
 
 ```sh
-matcha exec -- node pay.js
+STRIPE_KEY="[secret: stripe]" matcha exec -- node pay.js
 ```
 
-The program never has the key. Matcha puts it in on the way out, so it works with anything that
-sends a key along: Node, Python, curl, git, gh. It does not work for keys that only _sign_, like
-AWS secret keys.
+The program never has the key. Matcha puts it in on the way to the key's own site, and any other
+site gets just the name. It works with anything that sends a key along: Node, Python, curl, git,
+gh. It does not work for keys that only _sign_, like AWS secret keys.
+
+- A `.env` file may hold that line too, if the program reads one: `matcha exec -- node --env-file=.env pay.js`
+- Did it use the key? `matcha log` has a line for it, like `program used stripe on api.stripe.com`.
 
 ## Shortcuts
 
@@ -139,12 +142,15 @@ environment may use some of them.
 Make another one when two accounts must not mix, or for a job that should not touch the rest:
 
 ```sh
-matcha env new work --secret work-mail                     # empty, with one login
-matcha env new job --from main --site github.com --temporary   # signed in to GitHub, and nothing else
-matcha open github.com --env job
-matcha env show job                                        # what it has
-matcha env close job                                       # temporary, so now it is gone
+matcha env new work --secret work-mail                         # empty, and may use one login
+matcha env new job --from main --site github.com --temporary   # what main has of GitHub, and nothing else
+matcha open github.com --env job                               # signed in already
+matcha env show job                                            # what it has
+matcha env close job                                           # temporary, so now it is gone
 ```
+
+**Say `--env` every time**, or set `MATCHA_ENV=job`. Without it, a command goes to `main`.
+`matcha status` lists them all.
 
 A copy is signed in where the first one was. A few sites notice, and want you to sign in again.
 Do that in the copy, and the first one stays as it is.
@@ -160,5 +166,5 @@ lets it.
 - `--` ends the flags: `matcha type t1 e5 -- "--not a flag"`.
 - A long text: `matcha type t1 e5 - < letter.txt`.
 - An error ends with the next command to try, if there is one. Exit code 1 means
-  it did not work, 2 means it was typed wrong.
+  it did not work, 2 means it was typed wrong. A site that answers "404" did answer, so that is 0.
 - Every flag of a command: `matcha help look`.

@@ -1,4 +1,4 @@
-import { operations, type RequestOf } from '@matcha/protocol';
+import { MatchaError, operations, type RequestOf } from '@matcha/protocol';
 import type { PagesResult } from '@matcha/shortcuts';
 import { describe, expect, it, vi } from 'vitest';
 import { agent, owner, rowsOf, setup } from './setup.ts';
@@ -220,10 +220,35 @@ describe('sharing secrets', () => {
       ['click', { tab: 't1', ref: 'e1', passkey: 'github' }],
     ] as const) {
       await expect(matcha.call(agent, name as string, { ...input, env: 'work' })).rejects.toThrow(
-        /Another environment/,
+        /not shared with work/,
       );
     }
     expect(browsers).toHaveLength(0);
+  });
+
+  it('says how to bring a secret in, but only to whoever may do that', async () => {
+    const { matcha, browsers } = setup();
+    await matcha.call(owner, 'secret.new', { ...github, env: 'home' });
+    const header = ['Authorization: Bearer [secret: github]'];
+    for (const [name, input] of [
+      ['sign-in', { secret: 'github' }],
+      ['fill', { tab: 't1', ref: 'e1', secret: 'github' }],
+      ['request', { url: 'https://api.github.com', header }],
+    ] as const) {
+      const asked = matcha.call(owner, name as string, { ...input, env: 'work' });
+      await expect(asked).rejects.toMatchObject({ next: 'secret share github --env work' });
+    }
+    expect(browsers).toHaveLength(0);
+    await matcha.call(agent, 'sign-in', { secret: 'github', env: 'work' });
+    expect(browsers[0]?.signIn).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the next command in the same environment', async () => {
+    const { matcha, start } = setup();
+    start.mockRejectedValue(new MatchaError('INTERNAL', 'No.', { next: 'look t1' }));
+    const look = (env: string) => matcha.call(owner, 'look', { env, tab: 't1' });
+    await expect(look('work')).rejects.toMatchObject({ next: 'look t1 --env work' });
+    await expect(look('main')).rejects.toMatchObject({ next: 'look t1' });
   });
 
   it('points to "fill" when someone tries to type one', async () => {
@@ -368,7 +393,7 @@ describe('shortcuts', () => {
     for (let turn = 0; turn < 2; turn++) {
       await expect(matcha.call(agent, 'run', find)).rejects.toMatchObject({
         code: 'LOGIN_EXPIRED',
-        next: 'sign-in example',
+        next: 'sign-in example --env work',
       });
     }
     expect(browser?.signIn).toHaveBeenCalledTimes(1);
@@ -391,7 +416,7 @@ describe('shortcuts', () => {
     const { matcha } = setup([brokenWay, brokenWay]);
     await expect(matcha.call(agent, 'run', find)).rejects.toMatchObject({
       code: 'SITE_CHANGED',
-      next: 'open https://www.example.com',
+      next: 'open https://www.example.com --env work',
     });
   });
 

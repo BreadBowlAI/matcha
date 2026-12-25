@@ -1,4 +1,11 @@
-import type { Environment, Look, Runner, RunnerHost, Secret } from '@matcha/core';
+import {
+  type Environment,
+  type Look,
+  type Runner,
+  type RunnerHost,
+  type Secret,
+  toHideOf,
+} from '@matcha/core';
 import { parseSheet } from '@matcha/shortcuts';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { codeSeed, newKey, startTestSite, type TestSite } from './site.ts';
@@ -37,7 +44,8 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         return async (id = `env-${++count}`) => {
           const runner = await host.start({
             environment: environment(id),
-            secrets: async () => vault,
+            secrets: async () => vault.filter(({ name }) => !name.startsWith('other-')),
+            toHide: async () => vault.flatMap(toHideOf),
             // Adds to what is there, like a real vault does.
             keep: async (secret) => {
               const old = vault.find(({ name }) => name === secret.name);
@@ -109,6 +117,22 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         await expect(runner.act(tab, click(ref('Switched off')))).rejects.toThrow(/switched off/);
         await expect(runner.act(tab, click('e999'))).rejects.toMatchObject({ code: 'REF_STALE' });
         await expect(runner.act('t99', click('e1'))).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      });
+
+      it('says so when a box of the browser itself takes the clicks', async ({ start }) => {
+        const runner = await start('blocked');
+        const plain = await visit(runner, site.origin);
+        const { notices } = await runner.act(plain.tab, click(plain.ref('Do nothing')));
+        expect(notices).toEqual([]);
+
+        const { tab, ref } = await visit(runner, `${site.origin}/share-screen`);
+        await runner.act(tab, click(ref('Share')));
+        const deaf = await runner.act(tab, click(ref('Say hi')));
+        const again = `go ${tab} ${site.origin}/share-screen --env blocked`;
+        expect(deaf).toMatchObject({ added: [], notices: [expect.stringContaining(again)] });
+        const { page } = await usable(await runner.go(tab, `${site.origin}/share-screen`));
+        const [hi = ''] = /button "Say hi" \[(\w+)\]/.exec(page)?.slice(1) ?? [];
+        expect((await runner.act(tab, click(hi))).added.join()).toContain('Heard you');
       });
 
       it('waits for text that shows up later', async ({ runner }) => {
@@ -192,6 +216,17 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         const failure = await runner.act(tab, click(password)).then(() => 'no error', String);
         expect(failure).not.toBe('no error');
         expect(failure).not.toContain(password);
+      });
+
+      it('hides them too where they may not be used', async ({ runner, vault }) => {
+        const { origin, host: sites } = site;
+        vault.push({ name: 'other-key', kind: 'api_key', sites: [sites], value: 'battery staple' });
+        const { lines } = await runner.open(`${origin}/show?q=battery staple`);
+        expect(lines.join()).toContain('[secret: other-key]');
+        expect(lines.join()).not.toContain('battery staple');
+        const header = ['X-Key: [secret: other-key]'];
+        const asked = runner.request({ url: `${origin}/api/echo`, method: 'GET', headers: header });
+        await expect(asked).rejects.toMatchObject({ code: 'NOT_FOUND' });
       });
 
       it('does not help anyone guess one', async ({ runner }) => {

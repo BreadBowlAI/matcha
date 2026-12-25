@@ -1,4 +1,4 @@
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type Environment, type Runner, type RunnerHost, sealed } from '@matcha/core';
 import { MatchaError } from '@matcha/protocol';
@@ -22,12 +22,13 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
   const behind = new WeakMap<Runner, ChromiumRunner>();
   const sessionFile = (folder: string) => join(folder, 'session.json');
   return {
-    async start({ environment, secrets, keep }) {
+    async start({ environment, secrets, toHide, keep }) {
       const folder = options.folder(environment);
-      await mkdir(folder, { recursive: true, mode: 0o700 });
+      const profile = join(folder, 'profile');
+      await switchOffHelpers(profile);
       const { locale, timezone, screen } = environment.settings;
       const context = await chromium
-        .launchPersistentContext(join(folder, 'profile'), {
+        .launchPersistentContext(profile, {
           headless: true,
           chromiumSandbox: !options.unsafeNoSandbox,
           acceptDownloads: false,
@@ -47,8 +48,10 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
           throw new MatchaError('INTERNAL', explain(error.message));
         });
       const runner = new ChromiumRunner({
+        name: environment.id,
         context,
         secrets,
+        toHide,
         keep,
         sessionFile: sessionFile(folder),
         allowPrivate: options.allowPrivateNetwork ?? false,
@@ -67,6 +70,30 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
       return runner.copyTo(sessionFile(folder), sites);
     },
   };
+}
+
+/**
+ * Chromium wants to help with passwords and forms. It asks Google whether a password was leaked,
+ * and if so it opens a warning that nobody sees here and that takes every click from then on.
+ * Matcha has a vault for this, so all of it is off.
+ */
+async function switchOffHelpers(profile: string): Promise<void> {
+  const file = join(profile, 'Default', 'Preferences');
+  await mkdir(join(profile, 'Default'), { recursive: true, mode: 0o700 });
+  const old = await readFile(file, 'utf8')
+    .then(JSON.parse)
+    .catch(() => ({}));
+  const settings = {
+    ...old,
+    credentials_enable_service: false,
+    profile: {
+      ...old.profile,
+      password_manager_enabled: false,
+      password_manager_leak_detection: false,
+    },
+    autofill: { ...old.autofill, profile_enabled: false, credit_card_enabled: false },
+  };
+  await writeFile(file, JSON.stringify(settings), { mode: 0o600 });
 }
 
 function explain(message: string): string {

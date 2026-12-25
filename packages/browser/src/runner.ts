@@ -18,7 +18,6 @@ import {
   secretInfo,
   type ToHide,
   tidy,
-  toHideOf,
   turnAt,
   type WebAnswer,
   type WebRequest,
@@ -26,6 +25,7 @@ import {
 import { askApi, checkAddress } from '@matcha/courier';
 import {
   type Action,
+  commandIn,
   type EnvInfo,
   finishAddress,
   MatchaError,
@@ -77,6 +77,8 @@ const SETTLE_MS = 3_000;
 const SHORTCUT_SETTLE_MS = 10_000;
 const BIGGEST_BODY = 10_000_000;
 const MOST_REQUESTS = 300;
+/** How long a page may take to notice the mouse. */
+const WIGGLE_MS = 500;
 /** Sites need a moment between a click and asking for a passkey. */
 const PASSKEY_MS = 8_000;
 /** Codes stay hidden for a while after they were used. Later, the number means nothing. */
@@ -87,8 +89,11 @@ const CODE_LEFT_MS = 3_000;
 const SIGN_IN_PAGE = /log.?in|sign.?in|auth|session|account/i;
 
 interface Options {
+  /** What the agent calls this environment. */
+  name: string;
   context: BrowserContext;
   secrets: () => Promise<Secret[]>;
+  toHide: () => Promise<ToHide[]>;
   keep: (secret: Secret) => Promise<void>;
   sessionFile: string;
   allowPrivate: boolean;
@@ -152,7 +157,7 @@ export class ChromiumRunner implements Runner {
     const cookies = (await this.#context.cookies().catch(() => []))
       .filter(({ httpOnly, value }) => httpOnly && value.length >= 16)
       .map(({ name, value }) => ({ name: `cookie ${name}`, value }));
-    const secrets = (await this.#options.secrets()).flatMap(toHideOf);
+    const secrets = await this.#options.toHide();
     return [...secrets, ...codes, ...cookies, ...typed];
   }
 
@@ -226,11 +231,19 @@ export class ChromiumRunner implements Runner {
     const tab = this.#tab(id);
     if (more.private) tab.private = true;
     const { passkey } = more;
-    return this.#change(id, 'ref' in action ? action.ref : undefined, () =>
+    const change = await this.#change(id, 'ref' in action ? action.ref : undefined, () =>
       passkey
         ? this.#withPasskey(tab, passkey, () => this.#do(tab.page, action))
         : this.#do(tab.page, action),
     );
+    const isSame = !change.lines && change.added.length + change.gone.length === 0;
+    if (action.do === 'click' && isSame && !tab.page.isClosed() && !(await hears(tab.page))) {
+      const again = commandIn(this.#options.name, `go ${id} ${hideTokens(tab.page.url())}`);
+      change.notices.push(
+        `Clicks do not reach this page any more: Chromium has a box of its own open, like for paying. Open the page again: matcha ${again}`,
+      );
+    }
+    return change;
   }
 
   /** The device answers for one login only, and only while this one thing is done. */
@@ -425,7 +438,7 @@ export class ChromiumRunner implements Runner {
     if (!given && !login.page) {
       throw new MatchaError(
         'NOT_FOUND',
-        `Nobody has signed in with ${name} yet, so its sign-in page is not known. Open that page, then: matcha sign-in ${name} <tab>`,
+        `Nobody has signed in with ${name} yet, so its sign-in page is not known. Open that page, then: matcha ${commandIn(this.#options.name, `sign-in ${name} <tab>`)}`,
         { next: `open ${login.sites[0]}` },
       );
     }
@@ -758,7 +771,8 @@ export class ChromiumRunner implements Runner {
     const asked = login && (await findAsked(tab.page, login.sites).catch(() => undefined));
     const isSignIn = asked?.asks === 'password' || SIGN_IN_PAGE.test(new URL(address).pathname);
     if (login && asked && asked.asks !== 'new password' && isSignIn) {
-      tab.notices.push(`You have a login for this page: matcha sign-in ${login.name} ${id}`);
+      const command = commandIn(this.#options.name, `sign-in ${login.name} ${id}`);
+      tab.notices.push(`You have a login for this page: matcha ${command}`);
     }
   }
 
@@ -971,6 +985,28 @@ function placeOf(address: string): string {
 }
 
 /** Explains why an action could not happen, without Playwright's long logs. */
+/** Some of Chromium's own boxes take every click, and are not in the page. So wiggle the mouse. */
+async function hears(page: Page): Promise<boolean> {
+  const heard = page.frames().map((frame) =>
+    frame
+      .evaluate(
+        (ms) =>
+          new Promise<boolean>((resolve) => {
+            addEventListener('mousemove', () => resolve(true), { capture: true, once: true });
+            setTimeout(resolve, ms, false);
+          }),
+        WIGGLE_MS,
+      )
+      // It is moving to another page, so it did hear us.
+      .catch(() => true),
+  );
+  for (const at of [3, 4, 5, 6]) {
+    await page.mouse.move(at, at);
+    await sleep(WIGGLE_MS / 5);
+  }
+  return (await Promise.all(heard)).includes(true);
+}
+
 async function use(ref: string, work: () => Promise<unknown>): Promise<void> {
   try {
     await work();

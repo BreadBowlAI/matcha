@@ -172,7 +172,7 @@ describe('matcha, from end to end', () => {
   it('sets up an environment for one job, with only what the job needs', async () => {
     const made = await matcha('env', 'new', 'job', '--from', 'main', '--site', site.host);
     expect(made).toContain('Made job. Use it with --env job.');
-    expect(made).toMatch(new RegExp(`${site.host}  1 cookies\n.*\n  site  login with password`));
+    expect(made).toMatch(new RegExp(`${site.host}  1 cookie\n.*\n  site  login with password`));
     const account = ['open', `${site.origin}/account`, '--env', 'job'];
     expect(await matcha(...account)).toContain('Welcome back');
     expect(await matcha('env', 'delete', 'job')).toContain('Its secrets are kept');

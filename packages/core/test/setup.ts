@@ -128,6 +128,7 @@ export function setup(outcomes: PagesResult[] = [], more: Partial<Parts> = {}) {
       list: async () =>
         secrets.map((item) => ({ ...secretInfo(item), environments: item.environments })),
       granted: async (_tenant, env) => secrets.filter(({ environments: all }) => all.includes(env)),
+      everything: async () => secrets,
       put: async (_tenant, env, secret, replace) => {
         const old = secrets.find(({ name }) => name === secret.name);
         if (old && !replace) throw new MatchaError('NEEDS_PERSON', 'Taken.');

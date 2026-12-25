@@ -1,17 +1,23 @@
-import type {
-  EnvInfo,
-  MatchaError,
-  OperationName,
-  OutputOf,
-  Row,
-  SecretInfo,
-  TabInfo,
+import {
+  commandIn,
+  type EnvInfo,
+  type MatchaError,
+  type OperationName,
+  type OutputOf,
+  type Row,
+  type SecretInfo,
+  type TabInfo,
 } from '@matcha/protocol';
 
+/** Writes a command to suggest, for the environment the answer came from. */
+type Say = (command: string) => string;
+type Lines = (string | false | undefined)[];
+type Printer<N extends OperationName> = (output: OutputOf<N>, say: Say) => Lines;
+
 /** Short text for agents. `--json` gives the exact data instead. */
-export function print<N extends keyof Printers>(name: N, output: OutputOf<N>): string {
-  const printer = printers[name] as (output: OutputOf<N>) => (string | false | undefined)[];
-  return printer(output)
+export function print<N extends keyof Printers>(name: N, output: OutputOf<N>, env: string): string {
+  const printer = printers[name] as Printer<N>;
+  return printer(output, (command) => `matcha ${commandIn(env, command)}`)
     .filter((line) => line !== false && line !== undefined)
     .join('\n');
 }
@@ -19,7 +25,7 @@ export function print<N extends keyof Printers>(name: N, output: OutputOf<N>): s
 const tabLine = ({ tab, url, title, status }: TabInfo) =>
   `${tab}  ${title || '(no title)'}  ${url}${status && status >= 400 ? `  [the site answered ${status}]` : ''}`;
 
-const next = (command: string) => `Next: matcha ${command}`;
+const next = (command: string) => `Next: ${command}`;
 const news = (notices: string[]) => notices.map((notice) => `! ${notice}`);
 
 /** A page, or its start. `more` says how to see the rest. */
@@ -28,26 +34,30 @@ const pageLines = (page: string, left_out: number, more: string) => [
   page || '(nothing here)',
   left_out > 0 && `--- ${left_out} more letters. ${more} ---`,
 ];
-const opened = ({ page, left_out, notices, ...tab }: OutputOf<'open'>) => [
+const opened = ({ page, left_out, notices, ...tab }: OutputOf<'open'>, say: Say): Lines => [
   tabLine(tab),
   ...news(notices),
-  ...pageLines(page, left_out, `See more: matcha look ${tab.tab}, with --find "text" or --actions`),
+  ...pageLines(
+    page,
+    left_out,
+    `See more: ${say(`look ${tab.tab}`)}, with --find "text" or --actions`,
+  ),
 ];
 
 type Printers = {
   // What "exec" prints is up to the program.
-  [N in Exclude<OperationName, 'exec'>]: (output: OutputOf<N>) => (string | false | undefined)[];
+  [N in Exclude<OperationName, 'exec'>]: Printer<N>;
 };
 
 const printers: Printers = {
-  status: ({ environments, asks }) => [
+  status: ({ environments, asks }, say) => [
     ...environments.flatMap(({ env, temporary, open, tabs }) => [
-      `${env}${temporary ? ' (temporary)' : ''}: ${open ? 'open' : 'resting, and opens again when you use it'}`,
+      `${env}${temporary ? ' (temporary)' : ''}: ${!open ? 'resting, and opens again when you use it' : tabs.length > 0 ? 'open' : 'open, no tabs'}`,
       ...tabs.map((tab) => `  ${tabLine(tab)}`),
     ]),
     ...asks.map(({ ask, about, state }) => `${ask}: ${state}, "${about}"  (matcha answer ${ask})`),
     environments.length === 0 && 'Nothing yet.',
-    environments.every(({ tabs }) => tabs.length === 0) && next('open <address>'),
+    environments.every(({ tabs }) => tabs.length === 0) && next(say('open <address>')),
   ],
   log: ({ events, more }) => [
     more &&
@@ -83,10 +93,10 @@ const printers: Printers = {
       `Narrow it with --find "text" or --actions, or use --max ${page.length + left_out}`,
     ),
   ],
-  wait: ({ found, ...tab }) => [
+  wait: ({ found, ...tab }, say) => [
     found ? 'It is there.' : 'It did not show up in time.',
     tabLine(tab),
-    next(`look ${tab.tab}`),
+    next(say(`look ${tab.tab}`)),
   ],
   click: changed,
   type: changed,
@@ -130,21 +140,21 @@ const printers: Printers = {
     ...tried.map(({ way, problem }) => `! ${way} did not work, so ${used} was used: ${problem}`),
   ],
 
-  secrets: ({ secrets, elsewhere }) => [
+  secrets: ({ secrets, elsewhere }, say) => [
     ...secrets.map(secretLine),
     secrets.length === 0 &&
       'No secrets here yet. Make one with "secret new", or "ask secret" a person for one.',
     ...elsewhere.map(
       ({ name, sites }) =>
-        `(not shared with this environment: ${name}, for ${sites.join(', ')}. Bring it in: matcha secret share ${name})`,
+        `(not shared with this environment: ${name}, for ${sites.join(', ')}. Bring it in: ${say(`secret share ${name}`)})`,
     ),
   ],
-  'sign-in': ({ signed_in, did, problem, next: command, ...seen }) => [
+  'sign-in': ({ signed_in, did, problem, next: command, ...seen }, say) => [
     signed_in ? `Signed in with ${listed(did)}.` : 'Not signed in.',
     did.length > 0 && !signed_in && `Filled in: ${listed(did)}.`,
     problem && `! ${problem}`,
-    command && next(command),
-    ...opened(seen),
+    command && next(say(command)),
+    ...opened(seen, say),
   ],
   fill: changed,
   'secret.new': ({ name, sites }) => [`Made ${name}, for ${sites.join(', ')}. Use it with "fill".`],
@@ -164,12 +174,12 @@ const printers: Printers = {
     left_out > 0 && `--- ${left_out} more letters. Use --max ${body.length + left_out} ---`,
   ],
 
-  ask: ({ ask, link }) => [
+  ask: ({ ask, link }, say) => [
     'Send this link to the person. They will need to open it themselves:',
     link,
-    next(`answer ${ask}`),
+    next(say(`answer ${ask}`)),
   ],
-  answer: ({ ask, kind, state, note, secret }) => [
+  answer: ({ ask, kind, state, note, secret }, say) => [
     state === 'done'
       ? {
           help: 'They are done.',
@@ -183,7 +193,7 @@ const printers: Printers = {
           ? 'They are on it right now.'
           : 'No answer yet.',
     note && `They wrote: ${note}`,
-    (state === 'waiting' || state === 'helping') && next(`answer ${ask}`),
+    (state === 'waiting' || state === 'helping') && next(say(`answer ${ask}`)),
   ],
 
   'env.new': (info) => [
@@ -217,8 +227,8 @@ const envLines = ({ sites, secrets, locale, timezone, notices }: EnvInfo) => [
   ...sites.map(({ site, cookies, storage, signed_in_with, signed_in_at }) =>
     [
       `  ${site}`,
-      `${cookies} cookies${storage ? ' and other data' : ''}`,
-      signed_in_with && `signed in with ${signed_in_with} on ${signed_in_at?.slice(0, 10)}`,
+      `${cookies} cookie${cookies === 1 ? '' : 's'}${storage ? ' and other data' : ''}`,
+      signed_in_with && `last signed in with ${signed_in_with} on ${signed_in_at?.slice(0, 10)}`,
     ]
       .filter(Boolean)
       .join('  '),
@@ -227,9 +237,9 @@ const envLines = ({ sites, secrets, locale, timezone, notices }: EnvInfo) => [
   ...secrets.map((secret) => `  ${secretLine(secret)}`),
 ];
 
-function changed(output: OutputOf<'click'>) {
+function changed(output: OutputOf<'click'>, say: Say) {
   const { page, added, gone, left_out, notices, hidden: _, ...tab } = output;
-  if (page !== undefined) return opened({ ...output, page });
+  if (page !== undefined) return opened({ ...output, page }, say);
   // Right after --private, a new key shows up as "[hidden: 40 letters]".
   const fresh = /\[((?:f\d+)?e\d+)\].*\[hidden: \d+ letters\]/.exec(added.join('\n'))?.[1];
   return [
@@ -239,7 +249,7 @@ function changed(output: OutputOf<'click'>) {
     ...added.map((line) => `+ ${line}`),
     left_out > 0 && `--- ${left_out} more lines changed ---`,
     added.length + gone.length === 0 && tab.url !== '' && 'Nothing changed on the page.',
-    fresh && next(`secret save ${tab.tab} ${fresh} <name>`),
+    fresh && next(say(`secret save ${tab.tab} ${fresh} <name>`)),
   ];
 }
 
@@ -262,4 +272,4 @@ function table(rows: Row[]): string[] {
 }
 
 export const printError = ({ message, next: command }: MatchaError) =>
-  [message, command && next(command)].filter(Boolean).join('\n');
+  [message, command && next(`matcha ${command}`)].filter(Boolean).join('\n');

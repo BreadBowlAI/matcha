@@ -95,7 +95,10 @@ const envInfo = z.object({
         site: z.string(),
         cookies: z.number(),
         storage: z.boolean().describe('The site keeps other data here too'),
-        signed_in_with: z.string().optional().describe('The login "sign-in" used here'),
+        signed_in_with: z
+          .string()
+          .optional()
+          .describe('The login "sign-in" used here last. You may have signed out since'),
         signed_in_at: z.string().optional(),
       }),
     )
@@ -156,7 +159,7 @@ function operation<I extends z.ZodRawShape, O extends z.ZodType>(definition: {
 export const operations = {
   status: operation({
     usage: 'status',
-    about: 'What is open, and who you are waiting for. Start here when unsure.',
+    about: 'Your environments, their tabs, and who you are waiting for. Start here when unsure.',
     kind: 'read',
     input: nothing,
     output: z.object({
@@ -260,7 +263,9 @@ export const operations = {
       private: hides,
       passkey: secretName
         .optional()
-        .describe('If the page then asks for a passkey: use the one of this login, or make one'),
+        .describe(
+          'If the page then asks for a passkey: the login to take it from, or to save a new one in. A new name is fine',
+        ),
     }),
     output: changed,
   }),
@@ -502,7 +507,7 @@ export const operations = {
   exec: operation({
     usage: 'exec -- <program>',
     about:
-      'Run a program that uses your keys without holding them. Write "[secret: name]" where it expects a key, like in its .env file. On the way to the key\'s own site, Matcha puts the real one in.',
+      'Run a program that uses your keys without holding them. Give it "[secret: name]" in place of a key. On the way to the key\'s own site, Matcha puts the real one in. Any other site gets just the name.',
     kind: 'write',
     input: z.object({
       env,
@@ -568,7 +573,9 @@ export const operations = {
       env: environmentId.describe('A name for it'),
       from: environmentId
         .optional()
-        .describe('Copy the logins, site data and secrets of this environment'),
+        .describe(
+          'Copy what sites keep in this environment, so you stay signed in. It may use the same secrets too',
+        ),
       site: z
         .array(z.string())
         .default([])
@@ -595,7 +602,8 @@ export const operations = {
   }),
   'env.close': operation({
     usage: 'env close [<env>]',
-    about: 'Save an environment and stop its browser. The next command opens it again.',
+    about:
+      'Save an environment and stop its browser. The next command opens it again. A temporary one is thrown away.',
     kind: 'read',
     input: z.object({ env }),
     output: z.object({ temporary: z.boolean().describe('It was thrown away') }),
@@ -634,3 +642,12 @@ export type Action =
   | { do: 'scroll'; to: 'up' | 'down' };
 
 export const isOperation = (name: string): name is OperationName => Object.hasOwn(operations, name);
+
+/** A command to suggest to someone who works in `env`. Without the name it would go to `main`. */
+export function commandIn(env: string, command: string): string {
+  const [one = '', two] = command.split(' ');
+  const name = isOperation(one) ? one : `${one}.${two}`;
+  const takesEnv = isOperation(name) && 'env' in operations[name].input.shape;
+  const isSaid = env === MAIN || one === 'env' || / --env\b/.test(command);
+  return takesEnv && !isSaid ? `${command} --env ${env}` : command;
+}

@@ -77,7 +77,11 @@ export class FileVault implements Vault {
   async granted(tenant: string, environment: string): Promise<Secret[]> {
     return (await this.#read())
       .filter((item) => item.tenant === tenant && item.environments.includes(environment))
-      .map(({ tenant: _, environments: __, ...secret }) => secret);
+      .map(valuesOf);
+  }
+
+  async everything(tenant: string): Promise<Secret[]> {
+    return (await this.#read()).filter((item) => item.tenant === tenant).map(valuesOf);
   }
 
   async put(tenant: string, environment: string, secret: Secret, replace = false): Promise<void> {
@@ -87,7 +91,7 @@ export class FileVault implements Vault {
       if (old && !old.environments.includes(environment)) {
         throw new MatchaError(
           'NOT_ALLOWED',
-          `Another environment has a secret called ${secret.name}. Pick another name, or share that one.`,
+          `There is a secret called ${secret.name}, but it is not shared with ${environment}. Pick another name, or share that one.`,
           { next: `secret share ${secret.name} --env ${environment}` },
         );
       }
@@ -239,3 +243,5 @@ function merge(old: Passkey[] = [], more: Passkey[] = []): Passkey[] {
 /** Without what was left open, so it can't wipe out what is there. */
 const given = <T extends object>(object: T) =>
   Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined)) as T;
+
+const valuesOf = ({ tenant: _, environments: __, ...secret }: StoredSecret): Secret => secret;

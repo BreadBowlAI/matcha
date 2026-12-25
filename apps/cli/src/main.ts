@@ -2,12 +2,17 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { connect } from '@matcha/client';
-import { MatchaError } from '@matcha/protocol';
+import { MAIN, MatchaError } from '@matcha/protocol';
 import { exec } from './exec.ts';
 import { print, printError } from './print.ts';
 import { reach } from './reach.ts';
 import { setup, setupHelp } from './setup.ts';
-import { findCommand, helpFor, helpForAll, readWords, UsageError } from './words.ts';
+import { findCommand, groupOf, helpFor, helpForAll, readWords, UsageError } from './words.ts';
+
+const docsHelp = `matcha docs [<part>]
+
+The guide. Or one part of it: matcha docs environments
+How to write a cheat sheet: matcha docs sheets`;
 
 /** The guide, one part of it, or how to write a sheet: "matcha docs sheets". */
 function docs(part?: string): string {
@@ -24,8 +29,11 @@ function docs(part?: string): string {
 
 function help(words: string[]): string {
   if (words.length === 0) return helpForAll();
-  if (words[0] && Object.hasOwn(setup, words[0])) return setupHelp;
-  return helpFor(findCommand(words).name);
+  const [one = ''] = words;
+  if (Object.hasOwn(setup, one)) return setupHelp;
+  if (one === 'docs') return docsHelp;
+  const group = words.length === 1 ? groupOf(one) : [];
+  return group.length > 0 ? group.map(helpFor).join('\n\n') : helpFor(findCommand(words).name);
 }
 
 function readText(file?: string): string {
@@ -59,7 +67,8 @@ async function main(words: string[]): Promise<void> {
   }
   if (command.name === 'exec') throw new UsageError('Type it as: matcha exec -- <program>');
   const output = await connect(await reach()).call(command.name, input as never);
-  console.log(wantsJson ? JSON.stringify(output) : print(command.name, output));
+  const { env = MAIN } = input as { env?: string };
+  console.log(wantsJson ? JSON.stringify(output) : print(command.name, output, env));
 }
 
 // "matcha look t1 | head" closes the pipe early. That is not an error.

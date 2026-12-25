@@ -73,12 +73,13 @@ Otherwise a page could talk the agent into moving a password to a new site.
 An agent that builds something needs keys in programs, not only in a browser. The usual way is a `.env`
 file with the real key in it. That file gets read by the agent, copied, and committed by accident.
 
-With Matcha, the file holds a name:
+With Matcha, the program gets a name:
 
 ```sh
-STRIPE_KEY="[secret: stripe]"            # .env
-matcha exec -- node pay.js
+STRIPE_KEY="[secret: stripe]" matcha exec -- node pay.js
 ```
+
+A `.env` file can hold that line too. Then there is no key in it to leak.
 
 ```
 node pay.js                     Matcha's courier                 api.stripe.com
@@ -115,12 +116,15 @@ The first one is strong. The rest are best effort.
 
 | Layer                  | How                                                                        |
 | ---------------------- | -------------------------------------------------------------------------- |
-| 1. **Exact match**     | Every vault value of this environment, also in base64, URL and HTML form   |
+| 1. **Exact match**     | Every value in the vault, also in base64, URL and HTML form                |
 | 2. **Password fields** | Anything typed there, even after the page reveals it                       |
 | 3. **Login cookies**   | The ones a site marks as off limits for its own pages                      |
 | 4. **Known shapes**    | Patterns like `AKIA…` or `ghp_…`                                           |
 | 5. **Names**           | In network data and addresses: whatever is called a token, password or key |
 | 6. **Looks random**    | Only after `--private`                                                     |
+
+The first layer covers secrets this environment may _not_ use as well. Otherwise the environment that was given
+the least would show the most.
 
 **Short values can't be hidden.** Hiding `1234` everywhere would scramble ordinary text. So the vault
 refuses anything under 6 letters. One-time codes are the exception: they are hidden for as long as they work.

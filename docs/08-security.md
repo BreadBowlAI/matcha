@@ -40,6 +40,9 @@ web page ─║ Chromium sandbox ║─ runner ─║ hiding ║─ gateway ─�
 | This machine only | The server listens on `127.0.0.1` unless told otherwise                     |
 | Blocked addresses | No `file:` or `chrome:` pages. Private network addresses are off by default |
 
+Chromium's own password helper is off. It asks Google whether each password was leaked, and if so it opens a
+warning. Nobody sees that here, and it takes every click on the page from then on.
+
 ## What we do NOT protect against
 
 Please read this part.

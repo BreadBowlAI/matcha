@@ -4,7 +4,8 @@ import { type OperationName, operations } from '@matcha/protocol';
 import { parseSheet, sheetSchema } from '@matcha/shortcuts';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { findCommand, helpFor, helpForAll, listed, readWords } from '../src/words.ts';
+import { print } from '../src/print.ts';
+import { findCommand, groupOf, helpFor, helpForAll, listed, readWords } from '../src/words.ts';
 
 const read = (line: string[], input = '') => {
   const { name, rest } = findCommand(line);
@@ -99,6 +100,11 @@ describe('help', () => {
     for (const name of names) expect(helpForAll()).toContain(operations[name].usage);
   });
 
+  it('knows the commands that start with one word, so "help env" is not a circle', () => {
+    expect(groupOf('env')).toEqual(['env.new', 'env.show', 'env.close', 'env.delete']);
+    expect(groupOf('look')).toEqual([]);
+  });
+
   it.each(names)('explains every part of "%s"', (name) => {
     const help = helpFor(name);
     for (const [, word] of operations[name].usage.matchAll(/<(\w+)>/g)) {
@@ -107,6 +113,18 @@ describe('help', () => {
     for (const line of help.split('\n').filter((text) => text.startsWith('  '))) {
       expect(line.trim()).toMatch(/^(<\w+>|--[a-z-]+)( …)? +\S/);
     }
+  });
+});
+
+describe('an answer', () => {
+  it('suggests commands for the environment it came from', () => {
+    const tab = { tab: 't1', url: 'https://a.test/', title: 'A' };
+    expect(print('wait', { ...tab, found: true }, 'main')).toMatch(/Next: matcha look t1$/);
+    expect(print('wait', { ...tab, found: true }, 'job')).toMatch(/matcha look t1 --env job$/);
+    const elsewhere = [{ name: 'github', sites: ['github.com'] }];
+    expect(print('secrets', { secrets: [], elsewhere }, 'job')).toContain(
+      'matcha secret share github --env job',
+    );
   });
 });
 

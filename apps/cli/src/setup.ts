@@ -19,7 +19,9 @@ export const setupHelp = `Setting up a server
   matcha key list
   matcha key remove <agent>
   matcha code
-      Set the person's code, before anyone opens an "ask" link.`;
+      Set the person's code, before anyone opens an "ask" link.
+  matcha stop
+      Save everything and stop the Matcha that runs here.`;
 
 export const setup: Record<string, (words: string[]) => Promise<void>> = {
   async serve(words) {

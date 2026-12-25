@@ -86,6 +86,8 @@ export function vaultContract(name: string, make: () => Promise<Vault>): void {
       await vault.put('someone-else', 'work', { ...github, value: 'their own value' });
       expect(await vault.granted('local', 'work')).toEqual([github]);
       expect(await vault.granted('local', 'home')).toEqual([]);
+      // Nobody may see it anywhere, so hiding needs all of them.
+      expect(await vault.everything('local')).toEqual([github]);
 
       await vault.share('local', 'github', 'home');
       expect(await vault.granted('local', 'home')).toEqual([github]);

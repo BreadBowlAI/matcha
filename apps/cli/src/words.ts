@@ -19,6 +19,10 @@ export class UsageError extends MatchaError {
 const names = Object.keys(operations) as OperationName[];
 export const typed = (name: OperationName) => name.replace('.', ' ');
 
+/** The commands that start with a word: "env" gives env.new, env.show and so on. */
+export const groupOf = (word: string): OperationName[] =>
+  names.filter((name) => name.startsWith(`${word}.`));
+
 /** Finds the command: "secret new github" -> secret.new, and the words that are left. */
 export function findCommand(words: string[]): { name: OperationName; rest: string[] } {
   const two = words.slice(0, 2).join('.');
@@ -27,7 +31,7 @@ export function findCommand(words: string[]): { name: OperationName; rest: strin
   }
   const [one = '', ...rest] = words;
   if (names.includes(one as OperationName)) return { name: one as OperationName, rest };
-  const close = names.filter((name) => name.split('.')[0] === one).map((name) => typed(name));
+  const close = groupOf(one).map(typed);
   if (close.length > 0) {
     throw new UsageError(`"${one}" needs one more word: ${close.join(', ')}.`, `help ${one}`);
   }

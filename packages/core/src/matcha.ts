@@ -1,6 +1,7 @@
 import {
   type Action,
   checkSites,
+  commandIn,
   type ErrorCode,
   finishAddress,
   type InputOf,
@@ -19,7 +20,7 @@ import {
 } from '@matcha/protocol';
 import { checkInputs, parseSheet, type Sheet, writeSheet } from '@matcha/shortcuts';
 import { Asks, infoOf, randomId } from './asks.ts';
-import { hideRandom, namesIn } from './hide.ts';
+import { hideRandom, namesIn, type ToHide, toHideOf } from './hide.ts';
 import { cut, narrow } from './outline.ts';
 import { PersonDoor } from './person.ts';
 import {
@@ -120,7 +121,7 @@ export class Matcha {
     } catch (error) {
       const known = error instanceof MatchaError;
       result = known ? error.code : 'INTERNAL';
-      if (known) throw error;
+      if (known) throw inEnvironment(error, request);
       throw new MatchaError('INTERNAL', 'Something went wrong inside Matcha.', { cause: error });
     } finally {
       await this.#parts.timeline.add({
@@ -278,9 +279,13 @@ export class Matcha {
           .map(({ name, sites }) => ({ name, sites })),
       };
     },
-    'sign-in': async (who, { env, secret, tab }) =>
-      start(await (await this.#runner(who.tenant, env)).signIn(secret, tab)),
+    'sign-in': async (who, { env, secret, tab }) => {
+      await this.#mayBeElsewhere(who, env, secret);
+      const { next, ...done } = await (await this.#runner(who.tenant, env)).signIn(secret, tab);
+      return start({ ...done, ...(next && { next: commandIn(env, next) }) });
+    },
     fill: async (who, { env, tab, ref, secret, user, code, enter }) => {
+      await this.#mayBeElsewhere(who, env, secret);
       const runner = await this.#runner(who.tenant, env);
       return changed(await runner.fill(tab, ref, secret, { user, code, enter }));
     },
@@ -300,6 +305,9 @@ export class Matcha {
       return this.#mine(who.tenant, env, name) as Promise<SecretInfo>;
     },
     request: async (who, { env, url, method, header, body, max }) => {
+      for (const name of namesIn([url, ...header].join('\n'))) {
+        await this.#mayBeElsewhere(who, env, name);
+      }
       const runner = await this.#runner(who.tenant, env);
       const answer = await runner.request({ url, method, headers: header, body });
       const left_out = Math.max(0, answer.body.length - max);
@@ -482,9 +490,14 @@ export class Matcha {
     if (found.environments.includes(env)) return usableIn(env, [found])[0];
     throw new MatchaError(
       'NOT_ALLOWED',
-      `Another environment has a secret called ${name}. Pick another name, or share that one.`,
+      `There is a secret called ${name}, but it is not shared with ${env}.`,
       { next: `secret share ${name} --env ${env}` },
     );
+  }
+
+  /** "Not shared yet" helps more than "there is none", but only whoever may share hears it. */
+  async #mayBeElsewhere(who: Principal, env: string, name: string): Promise<void> {
+    if (who.environments === 'all') await this.#mine(who.tenant, env, name);
   }
 
   async #act(
@@ -616,6 +629,13 @@ export class Matcha {
     this.#idle.set(key, timer);
   }
 
+  /** The first name wins when two have the same value, so the ones this environment knows go first. */
+  async #toHide(tenant: string, env: string): Promise<ToHide[]> {
+    const { vault } = this.#parts;
+    const all = await Promise.all([vault.granted(tenant, env), vault.everything(tenant)]);
+    return all.flat().flatMap(toHideOf);
+  }
+
   async #lease(tenant: string, env: string) {
     const { environments } = this.#parts;
     try {
@@ -635,6 +655,7 @@ export class Matcha {
       const runner = await this.#parts.runners.start({
         environment: lease.environment,
         secrets: () => this.#parts.vault.granted(tenant, env),
+        toHide: () => this.#toHide(tenant, env),
         keep: (secret) => this.#parts.vault.put(tenant, env, secret),
       });
       const finished = runner.gone.then(async () => {
@@ -653,6 +674,14 @@ export class Matcha {
       throw error;
     }
   }
+}
+
+/** The same error, with a next command that stays in the environment it is about. */
+function inEnvironment(error: MatchaError, request: unknown): MatchaError {
+  const { env } = (request ?? {}) as { env?: unknown };
+  if (typeof env !== 'string' || !error.next) return error;
+  const { code, message, cause } = error;
+  return new MatchaError(code, message, { cause, next: commandIn(env, error.next) });
 }
 
 /** The first part of a page. */
