@@ -3,7 +3,8 @@
 **A web browser that agents drive with commands.** It runs on your own machine or server, and
 keeps your logins there too.
 
-> Status: early. Private for now. See [what works today](docs/10-roadmap.md).
+> **Early.** It works, but nobody from outside has reviewed its security yet. Don't give it your most important
+> accounts. See [what works today](docs/10-roadmap.md).
 
 ```sh
 matcha open news.ycombinator.com      # tab t1, and the page as text, with refs like e19
@@ -73,6 +74,7 @@ More in [environments](docs/03-environments.md) and [the vault](docs/05-vault-an
 You need Node 22.18 or newer, and pnpm.
 
 ```sh
+git clone https://github.com/BreadBowlAI/matcha && cd matcha
 pnpm install
 pnpm browser:install                                        # downloads Chromium
 ln -s "$PWD/apps/cli/src/matcha.js" ~/.local/bin/matcha       # any folder on your PATH

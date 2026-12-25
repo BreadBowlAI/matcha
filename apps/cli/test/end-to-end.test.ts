@@ -43,15 +43,12 @@ describe('matcha, from end to end', () => {
         NODE_EXTRA_CA_CERTS: join(home, 'shops.pem'),
         ...options.env,
       };
-      const child = execFile(
-        process.execPath,
-        [options.command ?? main, ...args],
-        { env },
-        (error, out, err) => {
-          heard += out + err;
-          done({ code: Number(error?.code ?? 0), out: out.trim(), err: err.trim() });
-        },
-      );
+      // Started as the file itself, because that is how the README puts it on the PATH.
+      const child = execFile(options.command ?? main, args, { env }, (error, out, err) => {
+        heard += out + err;
+        const code = typeof error?.code === 'string' ? 126 : (error?.code ?? 0);
+        done({ code, out: out.trim(), err: err.trim() || (code === 126 ? String(error) : '') });
+      });
       child.stdin?.end(options.input);
     });
   /** Runs a command the way an agent types it, and expects it to work. */

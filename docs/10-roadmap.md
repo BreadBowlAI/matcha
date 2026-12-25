@@ -44,9 +44,9 @@ _Done when: an agent does ten everyday jobs on real sites, each in one command._
 - [ ] Export and import environments, encrypted
 - [ ] Replay of what an agent did
 - [ ] Outside security review
-- [ ] Publish the packages, with the site maps inside, and make the repo public
+- [ ] Publish the packages, with the site maps inside, so that one `npm install` is enough
 
 ## Not in this repo
 
-Accounts, billing, running browsers for customers, and the vault's two cloud parts: Postgres and a key service. The [openings for that](09-building-on-matcha.md) are
-here. The service is not.
+Accounts, billing, browsers for many teams, and the vault's two cloud parts: Postgres and a key service. The
+[openings for that](09-building-on-matcha.md) are here. Such a service is not.
