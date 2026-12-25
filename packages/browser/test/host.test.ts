@@ -23,7 +23,9 @@ async function startSite() {
 }
 const launch = (rules: string[], env = process.env) =>
   chromium.launch({
-    ...(process.env.MATCHA_CHROMIUM && { executablePath: process.env.MATCHA_CHROMIUM }),
+    ...(process.env.MATCHA_CHROMIUM
+      ? { executablePath: process.env.MATCHA_CHROMIUM }
+      : { channel: 'chromium' }),
     chromiumSandbox: process.env.MATCHA_UNSAFE_NO_SANDBOX !== '1',
     args: [`--host-resolver-rules=${rules.join(', ')}`],
     env: env as Record<string, string>,
