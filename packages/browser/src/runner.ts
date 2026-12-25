@@ -149,7 +149,7 @@ export class ChromiumRunner implements Runner {
     const tab = this.#tab(id);
     tab.loading.forget();
     await tab.page.goBack({ waitUntil: 'domcontentloaded', timeout: LOAD_MS });
-    await tab.loading.settle(SETTLE_MS);
+    await settle(tab);
     return this.look(id);
   }
 
@@ -199,7 +199,7 @@ export class ChromiumRunner implements Runner {
     const done = { what: what?.trim().split(' [')[0], added: [], gone: [], hidden: [] };
     tab.loading.forget();
     await work();
-    await tab.loading.settle(SETTLE_MS);
+    await settle(tab);
     if (tab.page.isClosed()) {
       const notices = [...tab.notices.splice(0), 'The page closed this tab.'];
       return { ...done, tab: id, url: '', title: '', notices };
@@ -567,7 +567,7 @@ export class ChromiumRunner implements Runner {
     } catch (error) {
       throw new MatchaError('SITE_CHANGED', `The page did not load. ${firstLine(error)}`);
     }
-    await tab.loading.settle(SETTLE_MS);
+    await settle(tab);
     if (placeOf(address) !== placeOf(page.url())) {
       tab.notices.push(`You asked for ${address}, but the site sent you here.`);
     }
@@ -661,6 +661,12 @@ async function clickText(page: Page, text: string): Promise<void> {
 
 const stale = (ref: string) =>
   new MatchaError('REF_STALE', `${ref} is not on the page any more. Look at the tab again.`);
+
+/** Gives a page time to finish. When that is not enough, the agent hears it. */
+async function settle({ loading, notices }: Tab): Promise<void> {
+  const still = 'The page was still loading, so there may be more. Look again in a moment.';
+  if (!(await loading.settle(SETTLE_MS)) && !notices.includes(still)) notices.push(still);
+}
 
 /** An address without what sites like to add or drop. */
 function placeOf(address: string): string {

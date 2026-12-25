@@ -137,6 +137,21 @@ async function respond(request: IncomingMessage, response: ServerResponse): Prom
       const next = people[at + 1] ? `<a rel="next" href="/pages?at=${at + 1}">Next</a>` : '';
       return page('Pages', `<div class="hit"><a href="/p">${people[at]}</a></div>${next}`);
     }
+    // Big web apps are busy for a while after everything has arrived, and then build the page.
+    case '/heavy':
+      return page(
+        'Heavy',
+        `<div id="list"></div><script>
+          const add = (left) => { list.insertAdjacentHTML('beforeend', '<p>Part ' + left + '</p>');
+            if (left > 1) setTimeout(add, 60, left - 1); };
+          setTimeout(() => { const end = Date.now() + 500; while (Date.now() < end); add(5); });
+        </script>`,
+      );
+    case '/endless':
+      return page(
+        'Endless',
+        `<script>setInterval(() => document.body.append(document.createElement('p')), 50)</script>`,
+      );
     case '/later':
       return page(
         'Later',

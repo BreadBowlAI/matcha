@@ -3,6 +3,9 @@ import type { Page, Request } from 'playwright-core';
 
 const COUNTS = ['document', 'xhr', 'fetch', 'script'];
 
+/** Checks in a row. Fewer, and a pause between two parts of a big page looks like the end. */
+const QUIET = 4;
+
 /** Knows if a page is still loading something that could change what it says. */
 export class Loading {
   readonly #page: Page;
@@ -22,15 +25,34 @@ export class Loading {
     this.#requests.clear();
   }
 
-  /** Waits for the page to go quiet, but not for ever: some pages never do. */
-  async settle(ms: number): Promise<void> {
+  /**
+   * Waits until nothing is loading and the page has stopped growing, but not for ever: some
+   * pages never do. A busy page answers late, so asking for its size also waits for its code.
+   * Says if it did go quiet.
+   */
+  async settle(ms: number): Promise<boolean> {
     const deadline = Date.now() + ms;
     let quiet = 0;
-    while (quiet < 2 && Date.now() < deadline && !this.#page.isClosed()) {
+    let before: number | undefined;
+    while (quiet < QUIET && Date.now() < deadline && !this.#page.isClosed()) {
       await sleep(75);
-      quiet = this.#requests.size === 0 ? quiet + 1 : 0;
+      const size = await Promise.race([
+        this.#size(),
+        sleep(Math.max(1, deadline - Date.now()), undefined),
+      ]);
+      quiet = this.#requests.size === 0 && size !== undefined && size === before ? quiet + 1 : 0;
+      before = size;
     }
     const timeout = Math.max(1, deadline - Date.now());
     await this.#page.waitForLoadState('domcontentloaded', { timeout }).catch(() => {});
+    return quiet === QUIET || this.#page.isClosed();
+  }
+
+  /** How many elements there are. Nothing while it is moving to another page. */
+  #size(): Promise<number | undefined> {
+    return this.#page
+      .locator('*')
+      .count()
+      .catch(() => undefined);
   }
 }

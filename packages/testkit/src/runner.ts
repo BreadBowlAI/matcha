@@ -286,6 +286,17 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
       });
     });
 
+    it('waits for a page that is still building itself', async ({ runner }) => {
+      const { lines } = await runner.open(`${site.origin}/heavy`);
+      expect(lines.join()).toContain('Part 1');
+    });
+
+    it('says so when a page never finishes', async ({ runner }) => {
+      const { tab, notices } = await runner.open(`${site.origin}/endless`);
+      expect(notices).toEqual([expect.stringMatching(/still loading/)]);
+      expect((await runner.look(tab)).notices).toEqual([]);
+    });
+
     describe('shortcuts', () => {
       const sheet = (ways: object[]) =>
         parseSheet(
