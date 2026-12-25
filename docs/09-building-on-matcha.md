@@ -25,6 +25,7 @@ They are all in `packages/core/src/ports.ts`.
 | `EnvironmentStore` | Files                    | A database, and file storage            |
 | `Vault`            | One encrypted file       | A cloud key service                     |
 | `SheetSource`      | The `sheets/` folder     | A shared library with health data       |
+| `Courier`          | A proxy on this machine  | One next to each customer's agents      |
 | `Access`           | A file of keys           | Your accounts                           |
 | `People`           | One person, one code     | Your sign-in                            |
 | `Timeline`         | A log file               | Your event system, metering             |
@@ -46,7 +47,7 @@ nothing else changes.
 
 - One customer's browser must never share a machine boundary with another's.
 - Hiding happens **inside** the runner. If your runner is remote, hide before sending.
-- The runner is the only part that may ask the vault for a real value.
+- Only the runner and the courier may ask the vault for a real value. Neither gives one back.
 
 ## If a part is missing
 

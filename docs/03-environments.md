@@ -1,19 +1,92 @@
 # 3. Environments
 
-An environment is **one identity in a box**.
+An environment is **a browser of its own**, with everything that makes you signed in.
+
+## What goes where
+
+Matcha keeps many things for you. One question decides where each one lives:
+
+> **If it gets lost, can signing in again bring it back?**
 
 ```
-Environment "work"
-├── Login state     cookies, local storage, site databases
-├── Open tabs       so it can pick up where it left off
-├── Secrets         passwords and keys for this identity
-└── Settings        language, time zone, screen size
+        No: it is a KEY                          Yes: it is a SESSION
+┌──────── Vault ─────────────┐           ┌──────── Environment ─────────────┐
+│ passwords                  │  sign-in  │ cookies                          │
+│ setup keys for codes       │ ────────► │ what sites keep in the browser   │
+│ passkeys                   │           │ open tabs                        │
+│ API keys                   │           │ language, time zone, screen size │
+└────────────────────────────┘           └──────────────────────────────────┘
+ kept once, used by name                  copied, split by site, thrown away
 ```
 
-Most agents need only one. It is called `main`, and it is made the first time it is used.
-Make another when two accounts must not mix: `matcha env new work`.
+That is why they are two things and not one:
 
-A name with a typo is an error, not a new environment. Only `main` appears by itself.
+|                | Key                                 | Session                        |
+| -------------- | ----------------------------------- | ------------------------------ |
+| If you lose it | You may lose the account            | Sign in again                  |
+| Changes        | Almost never                        | All the time, by the site      |
+| Copies         | One is best. Change it in one place | As many as you like            |
+| Sharing        | Say which environments may use it   | Copy the sites a job needs     |
+| Agents see     | Only its name                       | Only which sites, never values |
+
+If sessions were in the vault too, every page visit would change the vault. If keys were in the
+environment, every copy would hold another copy of your passwords.
+
+## One command sets up a job
+
+```sh
+matcha env new job --from main --site github.com --temporary
+```
+
+```
+main                                  job  (temporary)
+├── github.com    cookies, data  ──►  ├── github.com    cookies, data
+├── mail.google.com                   │
+└── my-bank.com                       │
+vault: github, mail, bank             └── may use: github
+```
+
+The new browser is signed in to GitHub and has never heard of the bank. When the job is done and it
+closes, it is gone. The login stays in the vault.
+
+| You want                         | You type                                          |
+| -------------------------------- | ------------------------------------------------- |
+| Everything `main` has            | `env new two --from main`                         |
+| Only some sites                  | `--from main --site github.com --site gitlab.com` |
+| A clean browser that can sign in | `env new work --secret work-mail`                 |
+| No traces afterwards             | `--temporary`                                     |
+| To see what is in one            | `env show work`. Sites and names, never values    |
+
+Most agents need only `main`. It is made the first time it is used, and it can't be deleted by
+command. A name with a typo is an error, not a new environment.
+
+## What gets saved, and copied
+
+| State                           | Saved | Copied | How                           |
+| ------------------------------- | ----- | ------ | ----------------------------- |
+| Cookies with an end date        | Yes   | Yes    | Chromium's own folder         |
+| **Cookies without an end date** | Yes   | Yes    | **Matcha saves these itself** |
+| Local storage, site databases   | Yes   | Yes    | Chromium's own folder         |
+| Session storage, one per tab    | Yes   | No     | Matcha saves it with the tab  |
+| Which tabs were open            | Yes   | No     | Their names and addresses     |
+| Half-filled forms, page memory  | No    | No     | Lost when it rests            |
+
+The second row matters. Chromium throws those cookies away when it closes, and many sites use them
+for logins. We tested this: without our own save, the login is gone.
+
+Matcha saves every 15 seconds, so a crash loses little.
+
+**A copy is made from plain data, site by site, not from Chromium's folder.** That is what makes
+"only GitHub" possible, and nothing else comes along by accident.
+
+## Three things a copy can't promise
+
+- **Some sites tie a login to one browser.** They keep a key in it that can't be read out, not even
+  by Chromium. The copy then has to sign in by itself: `sign-in github --env job`.
+- **Some sites give out a new token each time, and accept only the newest.** Two copies that both stay
+  busy there will sign each other out. Give the second one its own sign-in.
+- **Site data is copied for pages that were open in a tab.** What another company keeps from inside a
+  frame on that page stays behind. Cookies always come along.
 
 ## One live browser, many tabs
 
@@ -27,12 +100,8 @@ Environment "work"
   └── t3   agent B
 ```
 
-All tabs share the same live cookies.
-
-**Why not many browsers?** Some sites replace the login token as you use it. Two browsers would each hold
-a different token. One gets logged out, or overwrites the other when saving.
-
-So Matcha takes a **lock** when it starts an environment's browser.
+All tabs share the same live cookies. Matcha takes a **lock** when it starts an environment's browser,
+so there is never a second one on the same files.
 
 ## It opens and rests by itself
 
@@ -42,39 +111,10 @@ resting ───────────► open, tabs back ──────�
 ```
 
 There is no "open" step for an agent to forget, and no "close" step either. Tabs come back with the
-**same names**, so `t3` is still `t3` tomorrow.
-
-It never rests while a person is needed on one of its tabs.
-
-## What gets saved
-
-| State                              | Saved? | How                           |
-| ---------------------------------- | ------ | ----------------------------- |
-| Cookies with an end date           | Yes    | Chromium's own profile folder |
-| **Cookies without an end date**    | Yes    | **Matcha saves these itself** |
-| Local storage, site databases      | Yes    | Profile folder                |
-| Which tabs were open               | Yes    | Their names and addresses     |
-| Half-filled forms, scroll position | No     | Lost when it rests            |
-| JavaScript memory                  | No     | Lost when it rests            |
-
-The second row matters. Chromium throws those cookies away when it closes, and many sites use them for
-logins. We tested this: without our own save, the login is gone.
-
-Matcha also saves every 15 seconds, so a crash loses little.
-
-## Signing in the first time
-
-Best first:
-
-1. **The agent does it alone.** For a new account it makes a password with `secret new`, and never sees it.
-2. **The agent asks for the login.** The person types it into [a page](07-when-a-person-helps.md), it goes
-   to the vault, and the agent signs in. After that, the agent can do it again without anyone.
-3. **The person signs in themselves**, on the live tab. For sites with codes and CAPTCHAs.
-
-**Stay in the browser that signed in.** Some sites end a login that moves to a different browser. So Matcha
-does not import cookies from elsewhere, and sends its own requests from inside the same browser.
+**same names**, so `t3` is still `t3` tomorrow. It never rests while a person is needed on one of its
+tabs. A temporary one is thrown away instead of saved.
 
 ## Later
 
-- **Copy an environment**, for running two at once. Some sites will ask the copy to sign in again.
-- **Export and import** as one encrypted file.
+- Export and import as one encrypted file.
+- A proxy per environment.

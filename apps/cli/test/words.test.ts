@@ -115,7 +115,8 @@ describe('the guide', () => {
   const sheets = file('sheets.md');
   const lines = [...`${file('guide.md')}\n${sheets}`.matchAll(/(?:^|`)matcha ([^`\n]+)/gm)]
     .map(([, line = '']) => line.replace(/\s+#.*$/, '').replace(/ < \S+$/, ''))
-    .filter((line) => !/^(help|docs)\b/.test(line));
+    // These are not in the list, or take words that are not for Matcha.
+    .filter((line) => !/^(help|docs|exec)\b/.test(line));
 
   it('only shows commands that work', () => {
     expect(lines.length).toBeGreaterThan(20);

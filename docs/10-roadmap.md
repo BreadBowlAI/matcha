@@ -2,25 +2,27 @@
 
 ## Working today
 
-- [x] 26 commands, with no setup. The browser starts and rests by itself
+- [x] 32 commands, with no setup. The browser starts and rests by itself
 - [x] Acting says what changed. Errors name the next command
 - [x] Pages shrunk to what matters, and `--find` and `--actions`
-- [x] Logins and tab names survive a restart
-- [x] Secrets: fill by name, make new ones, save them off a page. All unseen
+- [x] Sign in with one command: password, one-time code and passkey, over several pages
+- [x] Secrets: make them, save them off a page, share them between environments. All unseen
+- [x] Keys in requests, and in programs that never hold them
+- [x] Environments: copy one, or some sites of one, look inside, throw away
+- [x] Logins, tabs and site data survive a restart
 - [x] Hiding in pages, changes, network data, results, errors and the log
 - [x] Blind mode for **reads**, and agents can save their own sheets
-- [x] A person can help on the live tab, give a secret, or say yes or no
+- [x] A person can help on the live tab, give a secret, look at one, or say yes or no
 - [x] MCP and HTTP as side doors, with keys that can be read-only
 - [x] Tests that any swapped-in part must pass
 
-## Next: fewer reasons to need a person
+## Next: files and pictures
 
-- [ ] One-time codes from the vault
-- [ ] Passkeys
 - [ ] Files: upload, and download to a folder
 - [ ] Screenshots for agents that can see, with secrets covered
+- [ ] Bring in logins from a password manager
 
-_Done when: an agent signs in to a site with two-step login, alone, a month after a person set it up._
+_Done when: an agent downloads last month's invoices from three sites, alone._
 
 ## Then: blind mode that learns
 
@@ -35,7 +37,7 @@ _Done when: an agent that did something twice can do it in one command the third
 
 - [ ] A container image that runs as its own user
 - [ ] Vault and runner in their own processes
-- [ ] Copy, export and import environments
+- [ ] Export and import environments, encrypted
 - [ ] Replay of what an agent did
 - [ ] Outside security review
 - [ ] Publish the packages, with the cheat sheets inside, and make the repo public

@@ -39,18 +39,21 @@ rare exception.
 
 Use these words the same way everywhere: code, docs and errors.
 
-| Word            | Meaning                                                     |
-| --------------- | ----------------------------------------------------------- |
-| **Environment** | One identity: its logins, open tabs and secrets             |
-| **Tab**         | One page, like `t1`. It keeps its name after a restart      |
-| **Look**        | Reading a page as a text outline, with secrets hidden       |
-| **Ref**         | A short name for one thing on the page, like `e3`           |
-| **Secret**      | A value in the vault. Agents only know its name             |
-| **Cheat sheet** | A file of shortcuts for one site                            |
-| **Shortcut**    | One goal on that site, like `search_people`                 |
-| **Way**         | One method of doing a shortcut. A shortcut can have several |
-| **Ask**         | Something an agent needs from a person. It has a link       |
-| **Runner**      | The part that drives the browser. One per open environment  |
+| Word            | Meaning                                                      |
+| --------------- | ------------------------------------------------------------ |
+| **Environment** | A browser of its own: what makes you signed in, and its tabs |
+| **Tab**         | One page, like `t1`. It keeps its name after a restart       |
+| **Look**        | Reading a page as a text outline, with secrets hidden        |
+| **Ref**         | A short name for one thing on the page, like `e3`            |
+| **Secret**      | A login or a key in the vault. Agents only know its name     |
+| **Login**       | One account: user name, password, code setup key, passkeys   |
+| **Key**         | One API key                                                  |
+| **Cheat sheet** | A file of shortcuts for one site                             |
+| **Shortcut**    | One goal on that site, like `search_people`                  |
+| **Way**         | One method of doing a shortcut. A shortcut can have several  |
+| **Ask**         | Something an agent needs from a person. It has a link        |
+| **Runner**      | The part that drives the browser. One per open environment   |
+| **Courier**     | The part that puts keys in, on the way to their own site     |
 
 ## What Matcha is not
 

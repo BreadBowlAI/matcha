@@ -8,16 +8,18 @@ about why they are the way they are.
 
 ## The whole list
 
-| For                | Commands                                    |
-| ------------------ | ------------------------------------------- |
-| Know where you are | `status` `log`                              |
-| Tabs               | `open` `go` `back` `close`                  |
-| See                | `look` `wait` `network` `html`              |
-| Do                 | `click` `type` `choose` `press` `scroll`    |
-| Skip the clicking  | `shortcuts` `run` `shortcuts save`          |
-| Secrets            | `secrets` `fill` `secret new` `secret save` |
-| Need a person      | `ask` `answer`                              |
-| Environments       | `env new` `env close`                       |
+| For                | Commands                                      |
+| ------------------ | --------------------------------------------- |
+| Know where you are | `status` `log`                                |
+| Tabs               | `open` `go` `back` `close`                    |
+| See                | `look` `wait` `network` `html`                |
+| Do                 | `click` `type` `choose` `press` `scroll`      |
+| Skip the clicking  | `shortcuts` `run` `shortcuts save`            |
+| Sign in            | `sign-in` `secrets` `fill`                    |
+| Keep secrets       | `secret new` `secret save` `secret share`     |
+| Use keys           | `request` `exec`                              |
+| Need a person      | `ask` `answer`                                |
+| Environments       | `env new` `env show` `env close` `env delete` |
 
 ## What makes a command good for an agent
 
@@ -53,7 +55,8 @@ means it did not work. 2 means it was typed wrong.
 **6. It says why, for people.** `--why "Comparing prices"` goes in the log. That is how a person can later
 follow what an agent did.
 
-**7. One job, one command.** `fill t1 e8 github --user e5 --enter` signs in. It used to take four.
+**7. One job, one command.** `sign-in github t1` signs in, also when the site asks for the user name, the
+password and a code on three different pages. With `fill` and `click`, that took seven.
 
 We found most of this by watching. [We give new agents a task and nothing else](../CONTRIBUTING.md), and fix
 what they trip over.
@@ -79,7 +82,7 @@ Everything useful on a page has a ref, like `e3`.
 | Code                                                  | What the agent should do                    |
 | ----------------------------------------------------- | ------------------------------------------- |
 | `REF_STALE`                                           | Look again                                  |
-| `LOGIN_EXPIRED`                                       | Sign in again                               |
+| `LOGIN_EXPIRED`                                       | `sign-in`                                   |
 | `SITE_CHANGED`                                        | The shortcut is out of date. Use the page   |
 | `NEEDS_PERSON`                                        | `ask`                                       |
 | `PERSON_BUSY`                                         | A person is on this tab. Wait with `answer` |

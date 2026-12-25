@@ -414,7 +414,7 @@ export const operations = {
   }),
   fill: operation({
     usage: 'fill <tab> <ref> <secret>',
-    about: 'Put a secret into a field, by name. Add --user and --enter to sign in at once.',
+    about: 'Put a secret into a field, by name. To sign in, "sign-in" does this for you.',
     kind: 'write',
     input: z.object({
       env,
@@ -540,7 +540,7 @@ export const operations = {
         .enum(['login', 'key'])
         .optional()
         .describe(
-          'For secret: a login goes in password fields, a key is for "request" [login, or what it was]',
+          'For secret: a login is for signing in, a key is for an API [login, or what it was]',
         ),
     }),
     output: z.object({ ask: z.string(), link: z.string() }),

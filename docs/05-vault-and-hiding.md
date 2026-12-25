@@ -10,29 +10,89 @@ Runner         spots it, swaps it
 Agent sees     [secret: aws-key]
 ```
 
-## An agent can do all of this alone
+## What is in the vault
 
-| It wants to        | It types                                                   | What it sees                    |
-| ------------------ | ---------------------------------------------------------- | ------------------------------- |
-| Sign in            | `fill t1 e8 github --user e5 --enter`                      | The page after signing in       |
-| Make a new account | `secret new shop --site shop.example.com`                  | `Made shop`. Never the password |
-| Keep a new API key | `click t1 e9 --private`, then `secret save t1 e12 aws-key` | `Saved aws-key: 40 letters`     |
-| Know what it has   | `secrets`                                                  | Names, sites and user names     |
+Only things that [signing in again can't bring back](03-environments.md#what-goes-where).
 
-Only a person can put in a secret they already have, or change one that is saved: `ask secret`.
+| Kind      | What it holds                                              | How an agent uses it              |
+| --------- | ---------------------------------------------------------- | --------------------------------- |
+| **Login** | User name, password, setup key for codes, passkeys, in one | `sign-in github`                  |
+| **Key**   | One API key                                                | `request`, or `exec` for programs |
+
+A login is **one thing with several proofs**, because that is what it is to a site: one account. So there
+is no "which password goes with which code" to get wrong. Each proof can be added later.
+
+## The one rule
+
+> **A secret only ever goes to its own site.**
+
+Everything below is that rule, for one kind each:
+
+| Kind          | Where it can go                                  | Who makes sure                                   |
+| ------------- | ------------------------------------------------ | ------------------------------------------------ |
+| Password      | A password field on its site, over https         | Matcha, before it fills anything in              |
+| One-time code | Any field on its site, over https                | Matcha                                           |
+| Passkey       | Its own site                                     | Chromium itself. The site is part of the passkey |
+| API key       | A header or the address of a request to its site | Matcha, on the way out                           |
+
+A field in a frame counts only if the frame **and** every page around it are on the secret's site.
+
+## Signing in
+
+`sign-in github t1` looks at what the page asks for, fills that in, and looks again, until the page stops
+asking.
+
+```
+passkey?  ──►  user name  ──►  password  ──►  code  ──►  signed in
+```
+
+- **Each proof is tried once.** Sites lock accounts after a few wrong passwords. If the page asks again,
+  the field is emptied and the agent hears why.
+- **It doesn't claim too much.** A page that stops asking, but says "Login failed", is not a yes.
+- **A code is made at the last moment**, and never used twice. If one is about to run out, Matcha waits
+  for the next.
+- **A passkey answers only when the agent says so.** A page can ask for one at any time. Then nothing
+  happens: it is a passkey device that nobody touches, until `sign-in` or `click --passkey` does.
+
+A shortcut that finds itself signed out signs in again, once, by itself.
+
+## One place, many environments
+
+A secret is stored **once**, and has a list of environments that may use it. So a new password has to be
+changed in one place, and throwing an environment away never throws a secret away.
+
+| Who           | May                                                                               |
+| ------------- | --------------------------------------------------------------------------------- |
+| An agent      | Make new ones, save them off a page, add a missing part to a login, share its own |
+| Only a person | Change what is saved, let it be used on another site, look at it, delete it       |
+
 Otherwise a page could talk the agent into moving a password to a new site.
 
-## Before a secret is filled in
+## Keys for programs
 
-Matcha checks:
+An agent that builds something needs keys in programs, not only in a browser. The usual way is a `.env`
+file with the real key in it. That file gets read by the agent, copied, and committed by accident.
 
-1. Does this secret belong to this environment?
-2. Is the page's site on the secret's **allowed list**?
-3. Is the field itself on that site too, not in a frame from somewhere else?
-4. Is the connection secure (https)?
-5. Is it a `login`? Then the field must be a password field, so nobody can post it as a comment.
+With Matcha, the file holds a name:
 
-If any answer is no, nothing is filled.
+```sh
+STRIPE_KEY="[secret: stripe]"            # .env
+matcha exec -- node pay.js
+```
+
+```
+node pay.js                     Matcha's courier                 api.stripe.com
+"Bearer [secret: stripe]"  ──►  its own site? put it in   ──►    "Bearer sk_live_…"
+"Bearer [secret: stripe]"  ◄──  put the name back         ◄──    any answer that repeats it
+
+node pay.js  ───────────── every other site: passed through unopened ───────────►
+```
+
+- The program really never has the key. Nothing it prints, logs or crashes with can show it.
+- It works because programs know how to use a proxy. Matcha tells the program where the proxy is, and gives it
+  a certificate made for this one run. Nothing else on the machine trusts that certificate.
+- Keys go in headers and addresses, not in the body. In a body, a key could end up in a comment.
+- **It can't work for keys that only sign**, like AWS secret keys. Those never travel, so there is nothing to swap.
 
 ## A key that is about to appear
 
@@ -46,7 +106,8 @@ look               Key  [hidden: 40 letters]
 secret save        read inside the runner, put in the vault, hidden by name from now on
 ```
 
-It may only be used on the site it came from.
+An API key saved this way works on the whole site it came from, because the API often has an address of its
+own: a key from `platform.openai.com` has to work on `api.openai.com`.
 
 ## How secrets are spotted
 
@@ -62,7 +123,7 @@ The first one is strong. The rest are best effort.
 | 6. **Looks random**    | Only after `--private`                                                     |
 
 **Short values can't be hidden.** Hiding `1234` everywhere would scramble ordinary text. So the vault
-refuses anything under 6 letters.
+refuses anything under 6 letters. One-time codes are the exception: they are hidden for as long as they work.
 
 **Be honest about this:** stored secrets are well protected. Brand-new ones that nobody warned us about can
 be missed.
@@ -74,6 +135,7 @@ be missed.
 | Page text, titles, addresses         | Hidden                                                                           |
 | What changed after an action         | Hidden                                                                           |
 | Shortcut results and network data    | Hidden                                                                           |
+| Answers to `request` and to programs | Hidden                                                                           |
 | Errors and the log                   | Hidden                                                                           |
 | `wait` and `--find`                  | They only search what is left after hiding, so nobody can guess letter by letter |
 | Copy and paste keys                  | Not offered                                                                      |
@@ -94,6 +156,6 @@ Want more? Set `MATCHA_PASSPHRASE`, and keep that somewhere else.
 
 ## Later
 
-- **One-time codes:** stored like a secret. Matcha types the code, so fewer things need a person.
-- **Passkeys:** most can't be moved from where they live now. So Matcha will register a **new** one for the
-  environment.
+- Bring in logins from a password manager.
+- Setup keys that a site only shows as a QR code.
+- Signing for programs, so AWS keys work too.

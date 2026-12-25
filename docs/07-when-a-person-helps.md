@@ -2,13 +2,23 @@
 
 People almost never touch Matcha. This page is about the other times.
 
-## Three things only a person can do
+## Four things only a person can do
 
-| The agent types                                                  | The person gets                              |
-| ---------------------------------------------------------------- | -------------------------------------------- |
-| `ask help "Type the code we texted" --tab t1`                    | The live tab, to click and type in           |
-| `ask secret "Your GitHub login" --name github --site github.com` | Two fields. What they type goes to the vault |
-| `ask yes "Buy the $20 ticket?"`                                  | Yes or no, and room for a note               |
+| The agent types                                                  | The person gets                                |
+| ---------------------------------------------------------------- | ---------------------------------------------- |
+| `ask help "Type the code we texted" --tab t1`                    | The live tab, to click and type in             |
+| `ask secret "Your GitHub login" --name github --site github.com` | A few fields. What they type goes to the vault |
+| `ask yes "Buy the $20 ticket?"`                                  | Yes or no, and room for a note                 |
+| `ask show "The password you wanted" --name shop`                 | Their own secret, to copy or delete            |
+
+Two of these also change what an agent may do with a secret:
+
+- `ask secret` with the name of one that is there **replaces** it.
+- `ask yes "The API is on another address" --name stripe --site api.stripe.dev` lets it be used **there too**,
+  if they say yes. The page says so in plain words.
+
+**With a setup key, one ask lasts for ever.** The page has a field for the key behind one-time codes. Once that is
+filled in, the agent signs in to a two-step login alone, a month later, at night.
 
 ## How it goes
 

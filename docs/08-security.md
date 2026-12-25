@@ -33,6 +33,8 @@ web page ─║ Chromium sandbox ║─ runner ─║ hiding ║─ gateway ─�
 | Private pipe      | No open browser control port. Nobody else can drive the browser             |
 | Hiding            | Secrets are swapped for names before leaving the runner                     |
 | Allowed sites     | A secret only goes to its own sites, over https                             |
+| The courier       | Programs get a key's name. The key itself is put in on the way out          |
+| Untouched passkey | A page can ask for a passkey, but only the agent can say yes                |
 | Keys              | Every command needs one. Read-only keys exist                               |
 | The person's code | A link alone doesn't open the live picture                                  |
 | This machine only | The server listens on `127.0.0.1` unless told otherwise                     |
@@ -47,6 +49,10 @@ Please read this part.
   agent that sets out to break in.
   **For a real wall**, run Matcha as another user, in a container or on another machine, and give the agent
   only `MATCHA_URL` and `MATCHA_KEY`.
+- **A copied environment is a signed-in browser.** `--from main` without `--site` copies every login. Copy
+  what the job needs, and use `--temporary`.
+- **What a program does with its access.** A program started with `exec` never has the key, but while it runs it
+  can ask that site for anything the key allows. So can an agent, with `request`.
 - **The folder is as good as a password.** Anyone who can read `~/.matcha` can use those logins. Protect it,
   and encrypt your disk.
 - **A site you fill a secret into.** That site gets the secret. That is what filling means.
@@ -56,7 +62,7 @@ Please read this part.
 - **Slow, clever guessing.** A cheat sheet's steps run on the real page. An agent determined to cheat could
   learn a little from which steps work.
 - **Clever private-network tricks.** We check the address the agent asks for. A site could still redirect or
-  change its DNS. On a shared network, block this at the network level too.
+  change its DNS. The same goes for `request` and `exec`. On a shared network, block this at the network level too.
 
 ## The Chromium sandbox
 

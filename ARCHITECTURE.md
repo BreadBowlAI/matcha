@@ -51,8 +51,12 @@ If Chromium says its sandbox is blocked, read [the sandbox note](docs/08-securit
 Secrets are hidden first. The one exception is the live picture a person sees, and
 [that needs their code](docs/07-when-a-person-helps.md).
 
-An **environment** is one identity, with its own logins, tabs and secrets. The other words are explained in
-[What and why](docs/01-what-and-why.md#words-we-use).
+Two things are kept for the agent, and [one question](docs/03-environments.md#what-goes-where) tells them apart:
+
+- **Keys** can't be made again: passwords, passkeys, API keys. They are in the **vault**, once.
+- **Sessions** come back by signing in: cookies, site data, tabs. They are in an **environment**.
+
+The other words are explained in [What and why](docs/01-what-and-why.md#words-we-use).
 
 ## Follow one command through the code
 
@@ -73,10 +77,15 @@ The agent types `matcha click t1 e3`. Open these files in this order, and you ha
 
 Most of the time goes to the website. The command itself adds about a tenth of a second.
 
-**Two other paths** are worth knowing:
+**Other paths** worth knowing:
 
 - **A shortcut** (`matcha run`) goes from the gateway to `tryWay` in the runner. The sheet format and the reading
   live in `packages/shortcuts`. See [blind mode](docs/06-blind-mode.md).
+- **Signing in** (`matcha sign-in`) is `packages/browser/src/signing-in.ts`. It asks `fields.ts` what the page
+  wants, fills that in, and looks again. Passkeys are in `passkeys.ts`.
+- **A program with keys** (`matcha exec`) starts in `apps/cli/src/exec.ts`. Its requests come in through
+  `CONNECT` in `packages/server/src/http.ts` and go out through `packages/courier/src/programs.ts`.
+- **A copy of an environment** is `packages/browser/src/session.ts`: what is in one, and how to write it in another.
 - **A person helping** comes in by link, through `packages/server/src/person.ts` and
   `packages/core/src/person.ts`. See [when a person helps](docs/07-when-a-person-helps.md).
 
@@ -87,7 +96,8 @@ Arrows mean "may import". Nothing points the other way.
 ```
 apps/cli ─► server ─► core ─► shortcuts ─► protocol
     │                  ▲                      ▲
-    ├──► browser ──────┤                      │
+    ├──► browser ─► courier                   │
+    │                  │                      │
     ├──► vault ────────┤                      │
     ├──► local ────────┘                      │
     └──► client ──────────────────────────────┘
@@ -99,6 +109,7 @@ apps/cli ─► server ─► core ─► shortcuts ─► protocol
 | `shortcuts` | Cheat sheet format, and readers for JSON and HTML       | No                         | `sheet.ts`      |
 | `core`      | The rules, and the list of swappable parts              | **No**                     | `ports.ts`      |
 | `browser`   | The runner. The only place that knows Playwright        | Chromium                   | `runner.ts`     |
+| `courier`   | Puts keys in requests, for `request` and for programs   | Network                    | `programs.ts`   |
 | `vault`     | An encrypted file of secrets                            | Disk                       | `index.ts`      |
 | `local`     | Environments, keys, cheat sheets and the log, as files  | Disk                       | `index.ts`      |
 | `server`    | Turns core into HTTP and MCP, and has the person's page | Network                    | `http.ts`       |
@@ -161,15 +172,15 @@ uses for 30 minutes is saved and stopped, and starts again by itself.
 
 Everything is in `~/.matcha`, or in `MATCHA_HOME`. **Treat that folder like a password.**
 
-| File                       | What it holds                                            |
-| -------------------------- | -------------------------------------------------------- |
-| `environments/<name>/`     | The browser's own files, open tabs, and logins           |
-| `vault.json`, `vault.key`  | The secrets, encrypted, and the key for them             |
-| `sheets/`                  | Cheat sheets that agents saved                           |
-| `log.jsonl`                | What agents did. `matcha log` shows it                   |
-| `matcha.log`               | Matcha's own errors. **Look here when something breaks** |
-| `keys.json`, `person.json` | Fingerprints of agent keys, and of the person's code     |
-| `here.json`, `lock`        | Where the running Matcha is, and proof that there is one |
+| File                       | What it holds                                                           |
+| -------------------------- | ----------------------------------------------------------------------- |
+| `environments/<name>/`     | The browser's own files, and `session.json`: tabs, logins and site data |
+| `vault.json`, `vault.key`  | The secrets, encrypted, and the key for them                            |
+| `sheets/`                  | Cheat sheets that agents saved                                          |
+| `log.jsonl`                | What agents did. `matcha log` shows it                                  |
+| `matcha.log`               | Matcha's own errors. **Look here when something breaks**                |
+| `keys.json`, `person.json` | Fingerprints of agent keys, and of the person's code                    |
+| `here.json`, `lock`        | Where the running Matcha is, and proof that there is one                |
 
 ## Tests
 

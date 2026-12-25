@@ -18,10 +18,30 @@ matcha look t1 --find "comments"      # only the lines about one thing
 - **No setup.** The first command starts the browser. It stays signed in, and rests when nobody uses it.
 - **Nothing kept from the agent, except secrets.** Every command says what happened. Every error says what to
   type next.
-- **Safe secrets.** The agent says "fill `github` here". It never sees the password.
+- **Signed in, unseen.** The agent says `sign-in github`. Matcha types the password, the one-time code or the
+  passkey. The agent never sees any of them.
+- **A fresh browser per job.** One command gives a job its own browser, signed in to the sites it needs and
+  nothing else.
 - **Blind mode.** If Matcha knows a site, one command gets the answer with no clicking.
 - **A person only when needed.** For a code on your phone or a real decision, the agent sends you a
   link. You help, and it carries on.
+
+## Keys and sessions
+
+One question decides where everything lives: **if it gets lost, can signing in again bring it back?**
+
+| No: a **key**, in the vault                   | Yes: a **session**, in an environment |
+| --------------------------------------------- | ------------------------------------- |
+| Passwords, setup keys, passkeys, API keys     | Cookies, site data, open tabs         |
+| Kept once, used by name, only on its own site | Copied, split by site, thrown away    |
+
+```sh
+matcha env new job --from main --site github.com --temporary   # a browser signed in to GitHub only
+matcha sign-in github --env job                                # if GitHub ever asks again
+matcha exec -- node pay.js                                     # a program that uses a key it never has
+```
+
+More in [environments](docs/03-environments.md) and [the vault](docs/05-vault-and-hiding.md).
 
 ## Try it
 
@@ -88,7 +108,7 @@ Then see [contributing](CONTRIBUTING.md).
 | -------------------------------------------------------- | ------------------------------------------ |
 | [1. What and why](docs/01-what-and-why.md)               | The idea, and the words we use             |
 | [2. Architecture](ARCHITECTURE.md)                       | The parts and how they connect             |
-| [3. Environments](docs/03-environments.md)               | Logins, tabs, saving and restoring         |
+| [3. Environments](docs/03-environments.md)               | Keys and sessions, copying, saving         |
 | [4. Commands](docs/04-commands.md)                       | How commands are designed                  |
 | [5. Vault and hiding](docs/05-vault-and-hiding.md)       | How secrets stay secret                    |
 | [6. Blind mode](docs/06-blind-mode.md)                   | Cheat sheets and shortcuts                 |

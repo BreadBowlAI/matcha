@@ -28,35 +28,73 @@ matcha look t1 --find "price"          # only the lines about one thing
 
 ## Signing in
 
-You never see a password. You use it by name, and Matcha puts it in.
+You never see a password. You use a login by its name, and Matcha does the rest.
 
 ```sh
-matcha secrets                                          # do you have it already?
-matcha ask secret "Your GitHub login" --name github --site github.com
-                                                        # gives a link for the person
-matcha answer aB3xK                                     # "They saved github (user name: sam)."
-matcha open github.com/login                            # shows the fields, like e5 and e8
-matcha fill t1 e8 github --user e5 --enter              # user name, password, Enter
+matcha open github.com/login      # says: You have a login for this page: matcha sign-in github t1
+matcha sign-in github t1          # user name, password, one-time code or passkey, page after page
+matcha sign-in github             # next time it knows the page by itself
 ```
 
-The first ref is the password field, and `--user` is the one for the user name.
-If a site asks for them on two pages, `type` the user name first. You stay
-signed in afterwards, also tomorrow.
+You stay signed in, also tomorrow. If a site has logged you out, sign in again.
+
+**No login yet?** Ask the person for it. They type it in, and you never see it:
+
+```sh
+matcha ask secret "Your GitHub login" --name github --site github.com
+matcha answer aB3xK                # "They saved it. github  login with password  for github.com"
+```
+
+**Not signed in?** The answer says what the page still wants, and what to do. Don't try the same
+password twice: sites lock accounts for that.
+
+**Making an account?** Let Matcha make the password, and put it in both fields:
+
+```sh
+matcha secret new shop --site shop.example.com --username sam@example.com
+matcha fill t1 e8 shop --user e5
+matcha fill t1 e9 shop --enter
+```
+
+**Two-step login or passkeys?** Set them up in the login itself, and nobody has to help next time:
+
+```sh
+matcha secret save t1 e12 shop --as code      # the setup key, under "can't scan the QR code?"
+matcha fill t1 e14 shop --code                # the code it makes right now
+matcha click t1 e4 --passkey shop             # on "Add a passkey". It also uses one that is there
+```
 
 ## Secrets
 
-- Making a new account? Let Matcha make the password. You won't see it:
-  `matcha secret new shop --site shop.example.com --username sam@example.com`
-- A site is about to show a new API key? Say so before it appears, then save it:
+`matcha secrets` lists what you can use. Three rules:
+
+- **A secret only goes to its own site.** Anywhere else, Matcha refuses.
+- You can add to a login. To change what is saved, `ask` a person.
+- In what you read, `[secret: github]` is a secret you have, and `[hidden: 40 letters]` is
+  something Matcha hid because it looks like one.
+
+**A site shows a new API key?** Say so _before_ it appears, then save it:
 
 ```sh
-matcha click t1 e9 --private              # shows [hidden: 40 letters]
-matcha secret save t1 e12 aws-key
+matcha click t1 e9 --private                  # shows [hidden: 40 letters]
+matcha secret save t1 e12 stripe
 ```
 
-- `[secret: github]` is a secret you have, where one would show on the page.
-- `[hidden: 40 letters]` is something Matcha hid because it looks like a key.
-- A secret only works on its own site. To change a saved one, `ask` a person.
+**To use a key, write its name where the key goes.** In a request:
+
+```sh
+matcha request https://api.stripe.com/v1/payouts --header "Authorization: Bearer [secret: stripe]"
+```
+
+Or in a program. Put `STRIPE_KEY="[secret: stripe]"` in its `.env` file, and start it like this:
+
+```sh
+matcha exec -- node pay.js
+```
+
+The program never has the key. Matcha puts it in on the way out, so it works with anything that
+sends a key along: Node, Python, curl, git, gh. It does not work for keys that only _sign_, like
+AWS secret keys.
 
 ## Shortcuts
 
@@ -79,7 +117,9 @@ theirs.
 ```sh
 matcha ask help "Type the code from your phone" --tab t1
 matcha ask secret "Your GitHub login" --name github --site github.com
+matcha ask secret "Your Stripe key" --name stripe --site stripe.com --as key
 matcha ask yes "Buy the $20 ticket for Friday?"
+matcha ask show "The password you wanted" --name shop
 ```
 
 Each one gives a link. **Send it to the person**, then wait:
@@ -92,13 +132,25 @@ While they are on a tab, leave that tab alone. Afterwards, `look` again.
 
 ## Environments
 
-One environment is one identity: its own logins, cookies and secrets. You use
-`main` unless you say otherwise. Make another when two accounts must not mix:
+An environment is a browser of its own: its cookies, what sites keep in it, and its tabs. You
+use `main` unless you say otherwise. Secrets are not in it. They are kept once, and each
+environment may use some of them.
+
+Make another one when two accounts must not mix, or for a job that should not touch the rest:
 
 ```sh
-matcha env new work --timezone Europe/London
-matcha open mail.example.com --env work
+matcha env new work --secret work-mail                     # empty, with one login
+matcha env new job --from main --site github.com --temporary   # signed in to GitHub, and nothing else
+matcha open github.com --env job
+matcha env show job                                        # what it has
+matcha env close job                                       # temporary, so now it is gone
 ```
+
+A copy is signed in where the first one was. A few sites notice, and want you to sign in again.
+Do that in the copy, and the first one stays as it is.
+
+`matcha secrets` also names what this environment may not use yet. `matcha secret share github --env work`
+lets it.
 
 ## Good to know
 
