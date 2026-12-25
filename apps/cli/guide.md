@@ -68,7 +68,7 @@ matcha click t1 e4 --passkey shop             # on "Add a passkey". It also uses
 
 `matcha secrets` lists what you can use. Three rules:
 
-- **A secret only goes to its own site.** Matcha never gives it to another one.
+- **A secret only goes to its own site.** Only a person can add another site to it.
 - You can add to a login. To change what is saved, `ask` a person.
 - In what you read, `[secret: github]` is a secret you have, and `[hidden: 40 letters]` is
   something Matcha hid because it looks like one.

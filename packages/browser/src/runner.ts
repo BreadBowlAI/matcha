@@ -796,6 +796,8 @@ export class ChromiumRunner implements Runner {
     const tab = this.#tab(id);
     const { page } = tab;
     tab.loading.forget();
+    // Sent back to the same sign-in page? Then the hint is news again.
+    tab.hinted = undefined;
     await tab.device.catch(() => {});
     try {
       await page.goto(address, { waitUntil: 'domcontentloaded', timeout: LOAD_MS });

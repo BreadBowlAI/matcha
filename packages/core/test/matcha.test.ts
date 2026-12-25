@@ -243,6 +243,17 @@ describe('sharing secrets', () => {
     expect(browsers[0]?.signIn).toHaveBeenCalledOnce();
   });
 
+  it('says which keys a request used, also in the log', async () => {
+    const { matcha, log } = setup();
+    const url = 'https://api.example.com/me';
+    const header = ['Authorization: Bearer [secret: stripe]', 'X-Again: [secret: stripe]'];
+    expect(await matcha.call(owner, 'request', { url, header })).toMatchObject({
+      used: ['stripe'],
+    });
+    expect(log.at(-1)).toMatchObject({ target: 'with stripe api.example.com/me' });
+    expect(await matcha.call(owner, 'request', { url })).toMatchObject({ used: [] });
+  });
+
   it('keeps the next command in the same environment', async () => {
     const { matcha, start } = setup();
     start.mockRejectedValue(new MatchaError('INTERNAL', 'No.', { next: 'look t1' }));

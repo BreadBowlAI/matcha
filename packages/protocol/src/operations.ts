@@ -499,6 +499,7 @@ export const operations = {
       status: z.number(),
       type: z.string().describe('What came back, like application/json'),
       headers: z.record(z.string(), z.string()).describe('Only those you may need to go on'),
+      used: z.array(z.string()).describe('The keys that were put in'),
       body: z.string(),
       left_out: z.number(),
     }),
@@ -579,7 +580,9 @@ export const operations = {
       site: z
         .array(z.string())
         .default([])
-        .describe('With --from: only what belongs to this site, like github.com. Can repeat'),
+        .describe(
+          'With --from: only the data and secrets of this site, like github.com. Can repeat',
+        ),
       secret: z
         .array(z.string())
         .default([])

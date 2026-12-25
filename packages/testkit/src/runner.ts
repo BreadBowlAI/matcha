@@ -317,7 +317,12 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
           next: `open ${site.host}`,
         });
         const { tab, notices } = await runner.open(`${site.origin}/login?from=home`);
-        expect(notices.join()).toContain(`matcha sign-in site-login ${tab}`);
+        const hint = `matcha sign-in site-login ${tab}`;
+        expect(notices.join()).toContain(hint);
+        expect((await runner.look(tab)).notices.join()).not.toContain(hint);
+        // Being sent back to that page is what a login that ran out looks like.
+        const back = await runner.go(tab, `${site.origin}/account`);
+        expect(back.notices.join()).toContain(hint);
         const done = await runner.signIn('site-login', tab);
         expect(done).toMatchObject({
           title: 'Your account',

@@ -305,13 +305,13 @@ export class Matcha {
       return this.#mine(who.tenant, env, name) as Promise<SecretInfo>;
     },
     request: async (who, { env, url, method, header, body, max }) => {
-      for (const name of namesIn([url, ...header].join('\n'))) {
-        await this.#mayBeElsewhere(who, env, name);
-      }
+      const used = [...new Set(namesIn([url, ...header].join('\n')))];
+      for (const name of used) await this.#mayBeElsewhere(who, env, name);
       const runner = await this.#runner(who.tenant, env);
       const answer = await runner.request({ url, method, headers: header, body });
       const left_out = Math.max(0, answer.body.length - max);
-      return { ...answer, body: answer.body.slice(0, max), left_out };
+      const what = used.length > 0 ? `with ${used.join(', ')}` : undefined;
+      return { ...answer, body: answer.body.slice(0, max), left_out, used, what };
     },
 
     exec: async (who, { env, program }) => {

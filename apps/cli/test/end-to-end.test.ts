@@ -184,7 +184,9 @@ describe('matcha, from end to end', () => {
     expect(form.out).toContain('! You have a login for this page: matcha sign-in site t1');
     const done = await run(['sign-in', 'site', 't1'], { env });
     expect(done.err).toBe('');
-    expect(done.out).toMatch(/^Signed in with user name and password\.\nt1 {2}Your account/);
+    expect(done.out).toMatch(
+      /^Signed in with user name and password\.\nt1 in fresh {2}Your account/,
+    );
     expect((await run(['env', 'show'], { env })).out).toMatch(/signed in with site on \d{4}/);
     expect((await run(['env', 'close'], { env })).out).toContain('thrown away');
     expect(await matcha('status')).not.toContain('fresh');

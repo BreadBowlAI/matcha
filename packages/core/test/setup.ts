@@ -73,6 +73,7 @@ export function setup(outcomes: PagesResult[] = [], more: Partial<Parts> = {}) {
       signIn: vi.fn(
         async (): Promise<SignedIn> => ({ ...(await look()), signed_in: true, did: [] }),
       ),
+      request: vi.fn(async () => ({ status: 200, type: 'text/plain', headers: {}, body: 'hi' })),
       sites: vi.fn(async () => [{ site: 'example.com', cookies: 2, storage: true }]),
       close: vi.fn(async () => {}),
       requests: vi.fn(async () =>

@@ -117,6 +117,13 @@ describe('help', () => {
 });
 
 describe('an answer', () => {
+  it('says which environment a tab is in, unless it is the usual one', () => {
+    const tab = { tab: 't1', url: 'https://a.test/', title: 'A' };
+    const look = { ...tab, page: '', left_out: 0, hidden: [], notices: [] };
+    expect(print('look', look, 'main')).toMatch(/^t1 {2}A {2}https/);
+    expect(print('look', look, 'job')).toMatch(/^t1 in job {2}A {2}https/);
+  });
+
   it('suggests commands for the environment it came from', () => {
     const tab = { tab: 't1', url: 'https://a.test/', title: 'A' };
     expect(print('wait', { ...tab, found: true }, 'main')).toMatch(/Next: matcha look t1$/);
