@@ -168,6 +168,8 @@ export class Blanks {
       }
       if (found.signed_out) await this.#mustSignIn(here);
     }
+    const isNothing = Object.keys(found.values).length + found.rows.length === 0;
+    if (isNothing && (found.status ?? 200) >= 400) throw refused(here.host, found.status ?? 0);
     // Some addresses lead to a page of another kind, and that may be known as well.
     const other = Object.keys(found.missing).length > 0 && kindAt(place.map, found.url);
     if (other && !place.kinds.includes(other)) {
@@ -421,6 +423,20 @@ function split(word: string): { name: string; value?: string } {
     throw new MatchaError('BAD_INPUT', `${name}: ${parsed.error.issues[0]?.message}`);
   }
   return value.length > 0 ? { name, value: value.join('=').trim() } : { name };
+}
+
+/** The page is not what was asked for, so there is nothing to teach. And asking twice is not polite. */
+function refused(host: string, status: number): MatchaError {
+  if (status === 404 || status === 410) {
+    return new MatchaError('NOT_FOUND', `${host} has no such page. It answered ${status}.`);
+  }
+  const why =
+    status === 429
+      ? 'too many requests. Wait a little, and then ask once more.'
+      : status >= 500
+        ? 'something is wrong over there. Try it later.'
+        : 'it does not want to show this page.';
+  return new MatchaError('SITE_CHANGED', `${host} answered ${status}: ${why}`);
 }
 
 const problemsWith = ({ missing }: Found): At['problems'] =>

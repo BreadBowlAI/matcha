@@ -79,6 +79,18 @@ describe('reading blanks', () => {
     expect(next).toBe('learn t1 price="<what it is now>"');
   });
 
+  it.each([
+    [429, 'SITE_CHANGED', /too many requests. Wait a little/],
+    [404, 'NOT_FOUND', /no such page/],
+    [503, 'SITE_CHANGED', /Try it later/],
+  ])('says that the site answered %s, and does not ask it again', async (status, code, message) => {
+    const { matcha, browsers } = setup([found({}, { missing: { title: [] }, status })], {}, map);
+    const asked = matcha.call(agent, 'at', at(['title']));
+    await expect(asked).rejects.toMatchObject({ code, message: expect.stringMatching(message) });
+    expect(browsers[0]?.open).not.toHaveBeenCalled();
+    expect(browsers[0]?.findAgain).not.toHaveBeenCalled();
+  });
+
   it('does not take a check for robots for the page', async () => {
     const { matcha, browsers } = setup([], {}, map);
     await matcha.call(agent, 'look', { env: 'work', tab: 't1' });

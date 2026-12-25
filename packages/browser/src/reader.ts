@@ -173,8 +173,9 @@ export class Reader {
       let now = (await this.take(page)).page;
       if (isDone(now)) return now;
       await loading.settle(SETTLE_MS);
-      // Sent on to some other page? Then nothing more is coming.
-      const late = !fits(now.address) ? 0 : isDoubt(now) ? DOUBT_MS : LATE_MS;
+      // Refused, or sent on to some other page? Then nothing more is coming.
+      const isRefused = (status ?? 200) >= 400;
+      const late = isRefused || !fits(now.address) ? 0 : isDoubt(now) ? DOUBT_MS : LATE_MS;
       for (const end = Date.now() + late; ; await sleep(300)) {
         now = (await this.take(page)).page;
         if (isDone(now) || Date.now() >= end) return now;
