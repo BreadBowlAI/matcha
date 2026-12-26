@@ -44,7 +44,12 @@ export function explain(message: string, path: string, machine: Machine = thisOn
   if (library) {
     return `Chromium needs a library that this machine does not have: ${library}. On Debian and Ubuntu, this gets it and all the others:\n\n  ${sudo}"${process.execPath}" "${playwrightCli()}" install-deps chromium\n`;
   }
-  if (/ENOENT|executable doesn't exist/i.test(message)) return `There is no Chromium at ${path}.`;
+  if (/ENOENT|executable doesn't exist/i.test(message)) {
+    // It is there, and what it needs to start is not: Alpine is like that.
+    return existsSync(path)
+      ? `This system can not run the Chromium at ${path}. Install one that is made for it, and set MATCHA_CHROMIUM to where that is.`
+      : `There is no Chromium at ${path}.`;
+  }
   const last = [...message.matchAll(/\[err\] (.+)/g)].at(-1)?.[1];
   return `Chromium did not start. ${last ? `It said: ${last}` : message.split('\n')[0]}`;
 }

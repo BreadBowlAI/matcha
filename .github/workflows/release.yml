@@ -1,0 +1,42 @@
+# A tag like v0.2.0 makes a release, once that version installs and works everywhere.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+
+jobs:
+  install:
+    uses: ./.github/workflows/install.yml
+
+  release:
+    needs: install
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      # These two sign what was built, so that anyone can see that it came from here.
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: matcha
+          path: made
+      - name: The tag has to name the version that is inside
+        run: grep -qx "version='${GITHUB_REF_NAME#v}'" made/install.sh
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: made/*
+      - run: |
+          gh release create "$GITHUB_REF_NAME" made/* --title "Matcha ${GITHUB_REF_NAME#v}" --notes "$NOTES"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NOTES: |
+            ```sh
+            curl -fsSL https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/install.sh | sh
+            ```
+
+            You need Linux or a Mac, and Node 22.18 or newer.

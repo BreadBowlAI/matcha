@@ -159,6 +159,10 @@ test('says which library is missing, and how to get it', () => {
   expect(explain('spawn /x/chrome ENOENT', '/x/chrome', plain)).toBe(
     'There is no Chromium at /x/chrome.',
   );
+  // Like on Alpine. This file is there, so what is missing is something that it needs.
+  expect(explain('spawn ENOENT', import.meta.filename, plain)).toMatch(
+    /^This system can not run .*MATCHA_CHROMIUM/,
+  );
   expect(explain('launch: closed\n[pid=7][err] Out of memory', path, plain)).toBe(
     'Chromium did not start. It said: Out of memory',
   );

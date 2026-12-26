@@ -13,7 +13,8 @@ import { type Browser, type BrowserContext, chromium, type Page } from 'playwrig
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Authority } from '../../../packages/courier/src/certificates.ts';
 
-const main = resolve(import.meta.dirname, '../src/matcha.js');
+/** The command in this repo, or the installed one that you name. */
+const main = process.env.MATCHA_COMMAND || resolve(import.meta.dirname, '../src/matcha.js');
 const password = 'correct horse';
 /** What opens the person's vault. */
 const theirs = 'green tea in the morning';
@@ -484,7 +485,7 @@ click t99 "${'a very long name '.repeat(8)}"`;
       code: 0,
       out: expect.stringContaining('## Secrets'),
     });
-    const child = spawn('sh', ['-c', `"${process.execPath}" "${main}" docs | head -1`], {
+    const child = spawn('sh', ['-c', `"${main}" docs | head -1`], {
       env: { ...process.env, MATCHA_HOME: home },
     });
     let err = '';

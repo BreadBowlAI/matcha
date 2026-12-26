@@ -1,0 +1,14 @@
+{
+  "name": "@matcha/install",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Packs Matcha into one file, with a script that installs it.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "devDependencies": {
+    "@matcha/cli": "workspace:*",
+    "@matcha/testkit": "workspace:*",
+    "playwright-core": "catalog:",
+    "rolldown": "1.5.1"
+  }
+}
