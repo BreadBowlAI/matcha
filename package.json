@@ -15,7 +15,9 @@
     "format": "biome check --write .",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "build": "tsc -b tsconfig.build.json"
+    "build": "tsc -b tsconfig.build.json",
+    "site": "node apps/site/src/build.ts",
+    "site:pictures": "node apps/site/src/pictures.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",

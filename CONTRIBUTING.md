@@ -23,6 +23,7 @@ If the sandbox is blocked on your system, tests need `MATCHA_UNSAFE_NO_SANDBOX=1
 | Explain something to agents  | `apps/cli/guide.md`. A test checks that every command in it is typed right                                                    |
 | Change what the browser does | `packages/browser`                                                                                                            |
 | Swap where things are stored | Write a new package that fits `packages/core/src/ports.ts`. Test it with `testkit`                                            |
+| Change the homepage or logo  | `apps/site`. See [its README](apps/site/README.md)                                                                            |
 
 ## Test it like an agent
 

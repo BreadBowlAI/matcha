@@ -1,0 +1,17 @@
+<svg width="512" height="512" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<title>Matcha</title>
+<!--
+  How to draw the whisk again, on a square of 512:
+  - A circle of radius 110 around the point 256,329.741.
+  - Three lines, 30 wide, with round ends. Two lie on the circle, from 60 degrees above its middle to 45 degrees below. The left one is the right one in a mirror.
+  - The third runs down the middle. It starts and ends level with the other two.
+  - The handle is 66 wide and 110 high, with corners of 20. It floats 20 above the lines.
+-->
+<rect width="512" height="512" rx="110" fill="#0E2F27"/>
+<g fill="#B9D260">
+<rect x="223" y="89.478" width="66" height="110" rx="20"/>
+<path d="M193.5 221.487A125 125 0 0 0 167.612 418.129A15 15 0 0 0 188.825 418.129A15 15 0 0 0 188.825 396.916A95 95 0 0 1 208.5 247.468A15 15 0 0 0 213.99 226.978A15 15 0 0 0 193.5 221.487Z"/>
+<rect x="241" y="219.478" width="30" height="203.045" rx="15"/>
+<path d="M318.5 221.487A125 125 0 0 1 344.388 418.129A15 15 0 0 1 323.175 418.129A15 15 0 0 1 323.175 396.916A95 95 0 0 0 303.5 247.468A15 15 0 0 1 298.01 226.978A15 15 0 0 1 318.5 221.487Z"/>
+</g>
+</svg>

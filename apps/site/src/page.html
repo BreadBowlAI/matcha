@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Matcha: a web browser for AI agents</title>
+<meta name="description" content="Matcha is a free, open-source web browser that AI agents drive with commands. They order, fill in forms, read and sign in for you, and never see your password.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- icon -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400&family=Mona+Sans:wdth,wght@125,700&family=Rethink+Sans:wght@500;600;700&display=swap">
+<!-- style -->
+</head>
+<body>
+
+<header class="hero" id="top">
+<nav aria-label="Main">
+<!-- logo green -->
+<a class="link" href="#how">How it works</a>
+<a class="link" href="#logins">Your logins</a>
+<a class="link" href="#agents">Your agent</a>
+<a class="btn small" href="https://github.com/BreadBowlAI/matcha">GitHub</a>
+</nav>
+<div class="say">
+<h1><span>Your agent does the web.</span> <span>You drink the matcha.</span></h1>
+<p class="lead">Matcha is a free, open-source web browser that AI agents drive with commands. They order, fill in forms, read and sign in for you, and never see your password.</p>
+<div class="act"><a class="btn" href="#start">Get Matcha</a><a class="btn white" href="#how">See how it works</a></div>
+</div>
+<div class="scene"><!-- scene hammock --></div>
+</header>
+
+<main>
+<section id="how">
+<div class="inner">
+<h2>You ask once. Your agent types one line.</h2>
+<p class="lead">Pick something to ask.</p>
+<div class="talk">
+<div class="card you">
+<!-- scene bust peek -->
+<h3>You say</h3>
+<!-- says -->
+</div>
+<div class="answers">
+<!-- scene typist peek hold -->
+<!-- turns -->
+</div>
+</div>
+<p class="fine">The first three are real answers from 25 December 2026, a little shortened. The order went to a small test shop on our own computer. A real shop takes as long as its pages take to load.</p>
+</div>
+</section>
+
+<section class="dark">
+<div class="inner">
+<h2>Browsers were built for eyes and hands. Agents have neither.</h2>
+<div class="see">
+<figure><!-- scene busy --><h3>What a page shows a person</h3></figure>
+<div class="short">
+<div>
+<!-- scene calm -->
+<pre class="list"><b># Matcha tin</b>
+$38
+Stone-ground green tea, 40 grams.
+button <b>"Add to cart"</b> <i>[e14]</i>
+dialog "We value your privacy"
+  button <b>"Accept"</b> <i>[e20]</i>
+  button <b>"Options"</b> <i>[e21]</i></pre>
+</div>
+<h3>What Matcha tells your agent</h3>
+</div>
+</div>
+<div class="three">
+<div><h3>Words, not pictures</h3><p>A page comes back as short text. Every button and box has a name to use.</p></div>
+<div><h3>It says what changed</h3><p>After each step, the agent hears what happened. No looking at the whole page again.</p></div>
+<div><h3>No dead ends</h3><p>Every error says what went wrong, and what to try next.</p></div>
+</div>
+</div>
+</section>
+
+<section class="many">
+<div class="inner">
+<h2>Fifty pages. One answer.</h2>
+<p class="lead">Your agent names the facts it wants. Matcha opens the pages side by side and brings the facts back together.</p>
+<div class="wall">
+<!-- scene fifty -->
+<div class="answer">
+<!-- scene holder peek hold -->
+<table>
+<tr><th>Package</th><th>Version</th><th>Likes</th></tr>
+<tr class="best"><td>http</td><td>1.7.0</td><td>8.48k</td></tr>
+<tr><td>dio</td><td>5.11.1</td><td>8.39k</td></tr>
+<tr><td>path</td><td>1.9.1</td><td>1.74k</td></tr>
+</table>
+<p class="fine">Three real pages from pub.dev. One command can take up to fifty.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="logins" id="logins">
+<div class="inner"><h2>Your agent signs in. It never sees your password.</h2></div>
+<div class="wide"><!-- scene vault --></div>
+<div class="floor">
+<div class="inner">
+<div class="three">
+<div><!-- crop vault-floor vault-plant vault-you in 6 26 540 556 --><h3>You hold the key</h3><p>Your logins live in a vault on your own computer. Mark a login “only me”, and it stays locked until you open it.</p></div>
+<div><!-- crop vault-floor vault-matcha in 494 4 780 570 --><h3>Matcha types it in</h3><p>Password, one-time code or passkey. Each one only works on its own site.</p></div>
+<div><!-- crop vault-floor vault-agent in 724 316 308 250 --><h3>Your agent sees a name</h3><p>All it ever gets is “secret: github”. If a page shows the password, Matcha hides it there too.</p></div>
+</div>
+</div>
+</div>
+</section>
+
+<section>
+<div class="inner half">
+<div><!-- scene phone --></div>
+<div>
+<h2>It only calls you when it matters</h2>
+<p class="lead">Your agent sends you a link, in the chat you already use. You tap once, and it carries on.</p>
+<ul class="asks">
+<li><b>A yes or a no</b><code>matcha ask yes "Buy the $38 matcha tin?"</code></li>
+<li><b>A code from your phone</b><code>matcha ask help "Type the code we texted" <span class="whole">--tab t1</span></code></li>
+<li><b>A login it doesn’t have yet</b><code>matcha ask secret "Your GitHub login" <span class="whole">--name github</span> <span class="whole">--site github.com</span></code></li>
+<li><b>A locked login, for one job</b><code>matcha ask unlock "Read the power bill" <span class="whole">--env home</span></code></li>
+</ul>
+</div>
+</div>
+</section>
+
+<section class="jobs">
+<div class="inner">
+<div class="title">
+<div>
+<h2>Every job gets its own box, so nothing mixes</h2>
+<p class="lead">Like a good lunch. Each box is a separate browser, signed in to what that job needs and nothing else.</p>
+</div>
+<!-- scene chopsticks -->
+</div>
+<div class="bento">
+<div class="job large" style="background: var(--pale)"><header><h3>Answer issues</h3><p>Signed in to GitHub only</p></header><code>--env issues</code><!-- scene issues --></div>
+<div class="job" style="background: var(--butter)"><header><h3>Order supplies</h3><p>Signed in to the shop only</p></header><code>--env shop</code><!-- scene supplies --></div>
+<div class="job" style="background: var(--lilac)"><header><h3>Compare prices</h3><p>Signed in to nothing</p></header><code>--env prices</code><!-- scene prices --></div>
+<div class="job large" style="background: var(--matcha)"><header><h3>Read the bill</h3><p>Signed in after you unlock it</p></header><code>--env home</code><!-- scene bill --></div>
+</div>
+<pre class="term"><span><b>$</b> matcha env new job --from main --site github.com --temporary
+</span><span>Made job. Use it with --env job. It is gone when you close it.
+</span></pre>
+</div>
+</section>
+
+<section id="agents">
+<div class="inner">
+<h2>Works with the agent you already have</h2>
+<div class="ways">
+<div><!-- scene laptop --><h3>On your computer</h3><p>If your agent can run a command, it can use Matcha. There is nothing to connect.</p></div>
+<div><!-- scene server --><h3>On a server</h3><p>Run Matcha there and give each agent its own key. A key can be read-only.</p></div>
+<div><!-- scene plug --><h3>Without a command line</h3><p>Agents can use MCP or HTTP instead, with the same commands and the same keys.</p></div>
+</div>
+<div class="tell">
+<!-- scene speaker -->
+<div class="bubble">
+<p id="tell">For anything on the web, use the <code>matcha</code> command. Run <code>matcha docs</code> first.</p>
+<button class="btn" type="button" data-copy="tell">Copy this for your agent</button>
+</div>
+<!-- scene listener -->
+</div>
+</div>
+</section>
+
+<section class="grow">
+<div class="inner"><h2>Working now, and still growing</h2></div>
+<div class="pot"><!-- scene branch --></div>
+<div class="soil">
+<div class="inner">
+<div class="three">
+<div><h3>Working now</h3><ul><li>Whole orders and forms in one command</li><li>Up to fifty pages in one command</li><li>Sign-in with password, code or passkey</li><li>Your own vault, with “only me” logins</li><li>A separate browser for every job</li></ul></div>
+<div><h3>Next</h3><ul><li>Files: upload and download</li><li>Screenshots with secrets covered</li></ul></div>
+<div><h3>Later</h3><ul><li>A security review from outside</li><li>Replay of what an agent did</li><li>Install with npm</li></ul></div>
+</div>
+</div>
+</div>
+</section>
+
+<section class="start" id="start">
+<div class="inner half">
+<div>
+<h2>Put the kettle on. This takes six lines.</h2>
+<p class="lead">Free and open source, under Apache 2.0. You need Node 22.18 or newer, and pnpm.</p>
+<div class="box">
+<pre id="install"><span>git clone https://github.com/BreadBowlAI/matcha
+</span><span>cd matcha
+</span><span>pnpm install
+</span><span>pnpm browser:install
+</span><span>ln -s "$PWD/apps/cli/src/matcha.js" ~/.local/bin/matcha
+</span><span>matcha open example.com
+</span></pre>
+<button class="btn green" type="button" data-copy="install">Copy the six lines</button>
+</div>
+<p class="early"><b>Matcha is early.</b> Nobody from outside has checked its security yet, so keep your most important accounts out of it for now.</p>
+</div>
+<!-- scene toast -->
+</div>
+</section>
+</main>
+
+<footer>
+<div class="inner links">
+<!-- logo dark -->
+<a class="link" href="https://github.com/BreadBowlAI/matcha">GitHub</a>
+<a class="link" href="https://github.com/BreadBowlAI/matcha/blob/main/ARCHITECTURE.md">Architecture</a>
+<a class="link" href="https://github.com/BreadBowlAI/matcha/blob/main/docs/08-security.md">Security</a>
+<a class="link" href="https://github.com/BreadBowlAI/matcha/blob/main/docs/10-roadmap.md">Roadmap</a>
+<a class="link" href="https://github.com/BreadBowlAI/matcha/blob/main/CONTRIBUTING.md">Contribute</a>
+</div>
+</footer>
+
+<!-- script -->
+</body>
+</html>

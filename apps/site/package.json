@@ -1,0 +1,12 @@
+{
+  "name": "@matcha/site",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The homepage, the logo and the other pictures.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "devDependencies": {
+    "@matcha/protocol": "workspace:*",
+    "playwright-core": "catalog:"
+  }
+}

@@ -106,19 +106,20 @@ apps/cli ─► server ─► core ─► blanks ─► protocol
     └──► client ───────────────────────────┘
 ```
 
-| Package    | Job                                                                                         | Touches the outside world? | Open first        |
-| ---------- | ------------------------------------------------------------------------------------------- | -------------------------- | ----------------- |
-| `protocol` | The words: every command, input, answer and error                                           | No                         | `operations.ts`   |
-| `blanks`   | Learning a page, reading it, and what is known about a site                                 | No                         | `teach.ts`        |
-| `core`     | The rules, and the list of swappable parts                                                  | **No**                     | `ports.ts`        |
-| `browser`  | The runner. The only place that knows Playwright                                            | Chromium                   | `runner.ts`       |
-| `courier`  | Puts keys in requests, for `request` and for programs                                       | Network                    | `programs.ts`     |
-| `vault`    | Secrets in closed boxes, and who holds a key. See [the protocol](docs/11-vault-protocol.md) | Disk                       | `sealed-vault.ts` |
-| `local`    | Environments, keys, site maps and the log, as files                                         | Disk                       | `index.ts`        |
-| `server`   | Turns core into HTTP and MCP, and has the person's pages                                    | Network                    | `http.ts`         |
-| `client`   | A small typed client                                                                        | Network                    | `index.ts`        |
-| `testkit`  | A fake website, and tests that every part must pass                                         | For tests                  | `runner.ts`       |
-| `apps/cli` | The `matcha` command, and the guide for agents                                              | All                        | `compose.ts`      |
+| Package     | Job                                                                                         | Touches the outside world? | Open first        |
+| ----------- | ------------------------------------------------------------------------------------------- | -------------------------- | ----------------- |
+| `protocol`  | The words: every command, input, answer and error                                           | No                         | `operations.ts`   |
+| `blanks`    | Learning a page, reading it, and what is known about a site                                 | No                         | `teach.ts`        |
+| `core`      | The rules, and the list of swappable parts                                                  | **No**                     | `ports.ts`        |
+| `browser`   | The runner. The only place that knows Playwright                                            | Chromium                   | `runner.ts`       |
+| `courier`   | Puts keys in requests, for `request` and for programs                                       | Network                    | `programs.ts`     |
+| `vault`     | Secrets in closed boxes, and who holds a key. See [the protocol](docs/11-vault-protocol.md) | Disk                       | `sealed-vault.ts` |
+| `local`     | Environments, keys, site maps and the log, as files                                         | Disk                       | `index.ts`        |
+| `server`    | Turns core into HTTP and MCP, and has the person's pages                                    | Network                    | `http.ts`         |
+| `client`    | A small typed client                                                                        | Network                    | `index.ts`        |
+| `testkit`   | A fake website, and tests that every part must pass                                         | For tests                  | `runner.ts`       |
+| `apps/cli`  | The `matcha` command, and the guide for agents                                              | All                        | `compose.ts`      |
+| `apps/site` | The homepage, and the logo and pictures in `assets`. Nothing else needs it                  | Disk                       | `page.html`       |
 
 `core` must stay free of files, networks and Playwright. A test checks this. That rule is what lets someone
 [build on Matcha without forking it](docs/09-building-on-matcha.md).
@@ -193,6 +194,7 @@ Everything is in `~/.matcha`, or in `MATCHA_HOME`. **Treat that folder like a pa
 | `packages/blanks/test` | Learning and reading pages                            | No       |
 | `packages/testkit`     | What every runner and store must do. Others run these | Yes      |
 | `apps/cli/test`        | The real command, start to finish                     | Yes      |
+| `apps/site/test`       | The logo, and the commands on the homepage            | No       |
 
 While you work, run just one part: `pnpm vitest run packages/core` takes about a second.
 

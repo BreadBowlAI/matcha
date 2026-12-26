@@ -1,0 +1,1014 @@
+/* The other colours come from colours.ts. */
+:root {
+  color-scheme: light;
+  /* For words that matter less. Some parts of the page have their own. */
+  --soft: #47594e;
+  --text: "Rethink Sans", system-ui, sans-serif;
+  --code: "DM Mono", ui-monospace, Menlo, monospace;
+  /* The space left and right of everything. */
+  --side: max(5vw, 20px);
+}
+* {
+  box-sizing: border-box;
+  min-width: 0;
+}
+html {
+  scroll-padding-top: 24px;
+}
+body {
+  margin: 0;
+  overflow-x: clip;
+  background: var(--milk);
+  color: var(--ink);
+  font: 500 18px / 1.5 var(--text);
+  -webkit-font-smoothing: antialiased;
+}
+h1,
+h2,
+h3,
+p,
+ul,
+pre,
+figure {
+  margin: 0;
+  padding: 0;
+}
+h1,
+h2,
+.big {
+  font:
+    700 1em / 1.05 "Mona Sans",
+    var(--text);
+  font-stretch: 125%;
+  letter-spacing: -0.032em;
+  text-wrap: balance;
+}
+h1 {
+  font-size: clamp(34px, 4.8vw, 80px);
+}
+h2 {
+  font-size: clamp(28px, 3.5vw, 52px);
+  line-height: 1.1;
+}
+h3 {
+  font-size: 22px;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+p {
+  text-wrap: pretty;
+}
+a {
+  color: inherit;
+  text-underline-offset: 4px;
+}
+svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+svg text {
+  font-family: inherit;
+}
+svg .code {
+  font-family: var(--code);
+  letter-spacing: -0.03em;
+}
+code,
+pre {
+  font-family: var(--code);
+  font-weight: 400;
+}
+pre {
+  overflow-x: auto;
+}
+pre span {
+  display: block;
+  padding-left: 1.6em;
+  text-indent: -1.6em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+section {
+  padding: clamp(72px, 9vw, 140px) var(--side);
+}
+.inner {
+  max-width: 1280px;
+  margin: auto;
+}
+.lead {
+  max-width: 52ch;
+  margin-top: 22px;
+  color: var(--soft);
+  font-size: clamp(18px, 1.6vw, 22px);
+  line-height: 1.45;
+}
+.fine {
+  max-width: 80ch;
+  margin-top: 20px;
+  color: var(--soft);
+  font-size: 15px;
+}
+.whole {
+  white-space: nowrap;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 54px;
+  padding: 0 28px;
+  border: 0;
+  border-radius: 99px;
+  background: var(--ink);
+  color: var(--milk);
+  font: 700 18px / 1 var(--text);
+  text-decoration: none;
+  cursor: pointer;
+}
+.btn:hover {
+  background: var(--forest);
+  transform: translateY(-2px);
+}
+.btn.white {
+  background: var(--white);
+  color: var(--ink);
+}
+.btn.white:hover {
+  background: var(--pale);
+}
+.btn.small {
+  min-height: 46px;
+  padding: 0 22px;
+  font-size: 17px;
+}
+.btn.green {
+  background: var(--matcha);
+  color: var(--ink);
+}
+
+:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+.dark :focus-visible,
+.box :focus-visible,
+footer :focus-visible {
+  outline-color: var(--white);
+}
+.btn:focus-visible {
+  border-radius: 99px;
+}
+
+/* The first screen */
+.hero {
+  --soft: var(--ink);
+  overflow: hidden;
+  background: var(--matcha);
+}
+nav {
+  display: flex;
+  align-items: center;
+  gap: 6px 30px;
+  max-width: calc(1280px + 2 * var(--side));
+  margin: auto;
+  padding: 9px var(--side);
+  font-weight: 600;
+}
+.link,
+.logo {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.link:hover {
+  text-decoration: underline;
+}
+/* The space under the logo puts the letters, not the tall whisk, level with the links. */
+.logo {
+  margin-right: auto;
+  padding-bottom: clamp(14px, 4vw, 18px);
+}
+.logo svg {
+  width: auto;
+  height: clamp(36px, 10.4vw, 46px);
+}
+.say {
+  padding: clamp(20px, 3.4vh, 44px) var(--side) 0;
+  text-align: center;
+}
+.say span {
+  display: block;
+}
+.say .lead {
+  max-width: 62ch;
+  margin-inline: auto;
+  text-wrap: balance;
+}
+.act {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 26px;
+}
+.scene {
+  margin-top: -14px;
+}
+
+/* You ask, and your agent types */
+.talk {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 22px;
+  margin-top: clamp(120px, 11vw, 150px);
+}
+.card {
+  position: relative;
+  padding: 28px 30px;
+  border-radius: 30px;
+}
+.card h3 {
+  margin-bottom: 16px;
+}
+.you {
+  display: flex;
+  flex-direction: column;
+  background: var(--lilac);
+}
+.you button {
+  flex: 1 0 auto;
+  min-height: 60px;
+  margin-top: 10px;
+  padding: 18px 22px;
+  border: 0;
+  border-radius: 22px 22px 22px 6px;
+  background: #ffffff80;
+  color: var(--ink);
+  font: 600 clamp(19px, 1.7vw, 23px) / 1.25 var(--text);
+  letter-spacing: -0.02em;
+  text-align: left;
+  cursor: pointer;
+}
+.you button:hover {
+  background: #ffffffc0;
+}
+.you button[aria-pressed="true"] {
+  background: var(--white);
+  box-shadow: inset 0 0 0 3px var(--ink);
+}
+.answers {
+  position: relative;
+}
+.turn {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: 22px;
+  height: 100%;
+}
+.turn[hidden] {
+  display: none;
+}
+.types {
+  padding-top: 30px;
+  background: var(--ink);
+  color: var(--milk);
+}
+.types pre {
+  min-height: 3.2em;
+  font-size: clamp(16px, 1.45vw, 19px);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.types code::before {
+  color: var(--coral);
+  content: "$ ";
+}
+.gets {
+  background: var(--matcha);
+}
+.gets pre {
+  min-height: 5em;
+  font-size: 16px;
+  line-height: 1.65;
+}
+.big {
+  margin: 18px 0 10px;
+  font-size: clamp(28px, 2.9vw, 44px);
+  letter-spacing: -0.012em;
+}
+/* Someone who looks over the top of a card, or holds on to it. */
+.peek {
+  position: absolute;
+  bottom: 100%;
+  overflow: hidden;
+  pointer-events: none;
+}
+.bust {
+  right: 30px;
+  width: 156px;
+}
+.hold {
+  z-index: 2;
+  right: 44px;
+  width: 150px;
+  margin-bottom: -13px;
+  overflow: visible;
+}
+
+/* What a person sees, and what an agent gets */
+.dark {
+  --soft: #c4d3b4;
+  background: var(--ink);
+  color: var(--milk);
+}
+.see {
+  display: grid;
+  grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr);
+  align-items: end;
+  gap: clamp(36px, 5vw, 76px);
+  margin-top: clamp(44px, 5vw, 72px);
+}
+.see h3 {
+  margin-top: 26px;
+  color: var(--soft);
+  font-weight: 600;
+}
+.short {
+  position: relative;
+}
+.calm {
+  position: absolute;
+  z-index: 1;
+  right: 26px;
+  bottom: calc(100% - 7px);
+  width: 150px;
+}
+.list {
+  position: relative;
+  padding: 28px 30px;
+  border-radius: 26px;
+  background: var(--forest);
+  font-size: clamp(15px, 1.25vw, 17px);
+  line-height: 1.95;
+}
+.list b {
+  color: var(--matcha);
+  font-weight: 400;
+}
+.list i {
+  color: var(--butter);
+  font-style: normal;
+}
+.three {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 36px clamp(28px, 4vw, 64px);
+  margin-top: clamp(52px, 6vw, 88px);
+}
+.three p {
+  margin-top: 8px;
+  color: var(--soft);
+}
+
+/* Many pages at once */
+.many {
+  background: var(--pale);
+}
+.wall {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(36px, 5vw, 80px);
+  margin-top: clamp(44px, 5vw, 72px);
+}
+.answer {
+  position: relative;
+  margin-top: 90px;
+  padding: 30px 32px 26px;
+  border-radius: 26px;
+  background: var(--white);
+}
+.answer .hold {
+  right: calc(50% - 75px);
+}
+.answer .fine {
+  text-wrap: balance;
+}
+table {
+  width: 100%;
+  border-spacing: 0;
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+th,
+td {
+  padding: 15px 14px;
+  font-weight: 600;
+  text-align: left;
+}
+th {
+  padding: 0 14px 10px;
+  color: var(--soft);
+  font-size: 16px;
+}
+td {
+  border-top: 2px solid var(--pale);
+}
+th:last-child,
+td:last-child {
+  text-align: right;
+}
+.best td {
+  border-color: var(--matcha);
+  background: var(--matcha);
+  font-weight: 700;
+}
+.best + tr td {
+  border-color: transparent;
+}
+.best td:first-child {
+  border-radius: 12px 0 0 12px;
+}
+.best td:last-child {
+  border-radius: 0 12px 12px 0;
+}
+
+/* Your logins. The picture is as wide as the screen, and stands on a floor. */
+.logins {
+  --soft: #33413a;
+  isolation: isolate;
+  overflow: hidden;
+  padding-inline: 0;
+  padding-bottom: 0;
+  background: #dcd3ff;
+}
+.logins > .inner,
+.floor {
+  padding-inline: var(--side);
+}
+.logins > .inner {
+  max-width: calc(1280px + 2 * var(--side));
+}
+.wide {
+  position: relative;
+  max-width: 1440px;
+  margin: clamp(10px, 2vw, 30px) auto 0;
+  padding-inline: clamp(0px, 3vw, 60px);
+}
+.wide::after {
+  position: absolute;
+  z-index: -1;
+  inset: auto -50vw 0;
+  height: 15.8%;
+  background: #c6b6fa;
+  content: "";
+}
+.floor {
+  padding-bottom: clamp(64px, 7vw, 110px);
+  background: #c6b6fa;
+}
+.floor .three {
+  margin-top: 0;
+}
+.crop {
+  display: none;
+}
+
+/* When it needs you */
+.half {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(36px, 5vw, 84px);
+}
+.asks {
+  margin-top: 30px;
+  list-style: none;
+}
+.asks li {
+  display: grid;
+  gap: 2px;
+  padding: 15px 0;
+  border-top: 2px solid var(--pale);
+}
+.asks b {
+  font-size: 20px;
+  letter-spacing: -0.015em;
+}
+.asks code {
+  color: var(--soft);
+  font-size: 15px;
+}
+
+/* One box for each job */
+.jobs {
+  --soft: var(--ink);
+  background: var(--matcha);
+}
+.title {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(180px, 320px);
+  align-items: end;
+  gap: 40px;
+}
+.bento {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: clamp(32px, 4vw, 54px);
+  padding: 14px;
+  border-radius: 46px;
+  background: var(--ink);
+}
+.job {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  grid-column: span 5;
+  overflow: hidden;
+  padding: 28px 28px 0;
+  border-radius: 33px;
+}
+.job.large {
+  flex-direction: row;
+  grid-column: span 7;
+  gap: 10px;
+  padding-right: 8px;
+}
+.job h3 {
+  font-size: clamp(24px, 2.1vw, 30px);
+  letter-spacing: -0.03em;
+}
+.job p {
+  margin-top: 6px;
+}
+.job code {
+  position: absolute;
+  top: 32px;
+  right: 28px;
+  font-size: 16px;
+}
+.job svg {
+  max-width: 440px;
+  margin: 18px auto 0;
+}
+.large header {
+  flex: 0 1 205px;
+  padding-bottom: 28px;
+}
+.large svg {
+  flex: 1 1 380px;
+  align-self: end;
+  max-width: none;
+  margin: 0;
+}
+.term {
+  margin-top: 16px;
+  padding: 20px 26px;
+  border-radius: 22px;
+  background: var(--ink);
+  color: var(--milk);
+  font-size: clamp(15px, 1.2vw, 17px);
+  line-height: 1.8;
+}
+.term b {
+  color: var(--matcha);
+  font-weight: 400;
+}
+
+/* Your own agent */
+#agents {
+  padding-bottom: 0;
+}
+.ways {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 36px 24px;
+  margin-top: clamp(40px, 5vw, 68px);
+}
+.ways svg {
+  margin-bottom: 20px;
+}
+.ways p {
+  margin-top: 6px;
+  color: var(--soft);
+}
+.tell {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr) 170px;
+  align-items: end;
+  gap: clamp(18px, 3vw, 46px);
+  margin-top: clamp(56px, 7vw, 100px);
+}
+.speaker {
+  overflow: hidden;
+}
+.bubble {
+  margin-bottom: 84px;
+  padding: clamp(26px, 3vw, 42px);
+  border-radius: 34px 34px 34px 8px;
+  background: var(--lilac);
+}
+.bubble p {
+  margin: 0 0 24px;
+  font-size: clamp(23px, 2.5vw, 36px);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.03em;
+}
+.bubble code {
+  font-size: 0.86em;
+  letter-spacing: -0.04em;
+  white-space: nowrap;
+}
+
+/* What works, and what is next. The plant stands on the same ground as the lists. */
+.grow {
+  overflow: hidden;
+  padding-inline: 0;
+  padding-bottom: 0;
+  background: var(--pale);
+}
+.grow > .inner,
+.soil {
+  padding-inline: var(--side);
+}
+.grow > .inner {
+  max-width: calc(1280px + 2 * var(--side));
+}
+.pot {
+  position: relative;
+  z-index: 0;
+  max-width: 1330px;
+  margin: -10px auto 0;
+  padding-inline: var(--side);
+}
+.pot::after {
+  position: absolute;
+  z-index: -1;
+  inset: auto -50vw 0;
+  height: 13.2%;
+  background: #c9de82;
+  content: "";
+}
+.soil {
+  padding-bottom: clamp(56px, 6vw, 96px);
+  background: #c9de82;
+}
+.soil .three {
+  grid-template-columns: 1.5fr 1fr 1fr;
+  margin-top: 0;
+}
+.soil ul {
+  margin-top: 12px;
+  padding-left: 20px;
+}
+.soil li {
+  margin: 6px 0;
+}
+.soil li::marker {
+  color: var(--leaf);
+}
+
+/* Get it */
+.start {
+  --soft: var(--ink);
+  overflow: hidden;
+  padding-bottom: 0;
+  background: var(--matcha);
+}
+.start .half {
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+  align-items: end;
+}
+.start .half > div {
+  position: relative;
+  z-index: 1;
+}
+.box {
+  margin: 32px 0 24px;
+  padding: 28px 30px;
+  border-radius: 28px;
+  background: var(--ink);
+  color: var(--milk);
+}
+.box pre {
+  margin-bottom: 20px;
+  font-size: clamp(14px, 1.15vw, 16px);
+  line-height: 2;
+}
+.early {
+  max-width: 56ch;
+  padding-bottom: clamp(56px, 7vw, 100px);
+}
+footer {
+  padding: 40px var(--side);
+  background: var(--ink);
+  color: var(--milk);
+}
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 32px;
+}
+
+/* Small movements, for people who don't mind them */
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+  .btn,
+  .you button {
+    transition:
+      transform 0.2s,
+      background 0.2s;
+  }
+  .turn .card {
+    animation: show 0.35s ease-out backwards;
+  }
+  .turn .gets {
+    animation-delay: 0.12s;
+  }
+  .swing {
+    transform-box: view-box;
+    transform-origin: 722px -260px;
+    animation: swing 5s ease-in-out infinite alternate;
+  }
+  .hop {
+    animation: hop 0.9s ease-in-out infinite alternate;
+  }
+  .steam {
+    animation: steam 3.4s ease-in-out infinite alternate;
+  }
+  .drops {
+    animation: drops 1.3s linear infinite;
+  }
+  .blink {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: blink 5.5s infinite;
+  }
+  /* The fifty pointers wait until someone can see them. */
+  .wait .pointer {
+    transform: scale(0);
+  }
+  .go .pointer {
+    animation: pop 0.5s cubic-bezier(0.3, 1.7, 0.5, 1) calc(var(--i) * 24ms) backwards;
+  }
+}
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+  .whisk {
+    transform-box: fill-box;
+    transform-origin: 50% 0;
+  }
+  .logo:hover .whisk {
+    animation: whisk 0.4s ease-in-out 3;
+  }
+}
+@keyframes show {
+  from {
+    transform: translateY(12px);
+    opacity: 0;
+  }
+}
+@keyframes swing {
+  from {
+    transform: rotate(-0.4deg);
+  }
+  to {
+    transform: rotate(0.4deg);
+  }
+}
+@keyframes hop {
+  to {
+    transform: translateY(-7px);
+  }
+}
+@keyframes steam {
+  to {
+    transform: translateY(-8px);
+    opacity: 0.45;
+  }
+}
+@keyframes drops {
+  from {
+    transform: translateY(-14px);
+    opacity: 0;
+  }
+  35% {
+    opacity: 1;
+  }
+  to {
+    transform: translateY(26px);
+    opacity: 0;
+  }
+}
+@keyframes blink {
+  0%,
+  95%,
+  100% {
+    transform: none;
+  }
+  97.5% {
+    transform: scaleY(0.1);
+  }
+}
+@keyframes pop {
+  from {
+    transform: scale(0);
+  }
+}
+@keyframes whisk {
+  25% {
+    transform: rotate(8deg);
+  }
+  75% {
+    transform: rotate(-8deg);
+  }
+}
+
+/* A tablet */
+@media (max-width: 960px) {
+  .link:not(.links .link) {
+    display: none;
+  }
+  .talk,
+  .see,
+  .wall,
+  .half,
+  .start .half,
+  .title {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .answers {
+    margin-top: 96px;
+  }
+  .turn {
+    height: auto;
+  }
+  .short {
+    margin-top: 124px;
+  }
+  .chopsticks {
+    display: none;
+  }
+  .job,
+  .job.large {
+    flex-direction: column;
+    grid-column: span 6;
+    gap: 0;
+    padding: 26px 24px 0;
+  }
+  .large header {
+    flex: none;
+    padding-bottom: 0;
+  }
+  .large svg {
+    flex: none;
+    align-self: center;
+  }
+  .tell {
+    grid-template-columns: minmax(0, 1fr) 120px;
+  }
+  .speaker {
+    display: none;
+  }
+  .early {
+    padding-bottom: 0;
+  }
+  .toast {
+    max-width: 560px;
+    margin: auto;
+  }
+}
+
+/* A phone */
+@media (max-width: 700px) {
+  body {
+    font-size: 17px;
+  }
+  .say .lead {
+    max-width: 38ch;
+  }
+  .act {
+    gap: 10px;
+  }
+  .act .btn {
+    padding: 0 18px;
+    font-size: 17px;
+  }
+  .scene {
+    overflow: hidden;
+    margin-top: 6px;
+  }
+  .hammock {
+    width: 252%;
+    margin: -4% 0 0 -77%;
+  }
+  .three,
+  .soil .three,
+  .ways {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .card {
+    padding: 24px 22px;
+  }
+  .types pre {
+    font-size: 15px;
+    letter-spacing: -0.03em;
+  }
+  .gets pre {
+    font-size: 14px;
+    letter-spacing: -0.03em;
+  }
+  .list {
+    padding: 22px 18px;
+    font-size: 14px;
+    white-space: pre-wrap;
+  }
+  .answer {
+    padding: 24px 22px;
+  }
+  /* The big picture with the vault is too wide. Its parts are shown with the words instead. */
+  .wide {
+    position: absolute;
+    overflow: hidden;
+    width: 0;
+    height: 0;
+    margin: 0;
+    padding: 0;
+  }
+  .floor {
+    background: none;
+  }
+  .floor .three {
+    margin-top: 36px;
+  }
+  .crop {
+    display: block;
+    overflow: hidden;
+    margin-bottom: 20px;
+    border-radius: 26px;
+    background: #d2c6ff;
+  }
+  .bento {
+    gap: 10px;
+    padding: 10px;
+    border-radius: 34px;
+  }
+  .job,
+  .job.large {
+    grid-column: span 12;
+    border-radius: 26px;
+  }
+  .job code {
+    display: none;
+  }
+  .tell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .listener {
+    width: 130px;
+    margin: -64px 0 0 auto;
+  }
+  .bubble {
+    border-radius: 30px 30px 8px 30px;
+  }
+  .pot {
+    padding-inline: 12px;
+  }
+  .branch {
+    width: 186%;
+  }
+  .box {
+    padding: 22px 18px;
+  }
+  .box pre {
+    font-size: 13px;
+    line-height: 1.7;
+    letter-spacing: -0.04em;
+  }
+  .box span {
+    padding-left: 0.8em;
+    text-indent: -0.8em;
+  }
+  .box span + span {
+    margin-top: 5px;
+  }
+  .links {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .links .logo {
+    grid-column: 1 / -1;
+    margin-bottom: 8px;
+  }
+}

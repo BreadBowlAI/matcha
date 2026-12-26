@@ -1,3 +1,5 @@
+![Your agent does the web. You drink the matcha.](assets/matcha-banner.png)
+
 # Matcha
 
 **A web browser that agents drive with commands.** It runs on your own machine or server, and
