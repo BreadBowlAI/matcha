@@ -92,7 +92,10 @@ export async function answerFiles({ url, method, response, page }: Asked): Promi
 }
 
 /** A new key the way that AWS gives it. Made up, and in parts, or GitHub takes it for a real one. */
-export const newPair = [`AKIA${'3EXAMPLE7QWERTYZ'}`, `wJ7rXUtnFEMI/${'K7MDENG+bPxRfiCYzz3KEY1234k'}`];
+export const newPair = [
+  `AKIA${'3EXAMPLE7QWERTYZ'}`,
+  `wJ7rXUtnFEMI/${'K7MDENG+bPxRfiCYzz3KEY1234k'}`,
+];
 const CREDENTIALS = `Access key ID,Secret access key\n${newPair.join()}\n`;
 
 const FILES = `
