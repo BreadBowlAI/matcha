@@ -77,7 +77,7 @@ import type {
 import { type Cover, coverOf, pressBeside } from './cover.ts';
 import { type AskedField, findAsked } from './fields.ts';
 import { ACT_MS, click, press, pressEnter } from './hands.ts';
-import { framesOf, Loading, outlineOf } from './loading.ts';
+import { framesOf, isPdf, Loading, outlineOf, PDF } from './loading.ts';
 import { PasskeyDevice, type Touched } from './passkeys.ts';
 import { plainAddress, Reader } from './reader.ts';
 import {
@@ -294,6 +294,7 @@ export class ChromiumRunner implements Runner {
       hidden: [],
       notices: [
         ...(isBotCheck(await tab.page.title().catch(() => '')) ? [BOT_CHECK] : []),
+        ...(lines.length === 0 && (await isPdf(tab.page)) ? [PDF] : []),
         ...newsOf(tab),
       ],
     };
@@ -1357,7 +1358,9 @@ export class ChromiumRunner implements Runner {
     });
     page.on('download', () => notices.push('The page offered a download. Downloads are off.'));
     page.on('dialog', async (dialog) => {
-      notices.push(`The page showed a ${dialog.type()} and it was dismissed: ${dialog.message()}`);
+      const kind = dialog.type();
+      const box = kind === 'alert' ? 'an alert' : `a ${kind}`;
+      notices.push(`The page showed ${box} and it was dismissed: ${dialog.message()}`);
       await dialog.dismiss().catch(() => {});
     });
 
@@ -1591,13 +1594,13 @@ async function quietly<T>(tab: Tab, work: () => Promise<T>): Promise<T> {
 const stale = (ref: string) =>
   new MatchaError('REF_STALE', `${ref} is not on the page any more. Look at the tab again.`);
 
-/** Gives a page time to finish. When that is not enough, the agent hears it. */
 /**
  * Text is put in all at once, and some pages only notice a key: a table that filters while you
  * type, a button that waits for a password. Shift is one that types nothing and moves nothing.
  */
 const hearKey = (page: Page) => page.keyboard.press('Shift').catch(() => {});
 
+/** Gives a page time to finish. When that is not enough, the agent hears it. */
 async function settle({ loading, notices }: Tab, isPatient = false): Promise<void> {
   const still = 'The page was still loading, so there may be more. Look again in a moment.';
   const isQuiet = await loading.settle(SETTLE_MS, { isPatient });

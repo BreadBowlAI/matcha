@@ -15,9 +15,9 @@ import {
 } from '@matcha/blanks';
 import { type Found, type Glance, mentions, tidy, type Visit } from '@matcha/core';
 import { checkAddress } from '@matcha/courier';
-import { sameSite } from '@matcha/protocol';
+import { MatchaError, sameSite } from '@matcha/protocol';
 import type { BrowserContext, ElementHandle, Page } from 'playwright-core';
-import { Loading, outlineOf } from './loading.ts';
+import { isPdf, Loading, outlineOf, PDF } from './loading.ts';
 import { type Taken, takePieces } from './pieces.ts';
 import { openBlank } from './session.ts';
 
@@ -96,6 +96,7 @@ export class Reader {
         waitUntil: 'domcontentloaded',
         timeout: LOAD_MS,
       });
+      if (await isPdf(page)) throw new MatchaError('NOT_SUPPORTED', PDF);
       const status = answer?.status();
       const look = async () =>
         tidy(await this.#options.hideText(await outlineOf(page)), page.url());

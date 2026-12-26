@@ -23,7 +23,7 @@
 
 ## Next: files and pictures
 
-- [ ] Files: upload, and download to a folder
+- [ ] Files: upload, download to a folder, and read PDFs
 - [ ] Screenshots for agents that can see, with secrets covered
 
 _Done when: an agent downloads last month's invoices from three sites, alone._

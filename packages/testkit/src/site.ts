@@ -106,6 +106,14 @@ const passkeyPage = `
     if (isAuto) { use.onclick(); use.remove(); }
   </script>`;
 
+/** The smallest PDF that opens: one empty page. */
+const PAPER = `%PDF-1.1
+1 0 obj <</Type /Catalog /Pages 2 0 R>> endobj
+2 0 obj <</Type /Pages /Kids [3 0 R] /Count 1>> endobj
+3 0 obj <</Type /Page /Parent 2 0 R /MediaBox [0 0 200 200]>> endobj
+trailer <</Root 1 0 R>>
+%%EOF`;
+
 async function respond(
   request: IncomingMessage,
   response: ServerResponse,
@@ -429,6 +437,10 @@ async function respond(
            };
          </script>`,
       );
+    case '/paper.pdf':
+      response.writeHead(200, { 'content-type': 'application/pdf' });
+      response.end(PAPER);
+      return;
     // The site needs this long to answer.
     case '/slow':
       await new Promise((resolve) => setTimeout(resolve, Number(url.searchParams.get('ms'))));

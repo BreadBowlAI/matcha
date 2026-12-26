@@ -77,6 +77,13 @@ async function snapshotOf(page: Page): Promise<string> {
   }
 }
 
+/** There is no text to get from one, so without a word it would look like an empty page. */
+export const isPdf = async (page: Page) =>
+  (await page.evaluate(() => document.contentType).catch(() => '')) === 'application/pdf';
+
+export const PDF =
+  "This is a PDF, and Matcha can't read those yet. If it needs no login, get it with another tool, like curl.";
+
 /** Which column a table is sorted by. The page as text leaves that out. */
 async function headsIn(page: Page): Promise<Head[]> {
   return page

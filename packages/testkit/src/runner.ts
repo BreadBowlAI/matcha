@@ -313,6 +313,16 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         expect((await runner.look(tab)).notices).toEqual([]);
       });
 
+      it('says that it can not read a PDF, instead of showing an empty page', async ({
+        runner,
+      }) => {
+        const { tab, notices } = await runner.open(`${site.origin}/paper.pdf`);
+        expect(notices.join()).toContain("This is a PDF, and Matcha can't read those yet");
+        // Not only the first time: whoever looks later has to know it too.
+        expect((await runner.look(tab)).notices.join()).toContain('This is a PDF');
+        await expect(runner.glance(`${site.origin}/paper.pdf`, ['title'])).rejects.toThrow('a PDF');
+      });
+
       it('shows the data a page asked for', async ({ runner }) => {
         const { tab, lines } = await runner.open(`${site.origin}/app?q=jan`);
         // It loads its data late, and is still shown in full.
@@ -475,7 +485,7 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
           title: 'Your key [hidden: 20 letters]',
           url: `${site.origin}/loud-key?made=[hidden: 20 letters]`,
           notices: [
-            expect.stringMatching(/^The page showed a alert.*letters\] Next: matcha ask yes$/),
+            expect.stringMatching(/^The page showed an alert.*letters\] Next: matcha ask yes$/),
           ],
         });
       });
