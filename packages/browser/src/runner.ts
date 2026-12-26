@@ -34,13 +34,13 @@ import {
   siteOf,
   type TabInfo,
 } from '@matcha/protocol';
-import type { BrowserContext, Page } from 'playwright-core';
+import type { BrowserContext, Page, Request } from 'playwright-core';
 import { Acting } from './acting.ts';
 import type { AskedField } from './fields.ts';
 import { Files } from './files.ts';
 import { ACT_MS } from './hands.ts';
 import { Learning } from './learning.ts';
-import { FRAME_MS, soon } from './loading.ts';
+import { FRAME_MS, frameOf, soon } from './loading.ts';
 import { takePicture } from './pictures.ts';
 import { Reader } from './reader.ts';
 import { checkUse, Secrets } from './secrets.ts';
@@ -56,6 +56,9 @@ import {
 } from './session.ts';
 import { explain, type Progress, signIn } from './signing-in.ts';
 import { opens, Tab } from './tab.ts';
+
+/** Requests of tabs that are not there yet. Most tabs take one, or a few that follow each other. */
+const MOST_EARLY = 50;
 
 interface Options {
   /** What the agent calls this environment. */
@@ -94,6 +97,8 @@ export class ChromiumRunner implements Runner {
   readonly #files: Files;
   readonly #timer: NodeJS.Timeout;
   readonly #session: Session;
+  /** A page that opens in a new tab is asked for before that tab is there. */
+  #early: Request[] = [];
   #lastRequest = 0;
   #saving: Promise<void> = Promise.resolve();
   #stopping: Promise<void> | undefined;
@@ -110,6 +115,10 @@ export class ChromiumRunner implements Runner {
     this.#files = new Files({
       ...{ name, context, folder: options.files, acting: this.#acting, secrets: this.#secrets },
       tabs: () => this.#tabs.values(),
+    });
+    context.on('request', (request) => {
+      if (!request.isNavigationRequest() || frameOf(request)) return;
+      this.#early = [...this.#early, request].slice(-MOST_EARLY);
     });
     this.#timer = setInterval(() => void this.#save().catch(() => {}), options.saveEveryMs);
     this.#timer.unref();
@@ -144,7 +153,9 @@ export class ChromiumRunner implements Runner {
 
   async #inNew<T>(url: string, work: (tab: Tab, address: string) => Promise<T>): Promise<T> {
     const address = checkAddress(finishAddress(url), this.#options.allowPrivate);
-    const tab = this.#adopt(await this.#context.newPage());
+    // Of several that are opened at once, the first one asked for has the first number.
+    const id = this.#nextTab();
+    const tab = this.#adopt(await this.#context.newPage(), id);
     try {
       return await work(tab, address);
     } catch (error) {
@@ -154,8 +165,13 @@ export class ChromiumRunner implements Runner {
     }
   }
 
-  async go(id: string, url: string): Promise<Look> {
+  async go(id: string, url?: string): Promise<Look> {
     const tab = this.#tab(id);
+    if (url === undefined) {
+      tab.trail.end();
+      await tab.again();
+      return this.#arrived(tab);
+    }
     const from = tab.page.url();
     const address = checkAddress(finishAddress(url, from), this.#options.allowPrivate);
     await tab.visit(address);
@@ -270,10 +286,7 @@ export class ChromiumRunner implements Runner {
     return this.#files.give(this.#tab(id), place, files);
   }
 
-  async download(
-    from: string,
-    how: { ref?: string | undefined; ms?: number | undefined; most: number },
-  ): Promise<Downloaded> {
+  async download(from: string, how: Parameters<Runner['download']>[1]): Promise<Downloaded> {
     if (isTab(from)) return this.#files.take(this.#tab(from), how);
     return this.#inNew(from, (tab, address) => this.#files.get(tab, address, how));
   }
@@ -432,11 +445,15 @@ export class ChromiumRunner implements Runner {
     return this.#saving;
   }
 
+  #nextTab = () => `t${this.#session.nextTab++}`;
+
   /** `from` is the tab that opened it, if one did. */
-  #adopt(page: Page, id = `t${this.#session.nextTab++}`, from?: Tab): Tab {
+  #adopt(page: Page, id: string, from?: Tab): Tab {
     const { name } = this.#options;
     const nextRequest = () => ++this.#lastRequest;
-    const tab = new Tab({ name, id, page, secrets: this.#secrets, nextRequest });
+    const early = this.#early.filter((request) => frameOf(request) === page.mainFrame());
+    this.#early = this.#early.filter((request) => !early.includes(request));
+    const tab = new Tab({ name, id, page, secrets: this.#secrets, nextRequest, early });
     this.#tabs.set(id, tab);
     page.on('close', () => {
       this.#tabs.delete(id);
@@ -452,7 +469,7 @@ export class ChromiumRunner implements Runner {
       if (!this.#session.origins.includes(origin)) this.#session.origins.push(origin);
     });
     page.on('popup', (popup) => {
-      tab.opened = this.#adopt(popup, undefined, tab);
+      tab.opened = this.#adopt(popup, this.#nextTab(), tab);
       tab.opened.isPrivate = tab.isPrivate;
       tab.notices.push(opens(tab.opened.id));
     });

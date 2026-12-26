@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
   BOT_CHECK,
+  boxesIn,
   type Extra,
   findNamed,
   hide,
@@ -26,7 +27,8 @@ import type {
   Request,
   Response,
 } from 'playwright-core';
-import { behindBox } from './cover.ts';
+import { behindBox, openBox } from './cover.ts';
+import { countDrawings } from './drawings.ts';
 import { ACT_MS } from './hands.ts';
 import { FRAME_MS, fileIn, frameOf, Loading, outlineOf, soon } from './loading.ts';
 import { PasskeyDevice } from './passkeys.ts';
@@ -49,6 +51,8 @@ interface Options {
   secrets: Secrets;
   /** Requests have a number of their own in the whole environment. */
   nextRequest: () => number;
+  /** What a new tab asked its site for before anyone could listen. */
+  early?: Request[];
 }
 
 /** One tab: its page, what the agent saw of it, and what was done there. */
@@ -81,7 +85,7 @@ export class Tab {
   /** The last one that it told us. */
   #title = '';
 
-  constructor({ name, id, page, secrets, nextRequest }: Options) {
+  constructor({ name, id, page, secrets, nextRequest, early = [] }: Options) {
     this.#name = name;
     this.id = id;
     this.page = page;
@@ -105,19 +109,28 @@ export class Tab {
     });
     const isPage = (request: Request) =>
       request.isNavigationRequest() && frameOf(request) === page.mainFrame();
-    page.on('request', (request) => {
+    const asked = (request: Request) => {
       const from = request.isNavigationRequest() ? request.url() : page.url();
       requests.push({ id: `r${nextRequest()}`, from, request });
       if (requests.length > MOST_REQUESTS) requests.shift();
-    });
-    page.on('response', (response) => {
+    };
+    const answered = (response: Response) => {
       const request = response.request();
       const made = requests.find((item) => item.request === request);
       if (made) made.response = response;
       if (!isPage(request)) return;
       if (!request.redirectedFrom()) this.#before = this.#status;
       this.#status = response.status();
-    });
+    };
+    page.on('request', asked);
+    page.on('response', answered);
+    for (const request of early) {
+      asked(request);
+      request.response().then(
+        (response) => response && answered(response),
+        () => {},
+      );
+    }
     page.on('requestfailed', (request) => {
       // Like when a file came of it. The page from before is still there then.
       if (isPage(request)) this.#status = this.#before;
@@ -152,23 +165,55 @@ export class Tab {
   }
 
   async visit(address: string): Promise<void> {
-    const { page, loading } = this;
-    await loading.leave();
-    await loading.watch();
+    const { page } = this;
+    const isPage = await this.#load((how) => page.goto(address, how));
+    if (isPage && placeOf(address) !== placeOf(page.url())) {
+      this.notices.push(`You asked for ${hideTokens(address)}, but the site sent you here.`);
+    }
+  }
+
+  /** The same page once more. */
+  async again(): Promise<void> {
+    if (this.isAnswer) {
+      throw new MatchaError(
+        'NOT_SUPPORTED',
+        `${this.id} shows the answer to a form, and loading it again would send that twice.`,
+        { next: `look ${this.id}` },
+      );
+    }
+    await this.#load((how) => this.page.reload(how));
+  }
+
+  /** What it shows is the answer to something that was sent. Asking for it again would send it again. */
+  get isAnswer(): boolean {
+    const page = this.page.mainFrame();
+    const last = this.requests.findLast(
+      ({ request }) => request.isNavigationRequest() && frameOf(request) === page,
+    );
+    return (last?.request.method() ?? 'GET') !== 'GET';
+  }
+
+  /** Says if a page came, and not a file. */
+  async #load(
+    work: (how: { waitUntil: 'domcontentloaded'; timeout: number }) => Promise<unknown>,
+  ): Promise<boolean> {
+    await this.loading.leave();
+    await this.loading.watch();
     // Sent back to the same sign-in page? Then the hint is news again.
     this.hinted = undefined;
     await this.device.catch(() => {});
+    let isPage = true;
     try {
-      await page.goto(address, { waitUntil: 'domcontentloaded', timeout: LOAD_MS });
+      await work({ waitUntil: 'domcontentloaded', timeout: LOAD_MS });
     } catch (error) {
       // The tab stays where it was, and has the file.
-      if (isDownload(error)) return this.settle();
-      throw new MatchaError('SITE_CHANGED', `The page did not load. ${firstLine(error)}`);
+      isPage = !isDownload(error);
+      if (isPage) {
+        throw new MatchaError('SITE_CHANGED', `The page did not load. ${firstLine(error)}`);
+      }
     }
     await this.settle();
-    if (placeOf(address) !== placeOf(page.url())) {
-      this.notices.push(`You asked for ${hideTokens(address)}, but the site sent you here.`);
-    }
+    return isPage;
   }
 
   async back(): Promise<void> {
@@ -201,21 +246,29 @@ export class Tab {
       hidden: [],
       notices: [
         ...(isBotCheck(await page.title().catch(() => '')) ? [BOT_CHECK] : []),
-        ...(await this.#saysFile()),
+        ...(await this.#saysMore()),
         ...this.news(),
       ],
     };
   }
 
-  /** Without a word, a file without text would look like an empty page. */
-  async #saysFile(): Promise<string[]> {
+  /** What nobody could know from the text: that this is a file, or that there is a chart. */
+  async #saysMore(): Promise<string[]> {
+    const say = (command: string) => `matcha ${commandIn(this.#name, command)}`;
     const file = await fileIn(this.page);
-    if (!file || file.hasText) return [];
-    const [save, see] = [`download ${this.id}`, `screenshot ${this.id}`].map(
-      (command) => `matcha ${commandIn(this.#name, command)}`,
-    );
+    if (file && !file.hasText) {
+      const [save, see] = [say(`download ${this.id}`), say(`screenshot ${this.id}`)];
+      return [
+        `This tab shows a file (${file.kind}), and not a page. To save it: ${save}. To see it: ${see}`,
+      ];
+    }
+    const count = await countDrawings(this.page);
+    if (count === 0) return [];
+    const see = say(`screenshot ${this.id} d1`);
     return [
-      `This tab shows a file (${file.kind}), and not a page. To save it: ${save}. To see it: ${see}`,
+      count === 1
+        ? `There is a drawing here, like a chart or a map. Its text says little. To see it: ${see}`
+        : `There are ${count} drawings here, like charts or maps. Their text says little. To see the first: ${see}`,
     ];
   }
 
@@ -289,7 +342,9 @@ export class Tab {
 
   async #read(files: Extra[] = []): Promise<string[]> {
     const outline = withExtras(await outlineOf(this.page), 'button', files, { isWhole: true });
-    return tidy(hideTokens(outline), this.page.url());
+    // Often it is at the very end, and a long page is cut before that.
+    const first = await openBox(this.page, boxesIn(outline));
+    return tidy(hideTokens(outline), this.page.url(), { first });
   }
 
   /** True while the page we looked at has not been replaced by another. */

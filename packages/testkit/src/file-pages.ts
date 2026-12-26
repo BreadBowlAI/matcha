@@ -78,6 +78,10 @@ export async function answerFiles({ url, method, response, page }: Asked): Promi
       );
     case '/files/give':
       return page('Give', GIVE);
+    case '/files/drawings':
+      return page('Drawings', DRAWINGS);
+    case '/files/map':
+      return page('Map', '<canvas width="250" height="120"></canvas>');
     case '/files/shows':
       return page('Shows', SHOWS(query));
     default:
@@ -100,6 +104,7 @@ const FILES = `
   <button id="blob">Made in a new tab</button>
   <button id="both">Both</button>
   <button id="export">Export</button>
+  <button id="formats">Formats</button> <span id="menu"></span>
   <button id="works">Slow report</button>
   <button>Nothing</button>
   <form action="/files/print" method="post" target="_blank"><button>Print</button></form>
@@ -127,6 +132,10 @@ const FILES = `
       setTimeout(save, 100, 'data:text/plain,two', 'two.txt');
     });
     on('export', () => { says.innerHTML = '<a href="/files/report.csv">As CSV</a>'; });
+    on('formats', () => {
+      if (menu.firstChild) menu.replaceChildren();
+      else setTimeout(() => { menu.innerHTML = '<a href="/files/data.json">As data</a>'; }, 200);
+    });
     on('works', async () => {
       says.textContent = 'Working on it';
       const answer = await fetch('/files/slow.csv');
@@ -151,6 +160,33 @@ const GIVE = `
         }
       };
     }
+  </script>`;
+
+/**
+ * Three that say something: a chart in two layers, a plan far below, and a map from another site under
+ * that. The rest is for show.
+ */
+const DRAWINGS = `
+  <style>
+    body { margin: 0 } canvas { display: block }
+    .top { position: relative; height: 300px } .top > * { position: absolute; inset: 0; margin: 0 }
+  </style>
+  <div class="top"><canvas width="900" height="300"></canvas><h1>We make all kinds of drawings</h1></div>
+  <div class="top" style="height: 200px"><canvas id="chart" width="400" height="200"></canvas><canvas width="400" height="200"></canvas></div>
+  <canvas width="90" height="30"></canvas>
+  <canvas width="400" height="200" style="display: none"></canvas>
+  <canvas width="400" height="200" style="pointer-events: none"></canvas>
+  <svg width="300" height="200"><circle cx="100" cy="100" r="80"/></svg>
+  <svg width="300" height="160" style="margin-top: 3000px"><text y="20">Door</text><text y="60">Table</text><text y="90">Lamp</text></svg>
+  <iframe id="far" style="margin-top: 2000px; width: 500px; height: 300px"></iframe>
+  <script>
+    far.src = location.href.replace('127.0.0.1', 'localhost').replace('drawings', 'map');
+    // One bar after the other, each time that the window is moved.
+    onscroll = () => {
+      const pen = chart.getContext('2d');
+      pen.clearRect(0, 0, 400, 200);
+      for (let bar = 0; bar < 8; bar++) setTimeout(() => pen.fillRect(bar * 50, 0, 40, 200), bar * 100);
+    };
   </script>`;
 
 /** The same words in many places, and each has its own way to be drawn. */

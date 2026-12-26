@@ -76,6 +76,10 @@ everything else: `matcha do t1 "First name=Ada" Country=Norway Continue` is a wh
 Every command costs an agent a turn, and a turn takes seconds of thinking. A page takes milliseconds. So the way to
 be fast is to need fewer turns. `matcha shop.com/{tea,mugs,pots} price` reads three pages, side by side, in one.
 
+**9. Jobs don't wait for each other.** `matcha all` takes a command on each line and carries them out at the same
+time. Five forms on five sites take 2 seconds together, and 6 one after another. More important: they take one turn, and
+not five. This works because every command names its tab. Nothing is "the current page", so nothing gets in the way.
+
 We found most of this by watching. [We give new agents a task and nothing else](../CONTRIBUTING.md), and fix
 what they trip over.
 
@@ -91,7 +95,7 @@ Everything useful on a page has a ref, like `e3`.
 - **What gets pressed is never guessed.** "Delete" is not "Delete account". When two things have the name, the
   answer lists both, with words to tell them apart: `"Tea pot > Add to cart"`.
 - **An open box comes first.** While "Delete this?" keeps people from the rest of the page, `Delete` is the button in
-  that box. Pressing something behind it says what is open, and what closes it.
+  that box, and the text of the page starts with it. Pressing something behind it says what is open, and what closes it.
 - **Any list can be picked from.** Many sites make a drop-down out of a button and a box. `choose`, and `Size=Large` in
   `do`, open it and press the choice. If it is not there, the answer says what is.
 - **Fields are found more easily**, because many sites name them badly. The head of the column counts, the words
@@ -107,6 +111,12 @@ same with a Matcha on a server.
 
 **What would open in a tab becomes a file too.** Many sites show a PDF, or make one when you press "Print". `download`
 gets those, without asking the site twice.
+
+**A list in front of a file costs no extra turn.** "Export" often opens "As CSV" and "As PDF". So
+`matcha download t1 Export "As CSV"` presses both. Said without the second one, the answer shows what there is to pick.
+
+**A chart has no words.** So the text of a page says when there is one, and `matcha screenshot t1 d1` takes a picture of
+just that chart, once it has finished drawing.
 
 **A website picks a file's name.** So a download goes in a new folder each time, and its name is cleaned. In the folder
 of a project, a file called `CLAUDE.md` could give orders to the next agent, and a `json.py` could run by itself.
@@ -152,7 +162,3 @@ matcha look t1       POST /v1/look  {"tab":"t1"}       MCP tool "look"
 ```
 
 These are side doors. They come free from the same list, and nothing is made only for them.
-
-**9. Jobs don't wait for each other.** `matcha all` takes a command on each line and carries them out at the same
-time. Five forms on five sites take 2 seconds together, and 6 one after another. More important: they take one turn, and
-not five. This works because every command names its tab. Nothing is "the current page", so nothing gets in the way.

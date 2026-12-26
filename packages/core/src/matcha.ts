@@ -21,7 +21,7 @@ import { Asks, infoOf, randomId } from './asks.ts';
 import { Blanks } from './blanks.ts';
 import { downloadAll } from './downloads.ts';
 import { hideRandom, namesIn, type ToHide, toHideOf } from './hide.ts';
-import { isRef, isTab, noTab } from './names.ts';
+import { isDrawing, isRef, isTab, noTab } from './names.ts';
 import { brief, fitting, NO_CHANGE, narrow, START_OF_PAGE, startOf } from './outline.ts';
 import { noPassword, PersonDoor } from './person.ts';
 import {
@@ -287,7 +287,8 @@ export class Matcha {
       const runner = await this.#runner(who.tenant, env);
       const opened = isTab(where) ? undefined : await runner.open(where);
       const tab = opened?.tab ?? where;
-      const part = ref === undefined || isRef(ref) ? ref : await seenAs(runner, tab, ref);
+      const isSure = ref === undefined || isRef(ref) || isDrawing(ref);
+      const part = isSure ? ref : await seenAs(runner, tab, ref);
       const { picture, hidden, ...seen } = await runner.screenshot(tab, part);
       const size = Math.floor((picture.length * 3) / 4);
       const files = [{ name: `${tab}.png`, data: picture, size, hidden }];

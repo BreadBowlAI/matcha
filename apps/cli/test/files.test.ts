@@ -90,10 +90,9 @@ describe('files on the disk', () => {
 
   it('never go over one that is there already', async () => {
     await writeFile(at('new/old.csv'), 'mine');
-    const paths = (await save([from('old.csv'), from('old.csv')], at('new'))).map(
-      (one) => one.path,
-    );
-    expect(paths).toEqual([at('new/old-2.csv'), at('new/old-3.csv')]);
+    const saved = await save([from('old.csv'), from('old.csv')], at('new'));
+    expect(saved.map(({ path }) => path)).toEqual([at('new/old-2.csv'), at('new/old-3.csv')]);
+    expect(saved.map(({ taken }) => taken)).toEqual(['old.csv', 'old.csv']);
     expect(await readFile(at('new/old.csv'), 'utf8')).toBe('mine');
     const call = vi.fn(async () => ({ files: [] }));
     await expect(carry('download', { to: at('new/old.csv') }, call)).rejects.toThrow('already');

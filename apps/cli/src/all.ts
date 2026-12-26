@@ -61,6 +61,10 @@ const isAct = ([first = '']: string[]) =>
 const TAB = /^t\d+$/;
 const shown = (words: string[]) =>
   words.map((word) => (/^[\w@%+=:,./?&~-]+$/.test(word) ? word : `"${word}"`)).join(' ');
+/** Enough of a line to know it by. */
+const LONGEST_LINE = 80;
+const startOf = (line: string) =>
+  line.length > LONGEST_LINE ? `${line.slice(0, LONGEST_LINE - 1)}…` : line;
 
 /** Which site a line is about, as far as its words say. */
 function siteOf([first]: { words: string[] }[]): string {
@@ -99,7 +103,7 @@ export async function all(
     ({ words }, nth) => `=== ${shown(words)}\n${upTo(said[nth] ?? '', fair)}`,
   );
   const failed = lines.flatMap(({ words, at }, nth) =>
-    answers[at]?.code ? [`${nth + 1}. ${shown(words).slice(0, 80)}`] : [],
+    answers[at]?.code ? [`${nth + 1}. ${startOf(shown(words))}`] : [],
   );
   if (failed.length > 0) {
     parts.push(

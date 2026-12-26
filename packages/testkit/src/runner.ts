@@ -216,8 +216,11 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
             /covered by "Delete Tea pot\? Cancel Delete More". Press one of these first: "Cancel", "Delete"/,
           );
           expect(Date.now() - from).toBeLessThan(4_000);
+          // It is what people have to look at first, wherever the page keeps it.
+          expect((await runner.look(tab)).lines[0]).toMatch(/^dialog/);
           const { added } = await runner.act(tab, click(await refOf('Delete')));
           expect(added.join()).toContain('Delete Tea pot? Yes.');
+          expect((await runner.look(tab)).lines[0]).not.toMatch(/^dialog/);
           // Closed again, so now it could be any of them.
           expect(await find('Delete')).toMatchObject({ refs: { length: 2 } });
           if (way !== 'promised') return;
@@ -378,6 +381,32 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         expect([title, lines.join()]).toEqual(['Home', expect.stringContaining('Find Jane')]);
         await runner.close(tab);
         expect(await runner.tabs()).toEqual([]);
+      });
+
+      it('loads a page again, but sends no form twice', async ({ runner }) => {
+        const { tab } = await visit(runner, `${site.origin}/slow-shop`);
+        const field = await runner.find(tab, 'Your name', 'set', 5000);
+        const ref = 'ref' in field ? field.ref : '';
+        await runner.act(tab, { do: 'type', ref, text: 'Ada', enter: false });
+        expect((await see(runner, tab)).page).toContain('Ada');
+        const again = await runner.go(tab);
+        expect(again).toMatchObject({ tab, title: 'Slow shop', notices: [] });
+        expect(again.lines.join()).not.toContain('Ada');
+
+        // This one opens in a new tab, and it is asked for before that tab is there.
+        const { tab: other, ref: refOf } = await visit(runner, `${site.origin}/files`);
+        const shown = await runner.act(other, click(refOf('Print')));
+        expect(shown).toMatchObject({ status: 200, url: `${site.origin}/files/print` });
+        expect((await runner.requests(shown.tab))[0]).toMatchObject({ method: 'POST' });
+        const refused = { code: 'NOT_SUPPORTED' };
+        await expect(runner.go(shown.tab)).rejects.toMatchObject(refused);
+        await expect(runner.download(shown.tab, { most: 1e6 })).rejects.toMatchObject(refused);
+      });
+
+      it('numbers tabs in the order that they were asked for', async ({ runner }) => {
+        const paths = ['/list', '/', '/files', '/later', '/sort'];
+        const all = await Promise.all(paths.map((path) => runner.open(site.origin + path)));
+        expect(all.map(({ tab }) => tab)).toEqual(['t1', 't2', 't3', 't4', 't5']);
       });
 
       it('tells the agent about pop-up questions', async ({ runner }) => {

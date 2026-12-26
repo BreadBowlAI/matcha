@@ -122,14 +122,31 @@ export function filesContract(name: string, makeHost: () => Promise<RunnerHost>)
         expect(why(nothing)).toContain(`matcha download ${tab} --seconds 60`);
         expect(nothing.look).toMatchObject({ added: [], gone: [] });
         const menu = await get('Export');
-        expect(why(menu)).toContain('No file came of that.');
-        expect(menu.look?.added.join()).toContain('As CSV');
+        const [, csv] = /"As CSV" \[(e\d+)\]/.exec(menu.look?.added.join() ?? '') ?? [];
+        expect(csv).toBeDefined();
+        expect(why(menu)).toContain(`there is more to press now`);
+        expect(why(menu)).toContain(`matcha download ${tab} ${csv} --env`);
         // Still on the same page, so everything there still works.
         expect((await runner.look(tab)).url).toBe(`${site.origin}/files`);
         const news = await get('Open news');
         expect(why(news)).toBe('That opened a page, and gave no file.');
         expect(news.look?.lines?.join()).toContain('All about files');
         expect(news.look?.tab).not.toBe(tab);
+      });
+
+      it('goes through a list that opens first', async ({ runner }) => {
+        const { tab, ref } = await visit(runner);
+        const open = () => runner.download(tab, { ref: ref('Formats'), next: 'As data', most });
+        const opened = { files: [], problems: [], notices: [] };
+        expect(await open()).toEqual(opened);
+        // Pressing it closes that list now, and the next one is still in there.
+        expect(await open()).toEqual(opened);
+        const found = await runner.find(tab, 'As data', 'click', 0);
+        const data = await runner.download(tab, { ref: 'ref' in found ? found.ref : '', most });
+        expect(said(data)).toEqual([['data.json', '{"tea":12}']]);
+        // What comes next was there from the start, so this has to give a file by itself.
+        const report = await runner.download(tab, { ref: ref('Report'), next: 'As data', most });
+        expect(said(report)).toEqual([['report.csv', REPORT]]);
       });
 
       it('keeps a file that nobody asked for, and says so', async ({ runner }) => {
@@ -310,6 +327,29 @@ export function filesContract(name: string, makeHost: () => Promise<RunnerHost>)
         expect(width).toBeLessThan(200);
         expect(height).toBeLessThan(60);
         await expect(runner.screenshot(tab, 'e999')).rejects.toMatchObject({ code: 'REF_STALE' });
+      });
+
+      it('says that there are charts, and shows one of them', async ({ runner }) => {
+        const { tab } = await visit(runner, '/files/drawings');
+        const { notices } = await runner.look(tab);
+        expect(notices).toEqual([
+          expect.stringMatching(/^There are 3 drawings here, .* t1 d1 --env/),
+        ]);
+        const shoot = async (name: string) => (await runner.screenshot(tab, name)).picture;
+        const [map, chart, plan] = [await shoot('d3'), await shoot('d1'), await shoot('d2')];
+        const sizes = [map, chart, plan].map(sizeOf);
+        // It draws itself again each time, and nobody wants to see half of it.
+        expect((await shoot('d1')) === chart).toBe(true);
+        // One can begin in the middle of a row of dots, and then that row is in it too.
+        const about = (size: number) => expect.toSatisfy((one) => one === size || one === size + 1);
+        expect(sizes).toEqual([
+          [250, about(120)],
+          [400, about(200)],
+          [300, about(160)],
+        ]);
+        await expect(runner.screenshot(tab, 'd4')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+        const { notices: none } = await runner.open(`${site.origin}/files`);
+        expect(none).toEqual([]);
       });
 
       it('covers secrets so that nobody can tell what is there', async ({ runner }) => {

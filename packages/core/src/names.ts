@@ -39,6 +39,8 @@ interface Thing {
 const REF = /\[ref=((?:f\d+)?e\d+)\]/;
 export const isRef = (text: string) => /^(f\d+)?e\d+$/.test(text);
 export const isTab = (text: string) => /^t\d+$/.test(text);
+/** A chart or a map has no place in the text of a page, so it only has a number. */
+export const isDrawing = (text: string) => /^d\d+$/.test(text);
 
 export const noTab = (tab: string) =>
   !isTab(tab) && isAddress(tab)

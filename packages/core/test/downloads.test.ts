@@ -45,9 +45,21 @@ describe('downloadAll', () => {
     expect([what, notices]).toEqual(['a.csv, may.pdf', ['Hello']]);
     // What one took is not there for the next.
     expect(runner.download.mock.calls.slice(1)).toEqual([
-      ['t1', { ref: 'e1', ms: 5000, most: MOST_BYTES }],
-      ['t1', { ref: 'e5', ms: 5000, most: MOST_BYTES - 10 }],
+      ['t1', { ref: 'e1', next: 'Invoice May', ms: 5000, most: MOST_BYTES }],
+      ['t1', { ref: 'e5', next: undefined, ms: 5000, most: MOST_BYTES - 10 }],
     ]);
+  });
+
+  it('goes through a list that opens first', async () => {
+    // The empty answer of a runner: no file, and no problem either.
+    const { runner, get } = tab({ e1: {}, e5: { files: [file('may.pdf')] } });
+    expect(await get('t1', ['e1', 'Invoice May', 'e2'])).toEqual({
+      ...{ files: [file('may.pdf')], what: 'may.pdf' },
+      ...{ problems: [], look: undefined, notices: [] },
+    });
+    // What has a ref was on the page already, so nobody has to wait for it.
+    const said = runner.download.mock.calls.map(([, how]) => (how as { next?: string }).next);
+    expect(said).toEqual(['Invoice May', undefined, undefined]);
   });
 
   it('opens the page first when it is not open yet', async () => {

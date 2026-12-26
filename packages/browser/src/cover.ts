@@ -69,6 +69,33 @@ function isSmallBox(box: Element, small: number): boolean {
 }
 
 /**
+ * Which of these boxes has to be closed before anything else on the page can be used. Not one that
+ * asks about cookies: Matcha closes that when it is in the way.
+ */
+export async function openBox(page: Page, boxes: string[]): Promise<string | undefined> {
+  const isOpen = await Promise.all(
+    boxes.map((ref) =>
+      page
+        .locator(`aria-ref=${ref}`)
+        .evaluate(isInFront, MODAL, { timeout: 1000 })
+        .catch(() => false),
+    ),
+  );
+  return boxes.filter((_, at) => isOpen[at]).at(-1);
+}
+
+/** Runs inside the page. */
+function isInFront(box: Element, modal: string): boolean {
+  if (!box.checkVisibility() || /cookie/i.test(box.textContent ?? '')) return false;
+  if (box.closest(modal)) return true;
+  // Others switch off everything next to it, up to a message in a corner.
+  const all = [...document.querySelectorAll('a[href], button, input, select, textarea')];
+  const others = all.filter((one) => !box.contains(one) && one.checkVisibility());
+  const on = others.filter((one) => !one.closest('[inert], [aria-hidden=true]'));
+  return others.length > 0 && on.length <= others.length / 10;
+}
+
+/**
  * Which of these an open box keeps people from. Pages often use the same words in it again, like
  * "Delete", and nobody means the one behind it then.
  */

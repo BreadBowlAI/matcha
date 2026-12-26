@@ -28,14 +28,36 @@ export const actionable = new Set(
 /**
  * Shrinks Chromium's outline to what an agent needs: real pages are mostly empty boxes.
  * Refs stay, and so does anything with words or that can be clicked.
- * Links to the same site as `address` become paths, like /about.
+ * Links to the same site as `address` become paths, like /about. `first` is the ref of a box that
+ * lies over everything else, so it comes before that.
  */
-export function tidy(outline: string, address?: string): string[] {
+export function tidy(
+  outline: string,
+  address?: string,
+  { first }: { first?: string | undefined } = {},
+): string[] {
   const roots = readOutline(outline);
   const data = dataIn(roots);
   if (data) return data;
-  return roots.flatMap((node) => shrink(node, address)).flatMap((node) => print(node, 0));
+  const box = first && takeOut(roots, first);
+  return (box ? [box, ...roots] : roots)
+    .flatMap((node) => shrink(node, address))
+    .flatMap((node) => print(node, 0));
 }
+
+function takeOut(nodes: Node[], ref: string): Node | undefined {
+  for (const [at, node] of nodes.entries()) {
+    const found = node.marks.includes(`[ref=${ref}]`) ? node : takeOut(node.children, ref);
+    if (found === node) nodes.splice(at, 1);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/** The refs of the boxes that a page has opened. Not of those in a page inside it. */
+export const boxesIn = (outline: string): string[] =>
+  [...outline.matchAll(BOX)].map(([, ref = '']) => ref);
+const BOX = /^\s*- '?(?:alert)?dialog(?: "(?:[^"\\]|\\.)*")?(?: \[[^\]]*\])*? \[ref=(e\d+)\]/gm;
 
 /** Some addresses give data and no page. Then there is a line for each thing it says. */
 function dataIn([only, ...others]: Node[]): string[] | undefined {
@@ -171,7 +193,7 @@ function shrink(node: Node, address: string | undefined): Node[] {
   const isShort = isWhole && words.length <= LONGEST_NAME;
   // What is in a link is what it is called. Pages often don't give it another name.
   const isNamed = isShort && !node.name && words !== '';
-  const children = isShort ? [] : withoutEchoes(withoutTwins(inside));
+  const children = isShort ? [] : withDefinitions(withoutEchoes(withoutTwins(inside)));
   // A box that can be pressed as a whole, with things to press in it, is only a box.
   if (isBox && isUsed && !node.name && !node.text && inside.some(hasUse)) return children;
   if (url && /^"?#/.test(url) && SIGN.test(nameOf(node) + words)) return [];
@@ -190,7 +212,10 @@ function shrink(node: Node, address: string | undefined): Node[] {
   };
   if (isUsed) return [withHint(withOptions(small))];
   if (small.role === 'iframe') return [small];
-  if (!small.name && !small.text && children.length === 0) return [];
+  if (!small.name && !small.text && children.length === 0) {
+    // That there is nothing is worth knowing, when the page says for what.
+    return node.role === 'definition' ? [{ ...small, text: '-' }] : [];
+  }
   if (!small.name && !small.text && (isBox || (isGroup && children.length === 1))) return children;
   return [inOneLine(plainText(small))];
 }
@@ -232,16 +257,38 @@ function withoutTwins(children: Node[]): Node[] {
   });
 }
 
-/** The words next to a box to tick are what the box is called. Once is enough. */
+/** The words before a field, or next to a box to tick, are what it is called. Once is enough. */
 function withoutEchoes(children: Node[]): Node[] {
-  const isEcho = (words: Node, box: Node | undefined) =>
-    box !== undefined && ticked.has(box.role) && nameOf(box) === words.text;
-  return children.filter(
-    (one, at) =>
-      one.role !== 'text' || ![children[at - 1], children[at + 1]].some((box) => isEcho(one, box)),
-  );
+  const isEcho = ({ text }: Node, one: Node | undefined, roles: Set<string>) =>
+    one !== undefined && roles.has(one.role) && nameOf(one) === text;
+  return children.filter((one, at) => {
+    const [before, after] = [children[at - 1], children[at + 1]];
+    const isSaidTwice =
+      isEcho(one, before, ticked) || isEcho(one, after, ticked) || isEcho(one, after, fields);
+    return one.role !== 'text' || !isSaidTwice;
+  });
 }
 const ticked = new Set('checkbox radio switch'.split(' '));
+
+/** "Invoice: 88210" on one line: the name of something, and what it is. */
+function withDefinitions(children: Node[]): Node[] {
+  const all: Node[] = [];
+  const pairs = new Set<Node>();
+  for (const child of children) {
+    const before = all.at(-1);
+    const isPlain = child.children.length === 0 && before?.children.length === 0 && !before.marks;
+    const isNext = child.role === 'definition' && isPlain;
+    if (!before || !isNext || !(before.role === 'term' || pairs.has(before))) {
+      all.push(child);
+      continue;
+    }
+    const between = pairs.has(before) ? BETWEEN : /[:?!.]$/.test(before.text) ? ' ' : ': ';
+    const pair = { ...before, role: 'text', text: before.text + between + child.text };
+    pairs.add(pair);
+    all[all.length - 1] = pair;
+  }
+  return all;
+}
 
 const fields = new Set('textbox searchbox combobox spinbutton slider listbox'.split(' '));
 /** Words that only look different: bold, slanted, or like code. */

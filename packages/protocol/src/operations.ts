@@ -226,13 +226,13 @@ export const operations = {
     output: looked,
   }),
   go: operation({
-    usage: 'go <tab> <url>',
-    about: 'Go to an address in a tab, and see it.',
+    usage: 'go <tab> [<url>]',
+    about: 'Go to an address in a tab, and see it. Without one, load the same page again.',
     kind: 'read',
     input: z.object({
       env,
       tab,
-      url: z.string().describe('An address, or a path like /about on the same site'),
+      url: z.string().optional().describe('An address, or a path like /about on the same site'),
       ...partOfPage(6000),
     }),
     output: looked,
@@ -387,7 +387,9 @@ export const operations = {
       refs: z
         .array(z.string())
         .default([])
-        .describe('What to press for them: refs, like e3, or names, like "Invoice May"'),
+        .describe(
+          'What to press for them: refs, like e3, or names, like "Invoice May". If a list opens first, say both: Export "As CSV"',
+        ),
       seconds: z
         .number()
         .min(0)
@@ -413,7 +415,10 @@ export const operations = {
     input: z.object({
       env,
       tab: z.string().describe('A tab, like t1, or an address to open'),
-      ref: ref.optional(),
+      ref: z
+        .string()
+        .optional()
+        .describe('One thing there: a ref, like e3, or its name. d1 is the first chart or map'),
     }),
     output: tabInfo.extend({ files: z.array(fromPage).describe('One, the picture'), notices }),
   }),

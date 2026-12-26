@@ -388,7 +388,8 @@ export interface Picture {
 export interface Runner {
   tabs(): Promise<TabInfo[]>;
   open(url: string): Promise<Look>;
-  go(tab: string, url: string): Promise<Look>;
+  /** Without an address: the same page again. Never when that would send a form twice. */
+  go(tab: string, url?: string): Promise<Look>;
   back(tab: string): Promise<Look>;
   close(tab: string): Promise<void>;
   look(tab: string): Promise<Look>;
@@ -434,14 +435,22 @@ export interface Runner {
   /**
    * What pressing this gives, or what the tab has already. `from` can also be an address. Never more
    * bytes than `most`: the rest stays in the tab. Without `ms` it stops when the page is still.
+   * `next` is the name of what is pressed after this. If that only shows up now, like in a list of
+   * formats, this was a step on the way there: no file, and no problem either.
    */
   download(
     from: string,
-    how: { ref?: string | undefined; ms?: number | undefined; most: number },
+    how: {
+      ref?: string | undefined;
+      next?: string | undefined;
+      ms?: number | undefined;
+      most: number;
+    },
   ): Promise<Downloaded>;
   /**
-   * What shows in a tab now, or this part of it, as a PNG in base64. Secrets MUST be covered in it,
-   * because nobody can do that afterwards. `hidden` says which.
+   * What shows in a tab now, or this part of it, as a PNG in base64. "d2" is the second drawing there,
+   * like a chart. Secrets MUST be covered in it, because nobody can do that afterwards. `hidden` says
+   * which.
    */
   screenshot(
     tab: string,

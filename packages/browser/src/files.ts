@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { type Change, type Downloaded, isRef } from '@matcha/core';
+import { type Change, type Downloaded, isRef, refsIn } from '@matcha/core';
 import { commandIn, type ForPage, MatchaError, MOST_BYTES } from '@matcha/protocol';
 import type { BrowserContext, CDPSession, Download, Page, Request } from 'playwright-core';
 import type { Acting } from './acting.ts';
@@ -42,6 +42,8 @@ interface Options {
 interface How {
   /** What to press for the files. */
   ref?: string | undefined;
+  /** The name of what is pressed after that. */
+  next?: string | undefined;
   /** Wait this long, also when nothing happens on the page. */
   ms?: number | undefined;
   /** In bytes, for all of them together. */
@@ -225,11 +227,21 @@ export class Files {
 
   async #takePressed(tab: Tab, ref: string, how: How, until: number): Promise<Downloaded> {
     const { acting } = this.#options;
+    const { next, ms, most } = how;
     const before = this.#of(tab);
     const fresh = () => this.#of(tab).filter((one) => !before.includes(one));
+    const isReady = async () =>
+      next !== undefined && !tab.loading.isAway && 'ref' in (await tab.find(next, 'click', 0));
+    const wasReady = await isReady();
+    /** Only now the next one can be pressed, so this opened the list that it is in. */
+    let isStep = false;
     /** What the site answered, when it had a page and no file. */
     let status: number | undefined;
-    const isThere = () => fresh().length > 0 || (status ? false : this.#shown(tab, true));
+    const isThere = async () => {
+      if (fresh().length > 0) return true;
+      isStep = !wasReady && (await isReady());
+      return isStep || (status ? false : this.#shown(tab, true));
+    };
     tab.trail.end();
     const wasStill = (await tab.loading.idleFor()) > STILL_MS;
     const changed = await acting.watch(tab, ref);
@@ -237,7 +249,7 @@ export class Files {
     let isPage = false;
     const press = async () => {
       await acting.press(tab, ref);
-      isPage = (await this.#watch(tab, isThere, { until, ms: how.ms, wasStill })) === false;
+      isPage = (await this.#watch(tab, isThere, { until, ms, wasStill })) === false;
     };
     try {
       await this.#asFiles(tab.page, press, (answer) => {
@@ -249,7 +261,8 @@ export class Files {
     for (let count = 0; !isLink && fresh().length > count; await sleep(MORE_MS)) {
       count = fresh().length;
     }
-    if (fresh().length > 0) return this.#collect(fresh(), how.most, until);
+    if (fresh().length > 0) return this.#collect(fresh(), most, until);
+    if (isStep) return { files: [], problems: [], notices: tab.news() };
     const none = (problem: string) => ({ files: [], problems: [{ name: ref, problem }] });
     // The tab is still where it was, so there is nothing new to see.
     if (status !== undefined) {
@@ -259,10 +272,17 @@ export class Files {
           : `The site answered ${status} for that, and gave no file.`;
       return { ...none(problem), notices: tab.news() };
     }
-    const problem = isPage
-      ? 'That opened a page, and gave no file.'
-      : `No file came of that. If the site is still making one, wait for it: ${this.#say(`download ${tab.id} --seconds 60`)}`;
-    return { ...none(problem), look: await changed({ isQuick: true }), notices: [] };
+    const look = await changed({ isQuick: true });
+    if (isPage) return { ...none('That opened a page, and gave no file.'), look, notices: [] };
+    const isShut = look.gone.length > 0 && look.added.length === 0;
+    // The list was open already, and this closed it. Pressing the same thing opens it again.
+    if (wasReady && isShut && !(await isReady())) return this.#takePressed(tab, ref, how, until);
+    const wait = `If the site is still making one, wait for it: ${this.#say(`download ${tab.id} --seconds 60`)}`;
+    const [first] = refsIn(look.added);
+    const problem = first
+      ? `No file came of that, but there is more to press now. Press what gives it, like: ${this.#say(`download ${tab.id} ${first}`)}. ${wait}`
+      : `No file came of that. ${wait}`;
+    return { ...none(problem), look, notices: [] };
   }
 
   /** Looks again and again, until there is an answer or nothing more will come. */
@@ -308,11 +328,8 @@ export class Files {
     return (await fileIn(page)) ? this.#getShown(tab) : none;
   }
 
-  async #getShown({ id, page, requests }: Tab): Promise<boolean> {
-    const isThis = ({ request }: { request: Request }) =>
-      request.isNavigationRequest() && frameOf(request) === page.mainFrame();
-    const asked = requests.findLast(isThis)?.request.method() ?? 'GET';
-    if (asked !== 'GET') {
+  async #getShown({ id, page, isAnswer }: Tab): Promise<boolean> {
+    if (isAnswer) {
       throw new MatchaError(
         'NOT_SUPPORTED',
         `${id} shows a file that was the answer to a form, and asking for it again would send that twice. Go back, and press the button with: ${this.#say(`download ${id} <ref>`)}`,

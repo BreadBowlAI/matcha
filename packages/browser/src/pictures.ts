@@ -1,9 +1,11 @@
 /// <reference lib="dom" />
 // Some functions in this file run inside the page.
-import { type Spot, spotsIn, type ToHide } from '@matcha/core';
+
+import { setTimeout as sleep } from 'node:timers/promises';
+import { isDrawing, type Spot, spotsIn, type ToHide } from '@matcha/core';
 import { MatchaError } from '@matcha/protocol';
 import type { CDPSession, Page } from 'playwright-core';
-import { ACT_MS } from './hands.ts';
+import { drawingAt } from './drawings.ts';
 import { FRAME_MS, linesTo, soon } from './loading.ts';
 import { type Box, paintOver } from './png.ts';
 import type { Secrets } from './secrets.ts';
@@ -12,6 +14,12 @@ import type { Tab } from './tab.ts';
 /** How long pictures on a page may take. Its text is there before them. */
 const LATE_MS = 3_000;
 const READ_MS = 10_000;
+/** How long it may take to bring something into the window. */
+const SCROLL_MS = 1_000;
+/** Many charts draw themselves bit by bit, and some never stop moving. */
+const DRAW_MS = 3_000;
+/** One that looks the same after this long is done. */
+const DRAWN_MS = 200;
 /** A secret has to stay in its place while the picture is taken. */
 const TRIES = 3;
 /** Letters can stick out of their box a little. */
@@ -45,14 +53,16 @@ export async function takePicture(
   );
   const clip = part?.box ?? window;
   const lines = await linesTo(page);
+  const shoot = () => page.screenshot({ clip, scale: 'css', timeout: READ_MS });
   try {
+    if (ref && isDrawing(ref)) await untilStill(shoot);
     for (let times = 0; times < TRIES; times++) {
       await secrets.rememberPasswords(page);
       const list = await secrets.toHide();
       const look = async () =>
         (await coversIn(page, lines, list)).filter((one) => meets(one, clip));
       const before = await look();
-      const png = await page.screenshot({ clip, scale: 'css', timeout: READ_MS });
+      const png = await shoot();
       const covers = await look();
       if (JSON.stringify(before) !== JSON.stringify(covers)) continue;
       const boxes = covers.map((one) => ({ ...one, x: one.x - clip.x, y: one.y - clip.y }));
@@ -77,21 +87,46 @@ export async function takePicture(
   );
 }
 
+/** A chart that is only half there tells the wrong story. */
+async function untilStill(shoot: () => Promise<Buffer>): Promise<void> {
+  let before = await shoot();
+  for (const end = Date.now() + DRAW_MS; Date.now() < end; ) {
+    await sleep(DRAWN_MS);
+    const now = await shoot();
+    if (now.equals(before)) return;
+    before = now;
+  }
+}
+
 const meets = (one: Box, other: Box) =>
   one.x < other.x + other.width &&
   other.x < one.x + one.width &&
   one.y < other.y + other.height &&
   other.y < one.y + one.height;
 
+const isWhole = ({ x, y, width, height }: Box, window: Box) =>
+  x >= 0 && y >= 0 && x + width <= window.width && y + height <= window.height;
+
+/** Runs inside the page. Playwright's own way waits for ever in a page that was never in sight. */
+const bringHere = (one: Node, isTall: boolean) =>
+  (one as Element).scrollIntoView({ block: isTall ? 'start' : 'center', behavior: 'instant' });
+
 /** Brings something into the window. */
 async function partOf(tab: Tab, ref: string, window: Box) {
-  const thing = await tab.thing(ref);
-  const isOff = (box: Box | null) => !box || !meets(box, window);
-  const where = () => thing.boundingBox({ timeout: ACT_MS }).catch(() => null);
-  if (isOff(await where())) await tab.loading.watch();
-  await thing.scrollIntoViewIfNeeded({ timeout: ACT_MS }).catch(() => {});
-  const box = await where();
-  if (!box || isOff(box) || box.width < 1 || box.height < 1) {
+  const thing = isDrawing(ref) ? await drawingAt(tab.page, ref) : await tab.hold(ref);
+  const where = () => thing.boundingBox().catch(() => null);
+  let box = await where();
+  if (!box || !isWhole(box, window)) {
+    await tab.loading.watch();
+    await thing.evaluate(bringHere, (box?.height ?? 0) > window.height).catch(() => {});
+    // A page inside this one has to ask it to scroll, so that takes a moment.
+    let before: Box | null = null;
+    const isThere = () => box && meets(box, window) && box.x === before?.x && box.y === before.y;
+    for (const end = Date.now() + SCROLL_MS; Date.now() < end && !isThere(); await sleep(50)) {
+      [before, box] = [box, await where()];
+    }
+  }
+  if (!box || !meets(box, window) || box.width < 1 || box.height < 1) {
     throw new MatchaError('BAD_INPUT', `${ref} can not be seen, so there is nothing to show.`);
   }
   const x = Math.max(0, Math.floor(box.x));

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  boxesIn,
   compare,
   cut,
   folded,
@@ -194,6 +195,44 @@ describe('tidy', () => {
     expect(tidy(page)).toEqual(['checkbox "Linux" [e2]', 'combobox "Tag" [e5]: latest']);
   });
 
+  it('names a field once too, and leaves words that say more', () => {
+    const page = `
+- generic [ref=e1]:
+  - generic [ref=e2]: Supplier
+  - textbox "Supplier" [ref=e3]
+  - generic [ref=e4]: Amount *
+  - textbox "Amount" [ref=e5]: "12"
+  - generic [ref=e6]: Amount`;
+    expect(tidy(page)).toEqual([
+      'textbox "Supplier" [e3]',
+      'Amount *',
+      'textbox "Amount" [e5]: 12',
+      'Amount',
+    ]);
+  });
+
+  it('puts a name and what it is on one line', () => {
+    const page = `
+- generic [ref=e1]:
+  - term [ref=e2]: Reference
+  - definition [ref=e3]: "88210"
+  - term [ref=e4]: "Paid by:"
+  - definition [ref=e5]: Ada
+  - definition [ref=e6]:
+    - link "Bob" [ref=e7] [cursor=pointer]:
+      - /url: /bob
+  - generic [ref=e8]:
+    - term [ref=e9]: Approved
+    - definition [ref=e10]
+  - term [ref=e11]: Alone`;
+    expect(tidy(page)).toEqual([
+      'Reference: 88210',
+      'Paid by: Ada | link "Bob" [e7] -> /bob',
+      'Approved: -',
+      'term: Alone',
+    ]);
+  });
+
   it('folds many boxes to tick, but shows those that are on', () => {
     const lines = Array.from({ length: 9 }, (_, at) => [
       `checkbox "Kind ${at}"${at === 7 ? ' [checked]' : ''} [e${at}]`,
@@ -230,6 +269,28 @@ describe('tidy', () => {
     expect(linesWith(['one', 'two', 'Star this 10K+', 'Start here'], ['stars'])).toEqual([
       'Star this 10K+',
     ]);
+  });
+
+  it('puts an open box before everything else', () => {
+    const page = `
+- main [ref=e1]:
+  - text: 'dialog [ref=e9]'
+  - 'dialog "Old: one" [ref=e2]':
+    - button "Close" [ref=e3]
+  - generic [ref=e4]:
+    - alertdialog "Say \\"yes\\"?" [active] [ref=e5]:
+      - button "Yes" [ref=e6]
+- iframe [ref=e7]:
+  - dialog [ref=f1e2]: Inside`;
+    expect(boxesIn(page)).toEqual(['e2', 'e5']);
+    const lines = tidy(page, undefined, { first: 'e5' });
+    expect(lines.slice(0, 3)).toEqual([
+      'alertdialog "Say \\"yes\\"?" [active]',
+      '  button "Yes" [e6]',
+      'main',
+    ]);
+    expect(lines.filter((line) => line.includes('Yes'))).toHaveLength(1);
+    expect(tidy(page, undefined, { first: 'e99' })).toEqual(tidy(page));
   });
 
   it('never drops a line it does not understand', () => {

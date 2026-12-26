@@ -438,7 +438,7 @@ describe('matcha, from end to end', () => {
     const input = `matcha do ${site.origin}/slow-shop "Your name=Ada" Save see:Saved
 do ${site.origin}/slow-shop "Your name=Bob" Save see:Saved   # another tab
 open ${site.origin}/list --find Swap
-look t99`;
+click t99 "${'a very long name '.repeat(8)}"`;
     const { out, err, code } = await run(['all'], { input });
     expect({ err, code }).toEqual({ err: '', code: 0 });
     const answers = out.split(/\n\n(?==== )/);
@@ -447,7 +447,7 @@ look t99`;
     expect(answers[1]).toMatch(/Did: Your name, Save, see:Saved.*: Bob/s);
     expect(answers[2]).toContain('button "Swap"');
     expect(answers[3]).toContain('There is no tab t99.');
-    expect(answers[4]).toBe('=== 1 of 4 not done, or not completely:\n4. look t99');
+    expect(answers[4]).toMatch(/^=== 1 of 4 not done, or not completely:\n4\. click t99 .{60,}…$/);
     for (const [, tab = ''] of out.matchAll(/^(t\d+) {2}/gm)) await matcha('close', tab);
     expect(await run(['all', 'open a.test'])).toMatchObject({ code: 2 });
   });
@@ -542,6 +542,9 @@ look t99`;
     const report = await matcha('download', `${site.origin}/files/report.csv`, '--to', mine);
     expect(report).toContain(`Saved ${mine}  (23 bytes)`);
     expect(await readFile(mine, 'utf8')).toBe(REPORT);
+    await matcha('download', `${site.origin}/files/report.csv`, '--to', `${work}/`);
+    const second = await matcha('download', `${site.origin}/files/report.csv`, '--to', `${work}/`);
+    expect(second).toContain(`report-2.csv  (23 bytes. report.csv was there already)`);
     const { out } = await run(['all'], {
       input: `do ${tab} "file:Photos=${cv}"\nscreenshot ${tab} --to "${work}/"\nlook ${tab}`,
     });

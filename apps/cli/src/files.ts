@@ -11,8 +11,8 @@ import {
 import { home } from './places.js';
 import { UsageError } from './words.ts';
 
-/** A file that is on the disk now. */
-export type Saved = Omit<FromPage, 'data'> & { path: string };
+/** A file that is on the disk now. Another one had the name `taken`, so it got a number. */
+export type Saved = Omit<FromPage, 'data'> & { path: string; taken?: string };
 
 const FILE_STEP = /^file:[^=]*=(.+)$/s;
 /** Of a name, in bytes. Systems take a little more, and some room is for a number. */
@@ -89,20 +89,20 @@ async function placeFor(to?: string): Promise<(files: FromPage[]) => Promise<Sav
     const saved: Saved[] = [];
     for (const { data, ...file } of files) {
       const path = join(place, called ?? safeName(file.name));
-      saved.push({ ...file, path: await write(path, Buffer.from(data, 'base64')) });
+      saved.push({ ...file, ...(await write(path, Buffer.from(data, 'base64'))) });
     }
     return saved;
   };
 }
 
 /** Never over a file that is there already. */
-async function write(path: string, bytes: Buffer): Promise<string> {
-  const { dir, name, ext } = parse(path);
+async function write(path: string, bytes: Buffer): Promise<Pick<Saved, 'path' | 'taken'>> {
+  const { dir, base, name, ext } = parse(path);
   for (let count = 1; ; count++) {
     const free = count === 1 ? path : join(dir, `${name}-${count}${ext}`);
     try {
       await writeFile(free, bytes, { flag: 'wx' });
-      return free;
+      return { path: free, ...(count > 1 && { taken: base }) };
     } catch (error) {
       const { code, message } = error as NodeJS.ErrnoException;
       if (code !== 'EEXIST') throw new MatchaError('INTERNAL', `Could not save it. ${message}`);
