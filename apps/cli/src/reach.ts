@@ -7,8 +7,10 @@ import { MatchaError } from '@matcha/protocol';
 import { type Here, hereFile, home, logFile, PROOF_MS } from './places.js';
 
 const START_MS = 20_000;
-/** When ours stopped because another was first, that one is nearly there. */
-const OTHER_MS = 3_000;
+/** What one ends with when it was started by a command, and another has this folder already. */
+export const TAKEN = 3;
+/** How long that other one gets, before we look whether it is still there. */
+const OTHER_MS = 2_000;
 
 /** The Matcha to talk to: one on a server, or the one here, started if it isn't running. */
 export async function reach(): Promise<{ url: string; key: string }> {
@@ -57,16 +59,27 @@ function launch(): ChildProcess {
 }
 
 async function start(): Promise<Here> {
-  let deadline = Date.now() + START_MS;
-  // Another command may have started one at the same moment. Ours then stops, and that is fine.
-  launch().once('exit', () => {
-    deadline = Date.now() + OTHER_MS;
-  });
+  const deadline = Date.now() + START_MS;
+  let ours = launch();
+  let since = Date.now();
   while (Date.now() < deadline) {
     const here = await running();
     if (here?.notice) console.error(`! ${here.notice}`);
     if (here) return here;
+    const end = ours.exitCode ?? ours.signalCode;
+    if (end !== null && end !== TAKEN) break;
+    // Another command started one at the same moment, or an old one is still saving. Then ours
+    // stops, and that is fine. It only gets another go in case that was an old one.
+    if (end === TAKEN && Date.now() - since > OTHER_MS) {
+      ours = launch();
+      since = Date.now();
+    }
     await sleep(25);
   }
-  throw new MatchaError('INTERNAL', `Matcha could not start. Its log is ${logFile()}`);
+  const log = await readFile(logFile(), 'utf8').catch(() => '');
+  const last = log.trim().split('\n').slice(-3).join('\n');
+  throw new MatchaError(
+    'INTERNAL',
+    `Matcha could not start. Its log, ${logFile()}, ends with:\n${last}`,
+  );
 }

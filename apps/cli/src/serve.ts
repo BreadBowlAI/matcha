@@ -5,11 +5,10 @@ import { join } from 'node:path';
 import type { MatchaClient } from '@matcha/client';
 import type { Access, Principal } from '@matcha/core';
 import { takeLock } from '@matcha/local';
-import { MAIN } from '@matcha/protocol';
-import { matchaServer } from '@matcha/server';
+import { MAIN, type MatchaError } from '@matcha/protocol';
 import { z } from 'zod';
-import { compose, keysIn } from './compose.ts';
 import { type Here, hereFile, home, version } from './places.js';
+import { TAKEN } from './reach.ts';
 import { run } from './run.ts';
 
 export interface ServeOptions {
@@ -25,7 +24,19 @@ export interface ServeOptions {
 const newWord = () => randomBytes(32).toString('base64url');
 
 export async function serve({ port, listen, address, ready }: ServeOptions): Promise<void> {
-  const release = await takeLock(join(home(), 'lock.db'), 'Matcha is already running here.');
+  const release = await takeLock(join(home(), 'lock.db'), 'Matcha is already running here.').catch(
+    (error: MatchaError) => {
+      if (!ready || error.code !== 'ENV_BUSY') throw error;
+      console.log(error.message);
+      process.exit(TAKEN);
+    },
+  );
+  // These take long to load. When many commands come at once, each starts a Matcha, and only one
+  // of those gets this far.
+  const [{ compose, keysIn }, { matchaServer }] = await Promise.all([
+    import('./compose.ts'),
+    import('@matcha/server'),
+  ]);
   let url = '';
   const linkFor = (path: string) => new URL(path, address ?? url).href;
   const { matcha, courier, chromium } = await compose(home(), linkFor);

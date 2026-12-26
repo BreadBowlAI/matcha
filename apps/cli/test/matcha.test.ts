@@ -5,6 +5,8 @@ import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { takeLock } from '@matcha/local';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { version } from '../src/places.js';
 
@@ -135,11 +137,37 @@ it('does not say that everything is saved when it broke off', async () => {
   expect(err).toContain('before everything was saved');
 });
 
-it('does not start with an empty key for the vault', async () => {
+it('waits for one that another command started, however slow this computer is', async () => {
+  answer = (response) => response.end(JSON.stringify({ out: 'main: open', code: 0 }));
   await rm(join(home, 'here.json'));
-  const { code, err } = await run(['serve', '--port', '0'], { MATCHA_VAULT_KEY: '' });
-  expect({ code, err }).toEqual({
-    code: 1,
-    err: expect.stringContaining('MATCHA_VAULT_KEY does not hold the key of a vault.'),
-  });
+  const letGo = await takeLock(join(home, 'lock.db'), '');
+  const said = run(['status']);
+  await sleep(5_000);
+  await writeFile(join(home, 'here.json'), JSON.stringify(here));
+  // The words go to it as a call, because this command started before it was there.
+  expect((await said).err).not.toContain('could not start');
+  expect(asked.map(({ path }) => path)).toEqual(['/v1/status']);
+  await letGo();
+});
+
+it('starts one when the one before it was still saving', async () => {
+  await rm(join(home, 'here.json'));
+  const letGo = await takeLock(join(home, 'lock.db'), '');
+  const said = run(['status'], { MATCHA_CHROMIUM: process.execPath });
+  await sleep(1_000);
+  await letGo();
+  expect(await said).toMatchObject({ code: 0, err: '' });
+  expect(await run(['stop'])).toMatchObject({ out: 'Saved and stopped.\n' });
+});
+
+it('says why it does not start, without waiting', async () => {
+  await rm(join(home, 'here.json'));
+  const why = 'MATCHA_VAULT_KEY does not hold the key of a vault.';
+  const wrong = { MATCHA_VAULT_KEY: '' };
+  const itself = await run(['serve', '--port', '0'], wrong);
+  expect(itself).toMatchObject({ code: 1, err: expect.stringContaining(why) });
+  const from = Date.now();
+  const started = await run(['status'], wrong);
+  expect(started).toMatchObject({ code: 1, err: expect.stringContaining(why) });
+  expect(Date.now() - from).toBeLessThan(3_000);
 });
