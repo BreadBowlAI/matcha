@@ -44,6 +44,8 @@ export async function answerFiles({ url, method, response, page }: Asked): Promi
     case '/files/keys.txt':
       return send('text/plain', 'attachment; filename="keys.txt"', `The key is ${query}.\n`);
     // Packed, as far as anyone can tell from the outside.
+    case '/files/credentials.csv':
+      return send('text/csv', 'attachment; filename="credentials.csv"', CREDENTIALS);
     case '/files/keys.bin': {
       const body = Buffer.concat([Buffer.from([0, 255, 254, 1]), Buffer.from(query)]);
       return send('application/octet-stream', 'attachment; filename="keys.bin"', body);
@@ -88,6 +90,10 @@ export async function answerFiles({ url, method, response, page }: Asked): Promi
       return page('Text', `<p style="font: 16px monospace">${query}</p>`);
   }
 }
+
+/** A new key the way that AWS gives it. Made up, and in parts, or GitHub takes it for a real one. */
+export const newPair = [`AKIA${'3EXAMPLE7QWERTYZ'}`, `wJ7rXUtnFEMI/${'K7MDENG+bPxRfiCYzz3KEY1234k'}`];
+const CREDENTIALS = `Access key ID,Secret access key\n${newPair.join()}\n`;
 
 const FILES = `
   <a href="/files/report.csv">Report</a>

@@ -299,6 +299,10 @@ describe('"do" for agents', () => {
     expect(browsers[0]?.act).toHaveBeenCalledTimes(2);
   });
 
+  it('says how to use what has no name yet', () => {
+    expect(() => readSteps(['Key=[hidden h3: 48 letters]'])).toThrow('h3 has no name yet');
+  });
+
   it('points to "sign-in" for secrets, before it does anything', async () => {
     const { matcha, browsers } = setup();
     const steps = ['Name=ada', 'Password=[secret: shop]'];

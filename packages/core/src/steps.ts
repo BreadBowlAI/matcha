@@ -9,7 +9,7 @@ import {
 } from '@matcha/protocol';
 import { BOT_CHECK } from './bots.ts';
 import { namesIn } from './hide.ts';
-import { isRef, isTab, type Use } from './names.ts';
+import { checkNamed, isRef, isTab, type Use } from './names.ts';
 import { brief, compare, fitting, NO_CHANGE, narrow, START_OF_PAGE, startOf } from './outline.ts';
 import type { Change, Kind, Look, Runner, Target } from './ports.ts';
 
@@ -54,6 +54,7 @@ export function readSteps(words: string[], given: ForPage[] = []): Step[] {
     if (!name) throw new MatchaError('BAD_INPUT', `"${word}" does not say what to use.`);
     if (at < 0) return { do: 'click', name };
     const value = word.slice(at + 1);
+    checkNamed(value);
     const [secret] = namesIn(value);
     if (secret) {
       throw new MatchaError('BAD_INPUT', '"do" does not put in secrets, but "sign-in" does.', {

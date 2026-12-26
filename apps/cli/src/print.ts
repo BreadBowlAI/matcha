@@ -286,6 +286,7 @@ const printers: Printers = {
     has.includes('key') &&
       `Write [secret: ${name}] where the key goes: in a header of "request", or in the .env file of a program you start with "exec".`,
   ],
+  show: ({ shown }) => shown.map(({ number, value }) => `${number}  ${value}`),
   'secret.share': (secret) => ['This environment can use it now.', secretLine(secret)],
   request: ({ status, type, headers, body, left_out, used }) => [
     `${status}  ${type}`,
@@ -381,8 +382,6 @@ function changed(
 ): Lines {
   const { page, now, gone, more_gone, left_out, notices, hidden: _, ...tab } = output;
   if (page !== undefined) return opened({ ...output, page }, here);
-  // Right after --private, a new key shows up as "[hidden: 40 letters]".
-  const fresh = /\[((?:f\d+)?e\d+)\].*\[hidden: \d+ letters\]/.exec(now)?.[1];
   return [
     tab.url !== '' && tabLine(tab, here.where),
     ...news(notices),
@@ -391,7 +390,6 @@ function changed(
     now !== '' && now,
     left_out > 0 && `--- ${left_out} more letters. ${here.say(`look ${tab.tab}`)} shows all ---`,
     !now && gone.length === 0 && tab.url !== '' && nothing,
-    fresh && next(here.say(`secret save ${tab.tab} ${fresh} <name>`)),
   ];
 }
 

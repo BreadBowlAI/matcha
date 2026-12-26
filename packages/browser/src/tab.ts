@@ -5,11 +5,12 @@ import {
   type Extra,
   findNamed,
   hide,
-  hideRandom,
   hideTokens,
   isBotCheck,
+  type KeyOnPage,
   type Kind,
   type Look,
+  newKeysIn,
   noTab,
   type Scope,
   type Target,
@@ -17,7 +18,7 @@ import {
   type Use,
   withExtras,
 } from '@matcha/core';
-import { commandIn, MatchaError, type RequestInfo, type TabInfo } from '@matcha/protocol';
+import { commandIn, MatchaError, type RequestInfo, sameSite, type TabInfo } from '@matcha/protocol';
 import type {
   ElementHandle,
   Frame,
@@ -32,8 +33,9 @@ import { countDrawings } from './drawings.ts';
 import { ACT_MS } from './hands.ts';
 import { FRAME_MS, fileIn, frameOf, Loading, outlineOf, soon } from './loading.ts';
 import { PasskeyDevice } from './passkeys.ts';
-import type { Secrets } from './secrets.ts';
+import { addressesOf, type Secrets } from './secrets.ts';
 import { Trail } from './trail.ts';
+import type { Shown } from './unnamed.ts';
 import { shownFields } from './uploading.ts';
 
 export const LOAD_MS = 20_000;
@@ -42,6 +44,8 @@ const SETTLE_MS = 3_000;
 /** A page where nothing moved for this long will not bring what is missing any more. */
 export const STILL_MS = 1_500;
 const MOST_REQUESTS = 300;
+/** A page can have many texts that look like a key. The first ones are enough to say what to do. */
+const MOST_TOLD = 5;
 
 interface Options {
   /** What the agent calls the environment that it is in. */
@@ -67,8 +71,6 @@ export class Tab {
   readonly requests: { id: string; from: string; request: Request; response?: Response }[] = [];
   /** What the agent last saw, and which page that was. */
   seen: { page: JSHandle; lines: string[]; at: string } | undefined;
-  /** Hides random-looking text, because a new secret is on show. */
-  isPrivate = false;
   /** What the page kept for itself when it was last saved. */
   storage: Record<string, string> | undefined;
   /** A tab that this one opened, and that nobody looked at yet. */
@@ -79,9 +81,11 @@ export class Tab {
   hinted: string | undefined;
   readonly #name: string;
   readonly #secrets: Secrets;
+  /** Secrets that nobody was told about yet. */
+  #found: { number: string; isSure: boolean }[] = [];
   #status: number | undefined;
   /** The one before, for when what comes is not a page. */
-  #before: number | undefined;
+  #oldStatus: number | undefined;
   /** The last one that it told us. */
   #title = '';
 
@@ -102,9 +106,13 @@ export class Tab {
       this.wantsFile = true;
     });
     page.on('dialog', async (dialog) => {
-      const kind = dialog.type();
+      const [kind, says] = [dialog.type(), dialog.message()];
       const box = kind === 'alert' ? 'an alert' : `a ${kind}`;
-      notices.push(`The page showed ${box} and it was dismissed: ${dialog.message()}`);
+      // The page stands still until it is gone, so this is the one that says it.
+      const from = [page.url()];
+      const keys = newKeysIn(says).map((key) => ({ ...key, from }));
+      this.#tell(await secrets.number(keys).catch(() => []));
+      notices.push(`The page showed ${box} and it was dismissed: ${secrets.quiet(says)}`);
       await dialog.dismiss().catch(() => {});
     });
     const isPage = (request: Request) =>
@@ -119,7 +127,7 @@ export class Tab {
       const made = requests.find((item) => item.request === request);
       if (made) made.response = response;
       if (!isPage(request)) return;
-      if (!request.redirectedFrom()) this.#before = this.#status;
+      if (!request.redirectedFrom()) this.#oldStatus = this.#status;
       this.#status = response.status();
     };
     page.on('request', asked);
@@ -133,7 +141,7 @@ export class Tab {
     }
     page.on('requestfailed', (request) => {
       // Like when a file came of it. The page from before is still there then.
-      if (isPage(request)) this.#status = this.#before;
+      if (isPage(request)) this.#status = this.#oldStatus;
     });
   }
 
@@ -159,7 +167,7 @@ export class Tab {
     return {
       tab: this.id,
       url: this.quietAddress(),
-      title: this.quiet(hideTokens(this.#title)),
+      title: hideTokens(this.#secrets.quiet(this.#title)),
       ...(this.#status !== undefined && { status: this.#status }),
     };
   }
@@ -242,7 +250,7 @@ export class Tab {
     await this.#secrets.hint(this);
     return {
       ...info,
-      lines: lines.map(this.quiet),
+      lines: this.#secrets.quiet(lines),
       hidden: [],
       notices: [
         ...(isBotCheck(await page.title().catch(() => '')) ? [BOT_CHECK] : []),
@@ -280,8 +288,7 @@ export class Tab {
       const read = this.loading.isAway ? [] : await this.#read().catch(() => []);
       // Hide first. Otherwise "found" would let someone guess a secret letter by letter.
       const { value } = hide(read, await this.#secrets.toHide());
-      const lines = value.map(this.quiet);
-      const found = lines.some((line) => line.toLowerCase().includes(wanted));
+      const found = this.#secrets.quiet(value).some((line) => line.toLowerCase().includes(wanted));
       if (found || Date.now() >= deadline) return { ...(await this.info()), found };
       await sleep(Math.min(300, Math.max(0, deadline - Date.now())));
     }
@@ -299,7 +306,7 @@ export class Tab {
       // Hide first. Otherwise a name that is found would tell what a secret is.
       const outline = await outlineOf(this.page).catch(() => '');
       const { value } = hide(outline, await this.#secrets.toHide());
-      const page = this.quiet(value);
+      const page = this.#secrets.quiet(value);
       let found = findNamed(page, name, use, { not, inside });
       if ('many' in found) {
         const { refs } = found;
@@ -332,7 +339,7 @@ export class Tab {
       shownFields(this.page),
       this.#secrets.rememberPasswords(this.page),
     ]);
-    const lines = await this.#read(files);
+    const lines = await this.#read(files, page);
     // Again: a password may have been filled in while we were reading.
     await this.#secrets.rememberPasswords(this.page);
     await this.seen?.page.dispose().catch(() => {});
@@ -340,17 +347,65 @@ export class Tab {
     return lines;
   }
 
-  async #read(files: Extra[] = []): Promise<string[]> {
+  /** With the page as it was before this, the new secrets on it get a number. */
+  async #read(files: Extra[] = [], page?: JSHandle): Promise<string[]> {
     const outline = withExtras(await outlineOf(this.page), 'button', files, { isWhole: true });
     // Often it is at the very end, and a long page is cut before that.
     const first = await openBox(this.page, boxesIn(outline));
-    return tidy(hideTokens(outline), this.page.url(), { first });
+    if (page) {
+      // Its address can be seen, so what is in there is no secret.
+      this.#secrets.knows(this.page.url().replace(/[?#].*/, ''));
+      this.#tell(await this.#secrets.numberOn(outline, (keys) => this.#placed(keys, page)));
+    }
+    return tidy(hideTokens(outline), this.page.url(), { first, show: this.#secrets.say });
+  }
+
+  /** A secret may only ever go back to its own site, so find out where each one is. */
+  async #placed(keys: KeyOnPage[], page: JSHandle): Promise<Shown[]> {
+    if (keys.length === 0) return [];
+    const url = this.page.url();
+    // Another page could have taken its place while we were reading, also inside this one.
+    const here = (await this.#isStill(page)) ? [url] : [];
+    const inside = async (ref: string) => {
+      const thing = await this.hold(ref);
+      const from = await addressesOf(thing);
+      await thing.evaluate(() => {});
+      return from;
+    };
+    return Promise.all(
+      keys.map(async ({ frame, ...key }) => ({
+        ...key,
+        from: frame === undefined ? here : await inside(frame).catch(() => []),
+      })),
+    );
+  }
+
+  /** Says once what got a number. */
+  #tell(all: { number: string; isNew: boolean; isSure: boolean }[]): void {
+    this.#found.push(...all.filter(({ isNew }) => isNew));
+  }
+
+  /** Finds the secrets on it now, also those that only show. For a picture, where nobody can. */
+  async findSecrets(): Promise<void> {
+    const page = await this.page.evaluateHandle(() => globalThis);
+    try {
+      await this.#read([], page);
+      const url = this.page.url();
+      const text = await this.page.innerText('body', { timeout: ACT_MS }).catch(() => '');
+      const from = (await this.#isStill(page)) ? [url] : [];
+      this.#tell(await this.#secrets.numberInSight(text, from));
+    } finally {
+      await page.dispose().catch(() => {});
+    }
   }
 
   /** True while the page we looked at has not been replaced by another. */
   async isSame(): Promise<boolean> {
-    if (!this.seen) return false;
-    return this.page.evaluate((window) => window === globalThis, this.seen.page).catch(() => false);
+    return this.seen ? this.#isStill(this.seen.page) : false;
+  }
+
+  #isStill(page: JSHandle): Promise<boolean> {
+    return this.page.evaluate((window) => window === globalThis, page).catch(() => false);
   }
 
   /** What a ref points at. */
@@ -381,27 +436,28 @@ export class Tab {
     if (!isQuiet && !this.loading.isAway && !this.notices.includes(still)) this.notices.push(still);
   }
 
-  /** While a new secret is on show, nothing leaves that can not be looked through. */
-  checkNotPrivate(what: string): void {
-    if (!this.isPrivate) return;
-    throw new MatchaError(
-      'NOT_ALLOWED',
-      `A new secret is on show in ${this.id}, and it would be in the ${what} too. Save the secret first.`,
-      { next: `secret save ${this.id} <ref> <name>` },
-    );
-  }
-
-  /** What a tab may say. While a new secret is on show, nothing that looks like one gets out. */
-  readonly quiet = (text: string) => (this.isPrivate ? hideRandom(text) : text);
-
-  /** In an address every part counts by itself, or all of it would look like one long key. */
   quietAddress(url = this.page.url()): string {
-    return hideTokens(url).replace(/[^/?#&=]+/g, this.quiet);
+    return hideTokens(hide(url, this.#secrets.unnamed.toHide()).value);
   }
 
   /** What happened since the last time. Pages write a part of it, so each is only one line. */
   news(): string[] {
-    return this.notices.splice(0).map((one) => this.quiet(one.replaceAll(/\s+/g, ' ').trim()));
+    const said = this.notices.splice(0).map((one) => one.replaceAll(/\s+/g, ' ').trim());
+    const found = this.#found.splice(0);
+    const first = (found.find(({ isSure }) => isSure) ?? found[0])?.number;
+    if (!first) return said;
+    const more = found.length > MOST_TOLD ? ` and ${found.length - MOST_TOLD} more` : '';
+    const names = found.slice(0, MOST_TOLD).map(({ number }) => number);
+    const say = (command: string) => `matcha ${commandIn(this.#name, command)}`;
+    const id = found.find(({ isSure }) => !isSure)?.number;
+    const save = say(`secret save ${first} <name>`);
+    return [
+      ...said,
+      (found.length === 1
+        ? `This looks like a secret, so it is hidden: ${first}. To save it: ${save}`
+        : `These look like secrets, so they are hidden: ${names.join(', ')}${more}. To save one, like ${first}: ${save}`) +
+        (id ? `. If ${id} is only an id, to see it: ${say(`show ${id}`)}` : ''),
+    ];
   }
 
   /** Takes something back that is not news any more. */
@@ -410,21 +466,13 @@ export class Tab {
     if (at >= 0) this.notices.splice(at, 1);
   }
 
-  /** Errors say what is on the page too. */
-  async quietly<T>(work: () => Promise<T>): Promise<T> {
-    try {
-      return await work();
-    } catch (error) {
-      if (!this.isPrivate || !(error instanceof MatchaError)) throw error;
-      const { code, message, next, cause } = error;
-      throw new MatchaError(code, hideRandom(message), { next, cause });
-    }
-  }
-
   async html(ref: string): Promise<{ inside: string[]; html: string }> {
     await this.ready();
     await this.#secrets.rememberPasswords(this.page);
-    const found = await (await this.thing(ref)).evaluate((element) => {
+    const thing = await this.hold(ref);
+    const from = await addressesOf(thing);
+    const found = await thing.evaluate((thing) => {
+      const element = thing as Element;
       const inside: string[] = [];
       for (let at = element.parentElement; at; at = at.parentElement) {
         const names = [at.id && `#${at.id}`, ...[...at.classList].map((name) => `.${name}`)];
@@ -432,7 +480,12 @@ export class Tab {
       }
       return { inside, html: element.outerHTML };
     });
-    return { ...found, html: this.quiet(found.html) };
+    // Where things lead and how they look is full of ids.
+    const parts = found.html.split(/(\s(?:href|src|srcset|action|class|style)="[^"]*")/);
+    const keys = parts.flatMap((part, at) => (at % 2 ? [] : newKeysIn(part)));
+    await this.#secrets.number(keys.map((key) => ({ ...key, from })));
+    const html = parts.map((part, at) => (at % 2 ? part : this.#secrets.quiet(part))).join('');
+    return { ...found, html };
   }
 
   network(): RequestInfo[] {
@@ -466,7 +519,10 @@ export class Tab {
       );
     }
     await this.#secrets.rememberPasswords(this.page);
-    return this.quiet(hideTokens(body));
+    const url = found.request.url();
+    // A page can ask others too, and then nobody can tell whose secret it is.
+    const isOwn = sameSite(hostOf(url), hostOf(found.from));
+    return this.#secrets.hideIn(body, isOwn ? [url] : []);
   }
 }
 
@@ -477,6 +533,8 @@ const stale = (ref: string) =>
 
 /** Going to the address of a file does not lead anywhere, and that is how Playwright says so. */
 export const isDownload = (error: unknown) => /Download is starting/.test(String(error));
+
+const hostOf = (address: string) => URL.parse(address)?.host ?? '';
 
 /** An address without what sites like to add or drop. */
 export function placeOf(address: string): string {

@@ -67,6 +67,7 @@ describe('hide', () => {
     ['many packed backslashes', `token${'%5C'.repeat(300_000)}`],
     ['many halves of a letter', 'token&#0'.repeat(100_000)],
     ['many groups of letters', 'abcd '.repeat(200_000)],
+    ['many small words', `${'into '.repeat(200_000)}x2y3`],
   ])('is not kept busy by %s', (_, text) => {
     const started = performance.now();
     hideRandom(hideTokens(hide(text, [...secrets, { name: 'odd', value: '!!token!!' }]).value));
@@ -112,7 +113,7 @@ describe('hide', () => {
   it('spots well-known key shapes that nobody told it about', () => {
     const result = hide(`id AKIA${'A'.repeat(16)} token ghp_${'b'.repeat(36)}`, []);
     expect(result.value).toBe(
-      'id [hidden: looks like a AWS key id] token [hidden: looks like a GitHub token]',
+      'id [hidden: looks like an AWS key id] token [hidden: looks like a GitHub token]',
     );
   });
 

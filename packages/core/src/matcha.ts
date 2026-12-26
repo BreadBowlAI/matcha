@@ -21,7 +21,7 @@ import { Asks, infoOf, randomId } from './asks.ts';
 import { Blanks } from './blanks.ts';
 import { downloadAll } from './downloads.ts';
 import { hideRandom, namesIn, type ToHide, toHideOf } from './hide.ts';
-import { isDrawing, isRef, isTab, noTab } from './names.ts';
+import { checkNamed, isDrawing, isRef, isTab, noTab } from './names.ts';
 import { brief, fitting, NO_CHANGE, narrow, START_OF_PAGE, startOf } from './outline.ts';
 import { noPassword, PersonDoor } from './person.ts';
 import {
@@ -258,6 +258,7 @@ export class Matcha {
     },
     type: (who, input) => {
       const { ref, text, enter } = input;
+      checkNamed(text);
       const [secret] = namesIn(text);
       if (secret) {
         throw new MatchaError('BAD_INPUT', 'Typing does not put in secrets, but "fill" does.', {
@@ -352,6 +353,10 @@ export class Matcha {
     },
     'secret.save': async (who, { env, tab, ref, name, as, username }) =>
       (await this.#runner(who.tenant, env)).save(tab, ref, { name, as, username }),
+    show: async (who, { env, numbers }) => {
+      const shown = await (await this.#runner(who.tenant, env)).show(numbers);
+      return { shown, what: numbers.join(', ') };
+    },
     'secret.share': async (who, { env, name }) => {
       needsAll(who, 'share secrets');
       const place = await this.#exists(who.tenant, env);
@@ -361,6 +366,7 @@ export class Matcha {
       return this.#mine(who.tenant, env, name) as Promise<SecretInfo>;
     },
     request: async (who, { env, url, method, header, body, max }) => {
+      checkNamed(url, ...header, body ?? '');
       const used = [...new Set(namesIn([url, ...header].join('\n')))];
       for (const name of used) await this.#mayBeElsewhere(who, env, name);
       const runner = await this.#runner(who.tenant, env);
@@ -672,16 +678,11 @@ export class Matcha {
 
   async #act(
     who: Principal,
-    {
-      env,
-      tab,
-      private: hides = false,
-      passkey,
-    }: { env: string; tab: string; private?: boolean; passkey?: string | undefined },
+    { env, tab, passkey }: { env: string; tab: string; passkey?: string | undefined },
     action: Action,
   ): Promise<OutputOf<'click'>> {
     const runner = await this.#runner(who.tenant, env);
-    const change = await act(runner, tab, action, { private: hides, passkey });
+    const change = await act(runner, tab, action, { passkey });
     const learned = action.do === 'scroll' ? [] : await this.#blanks.watch(who, env, change);
     return changed({ ...change, notices: [...change.notices, ...learned] });
   }
@@ -913,7 +914,8 @@ function describe(name: string, request: unknown, what: string | undefined) {
   const urls = Array.isArray(input.urls) ? input.urls : [];
   const address = text(input.url) ?? text(urls[0]) ?? (isTab ? '' : tab);
   const url = parseAddress(finishAddress(address, 'http://same-site.invalid'));
-  const path = url?.pathname.replace(/\/$/, '').split('/').map(hideRandom).join('/');
+  const parts = url?.pathname.replace(/\/$/, '').split('/');
+  const path = parts?.map((part) => hideRandom(part)).join('/');
   const place = url?.host === 'same-site.invalid' ? path || '/' : url && url.host + path;
   const more = urls.length > 1 ? ` and ${urls.length - 1} more` : '';
   const about =

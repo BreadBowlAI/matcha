@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 // Some functions in this file run inside the page.
-import { type Extra, hide, isRef, pickFrom, type ToHide } from '@matcha/core';
+import { type Extra, isRef, pickFrom } from '@matcha/core';
 import { MatchaError } from '@matcha/protocol';
 import type { ElementHandle, Frame, JSHandle, Page } from 'playwright-core';
 import { ACT_MS } from './hands.ts';
@@ -47,7 +47,7 @@ export async function shownFields(page: Page): Promise<Extra[]> {
 
 interface Ways {
   press: (ref: string) => Promise<void>;
-  toHide: () => Promise<ToHide[]>;
+  hide: <T>(data: T) => Promise<T>;
 }
 
 /**
@@ -58,26 +58,23 @@ export async function fieldFor(
   tab: Tab,
   place: string,
   files: string[],
-  { press, toHide }: Ways,
+  { press, hide }: Ways,
 ): Promise<ElementHandle<HTMLInputElement>> {
   const field = isRef(place)
     ? ((await fieldAt(tab, place)) ?? (await askedBy(tab, place, press)))
-    : await fieldCalled(tab, place, { press, toHide });
+    : await fieldCalled(tab, place, { press, hide });
   await check(tab, field, files);
   return field;
 }
 
-async function fieldCalled(tab: Tab, name: string, { press, toHide }: Ways) {
+async function fieldCalled(tab: Tab, name: string, { press, hide }: Ways) {
   const found = (
     await Promise.all(framesOf(tab.page).map((frame) => soon(fieldsIn(frame), FRAME_MS, [])))
   ).flat();
   // Hide first. Otherwise a name that fits would tell what a secret is.
-  const hidden = hide(
-    found.map(({ names }) => names),
-    await toHide(),
-  ).value.map((names) => names.map(tab.quiet));
-  const fits = pickFrom(hidden.flat(), name);
-  const at = hidden.flatMap((names, index) => (fits && names.includes(fits) ? [index] : []));
+  const value: string[][] = await hide(found.map(({ names }) => names));
+  const fits = pickFrom(value.flat(), name);
+  const at = value.flatMap((names, index) => (fits && names.includes(fits) ? [index] : []));
   const [only, another] = at.map((index) => found[index]?.field);
   if (another) {
     throw new MatchaError(
@@ -91,7 +88,7 @@ async function fieldCalled(tab: Tab, name: string, { press, toHide }: Ways) {
   if ('ref' in thing) {
     return (await fieldAt(tab, thing.ref)) ?? (await askedBy(tab, thing.ref, press));
   }
-  const places = [...new Set(hidden.flatMap(([first]) => first ?? []))].slice(0, MOST_NAMED);
+  const places = [...new Set(value.flatMap(([first]) => first ?? []))].slice(0, MOST_NAMED);
   const listed = places.map((one) => JSON.stringify(one)).join(', ');
   const which = listed ? `These take files: ${listed}.` : 'No field here says that it takes files.';
   throw new MatchaError(

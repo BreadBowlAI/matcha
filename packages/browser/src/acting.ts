@@ -54,7 +54,6 @@ interface How {
 }
 
 interface More {
-  private?: boolean;
   passkey?: string | undefined;
   quick?: boolean;
   /** How long the choices in a list may take to show up. */
@@ -78,8 +77,7 @@ export class Acting {
 
   async act(tab: Tab, wanted: Action, more: More): Promise<Change> {
     await tab.ready();
-    if (more.private) tab.isPrivate = true;
-    return tab.quietly(() => this.#act(tab, wanted, more));
+    return this.#act(tab, wanted, more);
   }
 
   async #act(tab: Tab, wanted: Action, { passkey, quick, ms }: More = {}): Promise<Change> {
@@ -94,7 +92,7 @@ export class Acting {
       tab.trail.next();
       await learning.arrive(tab);
     }
-    const isPrivate = passkey !== undefined || tab.isPrivate;
+    const isPrivate = passkey !== undefined;
     const step = isPrivate ? undefined : await learning.stepFor(tab, action);
     const work = () => this.#do(tab, action);
     const change = await this.#change(
@@ -103,7 +101,7 @@ export class Acting {
       passkey ? () => secrets.withPasskey(tab, passkey, work) : work,
       { isQuick: quick, isPatient: action.do === 'type' && !action.enter },
     );
-    if (isPrivate || tab.isPrivate || tab.loading.isAway) tab.trail.end();
+    if (isPrivate || tab.loading.isAway) tab.trail.end();
     else if (action.do !== 'scroll') {
       tab.trail.add((await learning.isClear(tab, step)) ? step : undefined);
     }
@@ -227,9 +225,7 @@ export class Acting {
     return {
       ...done,
       ...info,
-      added: added.map(tab.quiet),
-      gone: gone.map(tab.quiet),
-      now: now.map(tab.quiet),
+      ...this.#options.secrets.quiet({ added, gone, now }),
       notices: tab.news(),
     };
   }
@@ -290,9 +286,7 @@ export class Acting {
     return {
       ...(await tab.info()),
       ...{ what, notices, hidden: [] },
-      added: added.map(tab.quiet),
-      gone: gone.map(tab.quiet),
-      now: now.map(tab.quiet),
+      ...this.#options.secrets.quiet({ added, gone, now }),
     };
   }
 
@@ -374,12 +368,13 @@ export class Acting {
     if (!(await coverOf(thing).catch(() => undefined))) return;
     await sleep(CLOSING_MS);
     const still = await coverOf(thing).catch(() => undefined);
-    if (still) throw await this.#coveredBy(tab, ref, still);
+    if (still) throw await this.#coveredBy(ref, still);
   }
 
-  async #coveredBy(tab: Tab, ref: string, { says, buttons }: Cover): Promise<MatchaError> {
+  async #coveredBy(ref: string, { says, buttons }: Cover): Promise<MatchaError> {
     // Cut only after hiding. Cutting first could leave half a secret that nothing matches.
-    const text = tab.quiet(hide(says, await this.#options.secrets.toHide()).value);
+    const { secrets } = this.#options;
+    const text = secrets.quiet(hide(says, await secrets.toHide()).value);
     const start = text.length > LONGEST ? `${text.slice(0, LONGEST).trimEnd()}…` : text;
     const listed = buttons.map((one) => JSON.stringify(one)).join(', ');
     const next = listed ? `Press one of these first: ${listed}.` : 'Try again in a moment.';
@@ -399,13 +394,14 @@ export class Acting {
           await click(thing).catch(async (error: unknown) => {
             const isCovered = /intercepts pointer events/.test(String(error));
             const cover = isCovered && (await coverOf(thing).catch(() => undefined));
-            throw cover ? await this.#coveredBy(tab, action.ref, cover) : error;
+            throw cover ? await this.#coveredBy(action.ref, cover) : error;
           });
         });
         break;
       case 'type':
         await use(action.ref, async () => {
           const field = await tab.thing(action.ref);
+          this.#options.secrets.knows(action.text);
           await field.fill(action.text, { timeout: ACT_MS });
           if (action.enter) await pressEnter(page, field);
           else await hearKey(page);

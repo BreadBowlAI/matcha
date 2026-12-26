@@ -61,6 +61,10 @@ describe('reading a command', () => {
     [['env', 'close', 'work'], { env: 'work' }],
     [['click', '--tab', 't1', 'e1'], { tab: 't1', ref: 'e1' }],
     [['sign-in', 'github', 't1'], { secret: 'github', tab: 't1' }],
+    // The tab comes first, but only for something that is in one.
+    [['secret', 'save', 'h1', 'github'], { ref: 'h1', name: 'github' }],
+    [['secret', 'save', 't1', 'e3', 'github'], { tab: 't1', ref: 'e3', name: 'github' }],
+    [['secret', 'save', '--tab', 't1', 'e3', 'x'], { tab: 't1', ref: 'e3', name: 'x' }],
     [
       ['ask', 'secret', 'Login', '--name', 'x', '--as', 'key'],
       { kind: 'secret', about: 'Login', name: 'x', as: 'key' },

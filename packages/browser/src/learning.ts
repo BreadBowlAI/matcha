@@ -64,7 +64,7 @@ export class Learning {
         );
       }),
     );
-    const { page: now, marked } = await this.#reader.take(page, marks, tab.isPrivate);
+    const { page: now, marked } = await this.#reader.take(page, marks);
     const pointed = new Map(refs.map((ref, index) => [`@${ref}`, marked[index] ?? -1]));
     const told = Object.fromEntries(
       Object.entries(given).map(([name, values]) => {
@@ -323,10 +323,10 @@ export class Learning {
   }
 
   /** Remembers what a page says before anything is done there, to see later what changed. */
-  async arrive({ page, trail, isPrivate }: Tab): Promise<void> {
+  async arrive({ page, trail }: Tab): Promise<void> {
     if (!this.#options.learns || page.isClosed() || !/^https?:/.test(page.url())) return;
     await trail.arrive(plainAddress(page.url()), async () => {
-      return (await this.#reader.take(page, [], isPrivate)).page;
+      return (await this.#reader.take(page)).page;
     });
   }
 }

@@ -233,15 +233,6 @@ export function filesContract(name: string, makeHost: () => Promise<RunnerHost>)
         expect(packed.files).toEqual([]);
         expect(why(packed)).toContain('keys.bin has a secret in it (shop-key)');
       });
-
-      it('gives nothing while a new secret is on show', async ({ runner }) => {
-        const { tab, ref } = await visit(runner);
-        await runner.act(tab, { do: 'click', ref: ref('Nothing') }, { private: true });
-        const refused = { code: 'NOT_ALLOWED', next: `secret save ${tab} <ref> <name>` };
-        const file = runner.download(tab, { ref: ref('Report'), most });
-        await expect(file).rejects.toMatchObject(refused);
-        await expect(runner.screenshot(tab)).rejects.toMatchObject(refused);
-      });
     });
 
     describe('to a page', () => {

@@ -17,6 +17,8 @@ export interface Session {
   cookies: State['cookies'];
   tabs: { id: string; url: string; storage?: Record<string, string> }[];
   nextTab: number;
+  /** The number for the next hidden secret. An old number never means another one. */
+  nextHidden: number;
   /** Every place that was opened in a tab. Chromium has no list of these. */
   origins: string[];
   /** Which login was used where, by site. */
@@ -30,6 +32,7 @@ export const newSession = (): Session => ({
   cookies: [],
   tabs: [],
   nextTab: 1,
+  nextHidden: 1,
   origins: [],
   logins: {},
 });

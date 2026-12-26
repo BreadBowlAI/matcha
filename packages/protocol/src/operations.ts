@@ -23,10 +23,6 @@ export const secretName = z
   .string()
   .regex(/^[a-z0-9][a-z0-9-]{0,62}$/, 'Use small letters, numbers and dashes.');
 const username = z.string().optional().describe('The user name or email, if you know it');
-const hides = z
-  .boolean()
-  .default(false)
-  .describe('A new secret is about to show: hide random-looking text until it is saved');
 
 /**
  * Keys an agent may press. No Control, Alt or Command: copy and paste would let a secret
@@ -173,7 +169,7 @@ function operation<I extends z.ZodRawShape, O extends z.ZodType>(definition: {
   output: O;
 }) {
   // A field that this Matcha does not know is refused. Leaving it out could be the opposite of
-  // what the caller wants, like without --private.
+  // what the caller wants, like without --only-me.
   return { ...definition, input: definition.input.extend({ why }).strict() };
 }
 
@@ -315,7 +311,6 @@ export const operations = {
       env,
       tab,
       ref,
-      private: hides,
       passkey: secretName
         .optional()
         .describe(
@@ -334,7 +329,6 @@ export const operations = {
       ref,
       text: z.string().describe('The text, or - to read it from standard input'),
       enter,
-      private: hides,
     }),
     output: changed,
   }),
@@ -354,7 +348,7 @@ export const operations = {
     usage: 'press <tab> <key>',
     about: 'Press a key.',
     kind: 'write',
-    input: z.object({ env, tab, key, private: hides }),
+    input: z.object({ env, tab, key }),
     output: changed,
   }),
   scroll: operation({
@@ -687,14 +681,16 @@ export const operations = {
     output: secretInfo,
   }),
   'secret.save': operation({
-    usage: 'secret save <tab> <ref> <name>',
+    usage: 'secret save [<tab>] <ref> <name>',
     about:
-      'Save a secret the page shows: a new API key, or the setup key for one-time codes. You will not see it.',
+      'Save a secret that a site shows: a new API key, or the setup key for one-time codes. You will not see it.',
     kind: 'write',
     input: z.object({
       env,
-      tab,
-      ref,
+      tab: tab.optional().describe('For a ref like e3: the tab that it is in'),
+      ref: z
+        .string()
+        .describe('The number of something hidden, like h1. Or a ref that holds just the secret'),
       name: secretName.describe('A name for it, or the login it belongs to'),
       as: z
         .enum(['key', 'password', 'code'])
@@ -703,6 +699,22 @@ export const operations = {
       username,
     }),
     output: secretInfo.extend({ letters: z.number().describe('How long the saved value is') }),
+  }),
+  show: operation({
+    usage: 'show <numbers>',
+    about:
+      'See something that was hidden because it looks like a secret, when it is only an id: an order number, a checksum. Not for a real secret: save that.',
+    kind: 'write',
+    input: z.object({
+      env,
+      numbers: z
+        .array(z.string().regex(/^h\d+$/, 'It looks like h1.'))
+        .min(1)
+        .describe('What stands in its place, like h1'),
+    }),
+    output: z.object({
+      shown: z.array(z.object({ number: z.string(), value: z.string() })),
+    }),
   }),
   'secret.share': operation({
     usage: 'secret share <name>',

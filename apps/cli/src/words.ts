@@ -118,21 +118,21 @@ export function readWords(
     else input[key] = readsInput(value, field) ? read() : convert(flag, value, field, help);
   }
 
-  for (const field of places) {
+  for (const [at, field] of places.entries()) {
     if (input[field] !== undefined) continue; // Given as a flag.
+    const isNeeded = (one: string) => !optional.includes(one) && input[one] === undefined;
+    // One can also come first, like the tab in "secret save". The others need their words more.
+    if (!isNeeded(field) && plain.length <= places.slice(at + 1).filter(isNeeded).length) continue;
     if (fields[field]?.type === 'array') {
       // "read" takes two lists: first the addresses, and then everything else.
       const end = field === 'urls' ? plain.findIndex((word) => !isPlace(word)) : -1;
       const taken = plain.splice(0, end < 0 ? plain.length : end);
       if (taken.length > 0) input[field] = field === 'urls' ? taken.flatMap(spread) : taken;
-      else if (!optional.includes(field)) {
-        throw new UsageError(`<${field}> is missing. Usage: matcha ${usage}`, help);
-      }
+      else throw new UsageError(`<${field}> is missing. Usage: matcha ${usage}`, help);
       continue;
     }
     const word = plain.shift();
     if (word === undefined) {
-      if (optional.includes(field)) continue;
       throw new UsageError(`<${field}> is missing. Usage: matcha ${usage}`, help);
     }
     if (readsInput(word, fields[field])) input[field] = read();
@@ -184,7 +184,7 @@ const parts: [title: string, commands: OperationName[]][] = [
   ['Do', ['do', 'click', 'type', 'choose', 'press', 'scroll']],
   ['Files', ['download', 'upload']],
   ['Sign in', ['sign-in', 'secrets', 'fill']],
-  ['Keep secrets', ['secret.new', 'secret.save', 'secret.share']],
+  ['Keep secrets', ['secret.new', 'secret.save', 'secret.share', 'show']],
   ['Use keys', ['request', 'exec']],
   ['When you need a person', ['ask', 'answer', 'vault']],
   ['Environments', ['env.new', 'env.show', 'env.close', 'env.delete']],

@@ -18,10 +18,8 @@ import {
   type Found,
   type Glance,
   hide,
-  hideRandom,
   hideTokens,
   mentions,
-  type ToHide,
   tidy,
   type Visit,
 } from '@matcha/core';
@@ -30,6 +28,7 @@ import { MatchaError, sameSite } from '@matcha/protocol';
 import type { BrowserContext, ElementHandle, Page } from 'playwright-core';
 import { fileIn, Loading, outlineOf } from './loading.ts';
 import { type Taken, takePieces } from './pieces.ts';
+import type { Secrets } from './secrets.ts';
 import { openBlank } from './session.ts';
 import { isDownload } from './tab.ts';
 
@@ -53,7 +52,7 @@ const SIGN_IN = 'input[type=password]:visible, input[autocomplete~=username]:vis
 
 interface Options {
   context: BrowserContext;
-  toHide: () => Promise<ToHide[]>;
+  secrets: Secrets;
   allowPrivate: boolean;
 }
 
@@ -66,21 +65,21 @@ export class Reader {
   }
 
   /** Turns a page that is open into pieces. */
-  async take(page: Page, marked: ElementHandle[] = [], isPrivate = false) {
+  async take(page: Page, marked: ElementHandle[] = []) {
     const taken = await page.evaluate(takePieces, { marked } as never);
-    return { page: await this.#piecesOf(taken, isPrivate), marked: taken.marked };
+    return { page: await this.#piecesOf(taken), marked: taken.marked };
   }
 
   /** Nothing is read before the secrets are taken out. */
-  #hideText = async (text: string) => hideTokens(hide(text, await this.#options.toHide()).value);
+  #hideText = async (text: string) =>
+    hideTokens(hide(text, await this.#options.secrets.toHide()).value);
 
   /** All the words of a page at once: hiding them one by one takes far longer. */
-  async #hidePieces(pieces: Piece[], isPrivate = false): Promise<Piece[]> {
-    const list = await this.#options.toHide();
-    const safe = (text: string) => {
-      const plain = hideTokens(hide(text, list).value);
-      return isPrivate ? hideRandom(plain) : plain;
-    };
+  async #hidePieces(pieces: Piece[]): Promise<Piece[]> {
+    const list = await this.#options.secrets.toHide();
+    // This is compared with the same page on another day, and then the numbers are others.
+    const safe = (text: string) =>
+      hideTokens(hide(text, list).value).replaceAll(/\[hidden h\d+: /g, '[hidden: ');
     const texts = pieces.flatMap(({ name, text = '', before = '', link = '', filled = '' }) => [
       ...[name, text, before, link, filled],
     ]);
@@ -104,11 +103,8 @@ export class Reader {
   }
 
   /** Addresses hold secrets now and then, and what is in them can be learned too. */
-  async #piecesOf({ url, pieces }: Pick<Taken, 'url' | 'pieces'>, isPrivate = false) {
-    const [safe, address] = await Promise.all([
-      this.#hidePieces(pieces, isPrivate),
-      this.#hideText(url),
-    ]);
+  async #piecesOf({ url, pieces }: Pick<Taken, 'url' | 'pieces'>) {
+    const [safe, address] = await Promise.all([this.#hidePieces(pieces), this.#hideText(url)]);
     return new Pieces(plainAddress(URL.canParse(address) ? address : new URL(url).origin), safe);
   }
 
@@ -138,7 +134,19 @@ export class Reader {
       const loading = new Loading(page);
       const answer = await this.#go(page, address);
       const status = answer?.status();
-      const look = async () => tidy(await this.#hideText(await outlineOf(page)), page.url());
+      const { secrets } = this.#options;
+      const look = async () => {
+        const url = page.url();
+        const outline = await outlineOf(page);
+        secrets.knows(url.replace(/[?#].*/, ''));
+        // It could be on its way to another site. And nobody can come back for what is in a box here.
+        const here = page.url() === url ? [url] : [];
+        await secrets.numberOn(outline, async (keys) =>
+          keys.map(({ frame, ...key }) => ({ ...key, from: frame === undefined ? here : [] })),
+        );
+        const { value } = hide(hideTokens(outline), await secrets.toHide());
+        return secrets.quiet(tidy(value, url, { show: secrets.say }));
+      };
       const missing = (lines: string[]) => {
         const text = lines.join('\n');
         return words.filter((word) => !mentions(text, word)).length;

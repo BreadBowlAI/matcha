@@ -17,7 +17,8 @@ const USEFUL = ['link', 'location', 'retry-after', 'x-ratelimit-remaining', 'x-r
 
 /**
  * Asks an API something with saved keys. The agent writes `[secret: name]`, and only here, on
- * the way out to the key's own site, does that become the real value.
+ * the way out to the key's own site, does that become the real value. The answer comes as it is, so
+ * hide what is in it before anyone sees it.
  */
 export async function askApi(
   { url, method, headers: lines, body }: WebRequest,
@@ -90,7 +91,7 @@ async function textOf(response: Response, type: string): Promise<string> {
     if (size > BIGGEST_ANSWER) throw new MatchaError('NOT_SUPPORTED', 'The answer was too big.');
     chunks.push(chunk);
   }
-  return hideTokens(Buffer.concat(chunks).toString('utf8'));
+  return Buffer.concat(chunks).toString('utf8');
 }
 
 function isJson(text: string): boolean {

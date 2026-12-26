@@ -19,6 +19,9 @@ export const shapes: [label: string, pattern: RegExp][] = [
   ['private key', /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*-----|$)/g],
 ];
 
+export const looksLike = (label: string) =>
+  `looks like ${label.startsWith('A') ? 'an' : 'a'} ${label}`;
+
 export interface Hidden<T> {
   value: T;
   /** Names of what was hidden. */
@@ -28,6 +31,8 @@ export interface Hidden<T> {
 export interface ToHide {
   name: string;
   value: string;
+  /** What to show in its place, when that is not its name. */
+  shown?: string | undefined;
 }
 
 /** Everything in a secret that must never show. Sites write setup keys in small groups. */
@@ -50,8 +55,12 @@ export const namesIn = (text: string): string[] =>
 export const putIn = (text: string, value: (name: string) => string): string =>
   text.replaceAll(placeholder, (_, name: string) => value(name));
 
-/** Swaps secrets for their names, in any plain data. */
-export function hide<T>(data: T, secrets: ToHide[]): Hidden<T> {
+/** Swaps secrets for their names, in any plain data. `more` can hide even more in each text. */
+export function hide<T>(
+  data: T,
+  secrets: ToHide[],
+  more = (text: string): string => text,
+): Hidden<T> {
   const names = new Set<string>();
   const known = new Map<string, ToHide>();
   for (const secret of secrets) {
@@ -79,19 +88,19 @@ export function hide<T>(data: T, secrets: ToHide[]): Hidden<T> {
         patterns.get(key) ?? new RegExp(found.map(([, { way }]) => `(${way()})`).join('|'), 'g');
       patterns.set(key, any);
       output = output.replace(any, (_, ...ways: unknown[]) => {
-        const [, { name = 'secret' } = {}] =
+        const [, { name = 'secret', shown = undefined } = {}] =
           found[ways.findIndex((way) => way !== undefined)] ?? [];
         names.add(name);
-        return `[secret: ${name}]`;
+        return shown ?? `[secret: ${name}]`;
       });
     }
     for (const [label, pattern] of shapes) {
       output = output.replace(pattern, () => {
         names.add(label);
-        return `[hidden: looks like a ${label}]`;
+        return `[hidden: ${looksLike(label)}]`;
       });
     }
-    return output;
+    return more(output);
   };
 
   const walk = (value: unknown): unknown => {
@@ -119,21 +128,20 @@ function textsIn(data: unknown): string[] {
 
 const literally = (text: string) => text.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-interface Sign {
-  name: string;
+interface Sign extends Pick<ToHide, 'name' | 'shown'> {
   /** Quick to look for. Without it, the secret is not there. */
   sign: string;
   /** The pattern to look for when it is. */
   way: () => string;
 }
 
-function signsOf({ name, value }: ToHide): Sign[] {
+function signsOf({ name, value, shown }: ToHide): Sign[] {
   // The longest part that is the same in every way of writing it.
   const parts = value.split(/[^A-Za-z0-9]+/);
   const sign = parts.reduce((best, part) => (part.length > best.length ? part : best), '');
   return [
-    { name, sign, way: () => [...value].map(waysToWrite).join('') },
-    ...packed(value).map((one) => ({ name, sign: one, way: () => literally(one) })),
+    { name, shown, sign, way: () => [...value].map(waysToWrite).join('') },
+    ...packed(value).map((one) => ({ name, shown, sign: one, way: () => literally(one) })),
   ];
 }
 
@@ -205,38 +213,116 @@ function waysToWrite(letter: string): string {
 }
 
 /** Things called "token", "password" and so on, in data and addresses: what is before, and the value. */
-export const tokens = (() => {
+export const tokens = ((): [inData: RegExp, inAddress: RegExp] => {
   // Never "*" here: a page with one very long name could then keep Matcha busy for minutes.
   const part = '[\\w.-]{0,100}';
   // A "next page token" is how you get the rest of a list. It opens nothing else.
   const paging = `(?!${part}(?:page|cursor|continu|sync)${part}token)`;
   const words = 'token|secret|passw|api_?key|session|credential|signature';
-  const name = `${paging}${part}(?:${words})${part}`;
+  const name = (more = '') => `${paging}${part}(?:${words}${more})${part}`;
+  // One that was hidden before this.
+  const mask = '(?!\\[(?:secret|hidden)\\b)';
   // What is longer is data, like a picture. And a text of millions would be too much for a pattern.
   const long = '{8,20000}';
   return [
-    new RegExp(`("${name}"\\s{0,20}:\\s{0,20}")((?:[^"\\\\]|\\\\.)${long})(?=")`, 'gi'),
-    new RegExp(`([?&#]${name}=)([^&\\s"']${long})(?![^&\\s"'])`, 'gi'),
+    new RegExp(
+      `("${name('|key')}"\\s{0,20}:\\s{0,20}")${mask}((?:[^"\\\\]|\\\\.)${long})(?=")`,
+      'gi',
+    ),
+    new RegExp(`([?&#]${name()}=)${mask}([^&\\s"']${long})(?![^&\\s"'])`, 'gi'),
   ];
 })();
 
-export const hideTokens = (text: string): string =>
-  tokens.reduce(
-    (all, pattern) =>
-      all.replace(pattern, (_, before: string, value: string) => before + lettersHidden(value)),
-    text,
-  );
-
-const lettersHidden = (value: string) => `[hidden: ${value.length} letters]`;
-
-/**
- * Hides text that looks like a key: long, unbroken, with both letters and numbers. Or in groups
- * of four, the way sites show the setup key for one-time codes.
- */
-export function hideRandom(text: string): string {
-  const swap = (word: string) =>
-    /[A-Za-z]/.test(word) && /\d/.test(word) ? lettersHidden(word) : word;
+/** `show` says what to put in place of a value in data. In an address that is only its length. */
+export function hideTokens(text: string, show = lettersHidden): string {
+  const [inData, inAddress] = tokens;
   return text
-    .replace(/\b(?:[A-Za-z2-7]{4}[ -]){3,}[A-Za-z2-7]{1,4}\b/g, swap)
-    .replace(/[A-Za-z0-9+/_=-]{16,}/g, swap);
+    .replace(inData, (all, before: string, value: string) => {
+      const plain = unescaped(value);
+      // Many things are a "key". What it says has to look like one too.
+      return SURE.test(before) || isRandom(plain) ? before + show(plain) : all;
+    })
+    .replace(inAddress, (_, before: string, value: string) => before + lettersHidden(value));
 }
+
+const SURE = /token|secret|passw|api_?key|session|credential|signature/i;
+
+/** Data writes "a/b" also as "a\/b". */
+function unescaped(text: string): string {
+  if (!text.includes('\\')) return text;
+  try {
+    return JSON.parse(`"${text}"`) as string;
+  } catch {
+    return text;
+  }
+}
+
+export const lettersIn = (value: string) => `${value.length} letters`;
+const lettersHidden = (value: string) => `[hidden: ${lettersIn(value)}]`;
+
+/** Long, unbroken, and made of something else than words and numbers. */
+export const isRandom = (word: string) =>
+  (word.match(/[\w+/=.~-]{16,}/g) ?? []).some(
+    (part) => UUID.test(part) || !part.split(/[^A-Za-z\d]+/).every(isWord),
+  );
+const UUID = /[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}/i;
+/** Like the parts of "@scope/react17", "iPhone-notes-2026-12" and "v1.2-linux-arm64v8". */
+function isWord(part: string): boolean {
+  if (part.length < 4 || /^[A-Za-z]\d+$/.test(part)) return true;
+  const [, letters = '', rest = ''] = /^([A-Za-z]*)(.*)$/.exec(part) ?? [];
+  const odd = letters.replace(/^[a-z](?=[A-Z])/, '').replaceAll(HUMPS, '');
+  return odd === '' && /^(?:\d+[A-Za-z]{0,3}){0,2}$/.test(rest);
+}
+/** In a word, a capital letter begins something, or all of them are. */
+const HUMPS =
+  /[A-Z]?[a-z]{2,}|[A-Z]{2,}(?![a-z])|(?:As|At|By|Id|In|Is|My|Of|On|Or|To)(?![a-z])|[A-Z]{2,}/g;
+/** The way sites show the setup key for one-time codes: in groups of four. */
+const GROUPS = /\b(?:(?:[A-Z2-7]{4} ){3,20}[A-Z2-7]{1,4}|(?:[a-z2-7]{4} ){3,20}[a-z2-7]{1,4})\b/g;
+/** Short words that sentences put right before or after it. They look like a group too. */
+const BESIDE =
+  /^(?:(?:this|that|your|code|text|type|copy|with|here|then|keys) )+|(?: (?:into|with|when|from|your|here|then|and|the|app|for|now|in|to|or|on|as|if|is))+$/gi;
+/** No key has a space, a quote, a bracket or a comma in it. After these comes an address. */
+const WORDS = /(?<= -> |\/baseURI: )(\S+)|[\w!#$%&*+./:=?@\\^~-]+/g;
+/** What a sentence puts right before or after a word. */
+const isSign = (letter: string | undefined) => letter !== undefined && '.:!?*'.includes(letter);
+
+/** What is the key in a word: all of it, or what comes after its name, like in "API_KEY=…". */
+function keyIn(word: string): string | undefined {
+  const start = word.search(/[:=]/) + 1;
+  const [name, value] = [word.slice(0, start), word.slice(start)];
+  const isName = /^-{0,2}[A-Za-z_][\w.-]*[:=]$/.test(name);
+  // Before the "=" can also be the first half of a key.
+  if (isName && (!isRandom(name) || /^[A-Z\d_]+=$/.test(name)) && isRandom(value)) return value;
+  return isRandom(word) ? word : undefined;
+}
+
+function keyInGroups(groups: string, swap: (key: string) => string): string {
+  const key = groups.replace(BESIDE, '');
+  // Four words of four letters are not one.
+  const isMixed = /[A-Za-z]\d|\d[A-Za-z]/.test(key);
+  return isMixed && key.split(' ').length > 3 ? groups.replace(key, () => swap(key)) : groups;
+}
+
+/** Goes through what looks like a key in a text, each one as a whole, and swaps it. */
+export function eachKey(text: string, swap: (key: string) => string): string {
+  if (!/[\w+/=.~-]{16}/.test(text) && text.search(GROUPS) < 0) return text;
+  const part = (one: string) => (isRandom(one) ? swap(one) : one);
+  return text
+    .replace(GROUPS, (groups) => keyInGroups(groups, swap))
+    .replace(WORDS, (word: string, address?: string) => {
+      if (word.length < 16) return word;
+      // Addresses are full of ids, and an agent needs those to go there.
+      if (address) return word;
+      // As words, every part of one counts by itself.
+      if (word.includes('://')) return word.replace(/[^/?#&=@:]+/g, part);
+      let [from, to] = [0, word.length];
+      while (isSign(word[from])) from++;
+      while (to > from && isSign(word[to - 1])) to--;
+      const key = keyIn(word.slice(from, to));
+      if (key === undefined) return word;
+      return word.slice(0, to - key.length) + swap(key) + word.slice(to);
+    });
+}
+
+/** Hides text that looks like a key. `show` says what to put in its place. */
+export const hideRandom = (text: string, show = lettersHidden): string => eachKey(text, show);

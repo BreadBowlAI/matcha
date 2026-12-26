@@ -1,4 +1,4 @@
-import { hideRandom } from './hide.ts';
+import { hideTokens } from './hide.ts';
 
 /** One line of a page outline, with everything inside it. */
 export interface Node {
@@ -29,16 +29,22 @@ export const actionable = new Set(
  * Shrinks Chromium's outline to what an agent needs: real pages are mostly empty boxes.
  * Refs stay, and so does anything with words or that can be clicked.
  * Links to the same site as `address` become paths, like /about. `first` is the ref of a box that
- * lies over everything else, so it comes before that.
+ * lies over everything else, so it comes before that. `show` says what to put in place of a token, when
+ * this is not a page but data.
  */
 export function tidy(
   outline: string,
   address?: string,
-  { first }: { first?: string | undefined } = {},
+  { first, show }: { first?: string | undefined; show?: (value: string) => string } = {},
 ): string[] {
   const roots = readOutline(outline);
+  const [only] = roots;
   const data = dataIn(roots);
-  if (data) return data;
+  if (only && data !== undefined) {
+    only.text = hideTokens(data, show);
+    const lines = linesOf(only.text);
+    if (lines) return lines;
+  }
   const box = first && takeOut(roots, first);
   return (box ? [box, ...roots] : roots)
     .flatMap((node) => shrink(node, address))
@@ -59,13 +65,17 @@ export const boxesIn = (outline: string): string[] =>
   [...outline.matchAll(BOX)].map(([, ref = '']) => ref);
 const BOX = /^\s*- '?(?:alert)?dialog(?: "(?:[^"\\]|\\.)*")?(?: \[[^\]]*\])*? \[ref=(e\d+)\]/gm;
 
-/** Some addresses give data and no page. Then there is a line for each thing it says. */
-function dataIn([only, ...others]: Node[]): string[] | undefined {
+/** Some addresses give data and no page. */
+export function dataIn([only, ...others]: Node[]): string | undefined {
   if (!only || others.length > 0 || only.children.length > 0) return undefined;
   const text = unquote(only.text);
-  if (!/^\s*[{[]/.test(text)) return undefined;
+  return /^\s*[{[]/.test(text) ? text : undefined;
+}
+
+/** A line for each thing that data says. */
+export function linesOf(data: string): string[] | undefined {
   try {
-    return dataLines(JSON.parse(text), '', 0);
+    return dataLines(JSON.parse(data), '', 0);
   } catch {
     return undefined;
   }
@@ -146,7 +156,7 @@ const isClickable = ({ role, marks }: Node) =>
 const hasUse = (node: Node): boolean => isClickable(node) || node.children.some(hasUse);
 
 /** "\\"on\\"" as a page writes it, and not as the outline does. */
-const nameOf = ({ name }: Node) => unquote(name.trim()).replaceAll('\\"', '"');
+export const nameOf = ({ name }: Node) => unquote(name.trim()).replaceAll('\\"', '"');
 const quoted = (words: string) => ` "${words.replaceAll('"', '\\"')}"`;
 
 /** Everything a thing says, in the order of the page. */
@@ -223,14 +233,12 @@ function shrink(node: Node, address: string | undefined): Node[] {
 /** Without the arrows and stars that only decorate. */
 const wordsOnly = (text: string) => (/[\p{L}\p{N}]/u.test(text) ? text : '');
 
-/** A ref is for what can be used. And for a key that has to be saved without anyone seeing it. */
+/** A ref is for what can be used. */
 function marksOf(node: Node, to: string | undefined): string {
   const marks = node.marks.replace(' [cursor=pointer]', '').replace('[ref=', '[');
   if (to) return `${marks} -> ${to}`;
-  const isSecret = /\[(hidden|secret): /.test(node.text + node.name) || looksRandom(node);
-  return isClickable(node) || isSecret ? marks : withoutRefs(marks);
+  return isClickable(node) ? marks : withoutRefs(marks);
 }
-const looksRandom = ({ text, name }: Node) => hideRandom(text + name) !== text + name;
 
 /** Is everything it says in there already, and nothing to use? */
 const isSaid = (node: Node, name: string): boolean =>

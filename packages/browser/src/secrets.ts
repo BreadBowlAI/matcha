@@ -2,12 +2,27 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import {
   type CodeSeed,
   codeAt,
+  type Found,
+  hide,
+  hideRandom,
+  hideTokens,
+  isHidden,
+  type KeyOnPage,
+  keysOn,
+  lettersIn,
+  newKeysIn,
+  newKeysInData,
+  randomIn,
   readSeed,
   type Secret,
   SHORTEST_SECRET,
+  saysSo,
   secretInfo,
+  shapes,
   type ToHide,
   turnAt,
+  type Unhidden,
+  withShapeIn,
 } from '@matcha/core';
 import { commandIn, MatchaError, type SecretInfo, siteCovers, siteOf } from '@matcha/protocol';
 import type { BrowserContext, ElementHandle, Frame, Page } from 'playwright-core';
@@ -16,6 +31,7 @@ import { ACT_MS } from './hands.ts';
 import { FRAME_MS, framesOf, soon } from './loading.ts';
 import type { Touched } from './passkeys.ts';
 import type { Tab } from './tab.ts';
+import { type Shown, Unnamed } from './unnamed.ts';
 
 /** Sites need a moment between a click and asking for a passkey. */
 const PASSKEY_MS = 8_000;
@@ -26,6 +42,24 @@ const CODE_LEFT_MS = 3_000;
 /** An address that sounds like a place to sign in. */
 const SIGN_IN_PAGE = /log.?in|sign.?in|auth|session|account/i;
 
+/** Who gave it a name like this knows that it is no secret. */
+const IS_ID = /(?:^|_)(?:id|ids|uuid|sha\d*|commit|hash|checksum|digest|version|number|url|link)$/;
+/** One page can be full of checksums. */
+const MOST_AT_ONCE = 500;
+/** Data can have thousands of ids. The oldest go first. */
+const MOST_KNOWN = 50_000;
+/** Letters. New keys come in files that hold little else. */
+const SMALL_FILE = 20_000;
+
+const lettersOf = (text: string) => text.replaceAll(/[^A-Za-z\d]+/g, '').toLowerCase();
+
+interface Numbered {
+  /** Like h1. */
+  number: string;
+  isNew: boolean;
+  isSure: boolean;
+}
+
 interface Options {
   /** What the agent calls this environment. */
   name: string;
@@ -35,11 +69,26 @@ interface Options {
   /** All that the vault wants hidden. */
   toHide: () => Promise<ToHide[]>;
   keep: (secret: Secret) => Promise<void>;
+  /** A number for a secret without a name, like h1. */
+  nextHidden: () => string;
+}
+
+interface As {
+  name: string;
+  as: 'key' | 'password' | 'code';
+  username?: string | undefined;
 }
 
 /** Everything that touches a secret's value: what may never show, and where each one may go. */
 export class Secrets {
+  readonly unnamed: Unnamed;
   readonly #options: Options;
+  /** What looks like a secret, but the agent has it already, or it turned out to be only an id. */
+  readonly #known = new Set<string>();
+  /** What the vault has. It shows with its name, and not only as something hidden. */
+  #kept = new Set<string>();
+  /** The same, however a page draws them. */
+  #keptLetters = new Set<string>();
   readonly #typed = new Set<string>();
   /** One-time codes that were filled in, and when to stop hiding them. */
   readonly #codes = new Map<string, number>();
@@ -48,11 +97,12 @@ export class Secrets {
 
   constructor(options: Options) {
     this.#options = options;
+    this.unnamed = new Unnamed(options.nextHidden);
   }
 
   /**
-   * The vault's secrets, and some it doesn't know: passwords someone typed, and login cookies.
-   * HttpOnly is how a site says that not even its own pages may read a cookie.
+   * The vault's secrets, and some it doesn't know: new ones that a site showed, passwords someone
+   * typed, and login cookies. HttpOnly is how a site says that not even its own pages may read a cookie.
    */
   async toHide(): Promise<ToHide[]> {
     const typed = [...this.#typed].map((value) => ({ name: 'typed password', value }));
@@ -61,8 +111,143 @@ export class Secrets {
     const cookies = (await this.#options.context.cookies().catch(() => []))
       .filter(({ httpOnly, value }) => httpOnly && value.length >= 16)
       .map(({ name, value }) => ({ name: `cookie ${name}`, value }));
+    const secrets = await this.#keptNow();
+    return [...secrets, ...codes, ...this.unnamed.toHide(), ...cookies, ...typed];
+  }
+
+  async #keptNow(): Promise<ToHide[]> {
     const secrets = await this.#options.toHide();
-    return [...secrets, ...codes, ...cookies, ...typed];
+    this.#kept = new Set(secrets.map(({ value }) => value));
+    this.#keptLetters = new Set([...this.#kept].map(lettersOf));
+    return secrets;
+  }
+
+  /**
+   * Gives each of these a number, so that it can be saved without anyone seeing it. Not the ones that
+   * the vault has: those have a name already, and come without a number.
+   */
+  async number(all: Shown[]): Promise<Numbered[]> {
+    const wanted = all.filter(({ value }) => !this.#known.has(value));
+    if (wanted.length === 0) return [];
+    await this.#keptNow();
+    // With more than fit, those that are sure to be one matter most.
+    return wanted
+      .filter(({ value }) => !this.#keptLetters.has(lettersOf(value)))
+      .sort((a, b) => Number(b.isSure) - Number(a.isSure))
+      .slice(0, MOST_AT_ONCE)
+      .map((shown) => ({ ...this.unnamed.add(shown), isSure: shown.isSure }));
+  }
+
+  /** The same for a whole page. `from` finds out where each one is. */
+  async numberOn(
+    outline: string,
+    from: (keys: KeyOnPage[]) => Promise<Shown[]>,
+  ): Promise<Numbered[]> {
+    const { keys, ids } = keysOn(outline);
+    this.#know(ids);
+    return this.number(await from(keys.filter(({ value }) => !this.#known.has(value))));
+  }
+
+  /** What people see can be in capitals, and then it is still the same one. */
+  async numberInSight(text: string, from: string[]): Promise<Numbered[]> {
+    const hidden = this.unnamed.toHide().map(({ value }) => value);
+    const had = new Set([...hidden, ...this.#known].map(lettersOf));
+    const keys = newKeysIn(text).filter(({ value }) => !had.has(lettersOf(value)));
+    return this.number(keys.map((key) => ({ ...key, from })));
+  }
+
+  /** An agent that wrote something, or that goes to its address, has it already. */
+  knows(text: string): void {
+    this.#know(randomIn(text));
+  }
+
+  #know(keys: string[]): void {
+    for (const key of keys) {
+      const hasShape = shapes.some(([, pattern]) => key.search(pattern) >= 0);
+      if (!hasShape && !this.unnamed.has(key) && !this.#kept.has(key)) this.#known.add(key);
+    }
+    for (const oldest of this.#known) {
+      if (this.#known.size <= MOST_KNOWN) break;
+      this.#known.delete(oldest);
+    }
+  }
+
+  /** Hides what has a number, and everything else that looks like a secret. Not in addresses. */
+  readonly quiet = <T>(data: T): T =>
+    hide(data, this.unnamed.toHide(), (text) =>
+      hideRandom(text, (value) => {
+        if (this.#known.has(value) || this.#kept.has(value)) return value;
+        // Nobody can tell any more where it was, but the agent can still ask to see it.
+        if (this.unnamed.size < MOST_AT_ONCE) {
+          const isSure = saysSo(text);
+          this.unnamed.add({ value, what: lettersIn(value), isSure, from: [] });
+        }
+        return this.unnamed.say(value);
+      }),
+    ).value;
+
+  /** Hides the secrets in what a site answered. `from` is like in `Shown`. */
+  async hideIn(data: string, from: string[]): Promise<string> {
+    await this.number(withShapeIn(data).map((key) => ({ ...key, from })));
+    // What has a name can be a part of something, like in "Bearer …".
+    const { value } = hide(data, await this.toHide());
+    await this.number(newKeysInData(value).map((key) => ({ ...key, from })));
+    return hideTokens(value, this.say);
+  }
+
+  /** The same for what was read by name. The name says what it is, like the words beside it on a page. */
+  async hideRead(found: Found): Promise<Found> {
+    const isPlain = (name: string, value: string) =>
+      IS_ID.test(name) || /^(?:https?:)?\//.test(value);
+    const all = [found.values, ...found.rows]
+      .flatMap((row) => Object.entries(row))
+      .flatMap(([name, value]) => (value && !isPlain(name, value) ? [{ name, value }] : []));
+    await this.number(
+      all.flatMap(({ name, value }) =>
+        newKeysIn(value, name.replaceAll('_', ' ')).map((key) => ({ ...key, from: [found.url] })),
+      ),
+    );
+    const quiet = <T extends string | null>(row: Record<string, T>): Record<string, T> =>
+      Object.fromEntries(
+        Object.entries(row).map(([name, value]) => [
+          name,
+          value && isPlain(name, value) ? value : this.quiet(value),
+        ]),
+      );
+    const { title, missing } = this.quiet({ title: found.title, missing: found.missing });
+    return {
+      ...{ ...found, missing, values: quiet(found.values), rows: found.rows.map(quiet) },
+      ...(title && { title }),
+    };
+  }
+
+  /** The secrets in a file. Data is full of ids, so only what is sure to be one. */
+  async numberInFile(text: string, from: string[]): Promise<void> {
+    // In a long one there is always something called a key close by.
+    const all = text.length > SMALL_FILE ? withShapeIn(text) : newKeysIn(text);
+    await this.number(all.filter(({ isSure }) => isSure).map((key) => ({ ...key, from })));
+  }
+
+  /** What to put in the place of a token. Whoever hides the vault's secrets knows what those are called. */
+  readonly say = (value: string): string =>
+    this.#kept.has(value) || this.#known.has(value) ? value : this.unnamed.say(value);
+
+  /** The agent says that these are only ids. What is sure to be a secret stays hidden all the same. */
+  show(numbers: string[]): Unhidden[] {
+    const all = numbers.map((number) => ({ number, ...this.#numbered(number) }));
+    const secret = all.find(({ isSure }) => isSure);
+    if (secret) {
+      throw new MatchaError(
+        'NOT_ALLOWED',
+        `${secret.number} stays hidden: the page says that it is a secret. You can save it, and then use it by its name.`,
+        { next: `secret save ${secret.number} <name>` },
+      );
+    }
+    return all.map(({ number, value }) => {
+      this.unnamed.forget(value);
+      this.#known.add(value);
+      return { number, value };
+    });
   }
 
   async rememberPasswords(page: Page): Promise<void> {
@@ -201,26 +386,31 @@ export class Secrets {
     });
   }
 
-  /** Reads a secret off the page and keeps it. Only its length comes back. */
+  /** Keeps a secret that a site showed: one with a number, or what a thing on a page holds. */
   async save(
-    tab: Tab,
+    tab: Tab | undefined,
     ref: string,
-    { name, as, username }: { name: string; as: 'key' | 'password' | 'code'; username?: string },
+    how: As,
   ): Promise<SecretInfo & { letters: number }> {
-    await tab.ready();
-    const field = await tab.hold(ref);
-    const addresses = await addressesOf(field);
-    const { host } = new URL(addresses[0] ?? '');
-    if (!addresses.every((address) => siteCovers(host, address))) {
-      throw new MatchaError('NOT_ALLOWED', 'A secret can only be saved from a secure page.');
+    const { name, as, username } = how;
+    const { value, from } = isHidden(ref) ? this.#numbered(ref) : await shownAt(tab, ref);
+    const host = URL.parse(from[0] ?? '')?.host ?? '';
+    if (from.length === 0) {
+      throw new MatchaError(
+        'NOT_ALLOWED',
+        `Nobody can tell which site ${ref} belongs to. Look at the page that shows it, and then save it.`,
+      );
     }
-    const link = await field.getAttribute('href');
-    const shown = await field.inputValue().catch(() => field.textContent());
-    const value = (link?.startsWith('otpauth:') ? link : shown)?.trim() ?? '';
+    if (!from.every((address) => siteCovers(host, address))) {
+      throw new MatchaError(
+        'NOT_ALLOWED',
+        'A secret can only be saved from a secure page, and not from a box in it that belongs to another site.',
+      );
+    }
     if (as !== 'code' && (value.length < SHORTEST_SECRET || /\s/.test(value))) {
       throw new MatchaError(
         'BAD_INPUT',
-        `${ref} does not hold just a secret: ${value.length} letters${/\s/.test(value) ? ', with spaces' : ''}. Pick the ref of the value itself.`,
+        `${ref} does not hold just a secret: ${value.length} letters${/\s/.test(value) ? ', with spaces' : ''}.`,
       );
     }
     await this.#options.keep({
@@ -232,13 +422,39 @@ export class Secrets {
       ...(as === 'code' ? { code: readSeed(value) } : { value }),
     });
     // From now on the vault knows it, so it is hidden by name.
-    tab.isPrivate = false;
+    this.unnamed.forget(value);
     return { ...secretInfo(await this.get(name)), letters: value.length };
+  }
+
+  #numbered(name: string): Shown {
+    const found = this.unnamed.find(name);
+    if (found) return found;
+    throw new MatchaError(
+      'NOT_FOUND',
+      `There is no ${name} any more. Look at the page again, or see if it is saved already.`,
+      { next: 'secrets' },
+    );
   }
 }
 
+/** What a thing on a page holds, and where that is. */
+async function shownAt(tab: Tab | undefined, ref: string): Promise<Pick<Shown, 'value' | 'from'>> {
+  if (!tab) {
+    throw new MatchaError(
+      'BAD_INPUT',
+      `${ref} is not the number of something hidden, like h1. For something on a page, say the tab too, like: secret save t1 e3 my-key`,
+    );
+  }
+  await tab.ready();
+  const field = await tab.hold(ref);
+  const from = await addressesOf(field);
+  const link = await field.getAttribute('href');
+  const shown = await field.inputValue().catch(() => field.textContent());
+  return { value: (link?.startsWith('otpauth:') ? link : shown)?.trim() ?? '', from };
+}
+
 /** Where an element lives: its own frame first, then every frame around it. */
-async function addressesOf(field: ElementHandle): Promise<string[]> {
+export async function addressesOf(field: ElementHandle): Promise<string[]> {
   const addresses: string[] = [];
   for (let at = await field.ownerFrame(); at; at = at.parentFrame()) addresses.push(at.url());
   return addresses.length > 0 ? addresses : ['about:blank'];

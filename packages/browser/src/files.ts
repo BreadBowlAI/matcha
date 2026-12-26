@@ -4,8 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { type Change, type Downloaded, isRef, refsIn } from '@matcha/core';
-import { commandIn, type ForPage, MatchaError, MOST_BYTES } from '@matcha/protocol';
+import { type Change, type Downloaded, hide, isRef, refsIn } from '@matcha/core';
+import { commandIn, type ForPage, MatchaError, MOST_BYTES, sameSite } from '@matcha/protocol';
 import type { BrowserContext, CDPSession, Download, Page, Request } from 'playwright-core';
 import type { Acting } from './acting.ts';
 import { ACT_MS } from './hands.ts';
@@ -27,6 +27,8 @@ const SOON_MS = 5_000;
 /** Of a file, in bytes. No system takes longer ones. */
 const LONGEST_NAME = 250;
 const MB = 1_000_000;
+/** New keys come in small files. */
+const MOST_READ = 5 * MB;
 
 interface Options {
   /** What the agent calls this environment. */
@@ -152,18 +154,16 @@ export class Files {
     const { acting, secrets } = this.#options;
     await tab.ready();
     tab.trail.end();
-    return tab.quietly(async () => {
-      const changed = await acting.watch(tab, isRef(place) ? place : undefined);
-      const names = files.map(({ name }) => plainName(name));
-      const field = await fieldFor(tab, place, names, {
-        press: (ref) => acting.press(tab, ref),
-        toHide: () => secrets.toHide(),
-      });
-      await field.setInputFiles(await this.#write(tab, files), { timeout: ACT_MS });
-      await tab.loading.gotFile();
-      // Many pages send it off right away, and only then say something about it.
-      return changed({ isPatient: true });
+    const changed = await acting.watch(tab, isRef(place) ? place : undefined);
+    const names = files.map(({ name }) => plainName(name));
+    const field = await fieldFor(tab, place, names, {
+      press: (ref) => acting.press(tab, ref),
+      hide: async (all) => secrets.quiet(hide(all, await secrets.toHide()).value),
     });
+    await field.setInputFiles(await this.#write(tab, files), { timeout: ACT_MS });
+    await tab.loading.gotFile();
+    // Many pages send it off right away, and only then say something about it.
+    return changed({ isPatient: true });
   }
 
   /** Puts files where Chromium can read them. */
@@ -184,7 +184,6 @@ export class Files {
 
   /** The files that a tab has, or that come when something in it is pressed. */
   async take(tab: Tab, how: How): Promise<Downloaded> {
-    tab.checkNotPrivate('file');
     await tab.ready();
     const until = Date.now() + (how.ms ?? USUAL_MS);
     return how.ref === undefined
@@ -376,8 +375,9 @@ export class Files {
         continue;
       }
       if (path && size <= MOST_BYTES) {
-        const data = (await readFile(path)).toString('base64');
-        done.files.push({ name, data, size, hidden: [] });
+        const data = await readFile(path);
+        await this.#findSecrets(one, data);
+        done.files.push({ name, data: data.toString('base64'), size, hidden: [] });
         left -= size;
       } else if (path || why === 'canceled') {
         say(`${name} is too big. Matcha carries files up to ${biggest}.`);
@@ -385,6 +385,17 @@ export class Files {
       this.#drop([one]);
     }
     return done;
+  }
+
+  /** Sites give new keys as a file too, like a credentials.csv. */
+  async #findSecrets({ tab, download }: Given, data: Buffer): Promise<void> {
+    if (data.length > MOST_READ || data.includes(0)) return;
+    // It belongs to the page that gave it. Without a page, or when that made it, there is one address.
+    const urls = [tab.page.url(), download.url()].filter((url) => /^https?:/.test(url));
+    const [page = '', from = page] = urls.map((url) => new URL(url).host);
+    const isOwn = page !== '' && sameSite(from, page);
+    const text = data.toString('utf8');
+    await this.#options.secrets.numberInFile(text, isOwn ? urls.slice(0, 1) : []);
   }
 
   /**

@@ -101,17 +101,46 @@ node pay.js  ───────────── every other site: passed th
 - Keys go in headers and addresses, not in the body. In a body, a key could end up in a comment.
 - **It can't work for keys that only sign**, like AWS secret keys. Those never travel, so there is nothing to swap.
 
-## A key that is about to appear
+## A key that nobody saved yet
 
-Some sites show a new key once. Nobody has told the vault about it yet, so nothing knows to hide it.
+Some sites show a new key once. The vault does not know it yet. So **whatever looks like a key is hidden, always.**
+Nobody has to say that one is coming.
 
 ```
-click --private    from now on, hide anything on this tab that looks random
-                        ▼
-look               Key  [hidden: 40 letters]
-                        ▼
-secret save        read inside the runner, put in the vault, hidden by name from now on
+click "Create key"      the page shows a new key
+                             ▼
+the agent reads         Key  [hidden h1: 40 letters]
+                             ▼
+secret save h1 github   the runner knows what h1 is, and puts it in the vault
+                             ▼
+from now on             Key  [secret: github]
 ```
+
+**The agent never sees the key. The number is how it can still say which one it means.**
+
+- Each hidden key has a number of its own: `h1`, `h2`. The same key keeps its number, and no number is used twice.
+- Only the runner knows which key a number stands for. That is never written to disk, so it is gone after a restart.
+- It stays hidden after that, on every page of this environment, saved or not.
+- Pictures and text files have it covered too, like the `credentials.csv` that some sites give.
+- The runner also remembers which site showed it, and the key can only be saved for that one. It can't be saved when it
+  was in a box from another site, or when nobody can tell where it came from.
+
+### When it is only an id
+
+An order number or a checksum can look just like a key. Hiding one too many is the safe mistake, and the agent can take
+it back:
+
+| What is hidden                                                            | `show h1`                            |
+| ------------------------------------------------------------------------- | ------------------------------------ |
+| Has a known shape, or words like "key", "token" or "password" are near it | Refused. It can be saved, never read |
+| Only looks random                                                         | Shows it, from then on everywhere    |
+
+Every `show` is in the log. These are never hidden for looking random, because the agent has them already or because they
+are clearly an id:
+
+- what the agent typed itself, and the addresses it went to
+- a link with its own words in its address, like an order that leads to `/orders/<that number>`
+- addresses, and what is in raw data (JSON) without being called a secret there
 
 An API key saved this way works on the whole site it came from, because the API often has an address of its
 own: a key from `platform.openai.com` has to work on `api.openai.com`.
@@ -127,7 +156,10 @@ The first one is strong. The rest are best effort.
 | 3. **Login cookies**   | The ones a site marks as off limits for its own pages                      |
 | 4. **Known shapes**    | Patterns like `AKIA…` or `ghp_…`                                           |
 | 5. **Names**           | In network data and addresses: whatever is called a token, password or key |
-| 6. **Looks random**    | Only after `--private`                                                     |
+| 6. **Looks random**    | 16 letters or more without a space, that are not made of words and numbers |
+
+What the last three find gets a number. Only a private key of several lines has none: a page does not keep its lines,
+so what would be saved is broken.
 
 A secret is always swapped **before** a long text is cut short. Half a secret would not be recognised.
 
@@ -139,7 +171,8 @@ refuses anything under 6 letters. One-time codes are the exception: they are hid
 
 **Be honest about this:** stored secrets are well protected. Two things can be missed:
 
-- brand-new ones that nobody warned us about
+- brand-new ones that are short (under 16 letters), are made of words, or are full of signs. In raw data (JSON), also
+  those that have an ordinary name there, like "value"
 - **only-me secrets while they are locked.** Matcha can't read them then, so it can't recognise them on a page. That is
   why agents use them only in browsers that stop when the vault locks.
 

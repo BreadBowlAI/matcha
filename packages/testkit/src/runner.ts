@@ -6,9 +6,18 @@ import {
   type Secret,
   toHideOf,
 } from '@matcha/core';
-import type { Action } from '@matcha/protocol';
+import { type Action, MOST_BYTES } from '@matcha/protocol';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { codeSeed, newKey, startTestSite, type TestSite } from './site.ts';
+import { newPair } from './file-pages.ts';
+import {
+  accountId,
+  codeSeed,
+  newKey,
+  newKeys,
+  orderId,
+  startTestSite,
+  type TestSite,
+} from './site.ts';
 
 /**
  * Every RunnerHost must pass these. The host has to allow private network addresses,
@@ -424,7 +433,7 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         expect(made).toMatchObject({ method: 'GET', type: 'fetch', status: 200 });
         const body = await runner.body(tab, made?.request ?? '');
         expect(body).toContain('Janet Roe');
-        expect(body).toContain('"access_token":"[hidden: 12 letters]"');
+        expect(body).toContain('"access_token":"[hidden h1: 12 letters]"');
         await runner.go(tab, site.origin);
         await expect(runner.body(tab, made?.request ?? '')).rejects.toMatchObject({
           code: 'NOT_FOUND',
@@ -507,7 +516,11 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         expect(lines.join()).not.toContain(password);
         // A right guess gets the same answer as a wrong one.
         const buttons = (await runner.open(`${site.origin}/button?q=${password}`)).tab;
-        const ask = (name: string) => runner.find(buttons, name, 'click', 0);
+        // Only how long the page stood still can be different.
+        const ask = async (name: string) => ({
+          ...(await runner.find(buttons, name, 'click', 0)),
+          isStill: true,
+        });
         expect(await ask(password)).toEqual(await ask('wrong donkey'));
         expect(await ask(`${password} > Go`)).toEqual(await ask('wrong donkey > Go'));
         expect(await ask('Go')).toHaveProperty('ref');
@@ -548,7 +561,7 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
 
       it('saves a new key from a page without ever showing it', async ({ runner, vault }) => {
         const { tab, ref } = await visit(runner, `${site.origin}/new-key`);
-        const made = await runner.act(tab, click(ref('Make a key')), { private: true });
+        const made = await runner.act(tab, click(ref('Make a key')));
         const before = await see(runner, tab);
         const as = { name: 'new-key', as: 'key' } as const;
         expect(await runner.save(tab, before.ref('Key'), as)).toEqual({
@@ -569,18 +582,189 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
       }) => {
         const { tab, ref } = await visit(runner, `${site.origin}/loud-key`);
         const goOn = click(ref('Go on'));
-        const made = await runner.act(tab, click(ref('Make a key')), { private: true });
+        const made = await runner.act(tab, click(ref('Make a key')));
         const stuck = await runner.act(tab, goOn).catch(String);
         const all = [made, stuck, await runner.look(tab), await runner.tabs()];
         expect(JSON.stringify(all)).not.toContain(newKey);
-        expect(stuck).toMatch(/covered by "Copy \[hidden: 20 letters\] Copied"/);
+        expect(stuck).toMatch(/covered by "Copy \[hidden h1: 20 letters\] Copied"/);
         expect(made).toMatchObject({
-          title: 'Your key [hidden: 20 letters]',
-          url: `${site.origin}/loud-key?made=[hidden: 20 letters]`,
+          title: 'Your key [hidden h1: 20 letters]',
+          url: `${site.origin}/loud-key?made=[hidden h1: 20 letters]`,
           notices: [
-            expect.stringMatching(/^The page showed an alert.*letters\] Next: matcha ask yes$/),
+            expect.stringMatching(
+              /^The page showed an alert.*h1: 20 letters\] Next: matcha ask yes$/,
+            ),
+            expect.stringMatching(/ hidden: h1\. To save it: matcha secret save h1 <name>/),
           ],
         });
+      });
+
+      it('gives each new key a number to save it by, however the page shows it', async ({
+        runner,
+        vault,
+      }) => {
+        const { tab, page: before, ref } = await visit(runner, `${site.origin}/new-keys`);
+        expect(before).toContain('You are [hidden h1: 24 letters]');
+        // Whoever wrote it knows it.
+        const text = 'for-backend-2026-x7Kq9';
+        const about = ref('What it is for');
+        await runner.act(tab, { do: 'type', ref: about, text, enter: false });
+        const made = await runner.act(tab, click(ref('Make keys')));
+        const numbers = made.added.join('\n').match(/h\d+(?=: 20 letters\])/g) ?? [];
+        expect(numbers.toSorted()).toEqual(['h2', 'h3', 'h4', 'h5', 'h6', 'h7']);
+        expect(made.notices).toEqual([
+          expect.stringMatching(
+            /hidden: h2, h3, h4, h5, h6 and 1 more\. To save one, like h2: matcha secret save h2 <name>( --env env-\d+)?$/,
+          ),
+        ]);
+        const shown = [made, await runner.look(tab)];
+        expect(shown[1]?.notices).toEqual([]);
+        const field = /\[(e\d+)\]: \[hidden (h\d+)/.exec(made.added.join('\n')) ?? [];
+        const { html } = await runner.html(tab, field[1] ?? '');
+        expect(html).toContain(`value="[hidden ${field[2]}: 20 letters]"`);
+        expect((await runner.screenshot(tab)).hidden.toSorted()).toEqual([
+          'h1',
+          ...numbers.toSorted(),
+        ]);
+
+        const save = (number: string) =>
+          runner.save(undefined, number, { name: `new-${number}`, as: 'key' });
+        const [first = '', ...others] = numbers;
+        await save(first);
+        shown.push(await runner.look(tab));
+        const page = shown.at(-1)?.lines?.join('\n') ?? '';
+        const left = others.map((number) => `[hidden ${number}: 20 letters]`);
+        for (const one of [text, orderId, `[secret: new-${first}]`, ...left]) {
+          expect(page).toContain(one);
+        }
+        for (const number of others) await save(number);
+        expect(vault.slice(1).map(({ value }) => value)).toEqual(Object.values(newKeys));
+        for (const key of Object.values(newKeys)) expect(JSON.stringify(shown)).not.toContain(key);
+        expect((await runner.screenshot(tab)).hidden).toContain('h1');
+      });
+
+      it('shows what is only an id when asked, but nothing that is called a secret', async ({
+        runner,
+      }) => {
+        const { lines, notices, tab } = await runner.open(`${site.origin}/you`);
+        expect(lines.join()).toContain('You are [hidden h1: 24 letters]');
+        expect(notices.join()).toMatch(/If h1 is only an id, to see it: matcha show h1\b/);
+        expect(await runner.show(['h1'])).toEqual([{ number: 'h1', value: accountId }]);
+        // And it stays that way.
+        const again = [
+          await runner.look(tab),
+          await runner.go(tab),
+          await runner.open(`${site.origin}/you`),
+        ];
+        for (const seen of again) {
+          expect(seen.lines.join()).toContain(accountId);
+          expect(seen.notices).toEqual([]);
+        }
+        expect((await runner.screenshot(tab)).hidden).toEqual([]);
+        await expect(runner.show(['h1'])).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+        await runner.go(tab, `${site.origin}/new-key-box`);
+        await expect(runner.show(['h2'])).rejects.toMatchObject({
+          code: 'NOT_ALLOWED',
+          next: 'secret save h2 <name>',
+        });
+      });
+
+      it('knows a key again on every page', async ({ runner }) => {
+        const { tab, lines, notices } = await runner.open(`${site.origin}/new-key-box`);
+        expect(lines.join()).toContain('Copy [hidden h1: 20 letters]');
+        expect(notices.join()).toContain('matcha secret save h1 <name>');
+        await runner.go(tab, `${site.origin}/list`);
+        const all = [await runner.back(tab), await runner.open(`${site.origin}/new-key-box`)];
+        for (const seen of all) {
+          expect(seen.lines.join()).toContain('[hidden h1: 20 letters]');
+          expect(seen.notices).toEqual([]);
+        }
+        // Also the quick way to look at one.
+        const { lines: quick } = await runner.glance(`${site.origin}/new-key-box`, ['copy']);
+        expect(quick.join()).toContain('Copy [hidden h1: 20 letters]');
+      });
+
+      it('leaves alone what the agent wrote by itself', async ({ runner }) => {
+        const { lines, notices } = await runner.open(`${site.origin}/files/text?q=${accountId}`);
+        expect(lines.join()).toContain(accountId);
+        expect(notices).toEqual([]);
+      });
+
+      it('follows a new key to the tab that it opens in', async ({ runner, vault }) => {
+        const { tab, ref } = await visit(runner, `${site.origin}/new-key-tab`);
+        const made = await runner.act(tab, click(ref('Make a key')));
+        expect(made.tab).not.toBe(tab);
+        expect(made.lines?.join()).toContain('Copy [hidden h1: 20 letters]');
+        expect((await runner.screenshot(made.tab)).hidden).toEqual(['h1']);
+        await runner.save(undefined, 'h1', { name: 'new-key', as: 'key' });
+        expect(vault.at(-1)).toMatchObject({ value: newKeys.box, sites: [site.host] });
+        expect((await runner.screenshot(made.tab)).hidden).toEqual(['new-key']);
+      });
+
+      it('covers a key in a picture before anyone looked at the page', async ({ runner }) => {
+        const { tab, ref } = await visit(runner, `${site.origin}/later-key`);
+        expect((await runner.screenshot(tab)).hidden).toEqual([]);
+        await runner.act(tab, click(ref('Make a key')));
+        // It came by itself, after the last look.
+        let hidden: string[] = [];
+        for (let times = 0; times < 50 && hidden.length === 0; times++) {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+          ({ hidden } = await runner.screenshot(tab));
+        }
+        expect(hidden).toEqual(['h1']);
+        expect((await runner.look(tab)).lines.join()).toContain('[hidden h1: 20 letters]');
+      });
+
+      it('takes the keys out of a file, and saves them by number', async ({ runner, vault }) => {
+        const address = `${site.origin}/files/credentials.csv`;
+        const { files } = await runner.download(address, { most: MOST_BYTES });
+        const [file] = files;
+        expect(Buffer.from(file?.data ?? '', 'base64').toString()).toBe(
+          'Access key ID,Secret access key\n[hidden h1: looks like an AWS key id],[hidden h2: 40 letters]\n',
+        );
+        expect(file).toMatchObject({ name: 'credentials.csv', hidden: ['h1', 'h2'] });
+        for (const number of ['h1', 'h2']) {
+          await runner.save(undefined, number, { name: `aws-${number}`, as: 'key' });
+        }
+        const values = vault.slice(1).map(({ value }) => value);
+        expect(values).toEqual(newPair);
+        expect(vault.at(-1)).toMatchObject({ sites: [site.host] });
+      });
+
+      it('gives one to a secret in data too, and takes the same for the same', async ({
+        runner,
+        vault,
+      }) => {
+        const url = `${site.origin}/api/people`;
+        const answer = await runner.request({ url, method: 'GET', headers: [] });
+        const { lines } = await runner.open(url);
+        expect(answer.body).toContain('"access_token":"[hidden h1: 12 letters]"');
+        expect(lines.join()).toContain('access_token: [hidden h1: 12 letters]');
+        await runner.save(undefined, 'h1', { name: 'new-key', as: 'key' });
+        expect(vault.at(-1)).toMatchObject({ value: 'tok-12345678', sites: [site.host] });
+      });
+
+      it('takes no number twice, also after a restart', async ({ start }) => {
+        for (const number of ['h1', 'h2']) {
+          const runner = await start('numbered');
+          const { lines } = await runner.open(`${site.origin}/new-key-box`);
+          expect(lines.join()).toContain(`Copy [hidden ${number}: 20 letters]`);
+          await runner.stop();
+        }
+      });
+
+      it('saves no key of another site, and none that a page made up', async ({ runner }) => {
+        const as = { name: 'new-key', as: 'key' } as const;
+        const page = `${site.origin}/frame?src=${other.origin}/new-key-box`;
+        const { lines } = await runner.open(page);
+        expect(lines.join()).toContain('Copy [hidden h1: 20 letters]');
+        await expect(runner.save(undefined, 'h1', as)).rejects.toMatchObject({
+          code: 'NOT_ALLOWED',
+        });
+        await runner.open(`${site.origin}/show?q=[hidden h7: 20 letters]`);
+        await expect(runner.save(undefined, 'h7', as)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+        await expect(runner.save(undefined, 'e7', as)).rejects.toMatchObject({ code: 'BAD_INPUT' });
       });
 
       it('hides a long secret before it cuts what is in the way', async ({ runner, vault }) => {
@@ -734,10 +918,9 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
 
       it('sets up one-time codes from the key a page shows', async ({ runner, vault }) => {
         const { tab, ref } = await visit(runner, `${site.origin}/setup-codes`);
-        const shown = await runner.act(tab, click(ref('Set up codes')), { private: true });
-        const line = shown.added.find((text) => text.includes('[hidden:')) ?? '';
-        const key = /\[(e\d+)\]/.exec(line)?.[1] ?? '';
-        const saved = await runner.save(tab, key, { name: 'site-login', as: 'code' });
+        const shown = await runner.act(tab, click(ref('Set up codes')));
+        expect(shown.added.join()).toContain('[hidden h1: 19 letters]');
+        const saved = await runner.save(undefined, 'h1', { name: 'site-login', as: 'code' });
         expect(saved).toMatchObject({ name: 'site-login', has: ['password', 'code'] });
         expect(vault[0]?.code).toEqual({ ...codeSeed, period: 30 });
 

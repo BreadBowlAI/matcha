@@ -168,15 +168,11 @@ describe('tidy', () => {
     ]);
   });
 
-  it('gives a ref to what can be used, and to keys that must be saved unseen', () => {
+  it('gives a ref only to what can be used', () => {
     const page = `- generic [ref=e1]: Your key
 - generic [ref=e2]: tea9aQ81hdk2Lm77xW
 - generic [ref=e3] [cursor=pointer]: Copy`;
-    expect(tidy(page)).toEqual([
-      'Your key',
-      'generic [e2]: tea9aQ81hdk2Lm77xW',
-      'generic "Copy" [e3]',
-    ]);
+    expect(tidy(page)).toEqual(['Your key', 'tea9aQ81hdk2Lm77xW', 'generic "Copy" [e3]']);
   });
 
   it('finds a short word only where a word starts, if it is there', () => {

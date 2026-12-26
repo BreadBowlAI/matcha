@@ -6,7 +6,7 @@ import { createServer } from 'node:https';
 import type { AddressInfo, Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { newKey, REPORT, startTestSite, type TestSite } from '@matcha/testkit';
+import { accountId, newKey, REPORT, startTestSite, type TestSite } from '@matcha/testkit';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright-core';
@@ -227,9 +227,14 @@ describe('matcha, from end to end', () => {
   it('gets a key off a page, and asks the API with it, without ever seeing it', async () => {
     const page = await matcha('open', `${site.origin}/new-key`);
     const tab = page.slice(0, 2);
-    const shown = await matcha('click', tab, refOf(page, 'Make a key'), '--private');
-    const next = /Next: matcha (secret save .*) <name>/.exec(shown)?.[1]?.split(' ') ?? [];
-    expect(await matcha(...next, 'api')).toContain('[secret: api]');
+    const shown = await matcha('click', tab, refOf(page, 'Make a key'));
+    const save = /To save it: matcha (secret save h\d+) <name>/.exec(shown)?.[1]?.split(' ') ?? [];
+    // What it saw has no name yet, and says how to get one.
+    const early = [`${site.origin}/api/echo`, '--header', 'X-Key: [hidden h1: 20 letters]'];
+    expect((await run(['request', ...early])).err).toContain(
+      `Next: matcha ${save.join(' ')} <name>`,
+    );
+    expect(await matcha(...save, 'api')).toContain('[secret: api]');
     const header = 'Authorization: Bearer [secret: api]';
     const asked = await run(
       ['request', `${site.origin}/api/echo`, '--header', header, '--method', 'POST', '--body', '-'],
@@ -239,6 +244,18 @@ describe('matcha, from end to end', () => {
     expect(asked.out).toContain('"key":"Bearer [secret: api]"');
     expect(asked.out).toContain('Jane');
     await matcha('close', tab);
+  });
+
+  it('shows an id that was hidden by mistake, and writes that down', async () => {
+    const page = await matcha('open', `${site.origin}/you`);
+    const [, number = ''] = /You are \[hidden (h\d+): 24 letters\]/.exec(page) ?? [];
+    expect(page).toContain(`If ${number} is only an id, to see it: matcha show ${number}`);
+    expect(await matcha('show', number)).toBe(`${number}  ${accountId}`);
+    expect(await matcha('look', page.slice(0, 2))).toContain(`You are ${accountId}`);
+    const log = await matcha('log');
+    expect(log).toMatch(new RegExp(`show +${number}`));
+    expect(log).not.toContain(accountId);
+    await matcha('close', page.slice(0, 2));
   });
 
   it('shows the person what is theirs', async () => {

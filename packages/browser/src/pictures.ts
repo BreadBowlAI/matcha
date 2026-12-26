@@ -39,7 +39,6 @@ export async function takePicture(
   secrets: Secrets,
   ref?: string,
 ): Promise<{ picture: string; hidden: string[]; notices: string[] }> {
-  tab.checkNotPrivate('picture');
   await tab.ready();
   const { page } = tab;
   await page.bringToFront().catch(() => {});
@@ -57,7 +56,7 @@ export async function takePicture(
   try {
     if (ref && isDrawing(ref)) await untilStill(shoot);
     for (let times = 0; times < TRIES; times++) {
-      await secrets.rememberPasswords(page);
+      await Promise.all([secrets.rememberPasswords(page), tab.findSecrets()]);
       const list = await secrets.toHide();
       const look = async () =>
         (await coversIn(page, lines, list)).filter((one) => meets(one, clip));

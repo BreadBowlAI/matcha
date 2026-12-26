@@ -10,6 +10,20 @@ const people = ['Jane Doe', 'Janet Roe', 'Sam Poe'];
 /** What the "new API key" page shows. */
 export const newKey = 'kX7pQ2mN9rT4vW8zB3cD';
 
+/** What the "new API keys" page shows, each in another way. */
+export const newKeys = {
+  field: 'fK3mP8sW2xZ7bN4vQ9tJ',
+  sentence: 'sR6yH1cL5gD8jT2nV7wB',
+  table: 'tX4qM9kF3pZ6sC1vN8rG',
+  line: 'lB7wJ2hY5dS9mK4xT1zQ',
+  parts: 'pV8nC3rL6tG1fH5kW9yD',
+  box: 'bM2zX7jQ4sN9vP6cR3hT',
+};
+/** And what that page has always shown. It only looks like a key, and nothing says what it is. */
+export const accountId = 'acct8f14e45fceea167a5a36';
+/** A link has its own words in its address. */
+export const orderId = 'ord9c21d07be6f34a58b1';
+
 /** What makes the codes that the longer sign-in asks for. Short turns, so tests need not wait. */
 export const codeSeed: CodeSeed = {
   secret: 'JBSWY3DPEHPK3PXP',
@@ -539,6 +553,34 @@ async function respond(
         `<button onclick="setTimeout(() => { shown.value = '${newKey}' }, 50)">Make a key</button>
          <input id="shown" readonly aria-label="Key">`,
       );
+
+    case '/you':
+      return page('Welcome', `<p>You are ${accountId}</p>`);
+    case '/new-keys':
+      return page(
+        'Keys',
+        `<p>You are ${accountId}</p><a href="/people/${orderId}">${orderId}</a>
+         <input aria-label="What it is for">
+         <button onclick="made.hidden = false">Make keys</button>
+         <div id="made" hidden>
+           <input readonly value="${newKeys.field}">
+           <p>Your new key is ${newKeys.sentence}.</p>
+           <table><tr><td>Main</td><td>${newKeys.table}</td></tr></table>
+           <pre>SHOP_KEY=${newKeys.line}\nSHOP_HOST=localhost</pre>
+           <p><b>${newKeys.parts.slice(0, 9)}</b><i>${newKeys.parts.slice(9)}</i></p>
+           <iframe src="/new-key-box"></iframe>
+         </div>`,
+      );
+    case '/new-key-box':
+      return page('Key', `<p>Copy <code>${newKeys.box}</code></p>`);
+    case '/later-key':
+      return page(
+        'Keys',
+        `<button onclick="setTimeout(() => { p.textContent = '${newKeys.box}' }, 2500)">Make a key</button>
+         <p id="p"></p>`,
+      );
+    case '/new-key-tab':
+      return page('Keys', `<button onclick="window.open('/new-key-box')">Make a key</button>`);
 
     // Sends on to an address with a login in it, and has more of those in its links.
     case '/tokens':

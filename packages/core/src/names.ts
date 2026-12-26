@@ -41,6 +41,17 @@ export const isRef = (text: string) => /^(f\d+)?e\d+$/.test(text);
 export const isTab = (text: string) => /^t\d+$/.test(text);
 /** A chart or a map has no place in the text of a page, so it only has a number. */
 export const isDrawing = (text: string) => /^d\d+$/.test(text);
+/** A secret that is hidden and has no name yet, so it only has a number. */
+export const isHidden = (text: string) => /^h\d+$/.test(text);
+
+/** A secret can be written where it is needed, like `[secret: github]`. That takes a name. */
+export function checkNamed(...texts: string[]): void {
+  const number = /\[hidden (h\d+):/.exec(texts.join('\n'))?.[1];
+  if (!number) return;
+  throw new MatchaError('BAD_INPUT', `${number} has no name yet. Save it, and then use that.`, {
+    next: `secret save ${number} <name>`,
+  });
+}
 
 export const noTab = (tab: string) =>
   !isTab(tab) && isAddress(tab)

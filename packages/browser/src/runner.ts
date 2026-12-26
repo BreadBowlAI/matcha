@@ -14,6 +14,7 @@ import type {
   Target,
   Taught,
   ToHide,
+  Unhidden,
   Use,
   Visit,
   Watched,
@@ -108,8 +109,9 @@ export class ChromiumRunner implements Runner {
     this.#options = options;
     this.#context = context;
     this.#session = options.session;
-    this.#secrets = new Secrets(options);
-    this.#reader = new Reader({ context, allowPrivate, toHide: () => this.toHide() });
+    const nextHidden = () => `h${this.#session.nextHidden++}`;
+    this.#secrets = new Secrets({ ...options, nextHidden });
+    this.#reader = new Reader({ context, allowPrivate, secrets: this.#secrets });
     this.#learning = new Learning({ reader: this.#reader, allowPrivate, learns });
     this.#acting = new Acting({ name, secrets: this.#secrets, learning: this.#learning });
     this.#files = new Files({
@@ -153,6 +155,7 @@ export class ChromiumRunner implements Runner {
 
   async #inNew<T>(url: string, work: (tab: Tab, address: string) => Promise<T>): Promise<T> {
     const address = checkAddress(finishAddress(url), this.#options.allowPrivate);
+    this.#secrets.knows(address);
     // Of several that are opened at once, the first one asked for has the first number.
     const id = this.#nextTab();
     const tab = this.#adopt(await this.#context.newPage(), id);
@@ -174,6 +177,7 @@ export class ChromiumRunner implements Runner {
     }
     const from = tab.page.url();
     const address = checkAddress(finishAddress(url, from), this.#options.allowPrivate);
+    this.#secrets.knows(address);
     await tab.visit(address);
     const { host, pathname, search } = new URL(address);
     const isSameSite = host === URL.parse(from)?.host;
@@ -275,11 +279,16 @@ export class ChromiumRunner implements Runner {
   }
 
   async save(
-    id: string,
+    id: string | undefined,
     ref: string,
-    as: { name: string; as: 'key' | 'password' | 'code'; username?: string },
+    how: Parameters<Runner['save']>[2],
   ): Promise<SecretInfo & { letters: number }> {
-    return this.#secrets.save(this.#tab(id), ref, as);
+    const tab = id === undefined ? undefined : this.#tab(id);
+    return this.#secrets.save(tab, ref, how);
+  }
+
+  async show(numbers: string[]): Promise<Unhidden[]> {
+    return this.#secrets.show(numbers);
   }
 
   async upload(id: string, place: string, files: ForPage[]): Promise<Change> {
@@ -300,7 +309,9 @@ export class ChromiumRunner implements Runner {
   async request(wanted: WebRequest): Promise<WebAnswer> {
     const url = finishAddress(wanted.url);
     const secrets = await this.#options.secrets();
-    return askApi({ ...wanted, url }, secrets, this.#options.allowPrivate);
+    this.#secrets.knows([url, ...wanted.headers, wanted.body].join('\n'));
+    const answer = await askApi({ ...wanted, url }, secrets, this.#options.allowPrivate);
+    return { ...answer, body: await this.#secrets.hideIn(answer.body, [url]) };
   }
 
   async sites(): Promise<EnvInfo['sites']> {
@@ -333,11 +344,14 @@ export class ChromiumRunner implements Runner {
   }
 
   async glance(url: string, words: string[]): Promise<Glance> {
-    return this.#reader.glance(finishAddress(url), words);
+    const address = finishAddress(url);
+    this.#secrets.knows(address);
+    return this.#reader.glance(address, words);
   }
 
   async read(visit: Visit): Promise<Found> {
-    return this.#reader.read(visit);
+    this.#secrets.knows(visit.address);
+    return this.#secrets.hideRead(await this.#reader.read(visit));
   }
 
   async findAgain(kind: PageKind, names: string[], origin: string): Promise<PageKind | undefined> {
@@ -353,6 +367,7 @@ export class ChromiumRunner implements Runner {
   }
 
   async perform(id: string, steps: Step[]): Promise<{ did: string[]; problem?: string }> {
+    this.#secrets.knows(steps.map((step) => ('text' in step ? step.text : '')).join('\n'));
     return this.#learning.perform(this.#tab(id), steps);
   }
 
@@ -470,7 +485,6 @@ export class ChromiumRunner implements Runner {
     });
     page.on('popup', (popup) => {
       tab.opened = this.#adopt(popup, this.#nextTab(), tab);
-      tab.opened.isPrivate = tab.isPrivate;
       tab.notices.push(opens(tab.opened.id));
     });
     return tab;

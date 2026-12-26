@@ -227,6 +227,12 @@ export interface RunnerHost {
   copy(from: Runner, to: Environment, sites?: string[]): Promise<{ notices: string[] }>;
 }
 
+/** Something that was hidden, and turned out to be only an id. */
+export interface Unhidden {
+  number: string;
+  value: string;
+}
+
 export interface Look extends TabInfo {
   /** One entry per line, already tidied. */
   lines: string[];
@@ -395,15 +401,13 @@ export interface Runner {
   look(tab: string): Promise<Look>;
   wait(tab: string, text: string, ms: number): Promise<TabInfo & { found: boolean }>;
   /**
-   * `private` hides random-looking text on this page until a secret is saved. `passkey` names the
-   * login that answers if the page asks for one. Without it, a page that asks just waits.
-   * `choose` picks from any list, also from one that the site made out of a button and a box.
+   * `passkey` names the login that answers if the page asks for one. Without it, a page that asks just
+   * waits. `choose` picks from any list, also from one that the site made out of a button and a box.
    */
   act(
     tab: string,
     action: Action,
     more?: {
-      private?: boolean;
       passkey?: string | undefined;
       /** Does not wait for the page to finish, because the next step will. */
       quick?: boolean;
@@ -424,12 +428,20 @@ export interface Runner {
   ): Promise<Change>;
   /** Does all of `fill` and more, on as many pages as it takes. Same checks. */
   signIn(secret: string, tab?: string): Promise<SignedIn>;
-  /** Reads a secret off the page and keeps it. Only its length comes back. */
+  /**
+   * Keeps a secret that a site showed. Only its length comes back. `ref` is the number of one that was
+   * hidden, like h1, and that needs no tab. Or it is something on a page that holds just the secret.
+   */
   save(
-    tab: string,
+    tab: string | undefined,
     ref: string,
     as: { name: string; as: 'key' | 'password' | 'code'; username?: string | undefined },
   ): Promise<SecretInfo & { letters: number }>;
+  /**
+   * What was hidden only for looking random, by number. From then on it may show. Never one that is
+   * sure to be a secret.
+   */
+  show(numbers: string[]): Promise<Unhidden[]>;
   /** Gives files to the field at a ref, or called this, or to what asks for one when pressed. */
   upload(tab: string, place: string, files: ForPage[]): Promise<Change>;
   /**
