@@ -24,12 +24,20 @@ If the sandbox is blocked on your system, tests need `MATCHA_UNSAFE_NO_SANDBOX=1
 | Change what the browser does | `packages/browser`                                                                                                            |
 | Swap where things are stored | Write a new package that fits `packages/core/src/ports.ts`. Test it with `testkit`                                            |
 | Change the homepage or logo  | `apps/site`. See [its README](apps/site/README.md)                                                                            |
+| Change how it is installed   | `apps/install`. `pnpm bundle` makes what people get                                                                           |
 
 ## Test it like an agent
 
 Tests can't tell you that a command is confusing. So before a change to the commands is finished, give the
 `matcha` command and a real task to an agent that has never seen it, and nothing else. Then read what it
 typed. Every wrong guess is something to fix, in the command first and in the guide second.
+
+## Make a release
+
+1. Put the new version in `apps/cli/package.json`, and push that to `main`.
+2. When CI is green: `git tag v0.3.0 && git push origin v0.3.0`.
+
+GitHub packs Matcha, installs it on computers that never had it, and only then makes the release.
 
 ## Five rules
 

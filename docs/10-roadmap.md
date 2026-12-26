@@ -2,6 +2,7 @@
 
 ## Working today
 
+- [x] Installs with one line, and gets its own Chromium
 - [x] 38 commands, with no setup. The browser starts and rests by itself
 - [x] Acting says what changed. Errors name the next command
 - [x] A whole form in one command, with the names the page shows
@@ -44,7 +45,7 @@ _Done when: an agent does ten everyday jobs on real sites, each in one command._
 - [ ] Export and import environments, encrypted
 - [ ] Replay of what an agent did
 - [ ] Outside security review
-- [ ] Publish the packages, with the site maps inside, so that one `npm install` is enough
+- [ ] On npm too
 
 ## Not in this repo
 

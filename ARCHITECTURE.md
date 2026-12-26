@@ -11,7 +11,7 @@ You need Linux or a Mac, Node 22.18 or newer, and pnpm.
 
 ```sh
 pnpm install
-pnpm browser:install                  # downloads Chromium
+pnpm browser:install                  # downloads Chromium, also for the tests
 export MATCHA_HOME=/tmp/matcha-dev    # keeps your tests away from your real logins
 pnpm matcha open example.com          # runs straight from the source. No build step
 pnpm check                            # lint, types and tests
@@ -108,20 +108,21 @@ apps/cli ─► server ─► core ─► blanks ─► protocol
     └──► client ───────────────────────────┘
 ```
 
-| Package     | Job                                                                                         | Touches the outside world? | Open first        |
-| ----------- | ------------------------------------------------------------------------------------------- | -------------------------- | ----------------- |
-| `protocol`  | The words: every command, input, answer and error                                           | No                         | `operations.ts`   |
-| `blanks`    | Learning a page, reading it, and what is known about a site                                 | No                         | `teach.ts`        |
-| `core`      | The rules, and the list of swappable parts                                                  | **No**                     | `ports.ts`        |
-| `browser`   | The runner. The only place that knows Playwright                                            | Chromium                   | `runner.ts`       |
-| `courier`   | Puts keys in requests, for `request` and for programs                                       | Network                    | `programs.ts`     |
-| `vault`     | Secrets in closed boxes, and who holds a key. See [the protocol](docs/11-vault-protocol.md) | Disk                       | `sealed-vault.ts` |
-| `local`     | Environments, keys, site maps and the log, as files                                         | Disk                       | `index.ts`        |
-| `server`    | Turns core into HTTP and MCP, and has the person's pages                                    | Network                    | `http.ts`         |
-| `client`    | A small typed client                                                                        | Network                    | `index.ts`        |
-| `testkit`   | A fake website, and tests that every part must pass                                         | For tests                  | `runner.ts`       |
-| `apps/cli`  | The `matcha` command, and the guide for agents                                              | All                        | `compose.ts`      |
-| `apps/site` | The homepage, and the logo and pictures in `assets`. Nothing else needs it                  | Disk                       | `page.html`       |
+| Package        | Job                                                                                         | Touches the outside world? | Open first        |
+| -------------- | ------------------------------------------------------------------------------------------- | -------------------------- | ----------------- |
+| `protocol`     | The words: every command, input, answer and error                                           | No                         | `operations.ts`   |
+| `blanks`       | Learning a page, reading it, and what is known about a site                                 | No                         | `teach.ts`        |
+| `core`         | The rules, and the list of swappable parts                                                  | **No**                     | `ports.ts`        |
+| `browser`      | The runner. The only place that knows Playwright                                            | Chromium                   | `runner.ts`       |
+| `courier`      | Puts keys in requests, for `request` and for programs                                       | Network                    | `programs.ts`     |
+| `vault`        | Secrets in closed boxes, and who holds a key. See [the protocol](docs/11-vault-protocol.md) | Disk                       | `sealed-vault.ts` |
+| `local`        | Environments, keys, site maps and the log, as files                                         | Disk                       | `index.ts`        |
+| `server`       | Turns core into HTTP and MCP, and has the person's pages                                    | Network                    | `http.ts`         |
+| `client`       | A small typed client                                                                        | Network                    | `index.ts`        |
+| `testkit`      | A fake website, and tests that every part must pass                                         | For tests                  | `runner.ts`       |
+| `apps/cli`     | The `matcha` command, and the guide for agents                                              | All                        | `compose.ts`      |
+| `apps/site`    | The homepage, and the logo and pictures in `assets`. Nothing else needs it                  | Disk                       | `page.html`       |
+| `apps/install` | Packs all of it into one file, with the script that installs that                           | Disk                       | `pack.ts`         |
 
 `core` must stay free of files, networks and Playwright. A test checks this. That rule is what lets someone
 [build on Matcha without forking it](docs/09-building-on-matcha.md).
@@ -135,6 +136,7 @@ apps/cli ─► server ─► core ─► blanks ─► protocol
 | File                                        | Job                                                                              |
 | ------------------------------------------- | -------------------------------------------------------------------------------- |
 | `host.ts`                                   | Starts Chromium                                                                  |
+| `own-chromium.ts`, `explain.ts`             | Getting Chromium the first time, and saying what is in its way                   |
 | `runner.ts`                                 | Opens, closes and remembers tabs. The parts below do the rest                    |
 | `tab.ts`                                    | One tab: looking, waiting, finding things by name                                |
 | `acting.ts`                                 | Clicking, typing and choosing, and saying what that changed                      |
@@ -143,7 +145,7 @@ apps/cli ─► server ─► core ─► blanks ─► protocol
 | `learning.ts`, `trail.ts`                   | Learning a page from what an agent says and does there                           |
 | `reader.ts`, `pieces.ts`                    | Reading pages without a tab                                                      |
 | `files.ts`, `uploading.ts`                  | Files on their way from a page, and to one                                       |
-| `pictures.ts`, `png.ts`                     | Taking a picture, and painting over the secrets in it                            |
+| `pictures.ts`, `drawings.ts`, `png.ts`      | Taking a picture, also of one chart, and painting over the secrets in it         |
 | `loading.ts`                                | Knowing when a page is done                                                      |
 | `session.ts`                                | Tabs, cookies and site data: saving them, and copying them                       |
 

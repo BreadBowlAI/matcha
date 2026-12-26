@@ -142,7 +142,7 @@ upload to a button that asks for nothing is an error, and not silence.
 | `PERSON_BUSY`                                         | A person is on this tab. Wait with `answer`             |
 | `LOCKED`                                              | `ask unlock`. It is only-me, so a person has to open it |
 | `NOT_ALLOWED`                                         | This key or secret can't do that                        |
-| `ENV_BUSY`                                            | Another Matcha has it open                              |
+| `ENV_BUSY`                                            | Another Matcha has it open, or Chromium is on its way   |
 | `NOT_FOUND`, `BAD_INPUT`, `NOT_SUPPORTED`, `INTERNAL` | As they say                                             |
 
 ## Keys

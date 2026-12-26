@@ -173,7 +173,7 @@ dialog "We value your privacy"
 <div class="inner">
 <div class="three">
 <div><h3>Working now</h3><ul><li>Whole orders and forms in one command</li><li>Up to fifty pages in one command</li><li>Files: upload and download</li><li>Screenshots with secrets covered</li><li>Sign-in with password, code or passkey</li><li>Your own vault, with “only me” logins</li><li>A separate browser for every job</li></ul></div>
-<div><h3>Next</h3><ul><li>Install with one line</li><li>Clicking in maps and drawings</li></ul></div>
+<div><h3>Next</h3><ul><li>Clicking in maps and drawings</li><li>Asking you before it spends money</li></ul></div>
 <div><h3>Later</h3><ul><li>A security review from outside</li><li>Replay of what an agent did</li></ul></div>
 </div>
 </div>
@@ -183,17 +183,12 @@ dialog "We value your privacy"
 <section class="start" id="start">
 <div class="inner half">
 <div>
-<h2>Put the kettle on. This takes six lines.</h2>
-<p class="lead">Free and open source, under Apache 2.0. You need Linux or a Mac, Node 22.18 or newer, and pnpm.</p>
+<h2>Put the kettle on. This takes one line.</h2>
+<p class="lead">Free and open source, under Apache 2.0. You need Linux or a Mac, and Node 22.18 or newer.</p>
 <div class="box">
-<pre id="install"><span>git clone https://github.com/BreadBowlAI/matcha
-</span><span>cd matcha &amp;&amp; pnpm install
-</span><span>pnpm browser:install
-</span><span>mkdir -p ~/.local/bin &amp;&amp; ln -s "$PWD/apps/cli/src/matcha.js" ~/.local/bin/matcha
-</span><span>export PATH="$HOME/.local/bin:$PATH"
-</span><span>matcha open example.com
+<pre id="install"><span>curl -fsSL https://github.com/BreadBowlAI/matcha<wbr>/releases/latest/download/install.sh | sh
 </span></pre>
-<button class="btn green" type="button" data-copy="install">Copy the six lines</button>
+<button class="btn green" type="button" data-copy="install">Copy the line</button>
 </div>
 <p class="early"><b>Matcha is early.</b> Nobody from outside has checked its security yet, so keep your most important accounts out of it for now.</p>
 </div>

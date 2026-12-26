@@ -88,12 +88,25 @@ Please read this part.
 
 ## The Chromium sandbox
 
-It is on by default. Some Linux systems, like Ubuntu 24.04, block it, and Chromium will refuse to start.
+It is on, and Chromium does not start without it. Some systems block it. Then `matcha check` says what to do:
 
-- **Best fix:** allow it for Chromium. [Chromium's guide](https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md) shows how.
-- **For testing only:** set `MATCHA_UNSAFE_NO_SANDBOX=1`. Matcha prints a warning in its log each time.
+| Where                  | What to do                                                                                                                                 |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Ubuntu 24.04 and newer | Type the line that `matcha check` shows. It allows the sandbox for this Chromium, and no other                                             |
+| A container            | There is no sandbox in there, so the container is the wall. Give it nothing else to hold, and set                                          |
+|                        | `MATCHA_UNSAFE_NO_SANDBOX=1`. Start it with `docker run --init`, or what is left of old browsers piles up                                  |
+| Root                   | Use Matcha as a normal user                                                                                                                |
+| Another Linux          | [Chromium's guide](https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md) says what it needs |
 
-Never turn it off when an agent can visit any site it likes.
+`MATCHA_UNSAFE_NO_SANDBOX=1` turns it off, and Matcha writes a warning in its log. Never do that on your own computer
+when an agent can visit any site it likes.
+
+## Where Matcha comes from
+
+- **Matcha itself** is packed by GitHub, from the code in this repo. The install script only takes the file that it was
+  made for. To see for yourself where that came from: `gh attestation verify matcha.tgz --repo BreadBowlAI/matcha`.
+- **Chromium** comes from the makers of Playwright, over https. It goes in a folder of its own, and leaves other browsers
+  alone.
 
 ## Different people need different walls
 

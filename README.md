@@ -81,19 +81,20 @@ More in [environments](docs/03-environments.md) and [the vault](docs/05-vault-an
 
 ## Try it
 
-It runs on Linux and Mac. On Windows, try it inside WSL. You need Node 22.18 or newer, and pnpm.
+You need Linux or a Mac, and Node 22.18 or newer. On Windows, try it inside WSL.
 
 ```sh
-git clone https://github.com/BreadBowlAI/matcha && cd matcha
-pnpm install
-pnpm browser:install                                        # downloads Chromium
-mkdir -p ~/.local/bin                                       # any folder on your PATH will do
-ln -s "$PWD/apps/cli/src/matcha.js" ~/.local/bin/matcha
-export PATH="$HOME/.local/bin:$PATH"                        # put this line in ~/.zshrc or ~/.bashrc too
+curl -fsSL https://github.com/BreadBowlAI/matcha/releases/latest/download/install.sh | sh
 matcha open example.com
 ```
 
-If Chromium says its sandbox is blocked, read [the sandbox note](docs/08-security.md#the-chromium-sandbox).
+The first line gets Matcha and Chromium, and tries them out. It never asks for your password. If your system is in the
+way, like Ubuntu is with [Chromium's sandbox](docs/08-security.md#the-chromium-sandbox), it says what to type.
+[The script](apps/install/src/install.sh) is short, and starts with what goes where.
+
+For a newer version, run that line again. To take Matcha away, type `matcha stop`, and delete `~/.local/bin/matcha`,
+`~/.local/share/matcha` and `~/.cache/matcha`, or `~/Library/Caches/matcha` on a Mac. Your logins and your vault are in
+`~/.matcha`.
 
 ## Give it to your agent
 

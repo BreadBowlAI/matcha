@@ -5,7 +5,12 @@ description: Use the web through a real browser that stays signed in. For openin
 
 # Matcha
 
-`matcha` is a web browser you drive with commands. Nothing to set up.
+`matcha` is a web browser you drive with commands. Nothing to set up. If there is no `matcha` command here, ask the
+person whether you may install it with this line. It needs Node 22.18 or newer, and no password:
+
+```sh
+curl -fsSL https://github.com/BreadBowlAI/matcha/releases/latest/download/install.sh | sh
+```
 
 1. Run `matcha docs` once. It is short, and it matches the version you have.
 2. Try one command first: `matcha <url> title price` reads things by name, and `matcha <url> status=closed`

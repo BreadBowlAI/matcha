@@ -59,7 +59,7 @@ describe('the homepage', () => {
       .flatMap(([, , code = '']) => words(code).split('\n'))
       .map((line) => line.replace(/^\$ /, ''))
       .filter((line) => line.startsWith('matcha ') && line !== 'matcha docs');
-    expect(shown.length).toBeGreaterThan(9);
+    expect(shown.length).toBeGreaterThan(8);
     for (const line of shown) {
       const [typed = []] = linesOf(line.replace(/^matcha /, ''));
       const { name, rest } = findCommand(typed);
