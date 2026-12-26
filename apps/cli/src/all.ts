@@ -105,11 +105,11 @@ export async function all(
   const failed = lines.flatMap(({ words, at }, nth) =>
     answers[at]?.code ? [`${nth + 1}. ${startOf(shown(words))}`] : [],
   );
-  if (failed.length > 0) {
-    parts.push(
-      `=== ${failed.length} of ${lines.length} not done, or not completely:\n${failed.join('\n')}`,
-    );
-  }
+  parts.push(
+    failed.length > 0
+      ? `=== ${failed.length} of ${lines.length} not done, or not completely:\n${failed.join('\n')}`
+      : `=== ${lines.length} of ${lines.length} done`,
+  );
   // Programs that agents run in show much less of a command that ends with 1. Most of the answers
   // would be lost, and all of them are asked again.
   return { out: parts.join('\n\n'), code: failed.length < lines.length ? 0 : 1 };

@@ -303,6 +303,7 @@ it('gives short answers whole, when several at once say too much', async () => {
   expect(out.length).toBeGreaterThan(27_000);
   expect(out).toContain('=== look t2\nshort\n');
   expect(out.match(/more letters, which did not fit/g)).toHaveLength(2);
+  expect(out).toMatch(/\n=== 3 of 3 done$/);
 });
 
 describe('the guide', () => {
@@ -347,5 +348,21 @@ describe('the guide', () => {
       expect(start).not.toContain(text);
     }
     expect(await say('docs', 'secrets')).toMatch(/^## Secrets/);
+  });
+
+  it('ends with the shortcuts that are there', async () => {
+    const shortcuts = (count: number) =>
+      Array.from({ length: count }, (_, at) => ({ usage: `buy-${at} size=…`, about: 'S or L.' }));
+    const say = async (count: number, ...part: string[]) => {
+      const manifests = [{ site: 'a.test', hides: [], shortcuts: shortcuts(count) }];
+      const call = (async () => ({ manifests })) as unknown as Parameters<typeof run>[1]['call'];
+      return (await run(['docs', ...part], { call }))?.out ?? '';
+    };
+    expect(await say(2)).toMatch(
+      /not orders\.\n\nmatcha run a\.test buy-0 size=…\n {4}S or L\.\nmatcha run .*\n {4}S or L\.$/,
+    );
+    expect(await say(23)).toMatch(/buy-19 .*\n.*\n\(and 3 more: matcha manifest\)$/);
+    expect(await say(0)).not.toContain('here already');
+    expect(await say(2, 'secrets')).not.toContain('here already');
   });
 });

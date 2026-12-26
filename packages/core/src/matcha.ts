@@ -262,7 +262,8 @@ export class Matcha {
     do: async (who, { env, ...input }) => {
       const done = await doSteps(await this.#runner(who.tenant, env), input);
       const learned = await this.#blanks.watch(who, env, done);
-      return { ...done, notices: [...done.notices, ...learned] };
+      const all = { ...done, notices: [...done.notices, ...learned] };
+      return isTab(input.tab) ? all : this.#pointing(who, env, all);
     },
     run: async (who, { env, ...input }) =>
       runShortcut(
@@ -710,7 +711,11 @@ export class Matcha {
   }
 
   /** Whoever comes to a site hears which shortcuts it has. */
-  async #pointing<T extends OutputOf<'open'>>(who: Principal, env: string, page: T): Promise<T> {
+  async #pointing<T extends { tab: string; url: string; notices: string[] }>(
+    who: Principal,
+    env: string,
+    page: T,
+  ): Promise<T> {
     const all = who.may === 'act' ? await this.#manifests.shortcuts(who.tenant, page.url) : [];
     const [first] = all;
     if (!first) return page;

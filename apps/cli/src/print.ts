@@ -376,7 +376,7 @@ function manifestLines(info: OutputOf<'censor'>): Lines {
   ];
 }
 
-const shortcutLines = (
+export const shortcutLines = (
   all: OutputOf<'manifest.set'>['shortcuts'],
   where: string,
   say = (command: string) => `matcha ${command}`,

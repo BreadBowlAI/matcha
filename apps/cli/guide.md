@@ -233,7 +233,8 @@ export default site('linkedin.com', {
 
 - `{text}` is a blank. Whoever runs it says what goes there: `text="Hi Jane"`. In an address it is only one part, so
   write `/{owner}/{repo}`, and not `/{repo}` with a `/` in the value.
-- **Say above it what goes in the blanks,** in a comment. `matcha run linkedin.com` shows that to the next agent.
+- **Say above it what it does, and what goes in the blanks,** in a comment. The next agent sees that, also at the end of
+  `matcha docs`. Name all the values if there are only a few.
 - **The best step is `go`.** Often the address can do it all: a search, a filter, page 2, an empty form. Look at the
   address after you did it by hand. One `go` is faster than three clicks, and it breaks less.
 - **Try the steps with `do` first.** It has the same ones: `matcha do linkedin.com go:/in/jane-doe Message`.

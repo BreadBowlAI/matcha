@@ -148,8 +148,8 @@ matcha run linkedin.com message person=jane-doe text="Hi Jane"  # opens a tab fo
 matcha run t1 message text="Hi Jane"                            # in this tab. Its address says who it is
 ```
 
-An agent doesn't have to know that there are any. When it opens the site, the answer says
-`Shortcuts here: message.` And a comment above a shortcut is shown to whoever uses it.
+An agent doesn't have to know that there are any. `matcha docs`, which it reads first, ends with the ones that are there.
+When it opens the site, the answer names them too. And a comment above a shortcut is shown to whoever uses it.
 
 **There are five steps:** `go`, `click`, `fill`, `press` and `see`. They are the steps of `matcha do`, so what works there
 can be written down as it is. They call things by the name that people see. So a shortcut stays true when the site is built in

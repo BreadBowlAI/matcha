@@ -167,6 +167,11 @@ describe('running a shortcut', () => {
     ]);
     const { notices } = await matcha.call(agent, 'go', { tab: 't1', env: 'work' });
     expect(notices[0]).toMatch(/Like: matcha run t1 message person=… text=… --env work$/);
+    // And to whoever does by hand what one of them could do.
+    const ask = { steps: ['Buy'], files: [], seconds: 0 };
+    const byHand = await matcha.call(agent, 'do', { tab: 'example.com', ...ask });
+    expect(byHand.notices).toEqual([expect.stringContaining('Shortcuts here: message, home.')]);
+    expect((await matcha.call(agent, 'do', { tab: 't1', ...ask })).notices).toEqual([]);
     // Someone who may only read has no use for them.
     expect((await open({ ...agent, may: 'read' })).notices).toEqual([]);
     // Those of a part of the site come first.
