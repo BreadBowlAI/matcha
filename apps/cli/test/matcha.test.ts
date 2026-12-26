@@ -1,11 +1,11 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { version } from '../src/places.js';
 
 const matcha = resolve(import.meta.dirname, '../src/matcha.js');
@@ -107,6 +107,32 @@ it('tells nothing to a program that only sits where Matcha was', async () => {
   const { out, err } = await run(['stop']);
   expect({ out, err }).toEqual({ out: 'Matcha is not running here.\n', err: '' });
   expect(asked).toEqual([]);
+});
+
+it('has stopped when everything is saved, also when its process stays in the list', async () => {
+  await rm(join(home, 'here.json'));
+  // Like in a container: nobody looks after a process that has ended, so it never goes away.
+  const start = '"$0" "$1" serve --port 0 & exec sleep 60';
+  const careless = spawn('sh', ['-c', start, process.execPath, matcha], {
+    env: { ...process.env, MATCHA_HOME: home, MATCHA_CHROMIUM: process.execPath },
+    stdio: 'ignore',
+  });
+  try {
+    await vi.waitFor(() => readFile(join(home, 'here.json')), 10_000);
+    expect(await run(['stop'])).toEqual({ code: 0, out: 'Saved and stopped.\n', err: '' });
+    expect(await run(['stop'])).toMatchObject({ out: 'Matcha is not running here.\n' });
+  } finally {
+    careless.kill();
+  }
+});
+
+it('does not say that everything is saved when it broke off', async () => {
+  answer = (response) => response.end('{}');
+  const breaks = spawn('sleep', ['60']);
+  await writeFile(join(home, 'here.json'), JSON.stringify({ ...here, pid: breaks.pid }));
+  const { code, out, err } = await run(['stop']);
+  expect({ code, out }).toEqual({ code: 1, out: '' });
+  expect(err).toContain('before everything was saved');
 });
 
 it('does not start with an empty key for the vault', async () => {

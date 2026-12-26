@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
@@ -6,7 +6,7 @@ import { Writable } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { MatchaError } from '@matcha/protocol';
-import { home, logFile, version } from './places.js';
+import { type Here, hereFile, home, logFile, version } from './places.js';
 import { running } from './reach.ts';
 import { UsageError } from './words.ts';
 
@@ -79,11 +79,14 @@ export const setup: Record<string, (words: string[]) => Promise<void>> = {
     const here = await running();
     if (!here) return console.log('Matcha is not running here.');
     process.kill(here.pid, 'SIGTERM');
-    // It stops answering at once, but it is only done when everything is saved.
+    const fail = (what: string) =>
+      new MatchaError('INTERNAL', `Matcha ${what}. Its log is ${logFile()}`);
     for (const deadline = Date.now() + 30_000; Date.now() < deadline; await sleep(50)) {
-      if (!isAlive(here.pid)) return console.log('Saved and stopped.');
+      const isGone = !isAlive(here.pid);
+      if (await isSaved(here)) return console.log('Saved and stopped.');
+      if (isGone) throw fail('stopped before everything was saved');
     }
-    throw new MatchaError('INTERNAL', `Matcha is still saving. Its log is ${logFile()}`);
+    throw fail('is still saving');
   },
 
   async key(words) {
@@ -134,6 +137,14 @@ export const setup: Record<string, (words: string[]) => Promise<void>> = {
 Write it on paper. If you forget your password, it is the only way back in.`);
   },
 };
+
+/**
+ * Matcha takes its file away when it is done. The list of processes doesn't tell that: in a
+ * container, one that has ended can stay in there for ever.
+ */
+async function isSaved({ proof }: Here): Promise<boolean> {
+  return !(await readFile(hereFile(), 'utf8').catch(() => '')).includes(proof);
+}
 
 function isAlive(pid: number): boolean {
   try {
