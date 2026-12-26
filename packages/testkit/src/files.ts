@@ -285,6 +285,15 @@ export function filesContract(name: string, makeHost: () => Promise<RunnerHost>)
         ).rejects.toThrow('It takes a file, so use "upload".');
       });
 
+      it('waits for a page that has to read them first', async ({ runner }) => {
+        const { tab } = await visit(runner, '/files/give');
+        const paper = await runner.upload(tab, 'Read a paper', [file('paper.txt')]);
+        expect(paper.added.join()).toContain('paper.txt says hello');
+        // Long after the button was pressed, but just after the page got the file.
+        const scan = await runner.upload(tab, 'Open a scan', [file('scan.txt')]);
+        expect(scan.added.join()).toContain('scan.txt says hello');
+      });
+
       it('explains why it could not', async ({ runner }) => {
         const { tab, ref } = await visit(runner, '/files/give');
         const give = (place: string, ...names: string[]) =>

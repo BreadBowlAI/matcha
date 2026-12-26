@@ -171,7 +171,7 @@ export class Loading {
   readonly #line: Promise<CDPSession | undefined>;
   readonly #patienceMs: number;
   readonly #say: (news: string) => void;
-  /** It asked for data or another page since the last "watch". */
+  /** Since the last "watch" it asked for data or another page, or got a file to read. */
   asked = false;
   /** It started to go to another page after it was quiet, like after "One moment". */
   movedOn = false;
@@ -308,6 +308,13 @@ export class Loading {
     await this.#watchIn(frame);
   }
 
+  /** Call this when the page got a file. It only starts on that now, however long ago "watch" was. */
+  async gotFile(): Promise<void> {
+    this.asked = true;
+    const begun = this.#watcher?.evaluate((watcher) => watcher.begin()).catch(() => {});
+    await this.#unless(begun, LEAVE_MS);
+  }
+
   /**
    * Waits until nothing is loading and the page has stopped changing, but not for ever: some
    * pages never do. Says if it did go quiet.
@@ -406,6 +413,8 @@ export class Loading {
 }
 
 interface Watcher {
+  /** What the page reacts to begins now. */
+  begin(): void;
   quiet(wanted: Required<Settling> & { start: number }): Promise<void>;
   idleFor(): number;
   stop(): void;
@@ -469,6 +478,7 @@ function watchPage(): Watcher {
     );
   };
   return {
+    begin,
     quiet: ({ quiet, start, isPatient, fromNow }) =>
       new Promise((resolve) => {
         if (fromNow) last = performance.now();

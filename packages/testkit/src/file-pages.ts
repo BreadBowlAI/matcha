@@ -147,13 +147,19 @@ const GIVE = `
   <p><label>Resume <input type="file" name="cv"></label></p>
   <p><label for="photos">Photos</label><input type="file" id="photos" multiple hidden></p>
   <p><button id="pick">Pick a letter</button><input type="file" id="letter" accept=".pdf, .docx" hidden></p>
+  <p><button id="reads">Read a paper</button><input type="file" id="paper" hidden></p>
+  <p><button id="opens">Open a scan</button> <label>Scan <input type="file" id="scan"></label></p>
   <p><button>Not for files</button> <a href="/files/about">Help</a></p>
   <p><label>Whole folder <input type="file" webkitdirectory></label></p>
   <ul id="got"></ul>
   <script>
     pick.onclick = () => letter.click();
+    reads.onclick = () => paper.click();
+    opens.onclick = () => setTimeout(() => scan.click(), 500);
+    const slow = { paper: 700, scan: 200 };
     for (const field of document.querySelectorAll('input')) {
       field.onchange = async () => {
+        if (slow[field.id]) await new Promise((done) => setTimeout(done, slow[field.id]));
         for (const file of field.files) {
           got.insertAdjacentHTML('beforeend', '<li></li>');
           got.lastChild.textContent = file.name + ' says ' + await file.text();

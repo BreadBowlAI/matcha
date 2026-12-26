@@ -160,6 +160,7 @@ export class Files {
         toHide: () => secrets.toHide(),
       });
       await field.setInputFiles(await this.#write(tab, files), { timeout: ACT_MS });
+      await tab.loading.gotFile();
       // Many pages send it off right away, and only then say something about it.
       return changed({ isPatient: true });
     });
