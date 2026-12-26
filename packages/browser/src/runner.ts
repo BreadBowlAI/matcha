@@ -196,11 +196,7 @@ export class ChromiumRunner implements Runner {
     return this.#tab(id).find(name, use, ms);
   }
 
-  async act(
-    id: string,
-    action: Action,
-    more: { private?: boolean; passkey?: string | undefined; quick?: boolean } = {},
-  ): Promise<Change> {
+  async act(id: string, action: Action, more: Parameters<Runner['act']>[2] = {}): Promise<Change> {
     return this.#acting.act(this.#tab(id), action, more);
   }
 

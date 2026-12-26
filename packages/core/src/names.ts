@@ -4,6 +4,14 @@ import { actionable, isHint, type Node, readOutline, unquote, wordsIn } from './
 /** `click` looks for something to press, and `set` for something that holds a value. */
 export type Use = 'click' | 'set';
 
+/** Where to look for a name. */
+export interface Scope {
+  /** These refs can't be meant. */
+  not?: readonly string[];
+  /** Only what is inside of the thing with this ref. */
+  inside?: string | undefined;
+}
+
 export type Named =
   /** `as` is what the page calls it, when that is not what was asked for. */
   | { ref: string; as?: string }
@@ -43,6 +51,7 @@ const fields = new Set('textbox searchbox combobox spinbutton slider listbox'.sp
 const tables = new Set(['table', 'grid', 'treegrid']);
 const cells = new Set(['cell', 'gridcell', 'rowheader', 'columnheader']);
 const holders = new Set([...fields, 'checkbox', 'switch', 'menuitemcheckbox', 'radio']);
+const choices = new Set('option menuitem menuitemcheckbox menuitemradio treeitem'.split(' '));
 const LONGEST_LABEL = 80;
 const MOST_CLOSE = 5;
 /** "Sub" comes close to "Subjects". */
@@ -238,24 +247,67 @@ function mark({ node, around }: Thing, others: Thing[]): string | undefined {
   return words.find((one) => /\p{L}/u.test(one) && one.length <= LONGEST_LABEL);
 }
 
+/** What can be picked in a list that is open. A row that holds a button is not one of them. */
+function choicesIn(things: Thing[]): Thing[] {
+  const pressed = things.filter((one) => suits(one, 'click') && !fields.has(one.node.role));
+  const isAround = ({ node }: Thing) => pressed.some(({ around }) => around.includes(node));
+  return pressed.filter((one) => choices.has(one.node.role) || !isAround(one));
+}
+
 /**
  * Finds what someone calls by its name, as "look" shows it. "Tea pot > Add to cart" is the one
- * near those words. It never guesses: pressing the wrong thing is worse than asking again. What is
- * in `not` can't be meant.
+ * near those words. It never guesses: pressing the wrong thing is worse than asking again. `pick`
+ * is for a list that is open. When its choice is not there, `close` has all that are.
  */
 export function findNamed(
   outline: string,
   called: string,
-  use: Use,
-  not: readonly string[] = [],
+  use: Use | 'pick',
+  { not = [], inside }: Scope = {},
 ): Named {
   const roots = readOutline(outline);
   const things = thingsIn(roots);
-  if (isRef(called))
+  if (isRef(called) && use !== 'pick')
     return things.some(({ ref }) => ref === called) ? { ref: called } : { close: [] };
+  const left = new Set(not);
+  const isHere = ({ ref, around }: Thing) =>
+    !left.has(ref) &&
+    (inside === undefined || around.some(({ marks }) => REF.exec(marks)?.[1] === inside));
+  return use === 'pick'
+    ? findChoice(choicesIn(things.filter(isHere)), called)
+    : findThing(roots, things, called, use, isHere);
+}
+
+/** A part of its name is enough, if only one has it: "33.8 oz" for "33.8 oz $49.00 (5 left)". */
+function findChoice(all: Thing[], called: string): Named {
+  const names = all.map(({ name }) => name).filter(Boolean);
+  const wanted = pickFrom(names, called);
+  let found = all.filter(({ name }) => name === wanted);
+  const real = found.filter(({ node }) => choices.has(node.role));
+  if (real.length > 0) found = real;
+  const ready = found.filter(isReady);
+  const [first, ...others] = ready;
+  if (!first) return found.length > 0 ? { off: true } : { close: [...new Set(names)] };
+  const refs = ready.map(({ ref }) => ref);
+  if (others.length > 0) return { many: refs, refs };
+  return { ref: first.ref, ...(plain(first.name) !== plain(called) && { as: first.name }) };
+}
+
+/** It is not switched off, and people can see it. */
+const isReady = ({ node, around }: Thing) =>
+  !node.marks.includes('[disabled]') &&
+  ![node, ...around].some(({ marks }) => marks.includes('[aria-hidden]'));
+
+function findThing(
+  roots: Node[],
+  things: Thing[],
+  called: string,
+  use: Use,
+  isHere: (one: Thing) => boolean,
+): Named {
   const words = called.split(/\s+>\s+/);
   const target = words.at(-1) ?? '';
-  let useful = things.filter((one) => suits(one, use) && !not.includes(one.ref));
+  let useful = things.filter((one) => suits(one, use) && isHere(one));
   // Any head of a column can be pressed, but a button that is called that is a better guess.
   const sure = useful.filter(({ node }) => isMadeToPress(node) && !fields.has(node.role));
   if (use === 'click' && sure.some((one) => fit(one, target, use) >= OWN)) useful = sure;
@@ -267,11 +319,7 @@ export function findNamed(
   if (real.length > 0) found = real;
   found = found.filter(({ around }) => !found.some(({ node }) => around.includes(node)));
   for (const one of words.slice(0, -1).toReversed()) found = near(found, one, roots);
-  const ready = found.filter(
-    ({ node, around }) =>
-      !node.marks.includes('[disabled]') &&
-      ![node, ...around].some(({ marks }) => marks.includes('[aria-hidden]')),
-  );
+  const ready = found.filter(isReady);
   if (found.length > 0 && ready.length === 0) return { off: true };
   const [first, ...others] = ready;
   if (!first) {

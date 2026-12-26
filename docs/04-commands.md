@@ -92,6 +92,8 @@ Everything useful on a page has a ref, like `e3`.
   answer lists both, with words to tell them apart: `"Tea pot > Add to cart"`.
 - **An open box comes first.** While "Delete this?" keeps people from the rest of the page, `Delete` is the button in
   that box. Pressing something behind it says what is open, and what closes it.
+- **Any list can be picked from.** Many sites make a drop-down out of a button and a box. `choose`, and `Size=Large` in
+  `do`, open it and press the choice. If it is not there, the answer says what is.
 - **Fields are found more easily**, because many sites name them badly. The head of the column counts, the words
   right before the field, or how its name starts. Then the answer says what the page calls it.
 - `do` is not part of `matcha <url> <blanks>`, though they look alike. There, a bare word like `star` reads. Here, it

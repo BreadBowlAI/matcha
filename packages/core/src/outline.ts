@@ -611,6 +611,8 @@ export function narrow(
 const MOST_LINES = 3;
 const REFS = / \[(?:f\d+)?e\d+\]/g;
 export const withoutRefs = (line: string) => line.replace(REFS, '');
+export const refsIn = (lines: string[]): string[] =>
+  (lines.join('\n').match(REFS) ?? []).map((one) => one.slice(2, -1));
 
 /**
  * The heading of a page, and the few lines that best fit each word. What a page says about

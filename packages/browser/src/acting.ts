@@ -1,5 +1,15 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import { type Change, compare, hide, type Look, lineOf, pickFrom } from '@matcha/core';
+import {
+  type Change,
+  compare,
+  hide,
+  type Look,
+  lineOf,
+  pickFrom,
+  refsIn,
+  type Scope,
+  type Target,
+} from '@matcha/core';
 import { type Action, commandIn, MatchaError, type TabInfo } from '@matcha/protocol';
 import type { Locator, Page } from 'playwright-core';
 import { type Cover, coverOf, pressBeside } from './cover.ts';
@@ -20,12 +30,14 @@ const countOf = (lines: string[]) => lines.join(' | ').split(' | ').length;
 const MOST_CHANGED = 2_000;
 /** Boxes take a moment to close. */
 const CLOSING_MS = 400;
-/** The options to name when the one that was asked for is not there. */
-const MOST_NAMED = 8;
+/** Letters. So much of what is in a list is named when the one that was asked for is not there. */
+const MOST_LISTED = 500;
 /** How much of something that is in the way is enough to know it by. */
 const LONGEST = 60;
 /** How long a page may take to notice the mouse. */
 const WIGGLE_MS = 500;
+/** A page can draw a list again between finding a choice in it and pressing it. */
+const TRIES = 3;
 
 interface Options {
   /** What the agent calls this environment. */
@@ -41,6 +53,18 @@ interface How {
   isPatient?: boolean;
 }
 
+interface More {
+  private?: boolean;
+  passkey?: string | undefined;
+  quick?: boolean;
+  /** How long the choices in a list may take to show up. */
+  ms?: number | undefined;
+}
+
+type Choosing = Action & { do: 'choose' };
+/** How to open a list that a site made itself, if that is not open all the time. */
+type Opens = 'open' | 'press' | 'type';
+
 /** What is known about a change before anyone looks at the page again. */
 type Done = Omit<Change, keyof TabInfo | 'notices'>;
 
@@ -52,23 +76,20 @@ export class Acting {
     this.#options = options;
   }
 
-  async act(
-    tab: Tab,
-    wanted: Action,
-    more: { private?: boolean; passkey?: string | undefined; quick?: boolean },
-  ): Promise<Change> {
+  async act(tab: Tab, wanted: Action, more: More): Promise<Change> {
     await tab.ready();
     if (more.private) tab.isPrivate = true;
     return tab.quietly(() => this.#act(tab, wanted, more));
   }
 
-  async #act(
-    tab: Tab,
-    wanted: Action,
-    { passkey, quick }: { passkey?: string | undefined; quick?: boolean },
-  ): Promise<Change> {
+  async #act(tab: Tab, wanted: Action, { passkey, quick, ms }: More = {}): Promise<Change> {
     const { learning, secrets, name } = this.#options;
-    const action = wanted.do === 'choose' ? await this.#optionFor(tab, wanted) : wanted;
+    let action = wanted;
+    if (wanted.do === 'choose') {
+      const list = await (await tab.thing(wanted.ref)).evaluate(listAt);
+      if (typeof list === 'string') return this.#pick(tab, wanted, list, ms);
+      if (list) action = { ...wanted, option: await this.#optionIn(list, wanted.option) };
+    }
     if (action.do !== 'scroll') {
       tab.trail.next();
       await learning.arrive(tab);
@@ -243,36 +264,92 @@ export class Acting {
   }
 
   /** Lists say more than people do: "33.8 oz  $49.00 (553 left)". */
-  async #optionFor(tab: Tab, action: Action & { do: 'choose' }): Promise<Action> {
-    const list = await tab.thing(action.ref);
-    const options = await list
-      .evaluate(
-        (element): string[] =>
-          element instanceof HTMLSelectElement
-            ? [...element.options].map((one) => one.label.trim())
-            : [],
-        undefined,
-        { timeout: ACT_MS },
-      )
-      .catch((): string[] => []);
-    if (options.length === 0) return action;
+  async #optionIn(options: string[], wanted: string): Promise<string> {
     // Hide first. Otherwise a wrong option would tell what is in the list.
     const { value } = hide(options, await this.#options.secrets.toHide());
-    const option = pickFrom(value, action.option);
-    if (option !== undefined)
-      return { ...action, option: options[value.indexOf(option)] ?? option };
-    const close = value.filter((one) => one.toLowerCase().includes(action.option.toLowerCase()));
-    const some = close.length > 0 ? close : value;
-    const more = some.length > MOST_NAMED ? `, and ${some.length - MOST_NAMED} more` : '';
-    const listed = some
-      .slice(0, MOST_NAMED)
-      .map((one) => JSON.stringify(one))
-      .join(', ');
-    const why = close.length > 1 ? 'could be more than one option' : 'is not in the list';
-    throw new MatchaError(
-      'BAD_INPUT',
-      `${JSON.stringify(action.option)} ${why}. It has: ${listed}${more}.`,
+    const option = pickFrom(value, wanted);
+    if (option === undefined) throw notInList(wanted, value);
+    return options[value.indexOf(option)] ?? option;
+  }
+
+  /** Picks from a list that the site made itself, and says what is different after all of that. */
+  async #pick(tab: Tab, { ref, option }: Choosing, opens: Opens, ms = ACT_MS): Promise<Change> {
+    const start = tab.seen?.lines ?? [];
+    const list = await this.#openList(tab, ref, opens, option);
+    const change = await this.#pressChoice(tab, option, list.scope, ms).catch(
+      async (error: unknown) => {
+        // Left open, it would lie over what comes next.
+        if (list.isOurs) await this.#act(tab, { do: 'click', ref }).catch(() => {});
+        throw error;
+      },
     );
+    const what = lineOf(start, ref)?.split(' [')[0];
+    const notices = [...list.notices, ...(change?.notices ?? [])];
+    if (change?.lines || change?.url === '') return { ...change, what, notices };
+    const { added, gone, now } = compare(start, tab.seen?.lines ?? []);
+    return {
+      ...(await tab.info()),
+      ...{ what, notices, hidden: [] },
+      added: added.map(tab.quiet),
+      gone: gone.map(tab.quiet),
+      now: now.map(tab.quiet),
+    };
+  }
+
+  /**
+   * Pressing it opens the list, or closes it when it was open already. What was on the page before that
+   * is not in the list, also when it has the same name. `isOurs` is a list that we opened.
+   */
+  async #openList(
+    tab: Tab,
+    ref: string,
+    opens: Opens,
+    option: string,
+  ): Promise<{ scope: Scope; isOurs?: boolean; notices: string[] }> {
+    if (opens === 'open') return { scope: { inside: ref }, notices: [] };
+    const others = (lines: string[]) => refsIn(lines).filter((one) => one !== ref);
+    const open = async () => {
+      const not = refsIn(tab.seen?.lines ?? []);
+      const change = await this.#act(
+        tab,
+        opens === 'press' ? { do: 'click', ref } : { do: 'type', ref, text: option, enter: false },
+      );
+      return { ...change, not };
+    };
+    let change = await open();
+    const { notices } = change;
+    const isShut = others(change.gone).length > 0 && others(change.added).length === 0;
+    if (opens === 'press' && isShut) change = await open();
+    if (change.lines) {
+      throw new MatchaError('BAD_INPUT', 'That is no list. Pressing it opened another page.', {
+        next: `look ${change.tab}`,
+      });
+    }
+    // When nothing changed, it was open and stays open.
+    const isNew = change.added.length + change.gone.length > 0;
+    return isNew
+      ? { scope: { not: change.not }, isOurs: opens === 'press', notices }
+      : { scope: {}, notices };
+  }
+
+  /** Nothing, when it was picked already. */
+  async #pressChoice(
+    tab: Tab,
+    option: string,
+    scope: Scope,
+    ms: number,
+  ): Promise<Change | undefined> {
+    for (let tries = 1; ; tries++) {
+      const found = await tab.find(option, 'pick', ms, scope);
+      if (!('ref' in found)) throw noChoice(option, found, scope);
+      if (found.is === 'on') return undefined;
+      try {
+        return await this.#act(tab, { do: 'click', ref: found.ref });
+      } catch (error) {
+        const isStale = error instanceof MatchaError && error.code === 'REF_STALE';
+        if (!isStale || tries === TRIES) throw error;
+      }
+    }
   }
 
   /**
@@ -347,6 +424,50 @@ export class Acting {
         break;
     }
   }
+}
+
+/**
+ * Runs inside the page. The options of a real list, or how to open one that the site made itself.
+ * Nothing, when it is not a list.
+ */
+function listAt(element: Element): string[] | Opens | undefined {
+  const it = element instanceof HTMLLabelElement ? (element.control ?? element) : element;
+  if (it instanceof HTMLSelectElement) return [...it.options].map((one) => one.label.trim());
+  if (it.matches('[role=listbox], [role=menu], [role=tree], [role=radiogroup]')) return 'open';
+  const isTyped = it.matches('input:not([readonly]), textarea:not([readonly])');
+  if (!isTyped && !(it as HTMLElement).isContentEditable) return 'press';
+  return it.matches('[role=combobox], [aria-autocomplete]') ? 'type' : undefined;
+}
+
+/** Says what a list has, when that is not what someone asked for. */
+function notInList(wanted: string, all: string[]): MatchaError {
+  const close = all.filter((one) => one.toLowerCase().includes(wanted.toLowerCase()));
+  const some = (close.length > 0 ? close : all).map((one) => JSON.stringify(one));
+  let count = 0;
+  for (let letters = 0; count < some.length && letters < MOST_LISTED; count++) {
+    letters += some[count]?.length ?? 0;
+  }
+  const more = some.length > count ? `, and ${some.length - count} more` : '';
+  const listed = some.length > 0 ? `It has: ${some.slice(0, count).join(', ')}${more}` : '';
+  const why = close.length > 1 ? 'could be more than one option' : 'is not in the list';
+  return new MatchaError(
+    'BAD_INPUT',
+    `${JSON.stringify(wanted)} ${why}. ${listed || 'It shows nothing to pick'}.`,
+  );
+}
+
+/** Why nothing was picked from a list that the site made itself. */
+function noChoice(wanted: string, found: Exclude<Target, { ref: string }>, { not, inside }: Scope) {
+  const say = (problem: string) =>
+    new MatchaError('BAD_INPUT', `${JSON.stringify(wanted)} ${problem}`);
+  if ('off' in found) return say("is in the list, but it can't be picked right now.");
+  if ('many' in found) {
+    return say(
+      `is there ${found.refs.length} times. Press the right one: ${found.refs.join(', ')}.`,
+    );
+  }
+  if (not || inside) return notInList(wanted, found.close);
+  return say('is nowhere to pick. Pressing that opened no list.');
 }
 
 /** Which way the column is sorted that this is the head of. Nothing else on a page shows it. */

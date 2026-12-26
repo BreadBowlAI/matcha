@@ -43,7 +43,7 @@ import {
   type Vault,
   type VaultDesk,
 } from './ports.ts';
-import { checkPlace, doSteps, named, seenAs } from './steps.ts';
+import { act, checkPlace, doSteps, seenAs } from './steps.ts';
 
 const IDLE_MS = 30 * 60_000;
 /** Not while a person is using the tab. What writes is not in here, because none of that is. */
@@ -680,9 +680,7 @@ export class Matcha {
     action: Action,
   ): Promise<OutputOf<'click'>> {
     const runner = await this.#runner(who.tenant, env);
-    const change = await runner.act(tab, await named(runner, tab, action), {
-      ...{ private: hides, passkey },
-    });
+    const change = await act(runner, tab, action, { private: hides, passkey });
     const learned = action.do === 'scroll' ? [] : await this.#blanks.watch(who, env, change);
     return changed({ ...change, notices: [...change.notices, ...learned] });
   }

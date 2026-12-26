@@ -302,6 +302,43 @@ async function respond(
            <option>Small</option><option value="Large">Large (3 left)</option></select><p id="picked"></p>
          <button disabled>Switched off</button>`,
       );
+    // Lists that the site made itself, in all the ways that sites do that. A link in the menu is
+    // called like one of the choices.
+    case '/lists': {
+      const list = (id: string, more: string, options: string[], role = 'role="option"') =>
+        `<ul id="${id}" ${more}>${options
+          .map((one) => `<li ${role} style="cursor: pointer">${one}</li>`)
+          .join('')}</ul>`;
+      return page(
+        'Lists',
+        `<nav><a href="/later">Travel</a></nav><p id="say"></p>
+         <button id="kind" role="combobox" aria-label="Category" aria-haspopup="listbox"
+           aria-expanded="false" onclick="kinds.hidden = !kinds.hidden">Pick one</button>
+         <button id="size" onclick="sizes.hidden = false">Size</button>
+         ${list('sizes', 'hidden', ['Extra small', 'Large (3 left)', 'Extra large'], '')}
+         ${list('colours', 'role="listbox" aria-label="Colour" aria-multiselectable="true"', ['Red', 'Green', 'None'])}
+         ${list('shapes', 'role="listbox" aria-label="Shape"', ['Round', 'None'])}
+         <input id="town" role="combobox" aria-label="Town">
+         ${list('towns', 'role="listbox" hidden', [])}
+         <button onclick="location = '/later'">Language</button>
+         ${list('kinds', 'role="listbox" hidden', ['Travel', 'Meals', 'Not now'])}
+         <script>
+           const pick = (list, name, then) => { list.onclick = ({ target }) => {
+             if (target.localName !== 'li') return;
+             say.textContent = name + ' is ' + target.textContent; then(target); }; };
+           pick(kinds, 'Category', ({ textContent }) => { kinds.hidden = true; kind.textContent = textContent; });
+           pick(sizes, 'Size', () => { sizes.hidden = true; });
+           pick(shapes, 'Shape', () => {});
+           pick(towns, 'Town', ({ textContent }) => { towns.hidden = true; town.value = textContent; });
+           pick(colours, 'Colour', (one) => { one.ariaSelected = String(one.ariaSelected !== 'true');
+             say.textContent = 'Colours: ' + [...colours.querySelectorAll('[aria-selected=true]')].map((one) => one.textContent); });
+           kinds.lastChild.ariaDisabled = 'true';
+           town.oninput = () => setTimeout(() => { towns.hidden = false;
+             towns.innerHTML = ['Oslo, Norway', 'Bergen, Norway'].filter((one) => one.includes(town.value))
+               .map((one) => '<li role="option">' + one + '</li>').join(''); }, 300);
+         </script>`,
+      );
+    }
     // A shop where everything is slow, and a list is taken away long before the next one comes.
     case '/slow-shop': {
       const rows = (of: string) =>

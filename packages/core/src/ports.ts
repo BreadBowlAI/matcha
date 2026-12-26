@@ -396,12 +396,19 @@ export interface Runner {
   /**
    * `private` hides random-looking text on this page until a secret is saved. `passkey` names the
    * login that answers if the page asks for one. Without it, a page that asks just waits.
+   * `choose` picks from any list, also from one that the site made out of a button and a box.
    */
   act(
     tab: string,
     action: Action,
-    /** `quick` does not wait for the page to finish, because the next step will. */
-    more?: { private?: boolean; passkey?: string | undefined; quick?: boolean },
+    more?: {
+      private?: boolean;
+      passkey?: string | undefined;
+      /** Does not wait for the page to finish, because the next step will. */
+      quick?: boolean;
+      /** How long the choices in a list may take to show up. */
+      ms?: number;
+    },
   ): Promise<Change>;
   /** Looks at a page without opening a tab, and gives late words a moment to show up. */
   glance(url: string, words: string[]): Promise<Glance>;

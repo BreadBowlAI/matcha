@@ -72,7 +72,8 @@ describe('finding things by name', () => {
   it('leaves out what can not be meant', () => {
     const found = findNamed(shop, 'Add to cart', 'click');
     expect(found).toMatchObject({ refs: ['e25', 'e35'] });
-    expect(findNamed(shop, 'Add to cart', 'click', ['e25'])).toEqual({ ref: 'e35' });
+    expect(findNamed(shop, 'Add to cart', 'click', { not: ['e25'] })).toEqual({ ref: 'e35' });
+    expect(findNamed(shop, 'Add to cart', 'click', { inside: 'e20' })).toEqual({ ref: 'e25' });
   });
 
   it('never presses something that is only called almost that', () => {
@@ -205,6 +206,36 @@ describe('finding things by name', () => {
     expect(pickFrom(sizes, 'oz')).toBeUndefined();
     expect(pickFrom(sizes, '8')).toBe(sizes[0]);
     expect(pickFrom(sizes, 'Small')).toBeUndefined();
+  });
+
+  it('finds a choice in a list that is open, and says what else is in there', () => {
+    const page = `
+- link "Large" [ref=e1] [cursor=pointer]
+- button "Size" [ref=e2]
+- listbox [ref=e3]:
+  - option "Small" [ref=e4]:
+    - button "Info" [ref=e5]
+  - option "Large (3 left)" [ref=e6]
+  - option "Extra large" [ref=e7]
+  - option "Extra huge" [disabled] [ref=e8]
+- list [ref=e9]:
+  - listitem [ref=e10] [cursor=pointer]:
+    - button "Round" [ref=e11]
+  - listitem [ref=e12] [cursor=pointer]: Square`;
+    const pick = (name: string, scope = { not: ['e1', 'e2'] }) =>
+      findNamed(page, name, 'pick', scope);
+    expect(pick('small')).toEqual({ ref: 'e4' });
+    expect(pick('large')).toEqual({ ref: 'e6', as: 'Large (3 left)' });
+    expect(pick('huge')).toEqual({ off: true });
+    expect(pick('Round')).toEqual({ ref: 'e11' });
+    expect(pick('Square')).toEqual({ ref: 'e12' });
+    // It could be two of them, or none. Then these are the ones there are.
+    const sizes = ['Small', 'Info', 'Large (3 left)', 'Extra large', 'Extra huge'];
+    const all = [...sizes, 'Round', 'Square'];
+    expect(pick('extra')).toEqual({ close: all });
+    expect(pick('Tiny')).toEqual({ close: all });
+    expect(findNamed(page, 'Tiny', 'pick', { inside: 'e3' })).toEqual({ close: sizes });
+    expect(findNamed(page, 'Large', 'pick')).toEqual({ ref: 'e1' });
   });
 
   it('knows what can not be used right now', () => {

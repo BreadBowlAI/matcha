@@ -340,9 +340,14 @@ export const operations = {
   }),
   choose: operation({
     usage: 'choose <tab> <ref> <option>',
-    about: 'Pick an option in a drop-down list.',
+    about: 'Pick from a list, also from one that only opens when you press a button.',
     kind: 'write',
-    input: z.object({ env, tab, ref, option: z.string().describe('The option as shown') }),
+    input: z.object({
+      env,
+      tab,
+      ref,
+      option: z.string().describe('The option as shown, or a part that no other one has'),
+    }),
     output: changed,
   }),
   press: operation({

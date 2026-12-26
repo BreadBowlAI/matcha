@@ -11,7 +11,7 @@ import { BOT_CHECK } from './bots.ts';
 import { namesIn } from './hide.ts';
 import { isRef, isTab, type Use } from './names.ts';
 import { brief, compare, fitting, NO_CHANGE, narrow, START_OF_PAGE, startOf } from './outline.ts';
-import type { Change, Look, Runner, Target } from './ports.ts';
+import type { Change, Kind, Look, Runner, Target } from './ports.ts';
 
 /** One word after "do", and what it asks for. */
 type Step =
@@ -111,17 +111,81 @@ export async function findIt(runner: Runner, tab: string, name: string, use: Use
   throw notFound(name, use, found);
 }
 
-/** The same, for one action. Refs stay as they are. */
-export async function named(runner: Runner, tab: string, action: Action): Promise<Action> {
-  if (!('ref' in action) || isRef(action.ref)) return action;
+/** What holds a value: a field, a list, or one of a group. */
+interface Holder {
+  ref: string;
+  is: Kind;
+  as?: string | undefined;
+  /** It is the value itself, like the button for Large in a group called Size. */
+  isPick: boolean;
+}
+
+/**
+ * Finds what holds a value. "Size=Large" can also be a group called Size with a button for Large.
+ * With `isList` someone says that it opens a list, and then it can be any button.
+ */
+async function holderOf(
+  runner: Runner,
+  tab: string,
+  [name, value]: [name: string, value: string],
+  { ms = 0, isList = false } = {},
+): Promise<Holder> {
+  for (const end = Date.now() + ms; ; ) {
+    const pick = await runner.find(tab, `${name} > ${value}`, 'set', 0);
+    if ('ref' in pick && ['on', 'off'].includes(pick.is)) return { ...pick, isPick: true };
+    const left = end - Date.now();
+    const found = await runner.find(tab, name, 'set', Math.max(0, Math.min(LOOK_AGAIN_MS, left)));
+    if ('ref' in found) return { ...found, isPick: false };
+    const isLast = left <= LOOK_AGAIN_MS || found.isStill;
+    // Many sites make a drop-down out of a button. Pressing any other button would be a guess.
+    const opens = await runner.find(tab, name, 'click', 0);
+    if ('ref' in opens && (isList || opens.is === 'menu')) return { ...opens, isPick: false };
+    if (!isLast && !('many' in found)) continue;
+    if (!('ref' in opens)) throw notFound(name, 'set', found);
+    throw new Stuck(
+      `"${name}" is something to press, not a field. If it opens a list, take two steps: ${JSON.stringify(name)} ${JSON.stringify(value)}.`,
+    );
+  }
+}
+
+/** Errors call things by their ref. Whoever used a name never saw that one. */
+async function sayingName<T>(name: string, ref: string, work: () => Promise<T>): Promise<T> {
   try {
-    const use = action.do === 'click' ? 'click' : 'set';
-    const { ref } = await findIt(runner, tab, action.ref, use, 0);
-    return { ...action, ref };
+    return await work();
   } catch (error) {
-    if (error instanceof Stuck)
-      throw new MatchaError('NOT_FOUND', error.message, { next: `look ${tab}` });
-    throw error;
+    if (!(error instanceof MatchaError) || isRef(name)) throw error;
+    const { code, next, cause } = error;
+    const message = error.message.replaceAll(new RegExp(`\\b${ref}\\b`, 'g'), JSON.stringify(name));
+    throw new MatchaError(code, message, { next, cause });
+  }
+}
+
+/** One action, on something that has a ref or a name. */
+export async function act(
+  runner: Runner,
+  tab: string,
+  action: Action,
+  more: Parameters<Runner['act']>[2] = {},
+): Promise<Change> {
+  if (!('ref' in action) || isRef(action.ref)) return runner.act(tab, action, more);
+  const { ref: name } = action;
+  try {
+    if (action.do !== 'choose') {
+      const { ref } = await findIt(runner, tab, name, action.do === 'click' ? 'click' : 'set', 0);
+      return await sayingName(name, ref, () => runner.act(tab, { ...action, ref }, more));
+    }
+    const { ref, is, isPick } = await holderOf(runner, tab, [name, action.option], {
+      isList: true,
+    });
+    if (!isPick) {
+      return await sayingName(name, ref, () => runner.act(tab, { ...action, ref }, more));
+    }
+    if (is === 'off') return await runner.act(tab, { do: 'click', ref }, more);
+    const { lines: _, ...same } = await runner.look(tab);
+    return { ...same, added: [], gone: [], now: [] };
+  } catch (error) {
+    if (!(error instanceof Stuck)) throw error;
+    throw new MatchaError('NOT_FOUND', error.message, { next: `look ${tab}` });
   }
 }
 
@@ -161,14 +225,15 @@ class Walk {
     if (step.do === 'click') return this.#click(step.name);
     if (step.do === 'set') return this.#set(step.name, step.value);
     if (step.do === 'give') await this.#give(step.name, step.file);
-    else if (step.do === 'key') await this.#act({ do: 'press', key: step.key });
+    else if (step.do === 'key') await this.#act(step.key, { do: 'press', key: step.key });
     else await this.#see(step.text);
     return undefined;
   }
 
-  async #act(action: Action): Promise<boolean> {
-    const quick = this.#isQuick && action.do === 'type';
-    return this.#follow(await this.#runner.act(this.tab, action, { quick }));
+  async #act(name: string, action: Action): Promise<boolean> {
+    const more = { quick: this.#isQuick && action.do === 'type', ms: this.#ms };
+    const act = () => this.#runner.act(this.tab, action, more);
+    return this.#follow('ref' in action ? await sayingName(name, action.ref, act) : await act());
   }
 
   /** Says if anything on the page is different now. */
@@ -205,7 +270,7 @@ class Walk {
   #click(name: string): Promise<string | undefined> {
     return this.#fresh(async () => {
       const { ref, as } = await findIt(this.#runner, this.tab, name, 'click', this.#ms);
-      const isChanged = await this.#act({ do: 'click', ref });
+      const isChanged = await this.#act(name, { do: 'click', ref });
       const notes = [as && `${JSON.stringify(as)} here`, !isChanged && 'nothing changed'];
       return notes.filter(Boolean).join(', ');
     });
@@ -213,41 +278,18 @@ class Walk {
 
   #set(name: string, value: string): Promise<string | undefined> {
     return this.#fresh(async () => {
-      const { ref, is, isPick, as } = await this.#holder(name, value);
+      const ms = this.#ms;
+      const { ref, is, isPick, as } = await holderOf(this.#runner, this.tab, [name, value], { ms });
       if (isPick) {
-        if (is === 'off') await this.#act({ do: 'click', ref });
+        if (is === 'off') await this.#act(name, { do: 'click', ref });
       } else if (is === 'on' || is === 'off') {
         if (value !== 'on' && value !== 'off') throw new Stuck(`"${name}" can only be on or off.`);
-        if (value !== is) await this.#act({ do: 'click', ref });
-      } else if (is === 'list') await this.#act({ do: 'choose', ref, option: value });
-      else if (is === 'field') await this.#act({ do: 'type', ref, text: value, enter: false });
-      else {
-        // A list that the site made itself opens when you press it.
-        await this.#act({ do: 'click', ref });
-        await this.#click(value);
-      }
+        if (value !== is) await this.#act(name, { do: 'click', ref });
+      } else if (is === 'field') {
+        await this.#act(name, { do: 'type', ref, text: value, enter: false });
+      } else await this.#act(name, { do: 'choose', ref, option: value });
       return as && `${JSON.stringify(as)} here`;
     });
-  }
-
-  /** What holds the value. "Size=Large" can also be a group called Size with a button for Large. */
-  async #holder(name: string, value: string) {
-    for (const end = Date.now() + this.#ms; ; ) {
-      const pick = await this.#runner.find(this.tab, `${name} > ${value}`, 'set', 0);
-      if ('ref' in pick && ['on', 'off'].includes(pick.is)) return { ...pick, isPick: true };
-      const left = end - Date.now();
-      const found = await this.#runner.find(this.tab, name, 'set', Math.min(LOOK_AGAIN_MS, left));
-      if ('ref' in found) return { ...found, isPick: false };
-      const isLast = left <= LOOK_AGAIN_MS || found.isStill;
-      // Many sites make a drop-down out of a button. Pressing any other button would be a guess.
-      const opens = await this.#runner.find(this.tab, name, 'click', 0);
-      if ('ref' in opens && opens.is === 'menu') return { ...opens, isPick: false };
-      if (!isLast && !('many' in found)) continue;
-      if (!('ref' in opens)) throw notFound(name, 'set', found);
-      throw new Stuck(
-        `"${name}" is something to press, not a field. If it opens a list, take two steps: ${JSON.stringify(name)} ${JSON.stringify(value)}.`,
-      );
-    }
   }
 
   async #fresh<T>(work: () => Promise<T>): Promise<T> {

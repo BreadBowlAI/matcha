@@ -122,6 +122,51 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         await expect(runner.act('t99', click('e1'))).rejects.toMatchObject({ code: 'NOT_FOUND' });
       });
 
+      it('picks from lists that the site made itself, open or not', async ({ runner }) => {
+        const { tab } = await visit(runner, `${site.origin}/lists`);
+        const refOf = async (name: string) => {
+          const found = await runner.find(tab, name, 'click', 0);
+          const field = 'ref' in found ? found : await runner.find(tab, name, 'set', 0);
+          return 'ref' in field ? field.ref : expect.fail(JSON.stringify(field));
+        };
+        const choose = async (name: string, option: string) =>
+          runner.act(tab, { do: 'choose', ref: await refOf(name), option });
+
+        // Not the link that is called the same.
+        const { url, what, now, gone } = await choose('Category', 'travel');
+        expect({ url, what }).toEqual({ url: `${site.origin}/lists`, what: 'combobox "Category"' });
+        expect(now.join('\n')).toMatch(/Category is Travel[\s\S]*combobox "Category".*: Travel/);
+        // That a list opened and closed on the way is not news.
+        expect([...now, ...gone].join()).not.toContain('Meals');
+
+        // It was open already, and pressing it closes it.
+        await runner.act(tab, click(await refOf('Category')));
+        expect((await choose('Category', 'Meals')).added.join()).toContain('Category is Meals');
+        await expect(choose('Category', 'Food')).rejects.toThrow(
+          '"Food" is not in the list. It has: "Travel", "Meals", "Not now".',
+        );
+        await expect(choose('Category', 'Not now')).rejects.toThrow("it can't be picked right now");
+        // Left open, the list would lie over what comes next.
+        expect((await see(runner, tab)).page).not.toContain('option "Meals"');
+
+        // Made of nothing but boxes, and it stays open when you press it again.
+        await expect(choose('Size', 'extra')).rejects.toThrow(
+          '"extra" could be more than one option. It has: "Extra small", "Extra large".',
+        );
+        expect((await choose('Size', 'Large')).added.join()).toContain('Size is Large (3 left)');
+
+        // Always open, and two lists have the same choice.
+        expect((await choose('Shape', 'None')).added.join()).toContain('Shape is None');
+        expect((await choose('Colour', 'Red')).added.join()).toContain('Colours: Red');
+        expect((await choose('Colour', 'Green')).added.join()).toContain('Colours: Red,Green');
+        // Pressing it again would take it away.
+        expect(await choose('Colour', 'Red')).toMatchObject({ added: [], gone: [] });
+
+        // It shows what fits when you type.
+        expect((await choose('Town', 'Oslo')).added.join()).toContain('Town is Oslo, Norway');
+        await expect(choose('Language', 'Norsk')).rejects.toThrow('That is no list.');
+      });
+
       it('says so when a box of the browser itself takes the clicks', async ({ start }) => {
         const runner = await start('blocked');
         const plain = await visit(runner, site.origin);

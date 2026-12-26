@@ -10,6 +10,7 @@ import {
   type Kind,
   type Look,
   noTab,
+  type Scope,
   type Target,
   tidy,
   type Use,
@@ -233,21 +234,28 @@ export class Tab {
     }
   }
 
-  /** Finds something by its name, and waits this long for it to show up. */
-  async find(name: string, use: Use, ms: number): Promise<Target> {
+  /** Finds something by its name, and waits this long for it to show up. `pick` is for open lists. */
+  async find(
+    name: string,
+    use: Use | 'pick',
+    ms: number,
+    { not = [], inside }: Scope = {},
+  ): Promise<Target> {
     await this.ready();
     for (const end = Date.now() + ms; ; await sleep(100)) {
       // Hide first. Otherwise a name that is found would tell what a secret is.
       const outline = await outlineOf(this.page).catch(() => '');
       const { value } = hide(outline, await this.#secrets.toHide());
       const page = this.quiet(value);
-      let found = findNamed(page, name, use);
+      let found = findNamed(page, name, use, { not, inside });
       if ('many' in found) {
         const { refs } = found;
         const things = refs.map((ref) => this.page.locator(`aria-ref=${ref}`));
         const isBehind = await behindBox(this.page, things);
         const behind = refs.filter((_, at) => isBehind[at]);
-        if (behind.length < refs.length) found = findNamed(page, name, use, behind);
+        if (behind.length < refs.length) {
+          found = findNamed(page, name, use, { not: [...not, ...behind], inside });
+        }
       }
       if ('ref' in found) {
         // It came after the last look, and only what was seen can be compared and learned.
@@ -431,7 +439,9 @@ function kindOfThing(element: Element): Kind {
   if (element.matches('input[type=checkbox], input[type=radio]')) {
     return (element as HTMLInputElement).checked ? 'on' : 'off';
   }
-  const checked = element.getAttribute('aria-checked');
+  // Where several can be picked, pressing one again takes it away.
+  const isOneOfMany = element.closest('[role=option]')?.closest('[aria-multiselectable=true]');
+  const checked = element.getAttribute(isOneOfMany ? 'aria-selected' : 'aria-checked');
   if (checked !== null) return checked === 'true' ? 'on' : 'off';
   const isField = element.matches('input:not([readonly]), textarea:not([readonly])');
   if (isField || (element as HTMLElement).isContentEditable) return 'field';

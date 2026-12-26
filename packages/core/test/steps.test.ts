@@ -136,17 +136,26 @@ describe('doing steps', () => {
       'Size > Large': { ref: 'e1', is: 'off' },
       'Speed > Fast': { ref: 'e2', is: 'on' },
       Colour: button('e3'),
-      Green: button('e4'),
       'Shape, to click': { ref: 'e5', is: 'menu' },
-      Round: button('e6'),
       'Delete, to click': button('e7'),
     });
     await run('Size=Large', 'Speed=Fast', 'Colour=Green', 'Shape=Round');
-    expect(done).toEqual(['click e1', 'click e3', 'click e4', 'click e5', 'click e6']);
+    expect(done).toEqual(['click e1', 'choose e3 Green', 'choose e5 Round']);
     // Pressing a button only to see if it opens a list could do anything.
     const { problems } = await run('Delete=Green');
     expect(problems[0]?.problem).toContain('take two steps: "Delete" "Green"');
-    expect(done).toHaveLength(5);
+    expect(done).toHaveLength(3);
+  });
+
+  it('calls things in errors what they were called', async () => {
+    const { run, runner } = page({ Colour: { ref: 'e3', is: 'menu' }, e4: button('e4') });
+    const wrong = new MatchaError('BAD_INPUT', 'e3 is covered by "e31". Could not use e3.');
+    runner.act.mockRejectedValueOnce(wrong);
+    expect((await run('Colour=Green')).problems).toEqual([
+      { name: 'Colour', problem: '"Colour" is covered by "e31". Could not use "Colour".' },
+    ]);
+    runner.act.mockRejectedValueOnce(new MatchaError('BAD_INPUT', 'Could not use e4.'));
+    expect((await run('e4')).problems).toEqual([{ name: 'e4', problem: 'Could not use e4.' }]);
   });
 
   it('stops at the first that does not work, and says what is left', async () => {
@@ -287,7 +296,7 @@ describe('"do" for agents', () => {
     expect(done.did).toEqual(['Password', 'Go']);
     expect(JSON.stringify([done, log])).not.toContain('hunter2222');
     expect(log.at(-1)).toMatchObject({ call: 'do', target: 't1 Password, Go' });
-    expect(browsers[0]?.act).toHaveBeenCalledTimes(3);
+    expect(browsers[0]?.act).toHaveBeenCalledTimes(2);
   });
 
   it('points to "sign-in" for secrets, before it does anything', async () => {
@@ -307,5 +316,29 @@ describe('"do" for agents', () => {
     browser?.find.mockResolvedValueOnce({ close: ['Check out'] });
     const wrong = matcha.call(agent, 'click', { tab: 't1', ref: 'Checkout' });
     await expect(wrong).rejects.toMatchObject({ code: 'NOT_FOUND', next: 'look t1' });
+  });
+
+  it('chooses from any list, and from things to tick', async () => {
+    const { matcha, browsers } = setup();
+    await matcha.call(agent, 'status', {});
+    const choose = (ref: string) => matcha.call(agent, 'choose', { tab: 't1', ref, option: 'Red' });
+    await choose('e7');
+    const [browser] = browsers;
+    const did = () => browser?.act.mock.calls.map(([, action]: unknown[]) => action);
+    // Whoever calls it a list knows that it is one, also when it looks like any other button.
+    browser?.find.mockImplementation((async (_tab: string, name: string, use: string) =>
+      name === 'Colour' && use === 'click' ? { ref: 'e8', is: 'button' } : { close: [] }) as never);
+    await choose('Colour');
+    expect(did()).toEqual([
+      { do: 'choose', ref: 'e7', option: 'Red' },
+      { do: 'choose', ref: 'e8', option: 'Red' },
+    ]);
+    browser?.find.mockResolvedValue({ ref: 'e9', is: 'off' });
+    await choose('Colour');
+    expect(did()?.at(-1)).toEqual({ do: 'click', ref: 'e9' });
+    // It is so already.
+    browser?.find.mockResolvedValue({ ref: 'e9', is: 'on' });
+    expect(await choose('Colour')).toMatchObject({ now: '', gone: [] });
+    expect(browser?.act).toHaveBeenCalledTimes(3);
   });
 });
