@@ -282,9 +282,14 @@ describe('the guide', () => {
     expect(lines.length).toBeGreaterThan(20);
     for (const words of lines) {
       const { name, input } = read(words, 'text');
-      expect(operations[name].input.safeParse(input), words.join(' ')).toMatchObject({
-        success: true,
-      });
+      // Files are read and saved by the command itself, before and after it asks for the rest.
+      if (name === 'download' || name === 'screenshot') delete input.to;
+      const files = (input.files as string[] | undefined)?.map((file) => ({
+        name: file,
+        data: '',
+      }));
+      const parsed = operations[name].input.safeParse({ ...input, ...(files && { files }) });
+      expect(parsed, words.join(' ')).toMatchObject({ success: true });
     }
   });
 
@@ -292,7 +297,7 @@ describe('the guide', () => {
     const say = async (...words: string[]) =>
       (await run(words, { call: () => Promise.reject(new Error('not asked')) }))?.out ?? '';
     const start = await say('docs');
-    expect(start.length).toBeLessThan(7500);
+    expect(start.length).toBeLessThan(8000);
     expect(start).not.toContain('<!--');
     const parts = [...start.matchAll(/`matcha docs ([\w-]+)`/g)].map(([, part = '']) => part);
     expect(parts.length).toBeGreaterThan(4);

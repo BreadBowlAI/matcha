@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import { type Head, withOrder } from '@matcha/core';
+import { type Extra, withExtras } from '@matcha/core';
 import { MatchaError, sameSite } from '@matcha/protocol';
 import type { CDPSession, Frame, JSHandle, Page, Request } from 'playwright-core';
 
@@ -63,7 +63,8 @@ export const framesOf = (page: Page) => page.frames().filter((frame) => frame.ur
  */
 export async function outlineOf(page: Page): Promise<string> {
   const outline = await snapshotOf(page);
-  return outline.includes('columnheader') ? withOrder(outline, await headsIn(page)) : outline;
+  if (!outline.includes('columnheader')) return outline;
+  return withExtras(outline, 'columnheader', await headsIn(page));
 }
 
 async function snapshotOf(page: Page): Promise<string> {
@@ -84,17 +85,44 @@ async function snapshotOf(page: Page): Promise<string> {
   }
 }
 
-/** There is no text to get from one, so without a word it would look like an empty page. */
-export const isPdf = async (page: Page) =>
-  (await page.evaluate(() => document.contentType).catch(() => '')) === 'application/pdf';
+/** The file that a tab shows, when that is not a web page. Most have no text that can be read. */
+export async function fileIn(page: Page): Promise<{ kind: string; hasText: boolean } | undefined> {
+  const kind = await page.evaluate(() => document.contentType).catch(() => '');
+  if (!kind || kind.includes('html')) return undefined;
+  return { kind, hasText: !/^(application\/pdf|image|video|audio)\b/.test(kind) };
+}
 
-export const PDF =
-  "This is a PDF, and Matcha can't read those yet. If it needs no login, get it with another tool, like curl.";
+/** Not known for a page that opens in a new tab. */
+export function frameOf(request: Request): Frame | undefined {
+  try {
+    return request.frame();
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Lines to Chromium itself: one for the page, and one for each page inside it from another site,
+ * because Chromium keeps those apart.
+ */
+export async function linesTo(page: Page): Promise<{ frame: Frame; line: CDPSession }[]> {
+  const context = page.context();
+  const inside = page.frames().filter((frame) => frame !== page.mainFrame());
+  const lines = await Promise.all([
+    context.newCDPSession(page),
+    // This fails for the ones that are not kept apart.
+    ...inside.map((frame) => context.newCDPSession(frame).catch(() => undefined)),
+  ]);
+  return [page.mainFrame(), ...inside].flatMap((frame, at) => {
+    const line = lines[at];
+    return line ? [{ frame, line }] : [];
+  });
+}
 
 /** Which column a table is sorted by. The page as text leaves that out. */
-async function headsIn(page: Page): Promise<Head[]> {
+async function headsIn(page: Page): Promise<Extra[]> {
   return page
-    .evaluate((): Head[] =>
+    .evaluate((): Extra[] =>
       [...document.querySelectorAll('th, [role=columnheader]')]
         .filter((head) => head.checkVisibility())
         .map((head) => {
@@ -102,8 +130,8 @@ async function headsIn(page: Page): Promise<Head[]> {
           const said = head.getAttribute('aria-sort') ?? head.className;
           const isUp = /^ascending$|\bheaderSortUp\b/.test(said);
           const isDown = /^descending$|\bheaderSortDown\b/.test(said);
-          const order = isUp ? 'ascending' : isDown ? 'descending' : undefined;
-          return { name: head.textContent ?? '', order };
+          const mark = isUp ? 'ascending' : isDown ? 'descending' : undefined;
+          return { name: head.textContent ?? '', mark };
         }),
     )
     .catch(() => []);
@@ -173,7 +201,7 @@ export class Loading {
       if (this.#next === request) leave(undefined);
     };
     page.on('request', (request) => {
-      if (request.isNavigationRequest() && isIn(page.mainFrame(), request)) leave(request);
+      if (request.isNavigationRequest() && frameOf(request) === page.mainFrame()) leave(request);
       const type = request.resourceType();
       if (!COUNTS.includes(type) || !this.#isPart(request)) return;
       this.#requests.add(request);
@@ -374,15 +402,6 @@ export class Loading {
     } catch {
       return true;
     }
-  }
-}
-
-/** Not known for a page that opens in a new tab. */
-function isIn(frame: Frame, request: Request): boolean {
-  try {
-    return request.frame() === frame;
-  } catch {
-    return false;
   }
 }
 

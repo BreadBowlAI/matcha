@@ -13,8 +13,9 @@ about why they are the way they are.
 | Know where you are | `status` `log`                                |
 | In one command     | `<url> <blanks>` `read` `learn` `map` `all`   |
 | Tabs               | `open` `go` `back` `close`                    |
-| See                | `look` `wait` `network` `html`                |
+| See                | `look` `screenshot` `wait` `network` `html`   |
 | Do                 | `do` `click` `type` `choose` `press` `scroll` |
+| Files              | `download` `upload`                           |
 | Sign in            | `sign-in` `secrets` `fill`                    |
 | Keep secrets       | `secret new` `secret save` `secret share`     |
 | Use keys           | `request` `exec`                              |
@@ -94,13 +95,27 @@ Everything useful on a page has a ref, like `e3`.
 - `do` is not part of `matcha <url> <blanks>`, though they look alike. There, a bare word like `star` reads. Here, it
   presses. One word must never mean both.
 
+## Files
+
+**The command touches files, and Matcha never does.** `upload` reads the file in the agent's own terminal, and
+`download` saves it there. So an agent can't use Matcha to get at a file that it may not read itself. And it works the
+same with a Matcha on a server.
+
+**What would open in a tab becomes a file too.** Many sites show a PDF, or make one when you press "Print". `download`
+gets those, without asking the site twice.
+
+**A website picks a file's name.** So a download goes in a new folder each time, and its name is cleaned. In the folder
+of a project, a file called `CLAUDE.md` could give orders to the next agent, and a `json.py` could run by itself.
+
+**The page says what it takes.** `button "Resume" [takes a file] [e5]: cv.pdf` is a field for a file, with one in it. An
+upload to a button that asks for nothing is an error, and not silence.
+
 ## What is missing on purpose
 
-| Not there                | Why                                                                                      |
-| ------------------------ | ---------------------------------------------------------------------------------------- |
-| Run any JavaScript       | It could scramble a secret and sneak it past the hiding                                  |
-| Control and Command keys | Copy and paste could carry a secret to another site                                      |
-| Screenshots              | We can't hide a secret in a picture yet. [No hiding, no feature](05-vault-and-hiding.md) |
+| Not there                | Why                                                     |
+| ------------------------ | ------------------------------------------------------- |
+| Run any JavaScript       | It could scramble a secret and sneak it past the hiding |
+| Control and Command keys | Copy and paste could carry a secret to another site     |
 
 ## Errors
 

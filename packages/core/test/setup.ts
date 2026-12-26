@@ -3,6 +3,7 @@ import { MatchaError } from '@matcha/protocol';
 import { vi } from 'vitest';
 import {
   type Change,
+  type Downloaded,
   type Environment,
   type Found,
   type Look,
@@ -174,6 +175,16 @@ export function setup(readings: Found[] = [], more: Partial<Parts> = {}, map?: S
       find: vi.fn(async (): Promise<Target> => ({ ref: 'e1', is: 'button' })),
       wait: vi.fn(async () => ({ ...tab, found: true })),
       fill: vi.fn(act),
+      upload: vi.fn(act),
+      download: vi.fn(
+        async (): Promise<Downloaded> => ({
+          files: [{ name: 'report.csv', data: btoa('Tea,12'), size: 6, hidden: [] }],
+          ...{ problems: [], notices: [] },
+        }),
+      ),
+      screenshot: vi.fn(async () => ({
+        ...{ ...tab, picture: btoa('a picture'), hidden: ['covered'], notices: [] },
+      })),
       signIn: vi.fn(
         async (): Promise<SignedIn> => ({ ...(await look()), signed_in: true, did: [] }),
       ),

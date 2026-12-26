@@ -5,6 +5,9 @@ export const environmentId = z
   .string()
   .regex(/^[a-z0-9][a-z0-9-]{0,62}$/, 'Use small letters, numbers and dashes.');
 
+/** How much of files one command carries, in bytes. */
+export const MOST_BYTES = 50_000_000;
+
 /** This one is made the first time it is used, so an agent needs no setup. */
 export const MAIN = 'main';
 
@@ -69,6 +72,17 @@ const changed = tabInfo.extend({
   left_out: z.number().describe('Letters of the page, or of the part, that did not fit'),
   hidden: z.array(z.string()).describe('Names of the secrets that were hidden'),
   notices,
+});
+
+/** A file for a page. */
+const forPage = z.object({
+  name: z.string().min(1).max(200).describe('Like cv.pdf'),
+  data: z.base64().describe('What is in it, in base64'),
+});
+/** A file from a page. */
+const fromPage = forPage.extend({
+  size: z.number().describe('In bytes'),
+  hidden: z.array(z.string()).describe('Names of the secrets that were hidden in it'),
 });
 
 const sure = z.boolean().describe('Shown on two pages, or in two rows of a list');
@@ -273,8 +287,9 @@ export const operations = {
         .array(z.string())
         .min(1)
         .describe(
-          'Like "First name=Ada", Country=Norway, "I agree=on" or Continue. "Tea pot > Add to cart" is the one near those words. key:Enter presses a key, and see:Total waits for that text and shows it',
+          'Like "First name=Ada", Country=Norway, "I agree=on" or Continue. "Tea pot > Add to cart" is the one near those words. key:Enter presses a key, file:Resume=cv.pdf gives a file, and see:Total waits for that text and shows it',
         ),
+      files: z.array(forPage).default([]).describe('For file: steps, in the same order'),
       seconds: z
         .number()
         .min(0)
@@ -343,6 +358,55 @@ export const operations = {
     kind: 'read',
     input: z.object({ env, tab, to: z.enum(['up', 'down']).describe('up or down') }),
     output: changed,
+  }),
+  upload: operation({
+    usage: 'upload <tab> <ref> <files>...',
+    about: 'Give files to a page, through the field or button for that. Says what changed.',
+    kind: 'write',
+    input: z.object({
+      env,
+      tab,
+      ref: z.string().describe('A ref from the last look, like e3, or its name there, like Resume'),
+      files: z.array(forPage).min(1).describe('One or more files, like cv.pdf'),
+    }),
+    output: changed,
+  }),
+  download: operation({
+    usage: 'download <tab> [<refs>...]',
+    about:
+      'Save files: what the page in a tab gave you, or what it gives when you press something. PDFs and pictures too, also when they only open.',
+    kind: 'both',
+    input: z.object({
+      env,
+      tab: z.string().describe('A tab, like t1, or the address of a file'),
+      refs: z
+        .array(z.string())
+        .default([])
+        .describe('What to press for them: refs, like e3, or names, like "Invoice May"'),
+      seconds: z
+        .number()
+        .min(0)
+        .max(300)
+        .optional()
+        .describe(
+          'For a site that takes long to make a file: wait this long for each, also when nothing seems to happen',
+        ),
+    }),
+    output: z.object({
+      files: z.array(fromPage),
+      problems: z.array(z.object({ name: z.string(), problem: z.string() })),
+      look: changed.optional().describe('What pressing did, when no file came of it'),
+      notices,
+      next: z.string().optional().describe('A command that may help'),
+    }),
+  }),
+  screenshot: operation({
+    usage: 'screenshot <tab> [<ref>]',
+    about:
+      'A picture of what a tab shows now, or of one thing there. For charts, maps, and when text does not say enough. Secrets are covered.',
+    kind: 'read',
+    input: z.object({ env, tab, ref: ref.optional() }),
+    output: tabInfo.extend({ files: z.array(fromPage).describe('One, the picture'), notices }),
   }),
   html: operation({
     usage: 'html <tab> <ref>',
@@ -808,6 +872,8 @@ export type EnvInfo = z.output<typeof envInfo>;
 export type RequestInfo = z.output<typeof requestInfo>;
 export type AskInfo = z.output<typeof askInfo>;
 export type LogEvent = z.output<typeof event>;
+export type ForPage = z.output<typeof forPage>;
+export type FromPage = z.output<typeof fromPage>;
 
 /** One thing done to a tab. */
 export type Action =

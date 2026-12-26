@@ -3,6 +3,8 @@ import type {
   Action,
   Box,
   EnvInfo,
+  ForPage,
+  FromPage,
   LogEvent,
   RequestInfo,
   Secret,
@@ -253,6 +255,16 @@ export interface SignedIn extends Look {
   next?: string | undefined;
 }
 
+/** What came of asking for files. */
+export interface Downloaded {
+  files: FromPage[];
+  problems: { name: string; problem: string }[];
+  /** What pressing did, when no file came of it. */
+  look?: Change | undefined;
+  notices: string[];
+  next?: string | undefined;
+}
+
 /** A question for an API. Everything but the body may hold `[secret: name]`. */
 export interface WebRequest {
   url: string;
@@ -410,6 +422,24 @@ export interface Runner {
     ref: string,
     as: { name: string; as: 'key' | 'password' | 'code'; username?: string | undefined },
   ): Promise<SecretInfo & { letters: number }>;
+  /** Gives files to the field at a ref, or called this, or to what asks for one when pressed. */
+  upload(tab: string, place: string, files: ForPage[]): Promise<Change>;
+  /**
+   * What pressing this gives, or what the tab has already. `from` can also be an address. Never more
+   * bytes than `most`: the rest stays in the tab. Without `ms` it stops when the page is still.
+   */
+  download(
+    from: string,
+    how: { ref?: string | undefined; ms?: number | undefined; most: number },
+  ): Promise<Downloaded>;
+  /**
+   * What shows in a tab now, or this part of it, as a PNG in base64. Secrets MUST be covered in it,
+   * because nobody can do that afterwards. `hidden` says which.
+   */
+  screenshot(
+    tab: string,
+    ref?: string,
+  ): Promise<TabInfo & { picture: string; hidden: string[]; notices: string[] }>;
   /** Must check a secret's allowed sites against the address, and follow no one elsewhere. */
   request(wanted: WebRequest): Promise<WebAnswer>;
   /** What websites keep in this environment. Never the values. */

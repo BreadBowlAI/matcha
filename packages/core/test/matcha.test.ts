@@ -28,6 +28,8 @@ describe('who may do what', () => {
       ['choose', { ...act, option: 'a' }],
       ['press', { tab: 't1', key: 'Enter' }],
       ['fill', { ...act, secret: 's' }],
+      ['upload', { ...act, files: [{ name: 'cv.pdf', data: '' }] }],
+      ['download', { tab: 't1', refs: ['e1'] }],
       ['secret.new', { name: 's', site: ['example.com'] }],
       ['secret.save', { ...act, name: 's' }],
       ['learn', { tab: 't1', blanks: ['a=b'] }],
@@ -41,7 +43,10 @@ describe('who may do what', () => {
       await expect(matcha.call(reader, name as string, input), name).rejects.toThrow(/only read/);
     }
     const writes = Object.values(operations).filter(({ kind }) => kind === 'write');
-    expect(writes).toHaveLength(15);
+    expect(writes).toHaveLength(16);
+    // Taking what is there already presses nothing.
+    await matcha.call(reader, 'download', { tab: 't1' });
+    await matcha.call(reader, 'screenshot', { tab: 't1' });
     expect(start).toHaveBeenCalledTimes(1);
     // Closing a temporary one throws it away.
     await matcha.call(owner, 'env.new', { env: 'x', temporary: true });

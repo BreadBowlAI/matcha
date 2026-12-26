@@ -63,18 +63,18 @@ The other words are explained in [What and why](docs/01-what-and-why.md#words-we
 
 The agent types `matcha click t1 e3`. Open these files in this order, and you have seen most of Matcha:
 
-| Step | What happens                                                              | Where                                   |
-| ---- | ------------------------------------------------------------------------- | --------------------------------------- |
-| 1    | A small door hands the words to the running Matcha, or starts one         | `apps/cli/src/matcha.js`, `reach.ts`    |
-| 2    | The server checks the key                                                 | `packages/server/src/http.ts`           |
-| 3    | The words become a command and its input                                  | `apps/cli/src/run.ts`, `words.ts`       |
-| 4    | The gateway checks the rules: may this key do that, and is a person busy? | `packages/core/src/matcha.ts`           |
-| 5    | It gets the environment's browser, and starts it if needed                | `packages/browser/src/host.ts`          |
-| 6    | The runner clicks, waits for the page to go quiet, and reads it           | `acting.ts`, `loading.ts`, `tab.ts`     |
-| 7    | The page becomes short text, and is compared with what the agent last saw | `packages/core/src/outline.ts`          |
-| 8    | Every known secret is swapped for its name                                | `sealed` in `packages/core/src/hide.ts` |
-| 9    | The gateway writes a line in the log                                      | `packages/core/src/matcha.ts`           |
-| 10   | The answer is printed as short text                                       | `apps/cli/src/print.ts`                 |
+| Step | What happens                                                              | Where                                    |
+| ---- | ------------------------------------------------------------------------- | ---------------------------------------- |
+| 1    | A small door hands the words to the running Matcha, or starts one         | `apps/cli/src/matcha.js`, `reach.ts`     |
+| 2    | The server checks the key                                                 | `packages/server/src/http.ts`            |
+| 3    | The words become a command and its input                                  | `apps/cli/src/run.ts`, `words.ts`        |
+| 4    | The gateway checks the rules: may this key do that, and is a person busy? | `packages/core/src/matcha.ts`            |
+| 5    | It gets the environment's browser, and starts it if needed                | `packages/browser/src/host.ts`           |
+| 6    | The runner clicks, waits for the page to go quiet, and reads it           | `acting.ts`, `loading.ts`, `tab.ts`      |
+| 7    | The page becomes short text, and is compared with what the agent last saw | `packages/core/src/outline.ts`           |
+| 8    | Every known secret is swapped for its name                                | `packages/core/src/sealed.ts`, `hide.ts` |
+| 9    | The gateway writes a line in the log                                      | `packages/core/src/matcha.ts`            |
+| 10   | The answer is printed as short text                                       | `apps/cli/src/print.ts`                  |
 
 Most of the time goes to the website. The command itself adds about 0.03 seconds, and a click about 0.1 more, to
 be sure that the page is done.
@@ -88,6 +88,8 @@ be sure that the page is done.
   wants, fills that in, and looks again. Passkeys are in `passkeys.ts`.
 - **A program with keys** (`matcha exec`) starts in `apps/cli/src/exec.ts`. Its requests come in through
   `CONNECT` in `packages/server/src/http.ts` and go out through `packages/courier/src/programs.ts`.
+- **A file** is read and saved by the command itself, in `apps/cli/src/files.ts`, so these commands skip the small door.
+  How a page gives one is in `packages/browser/src/files.ts`, and where to put one is in `uploading.ts`.
 - **A copy of an environment** is `packages/browser/src/session.ts`: what is in one, and how to write it in another.
 - **A person helping**, or looking into their vault, comes in through `packages/server/src/person.ts` and
   `packages/core/src/person.ts`. The pages are `ask-page.ts` and `vault-page.ts`. See [when a person helps](docs/07-when-a-person-helps.md).
@@ -140,6 +142,8 @@ apps/cli ─► server ─► core ─► blanks ─► protocol
 | `signing-in.ts`, `fields.ts`, `passkeys.ts` | Signing in                                                                       |
 | `learning.ts`, `trail.ts`                   | Learning a page from what an agent says and does there                           |
 | `reader.ts`, `pieces.ts`                    | Reading pages without a tab                                                      |
+| `files.ts`, `uploading.ts`                  | Files on their way from a page, and to one                                       |
+| `pictures.ts`, `png.ts`                     | Taking a picture, and painting over the secrets in it                            |
 | `loading.ts`                                | Knowing when a page is done                                                      |
 | `session.ts`                                | Tabs, cookies and site data: saving them, and copying them                       |
 
@@ -179,7 +183,7 @@ title: operation({
 **4. Try it:** `pnpm matcha stop`, then `pnpm matcha title t1`.
 
 Does it need something new from the browser? Add it to `Runner` in `packages/core/src/ports.ts`, then to
-`runner.ts`, and to `sealed` in `hide.ts` so secrets stay hidden. Test it in `packages/testkit/src/runner.ts`.
+`runner.ts`, and to `sealed.ts` in core so secrets stay hidden. Test it in `packages/testkit/src/runner.ts`.
 
 Before you call it done, [let an agent try it](CONTRIBUTING.md#test-it-like-an-agent).
 

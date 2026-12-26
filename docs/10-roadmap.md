@@ -2,7 +2,7 @@
 
 ## Working today
 
-- [x] 35 commands, with no setup. The browser starts and rests by itself
+- [x] 38 commands, with no setup. The browser starts and rests by itself
 - [x] Acting says what changed. Errors name the next command
 - [x] A whole form in one command, with the names the page shows
 - [x] The same things from up to 50 pages in one command, also on sites it never saw
@@ -20,15 +20,10 @@
 - [x] Only-me secrets: locked until their person lets an agent in, for one job
 - [x] MCP and HTTP as side doors, with keys that can be read-only
 - [x] Tests that any swapped-in part must pass
+- [x] Files both ways, also the ones that only open in a tab, like a PDF
+- [x] Screenshots for agents that can see, with secrets covered
 
-## Next: files and pictures
-
-- [ ] Files: upload, download to a folder, and read PDFs
-- [ ] Screenshots for agents that can see, with secrets covered
-
-_Done when: an agent downloads last month's invoices from three sites, alone._
-
-## Then: more in one command
+## Next: more in one command
 
 - [ ] Changes tried on ten real sites that need a login
 - [ ] Changes inside a list, like "mark the third one as done"
@@ -36,6 +31,11 @@ _Done when: an agent downloads last month's invoices from three sites, alone._
 - [ ] `ask yes` before changes that cost money
 
 _Done when: an agent does ten everyday jobs on real sites, each in one command._
+
+## Then: more to see and press
+
+- [ ] Clicking a place in a map, a drawing or a game, where nothing has a name
+- [ ] A picture of a whole long page
 
 ## Then: real walls
 

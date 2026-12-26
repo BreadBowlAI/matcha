@@ -6,12 +6,14 @@ import {
 } from 'node:http';
 import type { Duplex } from 'node:stream';
 import type { Access, Matcha } from '@matcha/core';
-import { type ErrorCode, MatchaError } from '@matcha/protocol';
+import { type ErrorCode, MatchaError, MOST_BYTES } from '@matcha/protocol';
 import { personRoutes } from './person.ts';
 import { BROKEN, problem } from './problem.ts';
 import { send } from './send.ts';
 
 const BIGGEST_REQUEST = 1_000_000;
+/** Files travel in base64, which takes a third more. */
+const BIGGEST_WITH_FILES = BIGGEST_REQUEST + Math.ceil(MOST_BYTES / 3) * 4;
 
 const statuses: Record<ErrorCode, number> = {
   BAD_INPUT: 400,
@@ -94,7 +96,7 @@ export function matchaServer({
     if (request.method !== 'POST') {
       return send(response, 405, problem(new MatchaError('BAD_INPUT', 'Use POST.')));
     }
-    const body = await readJson(request);
+    const body = await readJson(request, BIGGEST_WITH_FILES);
     if (path === '/mcp') {
       // Only loaded when someone comes this way. Matcha starts much sooner without it.
       const { answerMcp, mcpServer } = await import('./mcp.ts');
@@ -139,14 +141,15 @@ function note(error: unknown): void {
   else if (error.code === 'INTERNAL') console.error(error.cause ?? error.message);
 }
 
-async function readJson(request: IncomingMessage): Promise<unknown> {
+async function readJson(request: IncomingMessage, most = BIGGEST_REQUEST): Promise<unknown> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of request as AsyncIterable<Buffer>) {
     size += chunk.length;
-    if (size > BIGGEST_REQUEST) throw new MatchaError('BAD_INPUT', 'The request is too big.');
-    chunks.push(chunk);
+    // Whoever is still sending hears no answer, so all of it has to come in first.
+    if (size <= most) chunks.push(chunk);
   }
+  if (size > most) throw new MatchaError('BAD_INPUT', 'The request is too big.');
   try {
     return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
   } catch {

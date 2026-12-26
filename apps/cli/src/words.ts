@@ -7,6 +7,7 @@ interface Field {
   description?: string;
   default?: unknown;
   enum?: string[];
+  items?: { type?: string };
 }
 
 /** A mistake in how the command was typed, rather than in what it asked for. */
@@ -53,11 +54,24 @@ function spread(word: string): string[] {
   return choices.split(',').flatMap((choice) => spread(before + choice + after));
 }
 
-const fieldsOf = (name: OperationName) =>
-  (z.toJSONSchema(operations[name].input, { io: 'input' }).properties ?? {}) as Record<
-    string,
-    Field
-  >;
+const to: Field = {
+  type: 'string',
+  description: 'Where to save it: a folder, or a name for the file. Usually a new folder',
+};
+/** What only the command line can do, because it has a disk. */
+const onDisk: Partial<Record<OperationName, Record<string, Field>>> = {
+  download: { to },
+  screenshot: { to },
+};
+
+function fieldsOf(name: OperationName): Record<string, Field> {
+  const { properties = {} } = z.toJSONSchema(operations[name].input, { io: 'input' });
+  const fields = Object.entries(properties as Record<string, Field>).filter(
+    // Nobody types what is in a file. They name one, in the place for that.
+    ([field, { items }]) => items?.type !== 'object' || operations[name].usage.includes(field),
+  );
+  return { ...Object.fromEntries(fields), ...onDisk[name] };
+}
 
 /** What a flag is when nobody says it. */
 export const usualOf = (name: OperationName, field: string) => fieldsOf(name)[field]?.default;
@@ -166,8 +180,9 @@ const parts: [title: string, commands: OperationName[]][] = [
   ['Know where you are', ['status', 'log']],
   ['In one command', ['at', 'read', 'map', 'learn']],
   ['Tabs', ['open', 'go', 'back', 'close']],
-  ['See', ['look', 'wait', 'network', 'html']],
+  ['See', ['look', 'screenshot', 'wait', 'network', 'html']],
   ['Do', ['do', 'click', 'type', 'choose', 'press', 'scroll']],
+  ['Files', ['download', 'upload']],
   ['Sign in', ['sign-in', 'secrets', 'fill']],
   ['Keep secrets', ['secret.new', 'secret.save', 'secret.share']],
   ['Use keys', ['request', 'exec']],

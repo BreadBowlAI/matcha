@@ -28,9 +28,10 @@ import {
 import { checkAddress } from '@matcha/courier';
 import { MatchaError, sameSite } from '@matcha/protocol';
 import type { BrowserContext, ElementHandle, Page } from 'playwright-core';
-import { isPdf, Loading, outlineOf, PDF } from './loading.ts';
+import { fileIn, Loading, outlineOf } from './loading.ts';
 import { type Taken, takePieces } from './pieces.ts';
 import { openBlank } from './session.ts';
+import { isDownload } from './tab.ts';
 
 const LOAD_MS = 20_000;
 /** Longer than for an agent's own tab: nobody is looking, so half a page would pass for all of it. */
@@ -135,11 +136,7 @@ export class Reader {
   async glance(address: string, words: string[]): Promise<Glance> {
     return this.#inPage(async (page) => {
       const loading = new Loading(page);
-      const answer = await page.goto(this.#check(address), {
-        waitUntil: 'domcontentloaded',
-        timeout: LOAD_MS,
-      });
-      if (await isPdf(page)) throw new MatchaError('NOT_SUPPORTED', PDF);
+      const answer = await this.#go(page, address);
       const status = answer?.status();
       const look = async () => tidy(await this.#hideText(await outlineOf(page)), page.url());
       const missing = (lines: string[]) => {
@@ -195,10 +192,7 @@ export class Reader {
   async #drawExample(example: Example, origin: string) {
     return this.#inPage(async (page) => {
       const loading = new Loading(page);
-      await page.goto(this.#check(origin + example.address), {
-        waitUntil: 'domcontentloaded',
-        timeout: LOAD_MS,
-      });
+      await this.#go(page, origin + example.address);
       await loading.settle(SETTLE_MS, { quiet: SURE_MS });
       return { page: (await this.take(page)).page, example };
     });
@@ -245,11 +239,7 @@ export class Reader {
       readAll(now).some(({ missing }) => Object.values(missing).every(({ length }) => length > 0));
     const draw = async (address: string, isDone: (page: Pieces) => boolean) => {
       await loading.watch();
-      const answer = await page.goto(this.#check(address), {
-        waitUntil: 'domcontentloaded',
-        timeout: LOAD_MS,
-      });
-      status = answer?.status();
+      status = (await this.#go(page, address))?.status();
       // Everything there already? Then there is no need to wait for the last picture.
       await loading.settle(SETTLE_MS);
       let now = (await this.take(page)).page;
@@ -368,6 +358,21 @@ export class Reader {
   #titleOf = async (page: Page) => this.#hideText(await page.title().catch(() => ''));
 
   #check = (address: string) => checkAddress(address, this.#options.allowPrivate);
+
+  /** What is there can also be a file, and there is nothing to read in most of those. */
+  async #go(page: Page, address: string) {
+    const isFile = () =>
+      new MatchaError('NOT_SUPPORTED', 'That is a file, and not a page to read.', {
+        next: `download ${address}`,
+      });
+    const answer = await page
+      .goto(this.#check(address), { waitUntil: 'domcontentloaded', timeout: LOAD_MS })
+      .catch((error: unknown) => {
+        throw isDownload(error) ? isFile() : error;
+      });
+    if ((await fileIn(page))?.hasText === false) throw isFile();
+    return answer;
+  }
 
   async #inPage<T>(work: (page: Page) => Promise<T>): Promise<T> {
     const page = await this.#options.context.newPage();

@@ -6,7 +6,7 @@ import { createServer } from 'node:https';
 import type { AddressInfo, Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { newKey, startTestSite, type TestSite } from '@matcha/testkit';
+import { newKey, REPORT, startTestSite, type TestSite } from '@matcha/testkit';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright-core';
@@ -513,7 +513,50 @@ look t99`;
       isError: true,
       data: { error: { code: 'NOT_FOUND', next: 'status' } },
     });
+    const contentOf = async (name: string, args: object) =>
+      (await client.callTool({ name, arguments: { ...args } })).content as object[];
+    const [about, report] = await contentOf('download', { tab: `${site.origin}/files/report.csv` });
+    expect(about).toEqual({
+      type: 'text',
+      text: '{"files":[{"name":"report.csv","size":23,"hidden":[]}],"problems":[],"notices":[]}',
+    });
+    expect(report).toMatchObject({ type: 'resource', resource: { text: REPORT } });
+    const [, picture] = await contentOf('screenshot', { tab: 't5' });
+    expect(picture).toMatchObject({ type: 'image', mimeType: 'image/png' });
     await client.close();
+  });
+
+  it('gives files to a page, and saves the ones from there', async () => {
+    const work = await mkdtemp(join(tmpdir(), 'matcha-work-'));
+    const [cv, mine] = [join(work, 'cv.txt'), join(work, 'mine')];
+    await writeFile(cv, 'I am Ada');
+    const form = await matcha('open', `${site.origin}/files/give`);
+    const tab = form.slice(0, form.indexOf(' '));
+    expect(form).toContain('button "Resume" [takes a file]');
+    expect(await matcha('upload', tab, 'Resume', cv)).toContain('+ listitem: cv.txt says I am Ada');
+    expect(await run(['upload', tab, 'Resume', join(home, 'here.json')])).toMatchObject({
+      code: 1,
+      err: expect.stringContaining('belongs to Matcha'),
+    });
+
+    const report = await matcha('download', `${site.origin}/files/report.csv`, '--to', mine);
+    expect(report).toContain(`Saved ${mine}  (23 bytes)`);
+    expect(await readFile(mine, 'utf8')).toBe(REPORT);
+    const { out } = await run(['all'], {
+      input: `do ${tab} "file:Photos=${cv}"\nscreenshot ${tab} --to "${work}/"\nlook ${tab}`,
+    });
+    expect(out).toContain('Did: Photos.');
+    expect(out).toContain(`Saved ${join(work, tab)}.png`);
+    expect((await readFile(join(work, `${tab}.png`))).subarray(1, 4).toString()).toBe('PNG');
+    // Nobody can get around what they may not read by asking the Matcha that is running.
+    const { url, key } = await here();
+    const typed = await fetch(new URL('/typed', url), {
+      method: 'POST',
+      headers: { authorization: `Bearer ${key}` },
+      body: JSON.stringify({ words: ['upload', tab, 'Resume', cv] }),
+    });
+    expect(await typed.json()).toEqual({});
+    await rm(work, { recursive: true });
   });
 
   it('turns away strangers, other websites, and read-only keys that try to act', async () => {
@@ -530,6 +573,14 @@ look t99`;
     expect(await send(`${link}/hello`, { origin: 'https://evil.test' })).toBe(403);
     expect(await send(`${link}/hello`, { origin: url })).toBe(200);
     expect(await send(`${link}/see`)).toBe(423);
+    // Files are big, and only someone with a key may send those.
+    const big = JSON.stringify({
+      tab: 't99',
+      ref: 'e1',
+      files: [{ name: 'a', data: 'a'.repeat(4e6) }],
+    });
+    expect(await send('/v1/upload', { authorization }, big)).toBe(404);
+    expect(await send(`${link}/password`, { origin: url }, big)).toBe(400);
     expect(await send('/vault/items')).toBe(423);
     expect(await send('/vault/items', { origin: 'https://evil.test' })).toBe(403);
 

@@ -154,10 +154,24 @@ refuses anything under 6 letters. One-time codes are the exception: they are hid
 | Errors and the log                   | Hidden                                                                           |
 | `wait` and `--find`                  | They only search what is left after hiding, so nobody can guess letter by letter |
 | Copy and paste keys                  | Not offered                                                                      |
-| Screenshots and downloads for agents | Not offered until hiding works                                                   |
+| Screenshots                          | Covered. See below                                                               |
+| Files from a page                    | Hidden in text. One that has a secret in it anywhere else is not given           |
+| Files for a page                     | Refused when a secret is in it. A key belongs on its own site only               |
 | The live picture                     | Not hidden. Only for [a person with the password](07-when-a-person-helps.md)     |
 
 The rule: **no hiding, no feature.**
+
+### Secrets in a picture
+
+A picture has no words to search. So Matcha asks Chromium where every word is drawn, right before and right after it
+takes one. Then it paints over the secrets, outside of the page, where the page can't notice.
+
+- It covers more than the letters: all of a line, a field, or a page inside the page.
+- Did something secret move meanwhile? Then it takes another one, and gives up after three.
+- A page inside the page that gives no answer is covered whole.
+
+Matcha can't read what a page draws by itself: in a canvas, a photo or a PDF. **A secret that is drawn like that is not
+covered.** The same goes for one inside a packed file, like a zip or a PDF.
 
 ## How the vault is stored
 

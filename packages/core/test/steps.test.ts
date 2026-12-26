@@ -1,4 +1,4 @@
-import { type Action, MatchaError } from '@matcha/protocol';
+import { type Action, type ForPage, MatchaError } from '@matcha/protocol';
 import { describe, expect, it, vi } from 'vitest';
 import { BOT_CHECK } from '../src/bots.ts';
 import type { Use } from '../src/names.ts';
@@ -39,9 +39,16 @@ function page(things: Record<string, Target | (() => Target)>, more: string[] = 
       ...info,
       found: text.toLowerCase().includes(wanted.toLowerCase()),
     })),
+    upload: vi.fn(async (_tab: string, place: string, [file]: ForPage[]) => {
+      if (!things[place]) throw new MatchaError('NOT_FOUND', `No ${place} here.`);
+      done.push(`upload ${place} ${file?.name}`);
+      const now = [`+ has ${file?.name}`];
+      return { ...info, tab, added: now, gone: [], now, hidden: [], notices: [] };
+    }),
   };
+  const files: ForPage[] = [];
   const at = (tab: string, ...steps: string[]) =>
-    doSteps(runner as unknown as Runner, { tab, steps, seconds: 0 });
+    doSteps(runner as unknown as Runner, { tab, steps, files, seconds: 0 });
   const run = (...steps: string[]) => at('t1', ...steps);
   const leads = (to = tab) => {
     isNew = true;
@@ -50,7 +57,7 @@ function page(things: Record<string, Target | (() => Target)>, more: string[] = 
   const dies = () => {
     isDead = true;
   };
-  return { done, runner, at, run, leads, dies };
+  return { done, runner, files, at, run, leads, dies };
 }
 
 const button = (ref: string): Target => ({ ref, is: 'button' });
@@ -66,8 +73,20 @@ describe('reading steps', () => {
     ]);
   });
 
-  it.each([['=ada'], [''], ['key:Control+V'], ['key:']])('refuses %j', (word) => {
+  it.each([['=ada'], [''], ['key:Control+V'], ['key:'], ['file:cv.pdf']])('refuses %j', (word) => {
     expect(() => readSteps([word])).toThrow(MatchaError);
+  });
+
+  it('puts each file with its own step', () => {
+    const [cv, letter] = ['cv.pdf', 'letter.pdf'].map((name) => ({ name, data: '' }));
+    const words = ['file:Resume=cv.pdf', 'Name=Ada', 'file:Cover letter=letter.pdf'];
+    expect(readSteps(words, [cv, letter] as ForPage[])).toEqual([
+      { do: 'give', name: 'Resume', file: cv },
+      { do: 'set', name: 'Name', value: 'Ada' },
+      { do: 'give', name: 'Cover letter', file: letter },
+    ]);
+    expect(() => readSteps(words, [cv] as ForPage[])).toThrow('The file for "file:Cover letter');
+    expect(() => readSteps(['Name=Ada'], [cv] as ForPage[])).toThrow('more files than steps');
   });
 });
 
@@ -89,6 +108,27 @@ describe('doing steps', () => {
     expect(did).toEqual(['Name', 'Country', 'I agree', 'News', 'Mail', 'Tab', 'Continue']);
     expect({ problems, not_done }).toEqual({ problems: [], not_done: [] });
     expect(now.match(/^\+ /gm)).toHaveLength(6);
+  });
+
+  it('gives a file, and waits for its place if that is not there yet', async () => {
+    const things: Record<string, Target> = { Resume: button('e1'), Continue: button('e2') };
+    const { done, files, run, runner } = page(things);
+    files.push({ name: 'cv.pdf', data: '' });
+    expect(await run('file:Resume=cv.pdf', 'Continue')).toMatchObject({
+      ...{ did: ['Resume', 'Continue'], problems: [], not_done: [] },
+      now: expect.stringContaining('upload Resume cv.pdf'),
+    });
+    expect(done).toEqual(['upload Resume cv.pdf', 'click e2']);
+    delete things.Resume;
+    runner.wait.mockImplementationOnce(async () => {
+      things.Resume = button('e3');
+      return { tab: 't1', url: '', title: '', found: true };
+    });
+    expect((await run('file:Resume=cv.pdf')).did).toEqual(['Resume']);
+    delete things.Resume;
+    const { problems, not_done } = await run('file:Resume=cv.pdf', 'Continue');
+    expect(problems).toEqual([{ name: 'Resume', problem: 'No Resume here.' }]);
+    expect(not_done).toEqual(['file:Resume=cv.pdf', 'Continue']);
   });
 
   it('picks from groups, and from lists that the site made itself', async () => {

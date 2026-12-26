@@ -1,5 +1,6 @@
 import {
   type Action,
+  type ForPage,
   type InputOf,
   key,
   MatchaError,
@@ -8,14 +9,15 @@ import {
 } from '@matcha/protocol';
 import { BOT_CHECK } from './bots.ts';
 import { namesIn } from './hide.ts';
-import { isRef, type Use } from './names.ts';
+import { isRef, isTab, type Use } from './names.ts';
 import { brief, compare, fitting, NO_CHANGE, narrow, START_OF_PAGE, startOf } from './outline.ts';
-import type { Look, Runner, Target } from './ports.ts';
+import type { Change, Look, Runner, Target } from './ports.ts';
 
 /** One word after "do", and what it asks for. */
 type Step =
   | { do: 'click'; name: string }
   | { do: 'set'; name: string; value: string }
+  | { do: 'give'; name: string; file: ForPage }
   | { do: 'key'; key: string }
   | { do: 'see'; text: string };
 
@@ -24,11 +26,24 @@ const MOST_CHOICES = 8;
 const TRIES = 3;
 const LOOK_AGAIN_MS = 300;
 
-/** `Login` presses, `Username=ada` fills in, `key:Enter` presses a key, and `see:Total` reads. */
-export function readSteps(words: string[]): Step[] {
-  return words.map((word): Step => {
-    const [, kind, rest = ''] = /^(key|see):(.*)$/s.exec(word) ?? [];
+/**
+ * `Login` presses, `Username=ada` fills in, `file:Resume=cv.pdf` gives a file, `key:Enter` presses a
+ * key, and `see:Total` reads. The files come beside the words, in the same order.
+ */
+export function readSteps(words: string[], given: ForPage[] = []): Step[] {
+  const files = [...given];
+  const steps = words.map((word): Step => {
+    const [, kind, rest = ''] = /^(key|see|file):(.*)$/s.exec(word) ?? [];
     if (kind === 'see' && rest.trim()) return { do: 'see', text: rest.trim() };
+    if (kind === 'file') {
+      const name = rest.slice(0, Math.max(0, rest.indexOf('='))).trim();
+      if (!name) {
+        throw new MatchaError('BAD_INPUT', `"${word}" should be like file:Resume=cv.pdf.`);
+      }
+      const file = files.shift();
+      if (file) return { do: 'give', name, file };
+      throw new MatchaError('BAD_INPUT', `The file for "${word}" is missing.`);
+    }
     if (kind) {
       const parsed = key.safeParse(rest);
       if (parsed.success) return { do: 'key', key: parsed.data };
@@ -47,15 +62,23 @@ export function readSteps(words: string[]): Step[] {
     }
     return { do: 'set', name, value };
   });
+  if (files.length > 0) {
+    throw new MatchaError('BAD_INPUT', 'There are more files than steps that start with "file:".');
+  }
+  return steps;
 }
 
 /** Never the value: it could be a password. */
 const say = (step: Step) =>
   step.do === 'key' ? step.key : step.do === 'see' ? `see:${step.text}` : step.name;
 
-const isTab = (text: string) => /^t\d+$/.test(text);
+/** Neither a tab nor an address is a mistake that is better heard before anything is opened. */
+export function checkPlace(where: string): void {
+  if (isTab(where) || parseAddress(where)?.host || /[.:/]/.test(where)) return;
+  throw new MatchaError('BAD_INPUT', `${where} is not a tab or an address.`, { next: 'status' });
+}
 
-class Stuck extends Error {}
+export class Stuck extends Error {}
 
 /** Says why something was not found, in a way that helps to say it better. */
 function notFound(name: string, use: Use, found: Exclude<Target, { ref: string }>): Stuck {
@@ -82,7 +105,7 @@ function notFound(name: string, use: Use, found: Exclude<Target, { ref: string }
   return new Stuck(`${what} called "${name}".${close}`);
 }
 
-async function findIt(runner: Runner, tab: string, name: string, use: Use, ms: number) {
+export async function findIt(runner: Runner, tab: string, name: string, use: Use, ms: number) {
   const found = await runner.find(tab, name, use, ms);
   if ('ref' in found) return found;
   throw notFound(name, use, found);
@@ -100,6 +123,15 @@ export async function named(runner: Runner, tab: string, action: Action): Promis
       throw new MatchaError('NOT_FOUND', error.message, { next: `look ${tab}` });
     throw error;
   }
+}
+
+/** Something to look at, which does not have to be something to press. */
+export async function seenAs(runner: Runner, tab: string, name: string): Promise<string> {
+  const found = await runner.find(tab, name, 'click', 0);
+  const ref = 'ref' in found ? found.ref : 'words' in found ? found.words : undefined;
+  if (ref) return ref;
+  const { message } = notFound(name, 'click', found as Exclude<Target, { ref: string }>);
+  throw new MatchaError('NOT_FOUND', message, { next: `look ${tab}` });
 }
 
 /** Does steps one after the other, and stops at the first that does not work. */
@@ -128,15 +160,20 @@ class Walk {
     this.#isQuick = next !== undefined && next.do !== 'see';
     if (step.do === 'click') return this.#click(step.name);
     if (step.do === 'set') return this.#set(step.name, step.value);
-    await (step.do === 'key' ? this.#act({ do: 'press', key: step.key }) : this.#see(step.text));
+    if (step.do === 'give') await this.#give(step.name, step.file);
+    else if (step.do === 'key') await this.#act({ do: 'press', key: step.key });
+    else await this.#see(step.text);
     return undefined;
   }
 
-  /** Says if anything on the page is different now. */
   async #act(action: Action): Promise<boolean> {
     const quick = this.#isQuick && action.do === 'type';
+    return this.#follow(await this.#runner.act(this.tab, action, { quick }));
+  }
+
+  /** Says if anything on the page is different now. */
+  #follow(change: Change): boolean {
     const from = this.#url;
-    const change = await this.#runner.act(this.tab, action, { quick });
     this.#url = change.url;
     this.isElsewhere ||= change.lines !== undefined;
     if (change.lines) this.tab = change.tab;
@@ -144,6 +181,18 @@ class Walk {
     // A filter is often only in the address, like "#/active".
     const isElsewhere = change.lines !== undefined || change.url !== from;
     return isElsewhere || change.now.length + change.gone.length > 0;
+  }
+
+  async #give(name: string, file: ForPage): Promise<void> {
+    const give = async () => this.#follow(await this.#runner.upload(this.tab, name, [file]));
+    try {
+      await give();
+    } catch (error) {
+      if (!(error instanceof MatchaError && error.code === 'NOT_FOUND')) throw error;
+      // It may still be on its way.
+      await this.#runner.wait(this.tab, name, this.#ms);
+      await give();
+    }
   }
 
   async #see(text: string): Promise<void> {
@@ -220,12 +269,10 @@ const isLong = (line: string) => line.trim().length > 40;
 /** "matcha do": a whole form, or a whole order, in one command. */
 export async function doSteps(
   runner: Runner,
-  { tab: where, steps: words, seconds }: Pick<InputOf<'do'>, 'tab' | 'steps' | 'seconds'>,
+  { tab: where, steps: words, files, seconds }: Omit<InputOf<'do'>, 'env' | 'why'>,
 ): Promise<OutputOf<'do'> & { what: string }> {
-  const steps = readSteps(words);
-  if (!isTab(where) && !parseAddress(where)?.host && !/[.:/]/.test(where)) {
-    throw new MatchaError('BAD_INPUT', `${where} is not a tab or an address.`, { next: 'status' });
-  }
+  const steps = readSteps(words, files);
+  checkPlace(where);
   const before: Look = isTab(where) ? await runner.look(where) : await runner.open(where);
   const walk = new Walk(runner, before, seconds * 1000);
   const did: string[] = [];

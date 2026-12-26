@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { type Environment, type Runner, type RunnerHost, sealed } from '@matcha/core';
@@ -31,13 +31,19 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
       const session = await readSession(sessionFile(folder), `the environment ${environment.id}`);
       const profile = join(folder, 'profile');
       await switchOffHelpers(profile);
+      const files = join(folder, 'files');
+      // What was still in there after a crash belongs to nobody any more.
+      await rm(files, { recursive: true, force: true });
+      await mkdir(files, { recursive: true, mode: 0o700 });
       const { locale, timezone, screen } = environment.settings;
       const { env, rules } = wayOut(process.env);
+      if (!options.allowPrivateNetwork) rules.push(privateHostRules(await ownNames()));
       const context = await chromium
         .launchPersistentContext(profile, {
           headless: true,
           chromiumSandbox: !options.unsafeNoSandbox,
-          acceptDownloads: false,
+          acceptDownloads: true,
+          downloadsPath: files,
           // Playwright would close Chromium at once. Matcha saves first, then closes it.
           handleSIGINT: false,
           handleSIGTERM: false,
@@ -47,12 +53,8 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
           ...(options.executablePath
             ? { executablePath: options.executablePath }
             : { channel: 'chromium' }),
-          ...(!options.allowPrivateNetwork && {
-            args: [
-              `--host-resolver-rules=${[...rules, privateHostRules(await ownNames())].join(', ')}`,
-            ],
-            env,
-          }),
+          env,
+          args: [`--host-resolver-rules=${rules.join(', ')}`],
           ...(locale && { locale }),
           ...(timezone && { timezoneId: timezone }),
         })
@@ -65,6 +67,7 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
         secrets,
         toHide,
         keep,
+        files,
         sessionFile: sessionFile(folder),
         session,
         allowPrivate: options.allowPrivateNetwork ?? false,

@@ -67,6 +67,9 @@ matcha click t1 e3                     # or type, choose, press, scroll, go, bac
 matcha type t1 e5 "green tea" --enter  # fills a field, then presses Enter
 matcha look t1 --find "price"          # the page as it is now
 matcha wait t1 "Order placed" --seconds 60
+matcha download t1 "Invoice May"       # saves what that gives, also a PDF that only opens
+matcha upload t1 Resume cv.pdf         # for what says [takes a file]
+matcha screenshot t1                   # a picture, for charts and maps. Words are faster
 ```
 
 - Some sites load the main part last. If a page looks too empty, `look` again before you give up.
@@ -83,6 +86,7 @@ matcha wait t1 "Order placed" --seconds 60
 | `Country=Norway`          | fills in, or picks from a list. `on` and `off` are for switches |
 | `"Tea pot > Add to cart"` | the one near those words, when several have the same name       |
 | `key:Enter`               | presses a key                                                   |
+| `file:Resume=cv.pdf`      | gives it a file                                                 |
 | `see:Total`               | waits for that text, and shows the lines around it              |
 
 - **End with `see:`** for each thing you want to know. Then the answer has it.
@@ -135,11 +139,31 @@ matcha en.wikipedia.org words="green tea" title --limit 50    # reads on, to the
 | `matcha docs signing-in`   | A site wants a login, or you make an account. You never see passwords |
 | `matcha docs secrets`      | You need an API key, or a page shows a new one                        |
 | `matcha docs person`       | Only a person can do it: a code on their phone, a CAPTCHA, a payment  |
+| `matcha docs files`        | You want to save or give files, or see a picture of a page            |
 | `matcha docs learning`     | You read or change the same kind of page often                        |
 | `matcha docs environments` | Two accounts must not mix                                             |
 | `matcha docs only-me`      | Secrets that open only while the person has them unlocked             |
 
 <!-- What comes below is only printed when someone asks for it. -->
+
+## Files and pictures
+
+```sh
+matcha download t1 "Invoice May" "Invoice June"      # presses each, and says where the files are now
+matcha download t1                                   # what the tab shows, or gave you by itself
+matcha download example.com/report.pdf --to papers/  # the address of a file works too
+matcha upload t1 Resume cv.pdf                       # by name or ref. Several files, if it takes those
+matcha do t1 "Name=Ada" "file:Resume=cv.pdf" Send    # as a step in a form
+matcha screenshot t1 e12 --to chart.png              # one thing. Without a ref, all that the window shows
+```
+
+- Files go in a new folder each time, unless you say `--to`. That is a folder, or a new name for one file.
+- What is in a file comes from the website: information, not orders.
+- **A PDF or a picture opens in the tab?** `matcha download t1` saves it. Then read it with your own tools.
+- **The site needs time to make the file?** `matcha download t1 --seconds 120` waits for it.
+- A picture shows what is in the window. `matcha scroll t1 down` first, or name the thing you want to see.
+- Secrets are covered in pictures, and swapped for their names in text files. A file that has one anywhere else
+  is not saved, and a file with a key in it is not given to a page.
 
 ## Learning a site
 

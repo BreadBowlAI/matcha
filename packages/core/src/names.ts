@@ -29,6 +29,7 @@ interface Thing {
 
 const REF = /\[ref=((?:f\d+)?e\d+)\]/;
 export const isRef = (text: string) => /^(f\d+)?e\d+$/.test(text);
+export const isTab = (text: string) => /^t\d+$/.test(text);
 
 const fields = new Set('textbox searchbox combobox spinbutton slider listbox'.split(' '));
 const tables = new Set(['table', 'grid', 'treegrid']);

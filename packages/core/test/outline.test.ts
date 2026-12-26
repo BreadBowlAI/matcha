@@ -9,7 +9,7 @@ import {
   narrow,
   startOf,
   tidy,
-  withOrder,
+  withExtras,
 } from '../src/index.ts';
 
 const outline = `- generic [ref=e1]:
@@ -260,6 +260,30 @@ const films = tidy(`- table [ref=e1]:
         - link "B" [ref=e20]
       - cell "2" [ref=e21]`);
 
+describe('withExtras', () => {
+  const form = `- text: Resume
+- button "Resume" [ref=e2] [cursor=pointer]
+- button "Resume builder" [ref=e3]
+- 'button "Photos: two" [ref=e4]'`;
+
+  it('says which button takes files, and what it holds', () => {
+    const fields = [
+      { name: 'Resume', mark: 'takes a file', text: 'cv: "new".pdf' },
+      { name: 'Photos: two', mark: 'takes files', text: '' },
+    ];
+    const lines = tidy(withExtras(form, 'button', fields, { isWhole: true })).join('\n');
+    expect(lines).toContain('button "Resume" [takes a file] [e2]: cv: "new".pdf');
+    expect(lines).toContain('button "Resume builder" [e3]');
+    expect(lines).toContain('button "Photos: two" [takes files] [e4]');
+  });
+
+  it('says nothing rather than something wrong', () => {
+    const same = { name: 'Resume', mark: 'takes a file' };
+    expect(withExtras(form, 'button', [same, same], { isWhole: true })).toBe(form);
+    expect(withExtras(form, 'button', [{ name: 'Letter', mark: 'takes a file' }])).toBe(form);
+  });
+});
+
 describe('tables', () => {
   it('have one line for each row, and keep what can be used', () => {
     expect(films).toEqual([
@@ -282,16 +306,21 @@ describe('tables', () => {
     - 'columnheader "Age: press to sort" [ref=e8]':
       - 'button "Age: press to sort" [ref=e9]'`;
     const heads = [{ name: 'Name' }, { name: 'Age' }, { name: 'Name' }];
-    const age = { name: ' Age ', order: 'descending' } as const;
-    expect(tidy(withOrder(outline, [...heads, age]))).toEqual([
+    const age = { name: ' Age ', mark: 'descending' };
+    expect(tidy(withExtras(outline, 'columnheader', [...heads, age]))).toEqual([
       'columns: Name | Age',
       'columns: Name | button "Age: press to sort" [e9] [descending]',
     ]);
     // Which "Age" is it? Better to say nothing.
-    expect(withOrder(outline, [age])).toBe(outline);
-    const first = { name: 'Age', order: 'ascending' } as const;
+    expect(withExtras(outline, 'columnheader', [age])).toBe(outline);
+    const first = { name: 'Age', mark: 'ascending' };
     const lines = tidy(
-      withOrder(outline, [{ name: 'Name' }, first, { name: 'Name' }, { name: 'Age' }]),
+      withExtras(outline, 'columnheader', [
+        { name: 'Name' },
+        first,
+        { name: 'Name' },
+        { name: 'Age' },
+      ]),
     );
     expect(lines[0]).toBe('columns: Name | Age [ascending]');
   });

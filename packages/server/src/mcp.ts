@@ -1,10 +1,17 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Matcha, Principal } from '@matcha/core';
-import { isOperation, MatchaError, type OperationName, operations } from '@matcha/protocol';
+import {
+  isOperation,
+  MatchaError,
+  type OperationName,
+  type OutputOf,
+  operations,
+} from '@matcha/protocol';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
+import { partsOf } from './mcp-files.ts';
 import { problem } from './problem.ts';
 
 const instructions = `Matcha is a web browser for you.
@@ -48,7 +55,9 @@ export function mcpServer(matcha: Matcha, who: Principal, version: string): Serv
       if (!isOperation(name)) {
         throw new MatchaError('NOT_FOUND', `There is no tool named ${params.name}.`);
       }
-      return { content: text(await matcha.call(who, name as string, params.arguments ?? {})) };
+      const answer = await matcha.call(who, name as string, params.arguments ?? {});
+      const hasFiles = name === 'download' || name === 'screenshot';
+      return { content: hasFiles ? partsOf(answer as OutputOf<'download'>) : text(answer) };
     } catch (error) {
       return { isError: true, content: text(problem(error)) };
     }

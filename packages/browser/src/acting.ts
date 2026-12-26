@@ -35,11 +35,14 @@ interface Options {
 }
 
 interface How {
-  /** Does not wait for the page to finish, because the next step will. */
+  /** Does not wait for the page to finish: it has already, or the next step will. */
   isQuick?: boolean | undefined;
   /** Suggestions come a moment after the last letter. */
   isPatient?: boolean;
 }
+
+/** What is known about a change before anyone looks at the page again. */
+type Done = Omit<Change, keyof TabInfo | 'notices'>;
 
 /** Does things in a tab, and says what each one changed. */
 export class Acting {
@@ -82,6 +85,10 @@ export class Acting {
     if (isPrivate || tab.isPrivate || tab.loading.isAway) tab.trail.end();
     else if (action.do !== 'scroll') {
       tab.trail.add((await learning.isClear(tab, step)) ? step : undefined);
+    }
+    if (tab.wantsFile && 'ref' in action) {
+      const command = commandIn(name, `upload ${tab.id} ${action.ref} <file>`);
+      change.notices.push(`That asks for a file. To give one: matcha ${command}`);
     }
     if (tab.loading.isAway) return change;
     void learning.arrive(tab);
@@ -128,22 +135,45 @@ export class Acting {
     });
   }
 
-  /** Does something, and says what it changed. A whole new page is shown as it is. */
+  /** Presses something, like `act` does. For who does not want to hear what that changed. */
+  async press(tab: Tab, ref: string): Promise<void> {
+    await this.#do(tab, { do: 'click', ref });
+  }
+
+  /** Does something, and says what it changed. */
   async #change(
     tab: Tab,
     ref: string | undefined,
     work: () => Promise<void>,
-    { isQuick = false, isPatient = false }: How = {},
+    how: How = {},
   ): Promise<Change> {
-    const { page, loading, seen } = tab;
+    const changed = await this.watch(tab, ref);
+    await work();
+    return changed(how);
+  }
+
+  /** Call this before anything happens in a tab. What it gives back says what changed since. */
+  async watch(tab: Tab, ref: string | undefined): Promise<(how: How) => Promise<Change>> {
+    const { loading, seen } = tab;
     const what = ref && seen && lineOf(seen.lines, ref);
     const done = {
       what: what ? what.split(' [')[0] : undefined,
       ...{ added: [], gone: [], now: [], hidden: [] },
     };
     tab.opened = undefined;
+    tab.wantsFile = false;
     await loading.watch(await tab.frameOf(ref));
-    await work();
+    return (how) => this.#changed(tab, seen, done, how);
+  }
+
+  /** A whole new page is shown as it is. */
+  async #changed(
+    tab: Tab,
+    seen: Tab['seen'],
+    done: Done,
+    { isQuick = false, isPatient = false }: How,
+  ): Promise<Change> {
+    const { page, loading } = tab;
     await (isQuick ? loading.wake() : tab.settle(isPatient));
     if (page.isClosed() || loading.isAway || !seen || !(await tab.isSame())) {
       return this.#another(tab, done);
@@ -184,7 +214,7 @@ export class Acting {
   }
 
   /** What was done led to another page, so that is the answer. Or to none, or its site is slow. */
-  async #another(tab: Tab, done: Omit<Change, keyof TabInfo | 'notices'>): Promise<Change> {
+  async #another(tab: Tab, done: Done): Promise<Change> {
     if (tab.loading.movedOn) await tab.settle();
     const isGone = tab.page.isClosed();
     if (!isGone && !tab.loading.isAway) return { ...done, ...(await tab.look()) };
@@ -201,12 +231,12 @@ export class Acting {
     await tab.settle();
     const seen = await tab.look();
     void this.#options.learning.arrive(tab);
-    const said = from.news().filter((one) => one !== opens(tab.id));
+    from.unsay(opens(tab.id));
     return {
       ...seen,
       notices: [
         `It opened a new tab, ${tab.id}. ${from.id} is still there.`,
-        ...said,
+        ...from.news(),
         ...seen.notices,
       ],
     };
@@ -365,13 +395,15 @@ async function use(ref: string, work: () => Promise<unknown>): Promise<void> {
     const message = error instanceof Error ? error.message : String(error);
     const covered = /<([^>]{1,80})>.* intercepts pointer events/.exec(message)?.[1];
     if (covered) throw new MatchaError('BAD_INPUT', `${ref} is covered by something: <${covered}>`);
-    const why = /not an? <(input|select)>|not a <select>|Element is not an/.test(message)
-      ? 'It is the wrong kind of thing for that. "type" is for fields, "choose" for drop-down lists, and "click" for the rest.'
-      : /not enabled/.test(message)
-        ? 'It is switched off.'
-        : /not visible|outside of the viewport/.test(message)
-          ? 'It can not be seen.'
-          : firstLine(error);
+    const why = /type "file"/.test(message)
+      ? 'It takes a file, so use "upload".'
+      : /not an? <(input|select)>|not a <select>|Element is not an/.test(message)
+        ? 'It is the wrong kind of thing for that. "type" is for fields, "choose" for drop-down lists, and "click" for the rest.'
+        : /not enabled/.test(message)
+          ? 'It is switched off.'
+          : /not visible|outside of the viewport/.test(message)
+            ? 'It can not be seen.'
+            : firstLine(error);
     throw new MatchaError('BAD_INPUT', `Could not use ${ref}. ${why}`);
   }
 }

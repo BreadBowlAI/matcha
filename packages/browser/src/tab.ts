@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
   BOT_CHECK,
+  type Extra,
   findNamed,
   hide,
   hideRandom,
@@ -11,8 +12,9 @@ import {
   type Target,
   tidy,
   type Use,
+  withExtras,
 } from '@matcha/core';
-import { MatchaError, type RequestInfo, type TabInfo } from '@matcha/protocol';
+import { commandIn, MatchaError, type RequestInfo, type TabInfo } from '@matcha/protocol';
 import type {
   ElementHandle,
   Frame,
@@ -23,19 +25,22 @@ import type {
   Response,
 } from 'playwright-core';
 import { ACT_MS } from './hands.ts';
-import { FRAME_MS, isPdf, Loading, outlineOf, PDF, soon } from './loading.ts';
+import { FRAME_MS, fileIn, frameOf, Loading, outlineOf, soon } from './loading.ts';
 import { PasskeyDevice } from './passkeys.ts';
 import type { Secrets } from './secrets.ts';
 import { Trail } from './trail.ts';
+import { shownFields } from './uploading.ts';
 
 export const LOAD_MS = 20_000;
 /** The longest we watch a page after an action before saying what changed. */
 const SETTLE_MS = 3_000;
 /** A page where nothing moved for this long will not bring what is missing any more. */
-const STILL_MS = 1_500;
+export const STILL_MS = 1_500;
 const MOST_REQUESTS = 300;
 
 interface Options {
+  /** What the agent calls the environment that it is in. */
+  name: string;
   id: string;
   page: Page;
   secrets: Secrets;
@@ -61,14 +66,20 @@ export class Tab {
   storage: Record<string, string> | undefined;
   /** A tab that this one opened, and that nobody looked at yet. */
   opened: Tab | undefined;
+  /** The page asked for a file since the last time that someone did something there. */
+  wantsFile = false;
   /** The address we already said "you have a login for this" about. */
   hinted: string | undefined;
+  readonly #name: string;
   readonly #secrets: Secrets;
   #status: number | undefined;
+  /** The one before, for when what comes is not a page. */
+  #before: number | undefined;
   /** The last one that it told us. */
   #title = '';
 
-  constructor({ id, page, secrets, nextRequest }: Options) {
+  constructor({ name, id, page, secrets, nextRequest }: Options) {
+    this.#name = name;
     this.id = id;
     this.page = page;
     this.#secrets = secrets;
@@ -79,13 +90,18 @@ export class Tab {
     this.device.catch(() => {});
 
     page.on('crash', () => notices.push('The page crashed. Go to an address to start again.'));
-    page.on('download', () => notices.push('The page offered a download. Downloads are off.'));
+    // Chromium would open a box to pick one from, that nobody sees here.
+    page.on('filechooser', () => {
+      this.wantsFile = true;
+    });
     page.on('dialog', async (dialog) => {
       const kind = dialog.type();
       const box = kind === 'alert' ? 'an alert' : `a ${kind}`;
       notices.push(`The page showed ${box} and it was dismissed: ${dialog.message()}`);
       await dialog.dismiss().catch(() => {});
     });
+    const isPage = (request: Request) =>
+      request.isNavigationRequest() && frameOf(request) === page.mainFrame();
     page.on('request', (request) => {
       const from = request.isNavigationRequest() ? request.url() : page.url();
       requests.push({ id: `r${nextRequest()}`, from, request });
@@ -95,9 +111,13 @@ export class Tab {
       const request = response.request();
       const made = requests.find((item) => item.request === request);
       if (made) made.response = response;
-      if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
-        this.#status = response.status();
-      }
+      if (!isPage(request)) return;
+      if (!request.redirectedFrom()) this.#before = this.#status;
+      this.#status = response.status();
+    });
+    page.on('requestfailed', (request) => {
+      // Like when a file came of it. The page from before is still there then.
+      if (isPage(request)) this.#status = this.#before;
     });
   }
 
@@ -138,6 +158,8 @@ export class Tab {
     try {
       await page.goto(address, { waitUntil: 'domcontentloaded', timeout: LOAD_MS });
     } catch (error) {
+      // The tab stays where it was, and has the file.
+      if (isDownload(error)) return this.settle();
       throw new MatchaError('SITE_CHANGED', `The page did not load. ${firstLine(error)}`);
     }
     await this.settle();
@@ -176,10 +198,22 @@ export class Tab {
       hidden: [],
       notices: [
         ...(isBotCheck(await page.title().catch(() => '')) ? [BOT_CHECK] : []),
-        ...(lines.length === 0 && (await isPdf(page)) ? [PDF] : []),
+        ...(await this.#saysFile()),
         ...this.news(),
       ],
     };
+  }
+
+  /** Without a word, a file without text would look like an empty page. */
+  async #saysFile(): Promise<string[]> {
+    const file = await fileIn(this.page);
+    if (!file || file.hasText) return [];
+    const [save, see] = [`download ${this.id}`, `screenshot ${this.id}`].map(
+      (command) => `matcha ${commandIn(this.#name, command)}`,
+    );
+    return [
+      `This tab shows a file (${file.kind}), and not a page. To save it: ${save}. To see it: ${see}`,
+    ];
   }
 
   async wait(text: string, ms: number): Promise<TabInfo & { found: boolean }> {
@@ -223,8 +257,11 @@ export class Tab {
     const open = () => this.page.evaluateHandle(() => globalThis);
     // The first one can go away right then. The next one is there after that.
     const page = await open().catch(open);
-    await this.#secrets.rememberPasswords(this.page);
-    const lines = await this.#read();
+    const [files] = await Promise.all([
+      shownFields(this.page),
+      this.#secrets.rememberPasswords(this.page),
+    ]);
+    const lines = await this.#read(files);
     // Again: a password may have been filled in while we were reading.
     await this.#secrets.rememberPasswords(this.page);
     await this.seen?.page.dispose().catch(() => {});
@@ -232,8 +269,9 @@ export class Tab {
     return lines;
   }
 
-  async #read(): Promise<string[]> {
-    return tidy(hideTokens(await outlineOf(this.page)), this.page.url());
+  async #read(files: Extra[] = []): Promise<string[]> {
+    const outline = withExtras(await outlineOf(this.page), 'button', files, { isWhole: true });
+    return tidy(hideTokens(outline), this.page.url());
   }
 
   /** True while the page we looked at has not been replaced by another. */
@@ -270,6 +308,16 @@ export class Tab {
     if (!isQuiet && !this.loading.isAway && !this.notices.includes(still)) this.notices.push(still);
   }
 
+  /** While a new secret is on show, nothing leaves that can not be looked through. */
+  checkNotPrivate(what: string): void {
+    if (!this.isPrivate) return;
+    throw new MatchaError(
+      'NOT_ALLOWED',
+      `A new secret is on show in ${this.id}, and it would be in the ${what} too. Save the secret first.`,
+      { next: `secret save ${this.id} <ref> <name>` },
+    );
+  }
+
   /** What a tab may say. While a new secret is on show, nothing that looks like one gets out. */
   readonly quiet = (text: string) => (this.isPrivate ? hideRandom(text) : text);
 
@@ -281,6 +329,12 @@ export class Tab {
   /** What happened since the last time. Pages write a part of it, so each is only one line. */
   news(): string[] {
     return this.notices.splice(0).map((one) => this.quiet(one.replaceAll(/\s+/g, ' ').trim()));
+  }
+
+  /** Takes something back that is not news any more. */
+  unsay(notice: string): void {
+    const at = this.notices.indexOf(notice);
+    if (at >= 0) this.notices.splice(at, 1);
   }
 
   /** Errors say what is on the page too. */
@@ -350,6 +404,9 @@ export const noTab = (id: string) =>
 
 const stale = (ref: string) =>
   new MatchaError('REF_STALE', `${ref} is not on the page any more. Look at the tab again.`);
+
+/** Going to the address of a file does not lead anywhere, and that is how Playwright says so. */
+export const isDownload = (error: unknown) => /Download is starting/.test(String(error));
 
 /** An address without what sites like to add or drop. */
 export function placeOf(address: string): string {

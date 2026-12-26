@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { connect } from '@matcha/client';
 import { exec } from './exec.ts';
+import { carry } from './files.ts';
 import { version } from './places.js';
 import { prepare, reach } from './reach.ts';
 import { failed, run, type Said } from './run.ts';
@@ -13,6 +14,7 @@ export async function main(words: string[], input?: string): Promise<Said> {
     env: process.env.MATCHA_ENV,
     input,
     read,
+    carry,
     call: async (name, request) => connect({ ...(await reach()), version }).call(name, request),
   });
   const [first = '', ...rest] = words;

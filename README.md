@@ -29,6 +29,14 @@ do shop.example.com "Tea pot > Add to cart" Cart see:Total
 END
 ```
 
+Files go both ways, and a picture shows what words can't:
+
+```sh
+matcha download t1 "Invoice May" "Invoice June"   # saves them, and says where
+matcha upload t1 Resume cv.pdf                    # gives a file to the page
+matcha screenshot t1                              # a chart or a map, with secrets covered
+```
+
 And to read or change one page, without looking at it:
 
 ```sh

@@ -1,6 +1,6 @@
 ---
 name: matcha
-description: Use the web through a real browser that stays signed in. For opening pages, searching sites, filling in forms, signing in, creating accounts and API keys, calling an API with a saved key, or getting data from a site. Not needed for reading one public page you can already fetch.
+description: Use the web through a real browser that stays signed in. For opening pages, searching sites, filling in forms, signing in, creating accounts and API keys, calling an API with a saved key, getting data or files from a site, giving files to one, or taking a picture of a page. Not needed for reading one public page you can already fetch.
 ---
 
 # Matcha
@@ -19,5 +19,7 @@ Things to remember:
 - You never see passwords or keys. `matcha sign-in <name>` uses a login. For an API key, write
   `[secret: name]` where it goes, in `matcha request` or in a program you start with `matcha exec`.
 - For a job that should not touch other accounts: `matcha env new job --from main --site <site> --temporary`.
+- Files and pictures: `matcha download t1 "Invoice May"`, `matcha upload t1 Resume cv.pdf` and
+  `matcha screenshot t1`. More in `matcha docs files`.
 - Only when you truly need a person: `matcha ask`, send them the link, then `matcha answer`.
 - A login the person keeps to themselves, like a bank: `matcha docs only-me`.

@@ -74,6 +74,9 @@ Please read this part.
 - **Ordinary clicks.** Matcha can't know that a button means "buy". Tell your agent when to `ask yes`, or
   give it a read-only key when reading is enough.
 - **New secrets nobody warned us about.** See [hiding](05-vault-and-hiding.md#how-secrets-are-spotted).
+- **Secrets that are drawn or packed.** Matcha can't read a photo, a canvas, a PDF or a zip. See
+  [secrets in a picture](05-vault-and-hiding.md#secrets-in-a-picture).
+- **What is in a download.** Matcha doesn't look for viruses. Files go in a folder of their own, and nothing opens them.
 - **A site map from someone you don't trust.** It can only point to its own site, but it could call the wrong
   button "status". Use maps you made, or that you can check.
 - **Names that lead to your own network.** We refuse private addresses and the names this machine knows, but not a public

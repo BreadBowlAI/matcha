@@ -1,6 +1,8 @@
+import { rm } from 'node:fs/promises';
 import type { PageKind, SiteMap, Step } from '@matcha/blanks';
 import type {
   Change,
+  Downloaded,
   Found,
   Glance,
   Hand,
@@ -18,12 +20,13 @@ import type {
   WebAnswer,
   WebRequest,
 } from '@matcha/core';
-import { hideTokens } from '@matcha/core';
+import { hideTokens, isTab } from '@matcha/core';
 import { askApi, checkAddress } from '@matcha/courier';
 import {
   type Action,
   commandIn,
   type EnvInfo,
+  type ForPage,
   finishAddress,
   MatchaError,
   type RequestInfo,
@@ -34,9 +37,11 @@ import {
 import type { BrowserContext, Page } from 'playwright-core';
 import { Acting } from './acting.ts';
 import type { AskedField } from './fields.ts';
+import { Files } from './files.ts';
 import { ACT_MS } from './hands.ts';
 import { Learning } from './learning.ts';
 import { FRAME_MS, soon } from './loading.ts';
+import { takePicture } from './pictures.ts';
 import { Reader } from './reader.ts';
 import { checkUse, Secrets } from './secrets.ts';
 import {
@@ -59,6 +64,8 @@ interface Options {
   secrets: () => Promise<Secret[]>;
   toHide: () => Promise<ToHide[]>;
   keep: (secret: Secret) => Promise<void>;
+  /** Where files wait on their way in and out. */
+  files: string;
   sessionFile: string;
   /** What was in that file. */
   session: Session;
@@ -72,8 +79,8 @@ interface Options {
  * Drives one Chromium. Wrap it in `sealed` before giving it to anyone.
  *
  * It opens tabs and remembers them. What happens in one is in the other parts: `Tab` looks,
- * `Acting` does things, `Learning` learns pages, `Reader` reads them without a tab, and `Secrets`
- * is the only one that touches a password.
+ * `Acting` does things, `Files` brings files in and out, `Learning` learns pages, `Reader` reads them
+ * without a tab, and `Secrets` is the only one that touches a password.
  */
 export class ChromiumRunner implements Runner {
   readonly gone: Promise<void>;
@@ -84,6 +91,7 @@ export class ChromiumRunner implements Runner {
   readonly #reader: Reader;
   readonly #learning: Learning;
   readonly #acting: Acting;
+  readonly #files: Files;
   readonly #timer: NodeJS.Timeout;
   readonly #session: Session;
   #lastRequest = 0;
@@ -99,6 +107,10 @@ export class ChromiumRunner implements Runner {
     this.#reader = new Reader({ context, allowPrivate, toHide: () => this.toHide() });
     this.#learning = new Learning({ reader: this.#reader, allowPrivate, learns });
     this.#acting = new Acting({ name, secrets: this.#secrets, learning: this.#learning });
+    this.#files = new Files({
+      ...{ name, context, folder: options.files, acting: this.#acting, secrets: this.#secrets },
+      tabs: () => this.#tabs.values(),
+    });
     this.#timer = setInterval(() => void this.#save().catch(() => {}), options.saveEveryMs);
     this.#timer.unref();
     this.gone = new Promise((resolve) => {
@@ -124,16 +136,22 @@ export class ChromiumRunner implements Runner {
   }
 
   async open(url: string): Promise<Look> {
+    return this.#inNew(url, async (tab, address) => {
+      await tab.visit(address);
+      return this.#arrived(tab);
+    });
+  }
+
+  async #inNew<T>(url: string, work: (tab: Tab, address: string) => Promise<T>): Promise<T> {
     const address = checkAddress(finishAddress(url), this.#options.allowPrivate);
     const tab = this.#adopt(await this.#context.newPage());
     try {
-      await tab.visit(address);
+      return await work(tab, address);
     } catch (error) {
       // The agent never hears of this tab, so don't leave it behind.
       await tab.page.close();
       throw error;
     }
-    return this.#arrived(tab);
   }
 
   async go(id: string, url: string): Promise<Look> {
@@ -250,6 +268,24 @@ export class ChromiumRunner implements Runner {
     as: { name: string; as: 'key' | 'password' | 'code'; username?: string },
   ): Promise<SecretInfo & { letters: number }> {
     return this.#secrets.save(this.#tab(id), ref, as);
+  }
+
+  async upload(id: string, place: string, files: ForPage[]): Promise<Change> {
+    return this.#files.give(this.#tab(id), place, files);
+  }
+
+  async download(
+    from: string,
+    how: { ref?: string | undefined; ms?: number | undefined; most: number },
+  ): Promise<Downloaded> {
+    if (isTab(from)) return this.#files.take(this.#tab(from), how);
+    return this.#inNew(from, (tab, address) => this.#files.get(tab, address, how));
+  }
+
+  async screenshot(id: string, ref?: string) {
+    const tab = this.#tab(id);
+    const taken = await takePicture(tab, this.#secrets, ref);
+    return { ...(await tab.info()), ...taken, notices: [...taken.notices, ...tab.news()] };
   }
 
   async request(wanted: WebRequest): Promise<WebAnswer> {
@@ -375,6 +411,7 @@ export class ChromiumRunner implements Runner {
         await this.#save();
       } finally {
         await this.#context.close();
+        await rm(this.#options.files, { recursive: true, force: true }).catch(() => {});
       }
     })();
     return this.#stopping;
@@ -399,18 +436,27 @@ export class ChromiumRunner implements Runner {
     return this.#saving;
   }
 
-  #adopt(page: Page, id = `t${this.#session.nextTab++}`): Tab {
+  /** `from` is the tab that opened it, if one did. */
+  #adopt(page: Page, id = `t${this.#session.nextTab++}`, from?: Tab): Tab {
+    const { name } = this.#options;
     const nextRequest = () => ++this.#lastRequest;
-    const tab = new Tab({ id, page, secrets: this.#secrets, nextRequest });
+    const tab = new Tab({ name, id, page, secrets: this.#secrets, nextRequest });
     this.#tabs.set(id, tab);
-    page.on('close', () => this.#tabs.delete(id));
+    page.on('close', () => {
+      this.#tabs.delete(id);
+      this.#files.leave(tab, from);
+      if (from?.opened !== tab) return;
+      // Nobody has looked at it yet, and now there is nothing to see.
+      from.opened = undefined;
+      from.unsay(opens(id));
+    });
     page.on('framenavigated', (frame) => {
       const { origin } = new URL(frame.url());
       if (frame !== page.mainFrame() || !origin.startsWith('http')) return;
       if (!this.#session.origins.includes(origin)) this.#session.origins.push(origin);
     });
     page.on('popup', (popup) => {
-      tab.opened = this.#adopt(popup);
+      tab.opened = this.#adopt(popup, undefined, tab);
       tab.opened.isPrivate = tab.isPrivate;
       tab.notices.push(opens(tab.opened.id));
     });

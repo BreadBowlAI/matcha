@@ -19,7 +19,9 @@ import {
 } from '@matcha/protocol';
 import { Asks, infoOf, randomId } from './asks.ts';
 import { Blanks } from './blanks.ts';
+import { downloadAll } from './downloads.ts';
 import { hideRandom, namesIn, type ToHide, toHideOf } from './hide.ts';
+import { isRef } from './names.ts';
 import { brief, fitting, NO_CHANGE, narrow, START_OF_PAGE, startOf } from './outline.ts';
 import { noPassword, PersonDoor } from './person.ts';
 import {
@@ -41,9 +43,11 @@ import {
   type Vault,
   type VaultDesk,
 } from './ports.ts';
-import { doSteps, named } from './steps.ts';
+import { doSteps, named, seenAs } from './steps.ts';
 
 const IDLE_MS = 30 * 60_000;
+/** Not while a person is using the tab. What writes is not in here, because none of that is. */
+const ALSO_MOVE = ['go', 'back', 'close', 'scroll', 'download'];
 /** After a login was refused, nobody tries it again by themselves for this long. */
 const REFUSED_MS = 60 * 60_000;
 /** How much of a new page to show at once. Enough for most, and "look" gives the rest. */
@@ -181,16 +185,14 @@ export class Matcha {
       );
       throw new MatchaError('BAD_INPUT', problems.join('\n'));
     }
-    if (operation.kind === 'write' && who.may !== 'act') {
-      throw new MatchaError('NOT_ALLOWED', 'This key can only read.');
-    }
+    if (operation.kind === 'write' && who.may !== 'act') throw onlyReads();
     const input = parsed.data as { env?: string; tab?: string };
     if (input.env && !mayUse(who, input.env)) {
       throw new MatchaError('NOT_ALLOWED', `This key can't use the environment ${input.env}.`, {
         next: 'status',
       });
     }
-    const moves = operation.kind === 'write' || ['go', 'back', 'close', 'scroll'].includes(name);
+    const moves = operation.kind === 'write' || ALSO_MOVE.includes(name);
     if (moves && input.env && input.tab) {
       const held = this.#asks.holds(who.tenant, input.env, input.tab);
       if (held) {
@@ -270,6 +272,23 @@ export class Matcha {
     },
     press: (who, input) => this.#act(who, input, { do: 'press', key: input.key }),
     scroll: (who, input) => this.#act(who, input, { do: 'scroll', to: input.to }),
+    upload: async (who, { env, tab, ref, files }) => {
+      const change = await (await this.#runner(who.tenant, env)).upload(tab, ref, files);
+      const names = files.map(({ name }) => name).join(', ');
+      return changed({ ...change, what: names });
+    },
+    download: async (who, { env, ...input }) => {
+      if (input.refs.length > 0 && who.may !== 'act') throw onlyReads();
+      const { look, ...done } = await downloadAll(await this.#runner(who.tenant, env), input);
+      return { ...done, ...(look && { look: changed(look) }) };
+    },
+    screenshot: async (who, { env, tab, ref }) => {
+      const runner = await this.#runner(who.tenant, env);
+      const part = ref === undefined || isRef(ref) ? ref : await seenAs(runner, tab, ref);
+      const { picture, hidden, ...seen } = await runner.screenshot(tab, part);
+      const size = Math.floor((picture.length * 3) / 4);
+      return { ...seen, files: [{ name: `${tab}.png`, data: picture, size, hidden }] };
+    },
     html: async (who, { env, tab, ref, max }) => {
       const { inside, html } = await (await this.#runner(who.tenant, env)).html(tab, ref);
       return { inside, html: html.slice(0, max), left_out: Math.max(0, html.length - max) };
@@ -815,6 +834,8 @@ function changed({ lines, added: _, gone, now, ...rest }: Change): OutputOf<'cli
     : { ...rest, ...brief({ gone, now }) };
 }
 
+const onlyReads = () => new MatchaError('NOT_ALLOWED', 'This key can only read.');
+
 const keyOf = (tenant: string, env: string) => JSON.stringify([tenant, env]);
 
 const mayUse = (who: Principal, env: string) =>
@@ -895,7 +916,8 @@ function describe(name: string, request: unknown, what: string | undefined) {
   const more = urls.length > 1 ? ` and ${urls.length - 1} more` : '';
   const about =
     name === 'at' || name === 'read' ? [`${place}${more}:`, text(what)] : [text(what), place];
-  const target = [isTab && tab, text(input.ref), ...about, text(input.site)]
+  const refs = Array.isArray(input.refs) ? input.refs.map(text) : [];
+  const target = [isTab && tab, text(input.ref), ...refs, ...about, text(input.site)]
     .concat(text(input.name), text(input.secret), text(input.passkey), text(input.ask))
     .filter(Boolean)
     .join(' ');

@@ -1,5 +1,4 @@
-import { MatchaError } from '@matcha/protocol';
-import type { Runner, Secret } from './ports.ts';
+import type { Secret } from './ports.ts';
 
 /** Shorter values can't be hidden safely: they would match ordinary words. */
 export const SHORTEST_SECRET = 6;
@@ -8,7 +7,7 @@ export const SHORTEST_SECRET = 6;
 const CONTROL = /[^\P{Cc}\t\n]/gu;
 
 /** Well-known shapes of keys that nobody has told us about. A small, careful list. */
-const shapes: [label: string, pattern: RegExp][] = [
+export const shapes: [label: string, pattern: RegExp][] = [
   ['AWS key id', /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g],
   ['GitHub token', /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_\w{40,})\b/g],
   ['Slack token', /\bxox[abeoprs]-[A-Za-z0-9-]{20,}/g],
@@ -205,19 +204,28 @@ function waysToWrite(letter: string): string {
   return `(?:${ways.filter(Boolean).join('|')})`;
 }
 
-/** Hides the values of things called "token", "password" and so on, in data and addresses. */
-export function hideTokens(text: string): string {
+/** Things called "token", "password" and so on, in data and addresses: what is before, and the value. */
+export const tokens = (() => {
   // Never "*" here: a page with one very long name could then keep Matcha busy for minutes.
   const part = '[\\w.-]{0,100}';
   // A "next page token" is how you get the rest of a list. It opens nothing else.
   const paging = `(?!${part}(?:page|cursor|continu|sync)${part}token)`;
   const words = 'token|secret|passw|api_?key|session|credential|signature';
   const name = `${paging}${part}(?:${words})${part}`;
-  const swap = (_: string, before: string, value: string) => before + lettersHidden(value);
-  return text
-    .replace(new RegExp(`("${name}"\\s{0,20}:\\s{0,20}")((?:[^"\\\\]|\\\\.){8,})(?=")`, 'gi'), swap)
-    .replace(new RegExp(`([?&#]${name}=)([^&\\s"']{8,})`, 'gi'), swap);
-}
+  // What is longer is data, like a picture. And a text of millions would be too much for a pattern.
+  const long = '{8,20000}';
+  return [
+    new RegExp(`("${name}"\\s{0,20}:\\s{0,20}")((?:[^"\\\\]|\\\\.)${long})(?=")`, 'gi'),
+    new RegExp(`([?&#]${name}=)([^&\\s"']${long})(?![^&\\s"'])`, 'gi'),
+  ];
+})();
+
+export const hideTokens = (text: string): string =>
+  tokens.reduce(
+    (all, pattern) =>
+      all.replace(pattern, (_, before: string, value: string) => before + lettersHidden(value)),
+    text,
+  );
 
 const lettersHidden = (value: string) => `[hidden: ${value.length} letters]`;
 
@@ -231,63 +239,4 @@ export function hideRandom(text: string): string {
   return text
     .replace(/\b(?:[A-Za-z2-7]{4}[ -]){3,}[A-Za-z2-7]{1,4}\b/g, swap)
     .replace(/[A-Za-z0-9+/_=-]{16,}/g, swap);
-}
-
-/** Wraps a runner so nothing leaves it with a secret inside. This is the only door out. */
-export function sealed(runner: Runner, toHide: () => Promise<ToHide[]>): Runner {
-  const seal = async <T>(work: () => Promise<T>): Promise<Hidden<T>> => {
-    try {
-      const result = await work();
-      // After `stop`, for example. By then an only-me vault can be locked.
-      if (result === undefined) return { value: result, names: [] };
-      return hide(result, await toHide());
-    } catch (error) {
-      const known = error instanceof MatchaError;
-      const message = error instanceof Error ? error.message : String(error);
-      // If the vault can't be read, we can't hide anything, so say nothing about the cause.
-      const list = await toHide().catch((problem) => {
-        if (problem instanceof MatchaError && problem.code === 'LOCKED') throw problem;
-        throw new MatchaError('INTERNAL', 'The vault could not be read.');
-      });
-      const safe = hide({ message, next: known ? error.next : undefined }, list).value;
-      throw new MatchaError(known ? error.code : 'INTERNAL', safe.message, { next: safe.next });
-    }
-  };
-  const door = async <T>(work: () => Promise<T>) => (await seal(work)).value;
-  /** Also tells the agent which secrets were hidden. */
-  const named = async <T extends { hidden: string[] }>(work: () => Promise<T>): Promise<T> => {
-    const { value, names } = await seal(work);
-    return { ...value, hidden: names };
-  };
-
-  return {
-    tabs: () => door(() => runner.tabs()),
-    open: (url) => named(() => runner.open(url)),
-    go: (tab, url) => named(() => runner.go(tab, url)),
-    back: (tab) => named(() => runner.back(tab)),
-    close: (tab) => door(() => runner.close(tab)),
-    look: (tab) => named(() => runner.look(tab)),
-    wait: (tab, text, ms) => door(() => runner.wait(tab, text, ms)),
-    act: (tab, action, more) => named(() => runner.act(tab, action, more)),
-    glance: (...args) => door(() => runner.glance(...args)),
-    find: (...args) => door(() => runner.find(...args)),
-    fill: (...args) => named(() => runner.fill(...args)),
-    signIn: (secret, tab) => named(() => runner.signIn(secret, tab)),
-    save: (tab, ref, as) => door(() => runner.save(tab, ref, as)),
-    request: (wanted) => door(() => runner.request(wanted)),
-    sites: () => door(() => runner.sites()),
-    html: (tab, ref) => door(() => runner.html(tab, ref)),
-    requests: (tab) => door(() => runner.requests(tab)),
-    body: (tab, request) => door(() => runner.body(tab, request)),
-    read: (visit) => door(() => runner.read(visit)),
-    teach: (...args) => door(() => runner.teach(...args)),
-    findAgain: (...args) => door(() => runner.findAgain(...args)),
-    watch: (...args) => door(() => runner.watch(...args)),
-    perform: (...args) => door(() => runner.perform(...args)),
-    // The one exit that shows everything. Only a person who gave their code gets here.
-    picture: (tab) => runner.picture(tab),
-    hand: (tab, input) => door(() => runner.hand(tab, input)),
-    stop: () => door(() => runner.stop()),
-    gone: runner.gone,
-  };
 }

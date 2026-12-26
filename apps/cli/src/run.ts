@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { MatchaClient } from '@matcha/client';
 import { MAIN, MatchaError, operations } from '@matcha/protocol';
-import { all, allHelp } from './all.ts';
+import { all, allHelp, linesOf } from './all.ts';
+import { type carry, needsDisk } from './files.ts';
 import { print, printError } from './print.ts';
 import { setup, setupHelp } from './setup.ts';
 import {
@@ -31,6 +32,8 @@ export interface Around {
   input?: string | undefined;
   /** Reads a file, or standard input when no file is named. Leave out where there are none. */
   read?: (file?: string) => string;
+  /** Takes files from the disk, and puts them there. Leave out where that is someone else's. */
+  carry?: typeof carry;
   call: MatchaClient['call'];
 }
 
@@ -92,7 +95,8 @@ export async function run(words: string[], around: Around): Promise<Said | undef
     if (first === 'docs') return { out: docs(rest[0]), code: 0 };
     if (Object.hasOwn(setup, first)) return undefined;
 
-    const { env, call, most } = around;
+    const { env, call, most, carry } = around;
+    if (!carry && needsDisk(words)) return undefined;
     const read = (file?: string) =>
       (file === undefined ? around.input : undefined) ?? (around.read ?? notHere)(file);
     if (first === 'all') {
@@ -100,7 +104,10 @@ export async function run(words: string[], around: Around): Promise<Said | undef
       if ((flag && flag !== '--env') || more.length > 0) {
         throw new UsageError('The commands go below "all", one on each line.', 'help all');
       }
-      return await all(read(), (line, some) => run(line, { call, env: name, most: some }));
+      const text = read();
+      if (!carry && linesOf(text).some(needsDisk)) return undefined;
+      const same = { call, env: name, ...(carry && { carry }) };
+      return await all(text, (line, some) => run(line, { ...same, most: some }));
     }
     const command = findCommand(wantsJson ? words.filter((_, at) => at !== json) : words);
     if (command.name === 'exec') return undefined;
@@ -109,7 +116,8 @@ export async function run(words: string[], around: Around): Promise<Said | undef
     if (env && takesEnv && !['env.new', 'env.delete'].includes(command.name)) input.env ??= env;
     const usual = most && usualOf(command.name, 'max');
     if (typeof usual === 'number') input.max ??= Math.min(usual, most ?? usual);
-    const output = await call(command.name, input as never);
+    const ask = (wanted: object) => call(command.name, wanted as never);
+    const output = await (carry ? carry(command.name, input, ask) : ask(input));
     // Scripts look at the code. 0 has to mean that it is really so, or that the answer is there.
     const parts = 'pages' in output ? output.pages : [output];
     const isShort = parts.some(
@@ -119,7 +127,7 @@ export async function run(words: string[], around: Around): Promise<Said | undef
     return {
       out: wantsJson
         ? JSON.stringify(output)
-        : print(command.name, output, (input as { env?: string }).env ?? MAIN),
+        : print(command.name, output as never, (input as { env?: string }).env ?? MAIN),
       code: isShort ? 1 : 0,
     };
   } catch (error) {

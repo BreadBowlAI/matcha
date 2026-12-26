@@ -425,31 +425,41 @@ function shorten(link: string, address: string | undefined): string {
 export const unquote = (text: string) => text.replace(/^"(.*)"$/s, '$1');
 
 const MOST_AROUND = 8;
-/** The head of a column, and how the table is sorted by it. */
-export interface Head {
+/** Something on a page that its outline says too little about. */
+export interface Extra {
   name: string;
-  order?: 'ascending' | 'descending' | undefined;
+  /** Like "descending", for the column that a table is sorted by. */
+  mark?: string | undefined;
+  /** What it holds now. */
+  text?: string | undefined;
 }
 
-/** Puts in what the outline leaves out: 'columnheader "Age" [descending] [ref=e7]'. */
-export function withOrder(outline: string, heads: Head[]): string {
-  if (!heads.some(({ order }) => order)) return outline;
-  const nameIn = (line: string) => {
-    const name = /^\s*- '?columnheader "((?:[^"\\]|\\.)*)"/.exec(line)?.[1];
-    return name === undefined ? undefined : lettersOf(name);
-  };
+/**
+ * Puts in what an outline leaves out: 'columnheader "Age" [descending] [ref=e7]'. A name in there
+ * can be longer than the one that is known, unless that is the whole name.
+ */
+export function withExtras(
+  outline: string,
+  role: string,
+  things: Extra[],
+  { isWhole = false } = {},
+): string {
+  if (!things.some(({ mark }) => mark)) return outline;
+  const start = new RegExp(`^\\s*- '?${role} "((?:[^"\\\\]|\\\\.)*)"`);
   const lines = outline.split('\n');
-  const names = lines.map(nameIn);
-  for (const [at, { name, order }] of heads.entries()) {
-    if (!order) continue;
+  const names = lines.map((line) => lettersOf(start.exec(line)?.[1] ?? ''));
+  for (const [at, { name, mark, text }] of things.entries()) {
+    if (!mark) continue;
+    const known = lettersOf(name);
+    const isIt = (one: string) => one !== '' && (isWhole ? one === known : one.startsWith(known));
     // Several tables can have a column "Age". The third here is the third there, if there are as many.
-    const isIt = (one = '') => one !== '' && one.startsWith(lettersOf(name));
-    const [here, there] = [names, heads.map((head) => lettersOf(head.name))].map((all) =>
+    const [here, there] = [names, things.map((thing) => lettersOf(thing.name))].map((all) =>
       all.flatMap((one, index) => (isIt(one) ? [index] : [])),
     );
     const line = here?.[there?.indexOf(at) ?? -1];
     if (line === undefined || here?.length !== there?.length) continue;
-    lines[line] = (lines[line] ?? '').replace(/(columnheader "(?:[^"\\]|\\.)*")/, `$1 [${order}]`);
+    const marked = (lines[line] ?? '').replace(start, (found) => `${found} [${mark}]`);
+    lines[line] = marked + (text ? `: ${text}` : '');
   }
   return lines.join('\n');
 }
