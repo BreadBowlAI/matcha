@@ -70,7 +70,7 @@ The agent types `matcha click t1 e3`. Open these files in this order, and you ha
 | 3    | The words become a command and its input                                  | `apps/cli/src/run.ts`, `words.ts`       |
 | 4    | The gateway checks the rules: may this key do that, and is a person busy? | `packages/core/src/matcha.ts`           |
 | 5    | It gets the environment's browser, and starts it if needed                | `packages/browser/src/host.ts`          |
-| 6    | The runner clicks, waits for the page to go quiet, and reads it           | `runner.ts`, `loading.ts` in the same   |
+| 6    | The runner clicks, waits for the page to go quiet, and reads it           | `runner.ts`, `hands.ts`, `loading.ts`   |
 | 7    | The page becomes short text, and is compared with what the agent last saw | `packages/core/src/outline.ts`          |
 | 8    | Every known secret is swapped for its name                                | `sealed` in `packages/core/src/hide.ts` |
 | 9    | The gateway writes a line in the log                                      | `packages/core/src/matcha.ts`           |
@@ -201,7 +201,7 @@ While you work, run just one part: `pnpm vitest run packages/core` takes about a
 Mistakes in waiting hide on a fast computer. On Linux you can make yours slow, here with a fifth of one core:
 
 ```sh
-systemd-run --user --scope -p CPUQuota=20% pnpm vitest run packages/browser --testTimeout=120000
+systemd-run --user --scope -p CPUQuota=20% pnpm vitest run packages/browser
 ```
 
 The websites in the tests are fake, and live in `packages/testkit/src/site.ts`. No test needs the internet.

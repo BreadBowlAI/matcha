@@ -2,6 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type { Secret } from '@matcha/core';
 import type { Locator, Page } from 'playwright-core';
 import { type AskedField, findAsked, saysNo } from './fields.ts';
+import { click, pressEnter } from './hands.ts';
 import type { Loading } from './loading.ts';
 
 /** How long a site may think about what it was given. */
@@ -124,7 +125,7 @@ async function settled(loading: Loading): Promise<void> {
 async function submit({ page, loading, requests }: Parts, field: AskedField['field']) {
   const before = requests();
   await loading.watch();
-  await field.press('Enter', { noWaitAfter: true });
+  await pressEnter(page, field);
   await settled(loading);
   const nothingHappened =
     requests() === before &&
@@ -134,7 +135,7 @@ async function submit({ page, loading, requests }: Parts, field: AskedField['fie
     input.form?.querySelector<HTMLElement>('button:not([type=button]), input[type=submit]'),
   );
   const own = button.asElement();
-  if (own) await own.click({ timeout: CLICK_MS, noWaitAfter: true }).catch(() => {});
+  if (own) await click(own, CLICK_MS).catch(() => {});
   else {
     const named = page.getByRole('button', { name: NEXT_BUTTON }).filter({ visible: true });
     await clicked(named.first());
@@ -162,7 +163,7 @@ async function reaction(
 
 const clicked = async (button: Locator) =>
   (await button.count().catch(() => 0)) > 0 &&
-  button.click({ timeout: CLICK_MS, noWaitAfter: true }).then(
+  click(button, CLICK_MS).then(
     () => true,
     () => false,
   );

@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { type Head, withOrder } from '@matcha/core';
 import { MatchaError, sameSite } from '@matcha/protocol';
-import type { Frame, JSHandle, Page, Request } from 'playwright-core';
+import type { CDPSession, Frame, JSHandle, Page, Request } from 'playwright-core';
 
 const ASKS = ['document', 'xhr', 'fetch'];
 const COUNTS = [...ASKS, 'script'];
@@ -26,10 +26,18 @@ interface Settling {
   fromNow?: boolean;
 }
 
-/** How long a command waits for a site to answer. */
-export const SITE_MS = 20_000;
+/** How long a command waits for a site to answer, or for a page that is busy with itself. */
+const PATIENCE_MS = 20_000;
 /** After this long without any answer, nobody is waiting for it any more. */
 const GIVE_UP_MS = 60_000;
+/** Someone who leaves does not care what the page was doing. */
+const LEAVE_MS = 1_000;
+/** A page that answers does so in a fraction of this. */
+const BUSY_MS = 100;
+const GAVE_UP =
+  'The site did not answer for a minute, so Matcha stopped waiting. This is the page from before, but what was done there may have worked.';
+const FREED =
+  'This page was stuck in its own code, so Matcha stopped that. What was done there may have worked. Open the page again if it does nothing any more.';
 
 const READ_MS = 20_000;
 /** Reading takes less than this, unless a page inside the page does not answer. */
@@ -117,13 +125,27 @@ export class Loading {
    */
   #next: Request | undefined;
   #left = () => {};
+  /** Made before there is any trouble: a page that is stuck does not take a new one. */
+  readonly #line: Promise<CDPSession | undefined>;
+  readonly #patienceMs: number;
+  readonly #say: (news: string) => void;
   /** It asked for data or another page since the last "watch". */
   asked = false;
   /** It started to go to another page after it was quiet, like after "One moment". */
   movedOn = false;
 
-  constructor(page: Page, gaveUp = () => {}, giveUpMs = GIVE_UP_MS) {
+  constructor(
+    page: Page,
+    say: (news: string) => void = () => {},
+    { giveUpMs = GIVE_UP_MS, patienceMs = PATIENCE_MS } = {},
+  ) {
     this.#page = page;
+    this.#say = say;
+    this.#patienceMs = patienceMs;
+    this.#line = page
+      .context()
+      .newCDPSession(page)
+      .catch(() => undefined);
     let timer: NodeJS.Timeout | undefined;
     const leave = (next: Request | undefined) => {
       clearTimeout(timer);
@@ -131,7 +153,7 @@ export class Loading {
       if (!next) return;
       this.movedOn = true;
       this.#left();
-      timer = setTimeout(() => this.stop().then(gaveUp), giveUpMs).unref();
+      timer = setTimeout(() => this.#stop().then(() => say(GAVE_UP)), giveUpMs).unref();
     };
     const arrived = (request: Request) => {
       if (this.#next === request) leave(undefined);
@@ -169,8 +191,8 @@ export class Loading {
     return true;
   }
 
-  /** Call this before asking anything about the page. */
-  async arrive(ms = SITE_MS): Promise<void> {
+  /** Fails when the site has not answered by then. */
+  async arrive(ms = this.#patienceMs): Promise<void> {
     if (await this.answer(ms)) return;
     throw new MatchaError(
       'SITE_CHANGED',
@@ -178,15 +200,55 @@ export class Loading {
     );
   }
 
+  /**
+   * Makes sure that the page can answer. Nothing gets through to one that is busy in its own code,
+   * so when that never ends, the code is stopped.
+   */
+  async wake(): Promise<void> {
+    if (await this.#free(this.#patienceMs)) this.#say(FREED);
+  }
+
+  /** Call this before going somewhere else. What the page is doing does not have to end first. */
+  async leave(): Promise<void> {
+    await this.#stop();
+    await this.#free(LEAVE_MS);
+  }
+
   /** Like the stop button of a browser. The page from before stays. */
-  async stop(): Promise<void> {
-    if (!this.isAway) return;
-    const session = await this.#page
-      .context()
-      .newCDPSession(this.#page)
-      .catch(() => undefined);
-    await session?.send('Page.stopLoading').catch(() => {});
-    await session?.detach().catch(() => {});
+  async #stop(): Promise<void> {
+    if (this.isAway) await this.#tell('Page.stopLoading');
+  }
+
+  /** Says if it had to stop something. */
+  async #free(ms: number): Promise<boolean> {
+    if (await this.#answers(ms)) return false;
+    await this.#tell('Runtime.terminateExecution');
+    // Some begin again right away.
+    await sleep(BUSY_MS);
+    if (await this.#answers(LEAVE_MS)) return true;
+    throw new MatchaError(
+      'SITE_CHANGED',
+      'This page is stuck in its own code, and that can not be stopped. Close this tab, and open the address in a new one.',
+    );
+  }
+
+  /** One that leaves is not busy. Its site is the one to wait for then. */
+  async #answers(ms: number): Promise<boolean> {
+    if (this.isAway) return true;
+    const answer = this.#page.evaluate(() => true).catch(() => true);
+    return (await this.#unless(answer, ms)) !== 'late';
+  }
+
+  /** Waits for something from the page, unless that takes too long or the page leaves. */
+  #unless<T>(wanted: Promise<T> | undefined, ms: number): Promise<T | 'away' | 'late' | undefined> {
+    const away = new Promise<'away'>((resolve) => {
+      this.#left = () => resolve('away');
+    });
+    return Promise.race([wanted, away, sleep(ms, 'late' as const, { ref: false })]);
+  }
+
+  async #tell(what: 'Page.stopLoading' | 'Runtime.terminateExecution'): Promise<void> {
+    await (await this.#line)?.send(what).catch(() => {});
   }
 
   /**
@@ -209,9 +271,15 @@ export class Loading {
    * pages never do. Says if it did go quiet.
    */
   async settle(ms: number, how: Settling = {}): Promise<boolean> {
-    const isQuiet = await this.#settle(ms, how);
-    this.movedOn = false;
-    return isQuiet;
+    for (let isFirst = true; ; isFirst = false) {
+      const isQuiet = await this.#settle(ms, how);
+      this.movedOn = false;
+      if (isQuiet || this.isAway) return isQuiet;
+      const from = Date.now();
+      await this.wake();
+      // How long a page was too busy to answer says nothing about how long it needs after that.
+      if (!isFirst || Date.now() - from < BUSY_MS) return false;
+    }
   }
 
   async #settle(
@@ -219,7 +287,7 @@ export class Loading {
     { quiet = QUIET_MS, isPatient = false, fromNow = false }: Settling,
   ): Promise<boolean> {
     let deadline = Date.now() + ms;
-    let patience = SITE_MS;
+    let patience = this.#patienceMs;
     const left = () => Math.max(1, deadline - Date.now());
     // Nothing was done on a page that is new, so there is no reaction to wait for.
     let start = START_MS;
@@ -235,25 +303,20 @@ export class Loading {
       if (!this.#watcher) {
         start = 0;
         await this.#page.waitForLoadState('domcontentloaded', { timeout: left() }).catch(() => {});
-        await this.#watchIn(this.#page.mainFrame());
+        await this.#unless(this.#watchIn(this.#page.mainFrame()), left());
       }
       const drawing = this.#answered + quiet - Date.now();
       if (this.#requests.size > 0 || drawing > 0) {
         await sleep(Math.min(Math.max(drawing, 10), left()));
         continue;
       }
-      const state = await Promise.race([
-        this.#watcher
-          ?.evaluate((watcher, wanted) => watcher.quiet(wanted), {
-            ...{ quiet, start, isPatient, fromNow },
-          })
-          .then(() => 'quiet')
-          .catch(() => 'gone'),
-        new Promise<string>((resolve) => {
-          this.#left = () => resolve('away');
-        }),
-        sleep(left(), 'late'),
-      ]);
+      const isQuiet = this.#watcher
+        ?.evaluate((watcher, wanted) => watcher.quiet(wanted), {
+          ...{ quiet, start, isPatient, fromNow },
+        })
+        .then(() => 'quiet')
+        .catch(() => 'gone');
+      const state = await this.#unless(isQuiet, left());
       if (state === 'late') break;
       if (state === 'gone') {
         // It is moving to another page, and that one starts from nothing.
@@ -319,7 +382,9 @@ interface Watcher {
 function watchPage(): Watcher {
   /** Timers are never quite on time. */
   const LATE_MS = 25;
-  const started = performance.now();
+  const ACTIONS = ['pointerdown', 'keydown'];
+  /** When the action began that the page may react to. */
+  let started = performance.now();
   /** When the last element came or went. Text alone can go on for ever, like a clock. */
   let last = started;
   let isChanged = false;
@@ -347,6 +412,13 @@ function watchPage(): Watcher {
     }
   };
   watch(document);
+  /** Finding a thing, and waiting until it can be used, can take longer than any reaction. */
+  const begin = () => {
+    started = performance.now();
+    last = started;
+    isChanged = false;
+  };
+  for (const kind of ACTIONS) addEventListener(kind, begin, { capture: true, passive: true });
   /** Boxes fade or slide away first, and are only really gone at the end. */
   const isLeaving = ({ playState, effect }: Animation) => {
     if (playState !== 'running' || !(effect instanceof KeyframeEffect)) return false;
@@ -388,6 +460,9 @@ function watchPage(): Watcher {
         checkIn(0);
       }),
     idleFor: () => performance.now() - last,
-    stop: () => observer.disconnect(),
+    stop: () => {
+      observer.disconnect();
+      for (const kind of ACTIONS) removeEventListener(kind, begin, { capture: true });
+    },
   };
 }

@@ -8,8 +8,9 @@ export default defineConfig({
     // Keeps every test away from the Matcha you really use. One that forgets to say where its home
     // is fails, because there can be no folder inside this file.
     env: { MATCHA_HOME: `${fileURLToPath(import.meta.url)}/home`, MATCHA_URL: '' },
-    testTimeout: 30_000,
-    hookTimeout: 30_000,
+    // On a slow computer everything takes ten times as long.
+    testTimeout: 120_000,
+    hookTimeout: 120_000,
     // Each browser test has a Chromium of its own, and uses about two cores.
     maxConcurrency: Math.max(4, Math.min(12, Math.floor(availableParallelism() / 2))),
   },

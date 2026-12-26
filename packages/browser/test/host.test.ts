@@ -31,7 +31,7 @@ const launch = (rules: string[], env = process.env) =>
     env: env as Record<string, string>,
   });
 
-test('a public page can not lead to this machine or network', { timeout: 90_000 }, async () => {
+test('a public page can not lead to this machine or network', async () => {
   const { site, port } = await startSite();
   const browser = await launch([
     privateHostRules(['my-machine']),
@@ -71,7 +71,6 @@ test('a public page can not lead to this machine or network', { timeout: 90_000 
 });
 
 test('the way out can be on this machine, without opening the rest of it', {
-  timeout: 60_000,
   // Elsewhere Chromium asks the system for the way out, and not these variables.
   skip: process.platform !== 'linux',
 }, async () => {
@@ -109,7 +108,7 @@ test('a way out that is somewhere else stays as it is', () => {
   expect(wayOut(env)).toEqual({ env, rules: [] });
 });
 
-test("Chromium's own password and form helpers stay off", { timeout: 60_000 }, async () => {
+test("Chromium's own password and form helpers stay off", async () => {
   const folder = await mkdtemp(join(tmpdir(), 'matcha-host-'));
   const host = chromiumHost({
     folder: () => folder,

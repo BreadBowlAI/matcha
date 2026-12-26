@@ -375,12 +375,13 @@ async function respond(
         `<table><tr><th aria-sort="none"><button onclick="this.parentNode.ariaSort = 'descending'; for (const row of [...rows.children].reverse()) rows.append(row)">Age</button></th><th>Name</th></tr>
          <tbody id="rows"><tr><td>3</td><td>Ada</td></tr><tr><td>2</td><td>Bob</td></tr><tr><td>1</td><td>Cy</td></tr></tbody></table>`,
       );
-    // It hears keys, and not that the text is another one. And it waits to see if you type on.
+    // It hears keys, and not that the text is another one. And it waits to see if you type on. With
+    // ?slow it is busy with every change, like everything is on a slow machine.
     case '/filter':
       return page(
         'Filter',
         `<table><tr><th>Name</th><th>Age</th></tr>
-         <tr><th><input onkeyup="clearTimeout(this.wait); this.wait = setTimeout(() => { for (const row of rows.children) row.hidden = !row.textContent.includes(this.value) }, 250)"></th><th></th></tr>
+         <tr><th><input ${url.searchParams.has('slow') ? 'oninput="const end = performance.now() + 300; while (performance.now() < end);"' : ''} onkeyup="clearTimeout(this.wait); this.wait = setTimeout(() => { for (const row of rows.children) row.hidden = !row.textContent.includes(this.value) }, 250)"></th><th></th></tr>
          <tbody id="rows"><tr><td>Ada</td><td>3</td></tr><tr><td>Bob</td><td>2</td></tr></tbody></table>`,
       );
     // The page inside this one gets no answer, ever.
@@ -407,6 +408,26 @@ async function respond(
       return page(
         'Leads on',
         `<form action="${url.searchParams.get('to')}"><button name="ms" value="6000">Go on</button></form>`,
+      );
+    // Its button can only be used after a while, and says something a moment after that.
+    case '/not-yet':
+      return page(
+        'Not yet',
+        `<button id="go" disabled onclick="setTimeout(() => list.insertAdjacentHTML('beforeend', '<li>Thank you</li>'), 60)">Send</button>
+         <ul id="list"></ul><script>setTimeout(() => { go.disabled = false }, 1500)</script>`,
+      );
+    // Nothing gets through to the page while it is busy with this. Without a time, it never ends.
+    case '/busy':
+      return page(
+        'Busy',
+        `<form onsubmit="pay(); return false"><input aria-label="Card"><button>Pay</button></form>
+         <p id="say"></p><script>
+           const pay = () => {
+             const end = performance.now() + ${Number(url.searchParams.get('ms') ?? Infinity)};
+             while (performance.now() < end);
+             say.textContent = 'Paid';
+           };
+         </script>`,
       );
     // The site needs this long to answer.
     case '/slow':

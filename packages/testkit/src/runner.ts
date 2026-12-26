@@ -6,6 +6,7 @@ import {
   type Secret,
   toHideOf,
 } from '@matcha/core';
+import type { Action } from '@matcha/protocol';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { codeSeed, newKey, startTestSite, type TestSite } from './site.ts';
 
@@ -181,15 +182,18 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         expect(page).toMatch(/columns: button "Age".* \[descending\] \| Name/);
       });
 
-      it('types so that a page that only hears keys hears it too', async ({ runner }) => {
-        const { tab } = await runner.open(`${site.origin}/filter`);
-        const field = await runner.find(tab, 'Name', 'set', 0);
-        if (!('ref' in field)) throw new Error('No box to filter by.');
-        await runner.act(tab, { do: 'type', ref: field.ref, text: 'Bob', enter: false });
-        const { page } = await see(runner, tab);
-        expect(page).toContain('Bob');
-        expect(page).not.toContain('Ada');
-      });
+      it.for(['/filter', '/filter?slow'])(
+        'types so that a page that only hears keys hears it too: %s',
+        async (path, { runner }) => {
+          const { tab } = await runner.open(site.origin + path);
+          const field = await runner.find(tab, 'Name', 'set', 0);
+          if (!('ref' in field)) throw new Error('No box to filter by.');
+          await runner.act(tab, { do: 'type', ref: field.ref, text: 'Bob', enter: false });
+          const { page } = await see(runner, tab);
+          expect(page).toContain('Bob');
+          expect(page).not.toContain('Ada');
+        },
+      );
 
       it('does not wait for a page inside the page that never answers', async ({ runner }) => {
         const { tab, lines } = await runner.open(`${site.origin}/stuck-inside`);
@@ -197,6 +201,12 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         const started = Date.now();
         await runner.act(tab, click(ref));
         expect(Date.now() - started).toBeLessThan(6000);
+      });
+
+      it('sees what a button does that could not be used at first', async ({ runner }) => {
+        const { tab, ref } = await visit(runner, `${site.origin}/not-yet`);
+        const { added } = await runner.act(tab, click(ref('Send')));
+        expect(added.join()).toContain('Thank you');
       });
 
       it('waits for text that shows up later', async ({ runner }) => {
@@ -867,7 +877,37 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
       ]);
       expect(await runner.wait(tab, 'Go on', 300)).toMatchObject({ found: false });
       expect(await runner.go(tab, `${site.origin}/list`)).toMatchObject({ notices: [] });
-      expect(Date.now() - started).toBeLessThan(3000);
+      expect(Date.now() - started).toBeLessThan(10_000);
+    });
+
+    it('knows that a page got something, also when it is busy with it for long', async ({
+      runner,
+    }) => {
+      const pay = async (how: (ref: (name: string) => string) => Action) => {
+        const { tab, ref } = await visit(runner, `${site.origin}/busy?ms=6000`);
+        return runner.act(tab, how(ref));
+      };
+      const [clicked, typed] = await Promise.all([
+        pay((ref) => click(ref('Pay'))),
+        pay((ref) => ({ do: 'type', ref: ref('Card'), text: '4242', enter: true })),
+      ]);
+      expect(clicked.added.join()).toContain('Paid');
+      expect(typed.added.join()).toContain('Paid');
+    });
+
+    it('can leave a page that is stuck in its own code', async ({ runner }) => {
+      const pages = [
+        await visit(runner, `${site.origin}/busy`),
+        await visit(runner, `${site.origin}/busy`),
+      ];
+      for (const { tab, ref } of pages) runner.act(tab, click(ref('Pay'))).catch(() => {});
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const started = Date.now();
+      expect(await runner.tabs()).toMatchObject([{ title: 'Busy' }, { title: 'Busy' }]);
+      const [{ tab = '' } = {}] = pages;
+      // The other one stays stuck, and should not be in the way when the browser stops.
+      expect(await runner.go(tab, `${site.origin}/list`)).toMatchObject({ notices: [] });
+      expect(Date.now() - started).toBeLessThan(10_000);
     });
 
     it('does not wait for a box from another site', async ({ runner }) => {
