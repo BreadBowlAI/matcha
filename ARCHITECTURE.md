@@ -205,7 +205,7 @@ Everything is in `~/.matcha`, or in `MATCHA_HOME`. **Treat that folder like a pa
 | `log.jsonl`             | What agents did. `matcha log` shows it                                  |
 | `matcha.log`            | Matcha's own errors. **Look here when something breaks**                |
 | `keys.json`             | Fingerprints of agent keys                                              |
-| `here.json`, `lock`     | Where the running Matcha is, and proof that there is one                |
+| `here.json`, `lock.db`  | Where the running Matcha is, and what makes sure that there is only one |
 
 ### When you change what is saved
 

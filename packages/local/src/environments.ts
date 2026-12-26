@@ -57,7 +57,7 @@ export class FolderEnvironments implements EnvironmentStore {
     if (environment?.tenant !== tenant) {
       throw new MatchaError('NOT_FOUND', `There is no environment called ${id}.`);
     }
-    const lock = join(this.folder(id), 'lock');
+    const lock = join(this.folder(id), 'lock.db');
     return { environment, release: await takeLock(lock, `${id} is open in another Matcha.`) };
   }
 
@@ -65,10 +65,7 @@ export class FolderEnvironments implements EnvironmentStore {
     const { release } = await this.lease(tenant, id);
     // Out of the way in one step, so half an environment is never found under this name.
     const gone = join(this.#root, `.deleted-${id}-${process.pid}`);
-    await rename(this.folder(id), gone).catch(async (error) => {
-      await release();
-      throw error;
-    });
+    await rename(this.folder(id), gone).finally(release);
     await rm(gone, { recursive: true, force: true, maxRetries: 5 });
   }
 

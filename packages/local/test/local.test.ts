@@ -1,3 +1,5 @@
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { globSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -21,25 +23,36 @@ describe('a lock', () => {
   const race = (lock: string) =>
     Promise.allSettled(Array.from({ length: 20 }, () => takeLock(lock, 'Busy.')));
 
-  it('lets one in, however many come at once', async () => {
-    const lock = join(await newFolder(), 'lock');
+  it('lets one in, however many come at once, and the next one after that', async () => {
+    const lock = join(await newFolder(), 'lock.db');
     const came = await race(lock);
-    expect(came.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
+    const [first, ...others] = came.filter((one) => one.status === 'fulfilled');
+    expect(others).toEqual([]);
     expect(came.find(({ status }) => status === 'rejected')).toMatchObject({
       reason: { code: 'ENV_BUSY' },
     });
+    await first?.value();
+    const again = await race(lock);
+    expect(again.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
   });
 
-  // Bigger than any real process number, and our own number from an earlier run in a container.
-  it.each(['999999999 old', `${process.pid} an-earlier-run`, ''])(
-    'left by a crash (%j) is cleared, and still lets only one in',
-    async (left) => {
-      const lock = join(await newFolder(), 'lock');
-      if (left) await writeFile(lock, left);
-      const came = await race(lock);
-      expect(came.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
-    },
-  );
+  it('is free again when the process that had it is killed', async () => {
+    const lock = join(await newFolder(), 'lock.db');
+    const other = spawn(process.execPath, [
+      '--input-type=module',
+      '--eval',
+      `import { takeLock } from ${JSON.stringify(resolve(import.meta.dirname, '../src/lock.ts'))};
+       await takeLock(${JSON.stringify(lock)}, 'Busy.');
+       console.log('It is mine');
+       setInterval(() => {}, 1000);`,
+    ]);
+    await once(other.stdout, 'data');
+    await expect(takeLock(lock, 'Busy.')).rejects.toMatchObject({ code: 'ENV_BUSY' });
+    other.kill('SIGKILL');
+    await once(other, 'exit');
+    const release = await takeLock(lock, 'Busy.');
+    await release();
+  });
 });
 
 describe('an environment', () => {

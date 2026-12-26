@@ -25,7 +25,7 @@ export interface ServeOptions {
 const newWord = () => randomBytes(32).toString('base64url');
 
 export async function serve({ port, listen, address, ready }: ServeOptions): Promise<void> {
-  const release = await takeLock(join(home(), 'lock'), 'Matcha is already running here.');
+  const release = await takeLock(join(home(), 'lock.db'), 'Matcha is already running here.');
   let url = '';
   const linkFor = (path: string) => new URL(path, address ?? url).href;
   const { matcha, courier } = await compose(home(), linkFor);
