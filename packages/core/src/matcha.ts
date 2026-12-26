@@ -21,7 +21,7 @@ import { Asks, infoOf, randomId } from './asks.ts';
 import { Blanks } from './blanks.ts';
 import { downloadAll } from './downloads.ts';
 import { hideRandom, namesIn, type ToHide, toHideOf } from './hide.ts';
-import { isRef } from './names.ts';
+import { isRef, isTab, noTab } from './names.ts';
 import { brief, fitting, NO_CHANGE, narrow, START_OF_PAGE, startOf } from './outline.ts';
 import { noPassword, PersonDoor } from './person.ts';
 import {
@@ -43,7 +43,7 @@ import {
   type Vault,
   type VaultDesk,
 } from './ports.ts';
-import { doSteps, named, seenAs } from './steps.ts';
+import { checkPlace, doSteps, named, seenAs } from './steps.ts';
 
 const IDLE_MS = 30 * 60_000;
 /** Not while a person is using the tab. What writes is not in here, because none of that is. */
@@ -282,12 +282,16 @@ export class Matcha {
       const { look, ...done } = await downloadAll(await this.#runner(who.tenant, env), input);
       return { ...done, ...(look && { look: changed(look) }) };
     },
-    screenshot: async (who, { env, tab, ref }) => {
+    screenshot: async (who, { env, tab: where, ref }) => {
+      checkPlace(where);
       const runner = await this.#runner(who.tenant, env);
+      const opened = isTab(where) ? undefined : await runner.open(where);
+      const tab = opened?.tab ?? where;
       const part = ref === undefined || isRef(ref) ? ref : await seenAs(runner, tab, ref);
       const { picture, hidden, ...seen } = await runner.screenshot(tab, part);
       const size = Math.floor((picture.length * 3) / 4);
-      return { ...seen, files: [{ name: `${tab}.png`, data: picture, size, hidden }] };
+      const files = [{ name: `${tab}.png`, data: picture, size, hidden }];
+      return { ...seen, files, notices: [...(opened?.notices ?? []), ...seen.notices] };
     },
     html: async (who, { env, tab, ref, max }) => {
       const { inside, html } = await (await this.#runner(who.tenant, env)).html(tab, ref);
@@ -385,9 +389,7 @@ export class Matcha {
       if (kind === 'help') {
         if (!tab) throw new MatchaError('BAD_INPUT', 'Say which tab to show them: --tab t1');
         const tabs = await (await this.#runner(who.tenant, env)).tabs();
-        if (!tabs.some((item) => item.tab === tab)) {
-          throw new MatchaError('NOT_FOUND', `There is no tab ${tab}.`, { next: 'status' });
-        }
+        if (!tabs.some((item) => item.tab === tab)) throw noTab(tab);
       }
       if (kind === 'secret' && !name) {
         throw new MatchaError('BAD_INPUT', 'Say what to call it: --name github');
@@ -808,9 +810,10 @@ export class Matcha {
 /** The same error, with a next command that stays in the environment it is about. */
 function inEnvironment(error: MatchaError, request: unknown): MatchaError {
   const { env } = (request ?? {}) as { env?: unknown };
-  if (typeof env !== 'string' || !error.next) return error;
+  if (!error.next) return error;
   const { code, message, cause } = error;
-  return new MatchaError(code, message, { cause, next: commandIn(env, error.next) });
+  const next = commandIn(typeof env === 'string' ? env : MAIN, error.next);
+  return new MatchaError(code, message, { cause, next });
 }
 
 /** A page, or the part of it that was asked for. */

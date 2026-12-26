@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findNamed, pickFrom } from '../src/names.ts';
+import { findNamed, noTab, pickFrom } from '../src/names.ts';
 
 const card = (name: string, price: string, at: number) => `
       - generic [ref=e${at}]:
@@ -33,6 +33,13 @@ const form = `
   - button "Continue" [disabled] [ref=e8]
   - button "Delete account" [ref=e9]
   - button "Delete all" [ref=e10]`;
+
+describe('a tab that is not there', () => {
+  it('may be an address, and then that has to be opened first', () => {
+    expect(noTab('t9')).toMatchObject({ code: 'NOT_FOUND', next: 'status' });
+    expect(noTab('shop.com/tea')).toMatchObject({ code: 'BAD_INPUT', next: 'open shop.com/tea' });
+  });
+});
 
 describe('finding things by name', () => {
   it.each([

@@ -1,3 +1,4 @@
+import { isAddress, MatchaError } from '@matcha/protocol';
 import { actionable, isHint, type Node, readOutline, unquote, wordsIn } from './outline.ts';
 
 /** `click` looks for something to press, and `set` for something that holds a value. */
@@ -30,6 +31,13 @@ interface Thing {
 const REF = /\[ref=((?:f\d+)?e\d+)\]/;
 export const isRef = (text: string) => /^(f\d+)?e\d+$/.test(text);
 export const isTab = (text: string) => /^t\d+$/.test(text);
+
+export const noTab = (tab: string) =>
+  !isTab(tab) && isAddress(tab)
+    ? new MatchaError('BAD_INPUT', `This takes a tab, like t1, and ${tab} is an address.`, {
+        next: `open ${tab}`,
+      })
+    : new MatchaError('NOT_FOUND', `There is no tab ${tab}.`, { next: 'status' });
 
 const fields = new Set('textbox searchbox combobox spinbutton slider listbox'.split(' '));
 const tables = new Set(['table', 'grid', 'treegrid']);

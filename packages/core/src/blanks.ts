@@ -30,6 +30,7 @@ import {
   type SecretInfo,
 } from '@matcha/protocol';
 import { BOT_CHECK, isBotCheck } from './bots.ts';
+import { noTab } from './names.ts';
 import { cut, linesWith, mentions, START_OF_PAGE, withoutRefs } from './outline.ts';
 import type { Found, Look, Moved, Principal, Runner, SiteMaps } from './ports.ts';
 import { sideBySide } from './side-by-side.ts';
@@ -396,7 +397,7 @@ export class Blanks {
     const { told, forget } = readLesson(blanks);
     const runner = await this.#needs.runner(who.tenant, env);
     const info = (await runner.tabs()).find((one) => one.tab === tab);
-    if (!info) throw new MatchaError('NOT_FOUND', `There is no tab ${tab}.`, { next: 'status' });
+    if (!info) throw noTab(tab);
     const url = parseAddress(info.url);
     if (!url?.host) throw new MatchaError('BAD_INPUT', `${tab} is not on a website.`);
     const { host, origin } = url;

@@ -405,7 +405,11 @@ export const operations = {
     about:
       'A picture of what a tab shows now, or of one thing there. For charts, maps, and when text does not say enough. Secrets are covered.',
     kind: 'read',
-    input: z.object({ env, tab, ref: ref.optional() }),
+    input: z.object({
+      env,
+      tab: z.string().describe('A tab, like t1, or an address to open'),
+      ref: ref.optional(),
+    }),
     output: tabInfo.extend({ files: z.array(fromPage).describe('One, the picture'), notices }),
   }),
   html: operation({
@@ -888,11 +892,17 @@ export const isOperation = (name: string): name is OperationName => Object.hasOw
 /** An address can be typed without a command in front: matcha example.com/tea price */
 export const isAddress = (word: string) => /[.:/]/.test(word) && !word.startsWith('-');
 
+/** Something like & in an address would mean something to whoever types it without quotes. */
+const quoted = (command: string) =>
+  command.replace(/"[^"]*"|\S+/g, (word) =>
+    isAddress(word) && /^[^"'=]+[&?#;()*$!][^"']*$/.test(word) ? `'${word}'` : word,
+  );
+
 /** A command to suggest to someone who works in `env`. Without the name it would go to `main`. */
 export function commandIn(env: string, command: string): string {
   const [one = '', two] = command.split(' ');
   const name = isOperation(one) ? one : isAddress(one) ? 'at' : `${one}.${two}`;
   const takesEnv = isOperation(name) && 'env' in operations[name].input.shape;
   const isSaid = env === MAIN || one === 'env' || / --env\b/.test(command);
-  return takesEnv && !isSaid ? `${command} --env ${env}` : command;
+  return takesEnv && !isSaid ? `${quoted(command)} --env ${env}` : quoted(command);
 }

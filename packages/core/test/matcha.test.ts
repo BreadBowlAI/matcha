@@ -17,7 +17,7 @@ describe('who may do what', () => {
   });
 
   it('stops read-only keys from everything that changes something', async () => {
-    const { matcha, start } = setup();
+    const { matcha, browsers, start } = setup();
     const reader = { ...agent, may: 'read' } as const;
     await matcha.call(reader, 'look', { tab: 't1' });
     const act = { tab: 't1', ref: 'e1' };
@@ -47,6 +47,10 @@ describe('who may do what', () => {
     // Taking what is there already presses nothing.
     await matcha.call(reader, 'download', { tab: 't1' });
     await matcha.call(reader, 'screenshot', { tab: 't1' });
+    expect(browsers[0]?.open).not.toHaveBeenCalled();
+    const { notices } = await matcha.call(reader, 'screenshot', { tab: 'example.com' });
+    expect(browsers[0]?.open).toHaveBeenCalledWith('example.com');
+    expect(notices).toEqual([]);
     expect(start).toHaveBeenCalledTimes(1);
     // Closing a temporary one throws it away.
     await matcha.call(owner, 'env.new', { env: 'x', temporary: true });

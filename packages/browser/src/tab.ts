@@ -9,6 +9,7 @@ import {
   isBotCheck,
   type Kind,
   type Look,
+  noTab,
   type Target,
   tidy,
   type Use,
@@ -407,9 +408,6 @@ export class Tab {
 }
 
 export const opens = (tab: string) => `A new tab opened: ${tab}`;
-
-export const noTab = (id: string) =>
-  new MatchaError('NOT_FOUND', `There is no tab ${id}.`, { next: 'status' });
 
 const stale = (ref: string) =>
   new MatchaError('REF_STALE', `${ref} is not on the page any more. Look at the tab again.`);

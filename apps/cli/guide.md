@@ -155,6 +155,7 @@ matcha download example.com/report.pdf --to papers/  # the address of a file wor
 matcha upload t1 Resume cv.pdf                       # by name or ref. Several files, if it takes those
 matcha do t1 "Name=Ada" "file:Resume=cv.pdf" Send    # as a step in a form
 matcha screenshot t1 e12 --to chart.png              # one thing. Without a ref, all that the window shows
+matcha screenshot example.com/chart                  # opens it first
 ```
 
 - Files go in a new folder each time, unless you say `--to`. That is a folder, or a new name for one file.

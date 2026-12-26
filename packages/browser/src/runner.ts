@@ -20,7 +20,7 @@ import type {
   WebAnswer,
   WebRequest,
 } from '@matcha/core';
-import { hideTokens, isTab } from '@matcha/core';
+import { hideTokens, isTab, noTab } from '@matcha/core';
 import { askApi, checkAddress } from '@matcha/courier';
 import {
   type Action,
@@ -55,7 +55,7 @@ import {
   writeSession,
 } from './session.ts';
 import { explain, type Progress, signIn } from './signing-in.ts';
-import { noTab, opens, Tab } from './tab.ts';
+import { opens, Tab } from './tab.ts';
 
 interface Options {
   /** What the agent calls this environment. */

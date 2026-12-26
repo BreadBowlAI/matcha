@@ -11,6 +11,12 @@ it.each([
   ['job', 'answer aB3xK', 'answer aB3xK'],
   ['job', 'help request', 'help request'],
   ['job', 'status', 'status'],
+  // In a terminal, & would start a second command.
+  ['main', 'open shop.com/tea?a=1&b=2', "open 'shop.com/tea?a=1&b=2'"],
+  ['job', 'download https://a.com/x?y', "download 'https://a.com/x?y' --env job"],
+  ['main', "open 'shop.com/tea?a=1'", "open 'shop.com/tea?a=1'"],
+  ['main', 'learn t1 price="$20.50" size=<size>', 'learn t1 price="$20.50" size=<size>'],
+  ['main', 'ask yes "Is a.com/b?c=1 fine"', 'ask yes "Is a.com/b?c=1 fine"'],
 ])('in %s, "%s" is suggested as "%s"', (env, command, suggested) => {
   expect(commandIn(env, command)).toBe(suggested);
 });
