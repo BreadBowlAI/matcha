@@ -484,7 +484,9 @@ look t99`;
       code: 0,
       out: expect.stringContaining('## Secrets'),
     });
-    const child = spawn('sh', ['-c', `"${process.execPath}" "${main}" docs | head -1`]);
+    const child = spawn('sh', ['-c', `"${process.execPath}" "${main}" docs | head -1`], {
+      env: { ...process.env, MATCHA_HOME: home },
+    });
     let err = '';
     child.stderr.on('data', (chunk) => (err += chunk));
     await new Promise((done) => child.on('close', done));
