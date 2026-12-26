@@ -1,5 +1,5 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { hostname } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Environment, type Runner, type RunnerHost, sealed } from '@matcha/core';
 import { isPrivate, privateHostRules } from '@matcha/courier';
@@ -38,6 +38,7 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
       const { locale, timezone, screen } = environment.settings;
       const { env, rules } = wayOut(process.env);
       if (!options.allowPrivateNetwork) rules.push(privateHostRules(await ownNames()));
+      if (tmpdir().length > LONGEST_TEMP) env.TMPDIR = '/tmp';
       const context = await chromium
         .launchPersistentContext(profile, {
           headless: true,
@@ -92,6 +93,12 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
     },
   };
 }
+
+/**
+ * Chromium keeps a socket in there, and ends without a word when it can't. The whole way to a socket
+ * has at most 103 letters, and 46 of them are Chromium's own.
+ */
+const LONGEST_TEMP = 57;
 
 /** Where Chromium looks for the way out, when a network has only one. */
 const PROXIES = ['http_proxy', 'https_proxy', 'all_proxy'].flatMap((name) => [
@@ -154,7 +161,8 @@ async function switchOffHelpers(profile: string): Promise<void> {
 }
 
 function explain(message: string): string {
-  if (/sandbox/i.test(message)) {
+  // The message has the whole command in it, and that says "--no-sandbox" when it is off.
+  if (/sandboxing failed/i.test(message)) {
     return "Chromium's sandbox is blocked on this system. See docs/08-security.md, 'The Chromium sandbox'.";
   }
   if (/executable doesn't exist/i.test(message)) {

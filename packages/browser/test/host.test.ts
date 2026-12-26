@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -126,6 +126,19 @@ async function inFolder(work: (folder: string, start: () => Promise<Runner>) => 
     });
   await work(folder, start).finally(() => rm(folder, { recursive: true, force: true }));
 }
+
+test('a long name for the temporary folder is no reason to stay closed', () =>
+  inFolder(async (folder, start) => {
+    const before = process.env.TMPDIR;
+    process.env.TMPDIR = join(folder, 'long'.repeat(20));
+    await mkdir(process.env.TMPDIR);
+    try {
+      await (await start()).stop();
+    } finally {
+      if (before === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = before;
+    }
+  }));
 
 test('what was saved opens when it is older, and is left alone when it is newer', () =>
   inFolder(async (folder, start) => {
