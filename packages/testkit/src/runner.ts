@@ -154,6 +154,35 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         }
       });
 
+      it.for(['native', 'inert', 'promised'])(
+        'means what is in the open box, and not what is behind it (%s)',
+        async (way, { runner }) => {
+          const { tab } = await visit(runner, `${site.origin}/sure?way=${way}`);
+          const find = (name: string) => runner.find(tab, name, 'click', 0);
+          const refOf = async (name: string) => {
+            const found = await find(name);
+            return 'ref' in found ? found.ref : expect.fail(JSON.stringify(found));
+          };
+          expect(await find('Delete')).toMatchObject({ refs: { length: 2 } });
+          const first = await refOf('Tea pot > Delete');
+          await runner.act(tab, click(first));
+          const from = Date.now();
+          await expect(runner.act(tab, click(first))).rejects.toThrow(
+            /covered by "Delete Tea pot\? Cancel Delete More". Press one of these first: "Cancel", "Delete"/,
+          );
+          expect(Date.now() - from).toBeLessThan(4_000);
+          const { added } = await runner.act(tab, click(await refOf('Delete')));
+          expect(added.join()).toContain('Delete Tea pot? Yes.');
+          // Closed again, so now it could be any of them.
+          expect(await find('Delete')).toMatchObject({ refs: { length: 2 } });
+          if (way !== 'promised') return;
+          // What the box opens next to itself could be meant too.
+          await runner.act(tab, click(await refOf('Tea pot > Delete')));
+          await runner.act(tab, click(await refOf('More')));
+          expect(await find('Delete')).toMatchObject({ refs: { length: 2 } });
+        },
+      );
+
       it('closes the calendar of the field before', async ({ runner }) => {
         const { tab, ref } = await visit(runner, `${site.origin}/calendar`);
         await runner.act(tab, { do: 'type', ref: ref('Day'), text: '5 May', enter: false });

@@ -24,6 +24,7 @@ import type {
   Request,
   Response,
 } from 'playwright-core';
+import { behindBox } from './cover.ts';
 import { ACT_MS } from './hands.ts';
 import { FRAME_MS, fileIn, frameOf, Loading, outlineOf, soon } from './loading.ts';
 import { PasskeyDevice } from './passkeys.ts';
@@ -238,7 +239,15 @@ export class Tab {
       // Hide first. Otherwise a name that is found would tell what a secret is.
       const outline = await outlineOf(this.page).catch(() => '');
       const { value } = hide(outline, await this.#secrets.toHide());
-      const found = findNamed(this.quiet(value), name, use);
+      const page = this.quiet(value);
+      let found = findNamed(page, name, use);
+      if ('many' in found) {
+        const { refs } = found;
+        const things = refs.map((ref) => this.page.locator(`aria-ref=${ref}`));
+        const isBehind = await behindBox(this.page, things);
+        const behind = refs.filter((_, at) => isBehind[at]);
+        if (behind.length < refs.length) found = findNamed(page, name, use, behind);
+      }
       if ('ref' in found) {
         // It came after the last look, and only what was seen can be compared and learned.
         if (!this.seen?.lines.some((line) => line.includes(`[${found.ref}]`))) {

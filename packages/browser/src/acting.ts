@@ -401,9 +401,11 @@ async function use(ref: string, work: () => Promise<unknown>): Promise<void> {
         ? 'It is the wrong kind of thing for that. "type" is for fields, "choose" for drop-down lists, and "click" for the rest.'
         : /not enabled/.test(message)
           ? 'It is switched off.'
-          : /not visible|outside of the viewport/.test(message)
-            ? 'It can not be seen.'
-            : firstLine(error);
+          : /is inert/.test(message)
+            ? 'The page has switched off that part of it. Something else may have to be closed first.'
+            : /not visible|outside of the viewport/.test(message)
+              ? 'It can not be seen.'
+              : firstLine(error);
     throw new MatchaError('BAD_INPUT', `Could not use ${ref}. ${why}`);
   }
 }

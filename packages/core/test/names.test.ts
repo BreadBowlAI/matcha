@@ -57,9 +57,15 @@ describe('finding things by name', () => {
   });
 
   it('says how to tell several apart', () => {
-    expect(findNamed(shop, 'Add to cart', 'click')).toEqual({
+    expect(findNamed(shop, 'Add to cart', 'click')).toMatchObject({
       many: ['Tea pot > Add to cart', 'Tea tin > Add to cart'],
     });
+  });
+
+  it('leaves out what can not be meant', () => {
+    const found = findNamed(shop, 'Add to cart', 'click');
+    expect(found).toMatchObject({ refs: ['e25', 'e35'] });
+    expect(findNamed(shop, 'Add to cart', 'click', ['e25'])).toEqual({ ref: 'e35' });
   });
 
   it('never presses something that is only called almost that', () => {
@@ -136,7 +142,7 @@ describe('finding things by name', () => {
     const find = (name: string, use: 'click' | 'set' = 'set') => findNamed(table, name, use);
     expect(find('Language')).toEqual({ ref: 'e10' });
     expect(find('Tea tin > Qty')).toEqual({ ref: 'e23' });
-    expect(find('Qty')).toEqual({ many: ['Tea pot > Qty', 'Tea tin > Qty'] });
+    expect(find('Qty')).toMatchObject({ many: ['Tea pot > Qty', 'Tea tin > Qty'] });
     expect(find('Brand')).toEqual({ ref: 'e6' });
     expect(find('Kind')).toEqual({ ref: 'e12' });
     // A press goes to the words of the head, and not to the box in it.
@@ -206,8 +212,10 @@ describe('finding things by name', () => {
       - text: ${name}`;
     const list = (...names: string[]) =>
       `- list [ref=e1]:${names.map((name, at) => item(10 * (at + 1), name)).join('')}`;
-    expect(findNamed(list('milk', 'milk'), 'milk > Done', 'set')).toEqual({ many: ['e11', 'e21'] });
-    expect(findNamed(list('milk', 'tea', 'milk'), 'Done', 'set')).toEqual({
+    expect(findNamed(list('milk', 'milk'), 'milk > Done', 'set')).toMatchObject({
+      many: ['e11', 'e21'],
+    });
+    expect(findNamed(list('milk', 'tea', 'milk'), 'Done', 'set')).toMatchObject({
       many: ['e11', 'tea > Done', 'e31'],
     });
   });
@@ -219,6 +227,6 @@ describe('finding things by name', () => {
   - generic [ref=e3]: First
   - button "Delete" [ref=e4]
   - generic [ref=e5]: Second`;
-    expect(findNamed(flat, 'First > Delete', 'click')).toEqual({ many: ['e2', 'e4'] });
+    expect(findNamed(flat, 'First > Delete', 'click')).toMatchObject({ many: ['e2', 'e4'] });
   });
 });

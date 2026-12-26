@@ -357,6 +357,41 @@ async function respond(
            <button onclick="box.remove(); say.textContent = 'You said yes'">Accept all</button>${no}</div>`,
       );
     }
+    // Asks if you are sure, with the same word on its button again. There are three ways to keep
+    // people from the rest of a page. One is only a promise: what opens next to that box still works.
+    case '/sure': {
+      const way = url.searchParams.get('way');
+      const tea = (name: string) =>
+        `<li>${name} <button onclick="ask('${name}')">Delete</button></li>`;
+      const start = {
+        native: '<dialog id="box">',
+        inert: '<div id="box" role="dialog" hidden>',
+      }[way ?? ''];
+      const over = 'position: fixed; inset: 0; background: white';
+      return page(
+        'Sure',
+        `<div id="rest"><ul>${tea('Tea pot')}${tea('Tea tin')}</ul><p id="say"></p></div>
+         ${start ?? `<div id="box" role="dialog" aria-modal="true" style="${over}" hidden>`}
+           <p id="about"></p><button onclick="shut()">Cancel</button>
+           <button onclick="shut(); say.textContent = about.textContent + ' Yes.'">Delete</button>
+           <button onclick="more.hidden = false">More</button>
+         ${way === 'native' ? '</dialog>' : '</div>'}
+         <button id="more" style="position: fixed; right: 0; bottom: 0" hidden>Delete</button>
+         <script>
+           const ask = (name) => {
+             about.textContent = 'Delete ' + name + '?';
+             if (box.showModal) box.showModal();
+             else box.hidden = false;
+             rest.inert = ${way === 'inert'};
+           };
+           const shut = () => {
+             if (box.close) box.close();
+             else box.hidden = true;
+             rest.inert = false;
+           };
+         </script>`,
+      );
+    }
     // A calendar that opens under a field, over the next one, and stays until you press beside it.
     case '/calendar':
       return page(

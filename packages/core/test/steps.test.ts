@@ -162,7 +162,11 @@ describe('doing steps', () => {
   });
 
   it.each<[string, Target, string]>([
-    ['Add', { many: ['Pot > Add', 'Tin > Add'] }, '2 things here are called "Add". Say which one'],
+    [
+      'Add',
+      { many: ['Pot > Add', 'Tin > Add'], refs: ['e1', 'e2'] },
+      '2 things here are called "Add". Say which one',
+    ],
     ['Send', { off: true }, '"Send" is there, but it can\'t be used right now'],
     ['Delete', { close: ['Delete account'] }, 'These come close: "Delete account".'],
   ])('never guesses: %s', async (name, target, problem) => {

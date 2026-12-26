@@ -1,4 +1,4 @@
-import type { ElementHandle, Locator } from 'playwright-core';
+import type { ElementHandle, Locator, Page } from 'playwright-core';
 
 /** Something that lies over the thing to press, so a click would not reach it. */
 export interface Cover {
@@ -19,6 +19,8 @@ const NO =
 const PRESSABLE = 'button, [role=button], a, input[type=button], input[type=submit]';
 /** What closes most boxes. In a calendar these come after all the days. */
 const CLOSES = /^(done|close|ok|cancel|dismiss|skip|not now|no\b.*|got it|×|✕)$/i;
+/** Boxes that have to be closed before anything else can be used. */
+const MODAL = 'dialog:modal, [aria-modal=true]';
 const MOST_BUTTONS = 8;
 const LONGEST = 60;
 /** Of the window. */
@@ -64,6 +66,41 @@ function isSmallBox(box: Element, small: number): boolean {
   const { width, height } = box.getBoundingClientRect();
   const isDialog = box.closest('dialog, [role=dialog], [role=alertdialog], [aria-modal=true]');
   return !isDialog && (width * height) / (innerWidth * innerHeight) < small;
+}
+
+/**
+ * Which of these an open box keeps people from. Pages often use the same words in it again, like
+ * "Delete", and nobody means the one behind it then.
+ */
+export async function behindBox(page: Page, things: Locator[]): Promise<boolean[]> {
+  const isOpen = await page
+    .evaluate((modal) => document.querySelector(`[inert], ${modal}`) !== null, MODAL)
+    .catch(() => false);
+  if (!isOpen) return things.map(() => false);
+  return Promise.all(
+    things.map((thing) => thing.evaluate(isBehind, MODAL, { timeout: 1000 }).catch(() => false)),
+  );
+}
+
+/** Runs inside the page. */
+function isBehind(element: Element, modal: string): boolean {
+  const upFrom = (one: Element | null) => {
+    const all: Element[] = [];
+    for (let up = one; up; ) {
+      all.push(up);
+      const root = up.getRootNode();
+      up = up.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+    }
+    return all;
+  };
+  const mine = upFrom(element);
+  if (mine.some((one) => one.hasAttribute('inert'))) return true;
+  const top = [...document.querySelectorAll(modal)].filter((one) => one.checkVisibility()).at(-1);
+  if (!top || mine.includes(top)) return false;
+  // Lists and calendars that belong to the box are often next to it, and over everything.
+  const { left, top: y, width, height } = element.getBoundingClientRect();
+  const over = document.elementFromPoint(left + width / 2, y + height / 2);
+  return !over || !mine.includes(over);
 }
 
 /**
@@ -117,6 +154,12 @@ function boxOver(element: Element): Element | null {
       return null;
     return others.filter((one) => !mine.includes(one)).at(-1) ?? null;
   };
+  // A box can switch off everything around it. Then it does not have to lie over it.
+  if (mine.some((one) => one.hasAttribute('inert'))) {
+    const boxes = 'dialog[open], [role=dialog], [role=alertdialog], [aria-modal=true]';
+    const isOn = (one: Element) => one.checkVisibility() && !one.closest('[inert]');
+    return [...document.querySelectorAll(boxes)].filter(isOn).at(-1) ?? null;
+  }
   // Out of view there is nothing on top, and a bar that sticks to the top is only in the way there.
   const { top, bottom } = element.getBoundingClientRect();
   if (top >= 0 && bottom <= innerHeight && !find()) return null;

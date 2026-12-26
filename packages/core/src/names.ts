@@ -6,8 +6,8 @@ export type Use = 'click' | 'set';
 export type Named =
   /** `as` is what the page calls it, when that is not what was asked for. */
   | { ref: string; as?: string }
-  /** Several are called that. Each with words that are only near that one. */
-  | { many: string[] }
+  /** Several are called that. Each with words that are only near that one, and also as refs. */
+  | { many: string[]; refs: string[] }
   /** It is there, but it can't be used right now. */
   | { off: true }
   /** Nothing is called that. These come close. Or it is there, but only as words on the page. */
@@ -232,16 +232,22 @@ function mark({ node, around }: Thing, others: Thing[]): string | undefined {
 
 /**
  * Finds what someone calls by its name, as "look" shows it. "Tea pot > Add to cart" is the one
- * near those words. It never guesses: pressing the wrong thing is worse than asking again.
+ * near those words. It never guesses: pressing the wrong thing is worse than asking again. What is
+ * in `not` can't be meant.
  */
-export function findNamed(outline: string, called: string, use: Use): Named {
+export function findNamed(
+  outline: string,
+  called: string,
+  use: Use,
+  not: readonly string[] = [],
+): Named {
   const roots = readOutline(outline);
   const things = thingsIn(roots);
   if (isRef(called))
     return things.some(({ ref }) => ref === called) ? { ref: called } : { close: [] };
   const words = called.split(/\s+>\s+/);
   const target = words.at(-1) ?? '';
-  let useful = things.filter((one) => suits(one, use));
+  let useful = things.filter((one) => suits(one, use) && !not.includes(one.ref));
   // Any head of a column can be pressed, but a button that is called that is a better guess.
   const sure = useful.filter(({ node }) => isMadeToPress(node) && !fields.has(node.role));
   if (use === 'click' && sure.some((one) => fit(one, target, use) >= OWN)) useful = sure;
@@ -280,6 +286,7 @@ export function findNamed(outline: string, called: string, use: Use): Named {
       const words = marks[at];
       return words && isOwn(words) ? `${words} > ${target}` : ref;
     }),
+    refs: ready.map(({ ref }) => ref),
   };
 }
 
