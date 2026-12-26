@@ -705,7 +705,7 @@ td:last-child {
   line-height: 2;
 }
 .early {
-  max-width: 56ch;
+  max-width: min(48ch, 86%);
   padding-bottom: clamp(56px, 7vw, 100px);
 }
 footer {
@@ -882,6 +882,7 @@ footer {
     display: none;
   }
   .early {
+    max-width: 48ch;
     padding-bottom: 0;
   }
   .toast {

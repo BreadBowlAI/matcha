@@ -73,13 +73,15 @@ More in [environments](docs/03-environments.md) and [the vault](docs/05-vault-an
 
 ## Try it
 
-You need Node 22.18 or newer, and pnpm.
+It runs on Linux and Mac. On Windows, try it inside WSL. You need Node 22.18 or newer, and pnpm.
 
 ```sh
 git clone https://github.com/BreadBowlAI/matcha && cd matcha
 pnpm install
 pnpm browser:install                                        # downloads Chromium
-ln -s "$PWD/apps/cli/src/matcha.js" ~/.local/bin/matcha       # any folder on your PATH
+mkdir -p ~/.local/bin                                       # any folder on your PATH will do
+ln -s "$PWD/apps/cli/src/matcha.js" ~/.local/bin/matcha
+export PATH="$HOME/.local/bin:$PATH"                        # put this line in ~/.zshrc or ~/.bashrc too
 matcha open example.com
 ```
 

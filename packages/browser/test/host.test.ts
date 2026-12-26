@@ -72,6 +72,8 @@ test('a public page can not lead to this machine or network', { timeout: 90_000 
 
 test('the way out can be on this machine, without opening the rest of it', {
   timeout: 60_000,
+  // Elsewhere Chromium asks the system for the way out, and not these variables.
+  skip: process.platform !== 'linux',
 }, async () => {
   const { site, port } = await startSite();
   const asked: (string | undefined)[] = [];

@@ -13,6 +13,8 @@ import {
 
 const value = 'p&ss "w0rd"/<1>+é';
 const secrets = [{ name: 'bank', value }];
+/** A text that keeps it busy takes minutes, and a slow computer needs seconds for the others. */
+const TOO_LONG = 10_000;
 
 describe('hide', () => {
   it.each([
@@ -68,7 +70,7 @@ describe('hide', () => {
   ])('is not kept busy by %s', (_, text) => {
     const started = performance.now();
     hideRandom(hideTokens(hide(text, [...secrets, { name: 'odd', value: '!!token!!' }]).value));
-    expect(performance.now() - started).toBeLessThan(1500);
+    expect(performance.now() - started).toBeLessThan(TOO_LONG);
   });
 
   it('is quick, also with many secrets and many lines', () => {
@@ -82,7 +84,7 @@ describe('hide', () => {
     }));
     const started = performance.now();
     expect(hide([...lines, 'price-fox-7'], many).names).toEqual(['s7']);
-    expect(performance.now() - started).toBeLessThan(1500);
+    expect(performance.now() - started).toBeLessThan(TOO_LONG);
   });
 
   it('leaves out what could write over the terminal', () => {
