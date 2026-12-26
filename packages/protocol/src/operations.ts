@@ -36,6 +36,13 @@ export const key = z
   )
   .describe('Like Enter, Escape or PageDown');
 
+const stepSeconds = z
+  .number()
+  .min(0)
+  .max(300)
+  .default(5)
+  .describe('How long each step may wait for its thing to show up');
+
 const tabInfo = z.object({
   tab: z.string(),
   url: z.string(),
@@ -70,6 +77,17 @@ const changed = tabInfo.extend({
   notices,
 });
 
+/** What several steps did. */
+const walked = changed.extend({
+  did: z.array(z.string()).describe('The steps that worked. Never what was typed'),
+  seen: z
+    .array(z.string())
+    .describe('What was there for see: steps, when the rest does not show it'),
+  problems: z.array(z.object({ name: z.string(), problem: z.string() })),
+  not_done: z.array(z.string()).describe('The steps that are left'),
+  next: z.string().optional().describe('A command that may help'),
+});
+
 /** A file for a page. */
 const forPage = z.object({
   name: z.string().min(1).max(200).describe('Like cv.pdf'),
@@ -89,6 +107,8 @@ export type Thing = (typeof things)[number];
 const manifest = z.object({
   site: z.string().describe('It holds for all that is below it, too'),
   hides: z.array(z.string()).describe('Like "image everywhere"'),
+  shortcuts: z.array(z.string()).describe('Like "message person=… text=…", for "run"'),
+  gone: z.array(z.string()).optional().describe('Shortcuts that are not there any more'),
   code: z.string().optional(),
   place: z.string().optional().describe('Where a person can change it'),
   problem: z.string().optional().describe('Why it can not be read. Until then its site is closed'),
@@ -295,25 +315,29 @@ export const operations = {
         .array(z.string())
         .min(1)
         .describe(
-          'Like "First name=Ada", Country=Norway, "I agree=on" or Continue. "Tea pot > Add to cart" is the one near those words. key:Enter presses a key, file:Resume=cv.pdf gives a file, and see:Total waits for that text and shows it',
+          'Like "First name=Ada", Country=Norway, "I agree=on" or Continue. "Tea pot > Add to cart" is the one near those words. key:Enter presses a key, file:Resume=cv.pdf gives a file, go:/cart goes to that page, and see:Total waits for that text and shows it',
         ),
       files: z.array(forPage).default([]).describe('For file: steps, in the same order'),
-      seconds: z
-        .number()
-        .min(0)
-        .max(300)
-        .default(5)
-        .describe('How long each step may wait for its thing to show up'),
+      seconds: stepSeconds,
     }),
-    output: changed.extend({
-      did: z.array(z.string()).describe('The steps that worked. Never what was typed'),
-      seen: z
+    output: walked,
+  }),
+  run: operation({
+    usage: 'run <tab> [<name>] [<blanks>...]',
+    about:
+      'Run a shortcut: steps that someone gave a name in the manifest of a site. Without a name: says which there are. How to make one: matcha docs shortcuts',
+    kind: 'write',
+    input: z.object({
+      env,
+      tab: z.string().describe('A tab, like t1, or a site or address to open'),
+      name: z.string().optional().describe('What the shortcut is called'),
+      blanks: z
         .array(z.string())
-        .describe('What was there for see: steps, when the rest does not show it'),
-      problems: z.array(z.object({ name: z.string(), problem: z.string() })),
-      not_done: z.array(z.string()).describe('The steps that are left'),
-      next: z.string().optional().describe('A command that may help'),
+        .default([])
+        .describe('What goes in its blanks, like text="Hi Jane"'),
+      seconds: stepSeconds,
     }),
+    output: walked,
   }),
   click: operation({
     usage: 'click <tab> <ref>',

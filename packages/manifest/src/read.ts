@@ -1,6 +1,14 @@
-import { checkSites, isSharedSuffix, MatchaError, type Thing, things } from '@matcha/protocol';
+import {
+  checkSites,
+  isSharedSuffix,
+  key as keyName,
+  MatchaError,
+  type Thing,
+  things,
+} from '@matcha/protocol';
 import { type AnyNode, type Expression, type Pattern, parse } from 'acorn';
-import { type Manifest, type Page, problemIn, type Rule } from './manifest.ts';
+import { isOn, type Manifest, type Page, problemIn, type Rule } from './manifest.ts';
+import type { Doing, Shortcut } from './shortcuts.ts';
 
 /** What stands for a part of a page, before and after it says what to do with it. */
 class Part {
@@ -13,8 +21,36 @@ class Part {
   }
 }
 
+/** What stands for one step of a shortcut. */
+class Step {
+  readonly doing: Doing;
+
+  constructor(doing: Doing) {
+    this.doing = doing;
+  }
+}
+
+/** The verbs, and how each is written. */
+const verbs = {
+  go: ["go('/orders')", ([address = '']): Doing => ({ do: 'go', address })],
+  click: ["click('Send')", ([name = '']): Doing => ({ do: 'click', name })],
+  fill: [
+    "fill('Message', '{text}')",
+    ([name = '', value = '']): Doing => ({ do: 'set', name, value }),
+  ],
+  press: ["press('Enter')", ([key = '']): Doing => ({ do: 'key', key })],
+  see: ["see('Sent')", ([text = '']): Doing => ({ do: 'see', text })],
+} satisfies Record<string, [example: string, make: (given: string[]) => Doing]>;
+class Verb {
+  readonly name: keyof typeof verbs;
+
+  constructor(name: keyof typeof verbs) {
+    this.name = name;
+  }
+}
+
 /** What the code can hold. Nothing else exists in there: no internet, no files, no clock. */
-type Value = string | Part | Value[] | Group | typeof SITE | Manifest;
+type Value = string | Part | Step | Verb | Value[] | Group | typeof SITE | Manifest;
 class Group {
   readonly all = new Map<string, Value>();
   /** Where each one is written. */
@@ -32,12 +68,12 @@ const [MOST_LETTERS, MOST_VALUES] = [50_000, 1_000];
 
 const FILE = /^[\w./~-]+\.[jt]s$/;
 
-const CAN = `It can use: site, ${things.join(', ')}, .hide() and .linksTo().`;
+const CAN = `It can use: site, ${things.join(', ')}, .hide(), .linksTo(), ${Object.keys(verbs).join(', ')}.`;
 
 /**
  * Reads a manifest. It looks like code, and so an editor can help to write it, but nobody runs it: this
  * goes through it and works out the few things that a manifest can say. All others are a mistake. So one
- * from a stranger can do no more than hide something.
+ * from a stranger can do no more than hide something, and have steps that someone may ask for by name.
  */
 export function readManifest(code: string): Manifest {
   if (code.length > MOST_LETTERS) throw mistake('This is too long for a manifest.');
@@ -165,6 +201,8 @@ class Reader {
 
   #called(node: Extract<Expression, { type: 'CallExpression' }>): Value {
     const { callee } = node;
+    // A word that does not exist is the first thing to know, whatever is in its brackets.
+    if (callee.type === 'Identifier') this.#value(callee);
     const given = node.arguments.map((one) => {
       if (one.type === 'SpreadElement') throw wrong(one, `A manifest can't do this. ${CAN}`);
       return this.#value(one);
@@ -173,16 +211,22 @@ class Reader {
       const part = this.#value(callee.object as Expression);
       const name = nameOf(callee.property as Expression);
       if (part instanceof Part) return calledOn(node, part, name, given);
-    } else if (callee.type !== 'Super' && this.#value(callee) === SITE) {
-      return siteFrom(node, given);
+    } else if (callee.type !== 'Super') {
+      const called = this.#value(callee);
+      if (called === SITE) return siteFrom(node, given);
+      if (called instanceof Verb) return new Step(doingFrom(node, called.name, given));
     }
     throw wrong(node, `A manifest can't do this. ${CAN}`);
   }
 }
 
 const isThing = (name: string): name is Thing => things.includes(name as Thing);
-const wordFor = (name: string): Value | undefined =>
-  name === 'site' ? SITE : isThing(name) ? new Part({ hide: name }) : undefined;
+const isVerb = (name: string): name is keyof typeof verbs => Object.hasOwn(verbs, name);
+const wordFor = (name: string): Value | undefined => {
+  if (name === 'site') return SITE;
+  if (isVerb(name)) return new Verb(name);
+  return isThing(name) ? new Part({ hide: name }) : undefined;
+};
 
 const isManifest = (value: Value | undefined): value is Manifest =>
   typeof value === 'object' && 'everywhere' in value;
@@ -209,9 +253,64 @@ function calledOn(node: AnyNode, { rule, isDone }: Part, name: string, given: Va
   return new Part({ ...rule, linksTo: address });
 }
 
-/** site('linkedin.com', { everywhere: […], pages: { … } }) */
+/** click('Send') */
+function doingFrom(node: AnyNode, verb: keyof typeof verbs, given: Value[]): Doing {
+  const [example, make] = verbs[verb];
+  const isText = (one: Value): one is string => typeof one === 'string' && one.trim() !== '';
+  const count = example.split("', '").length;
+  if (given.length !== count || !given.every(isText)) {
+    throw wrong(node, `Write it like: ${example}`);
+  }
+  const doing = make(given);
+  if (doing.do === 'key' && !keyName.safeParse(doing.key).success) {
+    throw wrong(node, `${doing.key} is not a key. Use one like Enter, Escape or ArrowDown.`);
+  }
+  if (doing.do === 'go' && !/^(?:\/(?!\/)|https:\/\/)/.test(doing.address)) {
+    throw wrong(
+      node,
+      `"${doing.address}" is not an address of this site. Write it like: ${example}`,
+    );
+  }
+  return doing;
+}
+
+/** A name that can be typed without quotes, and is not taken for a flag. */
+const TYPED = /^[a-z][\w-]*$/i;
+
+function shortcutsFrom(site: string, all: Value, place: AnyNode): Shortcut[] {
+  if (!(all instanceof Group)) {
+    throw wrong(place, "Write it like: shortcuts: { orders: [go('/orders'), see('Total')] }");
+  }
+  return [...all.all].map(([name, steps]) => {
+    const here = all.places.get(name) ?? place;
+    if (!TYPED.test(name))
+      throw wrong(here, `"${name}" is not a name to type. Use one like send-it.`);
+    if (!Array.isArray(steps) || steps.length === 0) {
+      throw wrong(
+        here,
+        `Give the steps of ${name} in a list: ${name}: [click('Send'), see('Sent')]`,
+      );
+    }
+    return {
+      name,
+      steps: steps.map((one, at) => {
+        if (!(one instanceof Step)) {
+          throw wrong(here, `Number ${at + 1} in ${name} is not a step, like click('Send').`);
+        }
+        const { doing } = one;
+        if (doing.do === 'go' && !doing.address.startsWith('/') && !isOn(site, doing.address)) {
+          throw wrong(here, `${name} goes to ${doing.address}, and that is not on ${site}.`);
+        }
+        return doing;
+      }),
+    };
+  });
+}
+
+/** site('linkedin.com', { everywhere: […], pages: { … }, shortcuts: { … } }) */
 function siteFrom(node: AnyNode, [name, what]: Value[]): Manifest {
   if (typeof name !== 'string') throw wrong(node, `Say which site: site('example.com', { … })`);
+  const site = siteCalled(name);
   if (!(what instanceof Group)) {
     throw wrong(node, `Say what to hide: site('${name}', { everywhere: [image.hide()] })`);
   }
@@ -222,6 +321,7 @@ function siteFrom(node: AnyNode, [name, what]: Value[]): Manifest {
   };
   let everywhere: Rule[] = [];
   let pages: Page[] = [];
+  let shortcuts: Shortcut[] = [];
   for (const [key, value] of what.all) {
     const place = what.places.get(key) ?? node;
     if (key === 'everywhere') {
@@ -248,11 +348,13 @@ function siteFrom(node: AnyNode, [name, what]: Value[]): Manifest {
           })),
         };
       });
+    } else if (key === 'shortcuts') {
+      shortcuts = shortcutsFrom(site, value, place);
     } else {
-      throw wrong(place, `A site has everywhere and pages, and no ${key}.`);
+      throw wrong(place, `A site has everywhere, pages and shortcuts, and no ${key}.`);
     }
   }
-  return { site: siteCalled(name), everywhere, pages };
+  return { site, everywhere, pages, shortcuts };
 }
 
 /** The name of a site, from however someone writes it. Its "www." is only one part of it. */

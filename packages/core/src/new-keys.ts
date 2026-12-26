@@ -1,4 +1,13 @@
-import { eachKey, FORM, hideTokens, isRandom, lettersIn, looksLike, shapes } from './hide.ts';
+import {
+  decoded,
+  eachKey,
+  FORM,
+  hideTokens,
+  isRandom,
+  lettersIn,
+  looksLike,
+  shapes,
+} from './hide.ts';
 import { dataIn, linesOf, type Node, nameOf, readOutline } from './outline.ts';
 
 /** A secret that shows somewhere, and that has no name yet. */
@@ -135,7 +144,8 @@ export function keysOn(outline: string): { keys: KeyOnPage[]; ids: string[] } {
     if (!text) return;
     if (saysSo(text.slice(0, AFTER))) for (const key of last) key.isSure = true;
     const to = node.children.find(({ role }) => role === '/url')?.text ?? '';
-    const isId = (value: string) => !text.includes('://') && to.includes(value);
+    const isId = (value: string) =>
+      !text.includes('://') && (to.includes(value) || decoded(to).includes(value));
     const all = newKeysIn(text, `${heading} ${columns} ${before.slice(-BEFORE)}`);
     for (const { value } of all) if (isId(value)) ids.push(value);
     last = all.filter(({ value }) => !isId(value)).map((key) => ({ ...key, frame }));

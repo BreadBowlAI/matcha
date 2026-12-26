@@ -286,6 +286,39 @@ describe('matcha, from end to end', () => {
     await matcha('close', tab);
   });
 
+  it('writes down how a site works once, and then does it in one command', async () => {
+    const written = await run(['manifest', 'set', '-'], {
+      input: `import { click, fill, go, see, site } from 'matcha';
+              export default site('${site.host}', {
+                shortcuts: {
+                  save: [
+                    go('/slow-shop'),
+                    fill('Your name', '{name}'),
+                    fill('Gift', 'on'),
+                    fill('Size', '{size}'),
+                    click('Save'),
+                    see('Saved'),
+                  ],
+                },
+              });`,
+    });
+    expect(written).toMatchObject({ code: 0, err: '' });
+    const names = await run(['run', site.host]);
+    expect(names.err).toContain(`matcha run ${site.host} save name=… size=…`);
+    const done = await matcha('run', site.host, 'save', 'name=Ada Lovelace', 'size=Large');
+    expect(done).toContain('Saved');
+    const [, tab = ''] = /\b(t\d+)\b/.exec(done) ?? [];
+    expect(await matcha('look', tab)).toMatch(/Ada Lovelace[\s\S]*Large/);
+    // Whoever opens the site hears of it.
+    expect(await matcha('go', tab, '/list')).toContain('Shortcuts here: save.');
+    // A mistake is found before anything is done.
+    const missing = await run(['run', tab, 'save', 'name=Ada']);
+    expect(missing.err).toContain('save needs size');
+    expect(await matcha('status')).toContain(`${site.origin}/list`);
+    await matcha('close', tab);
+    await rm(join(home, 'manifests', `${site.host}.ts`));
+  });
+
   it('shows the person what is theirs', async () => {
     const page = await visit(await matcha('ask', 'show', 'Your login', '--name', 'site'));
     await expect.poll(() => page.getByLabel('User name', { exact: true }).inputValue()).toBe('sam');

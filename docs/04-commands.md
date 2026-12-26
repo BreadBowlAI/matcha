@@ -8,20 +8,20 @@ about why they are the way they are.
 
 ## The whole list
 
-| For                | Commands                                         |
-| ------------------ | ------------------------------------------------ |
-| Know where you are | `status` `log`                                   |
-| In one command     | `<url> <blanks>` `read` `learn` `map` `all`      |
-| Tabs               | `open` `go` `back` `close`                       |
-| See                | `look` `screenshot` `wait` `network` `html`      |
-| Do                 | `do` `click` `type` `choose` `press` `scroll`    |
-| Files              | `download` `upload`                              |
-| Sign in            | `sign-in` `secrets` `fill`                       |
-| Keep secrets       | `secret new` `secret save` `secret share` `show` |
-| Use keys           | `request` `exec`                                 |
-| Hide on a site     | `censor` `manifest` `manifest set`               |
-| Need a person      | `ask` `answer` `vault`                           |
-| Environments       | `env new` `env show` `env close` `env delete`    |
+| For                                 | Commands                                            |
+| ----------------------------------- | --------------------------------------------------- |
+| Know where you are                  | `status` `log`                                      |
+| In one command                      | `<url> <blanks>` `read` `learn` `map` `all`         |
+| Tabs                                | `open` `go` `back` `close`                          |
+| See                                 | `look` `screenshot` `wait` `network` `html`         |
+| Do                                  | `do` `run` `click` `type` `choose` `press` `scroll` |
+| Files                               | `download` `upload`                                 |
+| Sign in                             | `sign-in` `secrets` `fill`                          |
+| Keep secrets                        | `secret new` `secret save` `secret share` `show`    |
+| Use keys                            | `request` `exec`                                    |
+| Hide on a site, and write shortcuts | `censor` `manifest` `manifest set`                  |
+| Need a person                       | `ask` `answer` `vault`                              |
+| Environments                        | `env new` `env show` `env close` `env delete`       |
 
 ## What makes a command good for an agent
 
@@ -74,6 +74,9 @@ so already? Then nothing happens. An agent that isn't sure whether something wor
 password and a code on three different pages. With `fill` and `click`, that took seven. `do` is the same for
 everything else: `matcha do t1 "First name=Ada" Country=Norway Continue` is a whole form.
 
+And what it does again and again on a site gets a name: `matcha run linkedin.com message person=jane-doe text=Hi`. Those
+are [shortcuts](12-manifests.md#shortcuts).
+
 Every command costs an agent a turn, and a turn takes seconds of thinking. A page takes milliseconds. So the way to
 be fast is to need fewer turns. `matcha shop.com/{tea,mugs,pots} price` reads three pages, side by side, in one.
 
@@ -102,7 +105,7 @@ Everything useful on a page has a ref, like `e3`.
 - **Fields are found more easily**, because many sites name them badly. The head of the column counts, the words
   right before the field, or how its name starts. Then the answer says what the page calls it.
 - `do` is not part of `matcha <url> <blanks>`, though they look alike. There, a bare word like `star` reads. Here, it
-  presses. One word must never mean both.
+  presses. One word must never mean both. `run` is a command of its own for the same reason.
 
 ## Files
 

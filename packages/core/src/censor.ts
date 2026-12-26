@@ -1,10 +1,14 @@
-import { fits, isOn, type Manifest, type RuleOf, rulesAt } from '@matcha/manifest';
+import { fits, type Hides, isOn, type RuleOf, rulesAt } from '@matcha/manifest';
 import { MatchaError, type Thing } from '@matcha/protocol';
 import type { ToHide } from './hide.ts';
 import { emailsIn, imagesIn, isImage, numberOf, phonesIn, type Span } from './personal.ts';
 
 /** A manifest, or why nobody can read it. Then it is safer to show nothing of its site. */
-export type Ruling = Manifest | { site: string; problem: string };
+export type Ruling = Hides | Unreadable;
+export interface Unreadable {
+  site: string;
+  problem: string;
+}
 
 /** What was seen on a site before, and helps to know it again. */
 interface Known {
@@ -88,7 +92,7 @@ export class Censor {
   }
 }
 
-const unreadable = ({ site, problem }: { site: string; problem: string }) =>
+export const unreadable = ({ site, problem }: Unreadable) =>
   new MatchaError(
     'BAD_INPUT',
     `The manifest of ${site} has a mistake, so Matcha shows nothing of this site. ${problem}`,

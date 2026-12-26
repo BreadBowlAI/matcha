@@ -1,3 +1,4 @@
+import { usageOf } from '@matcha/manifest';
 import {
   type Action,
   checkSites,
@@ -45,6 +46,7 @@ import {
   type Vault,
   type VaultDesk,
 } from './ports.ts';
+import { runShortcut } from './shortcuts.ts';
 import { act, checkPlace, doSteps, seenAs } from './steps.ts';
 
 const IDLE_MS = 30 * 60_000;
@@ -52,6 +54,8 @@ const IDLE_MS = 30 * 60_000;
 const ALSO_MOVE = ['go', 'back', 'close', 'scroll', 'download'];
 /** After a login was refused, nobody tries it again by themselves for this long. */
 const REFUSED_MS = 60 * 60_000;
+/** In what someone hears about a site. */
+const MOST_SHORTCUTS = 10;
 /** How much of a new page to show at once. Enough for most, and "look" gives the rest. */
 
 export interface Parts {
@@ -238,9 +242,13 @@ export class Matcha {
     },
 
     open: async (who, { env, url, ...part }) =>
-      start(await (await this.#runner(who.tenant, env)).open(url), part),
+      this.#pointing(who, env, start(await (await this.#runner(who.tenant, env)).open(url), part)),
     go: async (who, { env, tab, url, ...part }) =>
-      start(await (await this.#runner(who.tenant, env)).go(tab, url), part),
+      this.#pointing(
+        who,
+        env,
+        start(await (await this.#runner(who.tenant, env)).go(tab, url), part),
+      ),
     back: async (who, { env, tab }) => start(await (await this.#runner(who.tenant, env)).back(tab)),
     close: async (who, { env, tab }) => {
       await (await this.#runner(who.tenant, env)).close(tab);
@@ -256,6 +264,12 @@ export class Matcha {
       const learned = await this.#blanks.watch(who, env, done);
       return { ...done, notices: [...done.notices, ...learned] };
     },
+    run: async (who, { env, ...input }) =>
+      runShortcut(
+        await this.#runner(who.tenant, env),
+        (address) => this.#manifests.shortcuts(who.tenant, address),
+        input,
+      ),
     click: async (who, input) => {
       // A passkey that could not be saved would lock its owner out, so check that first.
       if (input.passkey) await this.#mine(who.tenant, input.env, input.passkey);
@@ -324,7 +338,7 @@ export class Matcha {
     map: (who, input) => this.#blanks.map(who, input),
 
     censor: async (who, { site, things }) => {
-      needsAll(who, 'change what is hidden');
+      needsAll(who, 'change manifests');
       const done = await this.#manifests.censor(who.tenant, site, things);
       return { ...done, what: things.join(', ') };
     },
@@ -332,7 +346,7 @@ export class Matcha {
       manifests: await this.#manifests.list(who.tenant, site),
     }),
     'manifest.set': async (who, { code }) => {
-      needsAll(who, 'change what is hidden');
+      needsAll(who, 'change manifests');
       const done = await this.#manifests.set(who.tenant, code);
       return { ...done, what: done.site };
     },
@@ -693,6 +707,18 @@ export class Matcha {
   /** "Not shared yet" helps more than "there is none", but only whoever may share hears it. */
   async #mayBeElsewhere(who: Principal, env: string, name: string): Promise<void> {
     if (who.environments === 'all') await this.#mine(who.tenant, env, name);
+  }
+
+  /** Whoever comes to a site hears which shortcuts it has. */
+  async #pointing<T extends OutputOf<'open'>>(who: Principal, env: string, page: T): Promise<T> {
+    const all = who.may === 'act' ? await this.#manifests.shortcuts(who.tenant, page.url) : [];
+    const [first] = all;
+    if (!first) return page;
+    const names = all.slice(0, MOST_SHORTCUTS).map(({ name }) => name);
+    const more = all.length > names.length ? ` and ${all.length - names.length} more` : '';
+    const command = commandIn(env, `run ${page.tab} ${usageOf(first)}`);
+    const notice = `Shortcuts here: ${names.join(', ')}${more}. Like: matcha ${command}`;
+    return { ...page, notices: [...page.notices, notice] };
   }
 
   async #act(

@@ -1,38 +1,61 @@
 import {
   inWords,
+  isOn,
   lostIn,
   type Manifest,
   readManifest,
   siteCalled,
+  usageOf,
   writeManifest,
 } from '@matcha/manifest';
 import { MatchaError, type OutputOf, type Thing } from '@matcha/protocol';
-import type { Ruling } from './censor.ts';
+import { type Ruling, type Unreadable, unreadable } from './censor.ts';
 import type { ManifestStore, Written } from './ports.ts';
+import type { ShortcutOf } from './shortcuts.ts';
 
 type Info = OutputOf<'manifest'>['manifests'][number];
 
-/** What people want hidden on sites. An agent may add to that, and only a person may take from it. */
+/**
+ * What people want hidden on sites, and shortcuts for what agents do there. An agent may hide more, and
+ * only a person may hide less.
+ */
 export class Manifests {
   readonly #store: ManifestStore;
   /** They are read for each command, and hardly ever change. */
-  readonly #read = new Map<string, Ruling>();
+  readonly #read = new Map<string, Manifest | Unreadable>();
 
   constructor(store: ManifestStore) {
     this.#store = store;
   }
 
+  /** What to hide. */
   async rulings(tenant: string): Promise<Ruling[]> {
     const all = await this.#store.all(tenant);
     for (const key of this.#read.keys()) if (this.#read.size > all.length) this.#read.delete(key);
-    return all.map((one) => this.#rulingOf(one));
+    return all.map((one) => {
+      const manifest = this.#manifestOf(one);
+      if ('problem' in manifest) return manifest;
+      const { shortcuts: _, ...hides } = manifest;
+      return hides;
+    });
   }
 
-  #rulingOf({ site, code }: Written): Ruling {
+  /** The shortcuts for a page. Those of a part of a site come before those of all of it. */
+  async shortcuts(tenant: string, address: string): Promise<ShortcutOf[]> {
+    const all = (await this.#store.all(tenant)).filter(({ site }) => isOn(site, address));
+    all.sort((a, b) => b.site.length - a.site.length);
+    return all.flatMap((one) => {
+      const manifest = this.#manifestOf(one);
+      if ('problem' in manifest) throw unreadable(manifest);
+      return manifest.shortcuts.map((shortcut) => ({ ...shortcut, site: one.site }));
+    });
+  }
+
+  #manifestOf({ site, code }: Written): Manifest | Unreadable {
     const key = `${site}\n${code}`;
-    const ruling = this.#read.get(key) ?? rulingFrom(site, code);
-    this.#read.set(key, ruling);
-    return ruling;
+    const manifest = this.#read.get(key) ?? manifestFrom(site, code);
+    this.#read.set(key, manifest);
+    return manifest;
   }
 
   /** All of them, or the ones for this site, with their code. */
@@ -48,12 +71,13 @@ export class Manifests {
 
   #infoOf(one: Written): Info {
     const { site, place } = one;
-    const ruling = this.#rulingOf(one);
-    const isRead = !('problem' in ruling);
+    const manifest = this.#manifestOf(one);
+    const isRead = !('problem' in manifest);
     return {
       site,
-      hides: isRead ? inWords(ruling) : [],
-      ...(!isRead && { problem: ruling.problem }),
+      hides: isRead ? inWords(manifest) : [],
+      shortcuts: isRead ? manifest.shortcuts.map(usageOf) : [],
+      ...(!isRead && { problem: manifest.problem }),
       ...(place !== undefined && { place }),
     };
   }
@@ -68,7 +92,7 @@ export class Manifests {
     const there = known?.everywhere.filter(isThere).map(({ hide }) => hide) ?? [];
     const more = [...new Set(things)].filter((thing) => !there.includes(thing));
     if (more.length > 0) {
-      const { everywhere, pages } = known ?? { everywhere: [], pages: [] };
+      const { everywhere, ...rest } = known ?? { everywhere: [], pages: [], shortcuts: [] };
       // Someone gave this one its shape, and may have written in it why.
       if (known && old && writeManifest(known).trim() !== old.code.trim()) {
         const words = more.map((thing) => `${thing}.hide()`).join(', ');
@@ -78,8 +102,8 @@ export class Manifests {
           { next: `manifest ${site}` },
         );
       }
-      const next = { site, everywhere: [...everywhere, ...more.map((hide) => ({ hide }))], pages };
-      await this.#store.write(tenant, site, writeManifest(next));
+      const hides = [...everywhere, ...more.map((hide) => ({ hide }))];
+      await this.#store.write(tenant, site, writeManifest({ ...rest, site, everywhere: hides }));
     }
     return this.#infoFor(tenant, site);
   }
@@ -89,7 +113,8 @@ export class Manifests {
     const next = readManifest(code);
     const { site } = next;
     const old = await this.#find(tenant, site);
-    const lost = old ? lostIn(this.#mustRead(old), next) : [];
+    const known = old && this.#mustRead(old);
+    const lost = known ? lostIn(known, next) : [];
     if (lost.length > 0) {
       throw new MatchaError(
         'NEEDS_PERSON',
@@ -98,7 +123,9 @@ export class Manifests {
       );
     }
     await this.#store.write(tenant, site, code);
-    return this.#infoFor(tenant, site);
+    const names = next.shortcuts.map(({ name }) => name);
+    const gone = known?.shortcuts.map(({ name }) => name).filter((name) => !names.includes(name));
+    return { ...(await this.#infoFor(tenant, site)), ...(gone?.length && { gone }) };
   }
 
   async #find(tenant: string, site: string): Promise<Written | undefined> {
@@ -112,11 +139,11 @@ export class Manifests {
   }
 
   #mustRead(one: Written): Manifest {
-    const ruling = this.#rulingOf(one);
-    if (!('problem' in ruling)) return ruling;
+    const manifest = this.#manifestOf(one);
+    if (!('problem' in manifest)) return manifest;
     throw new MatchaError(
       'NEEDS_PERSON',
-      `The manifest of ${one.site} has a mistake, so nobody can tell what it hides. A person can repair it ${whereOf(one)}. ${ruling.problem}`,
+      `The manifest of ${one.site} has a mistake, so nobody can tell what it hides. A person can repair it ${whereOf(one)}. ${manifest.problem}`,
       { next: `manifest ${one.site}` },
     );
   }
@@ -128,7 +155,7 @@ const undoing = (one: Written | undefined) =>
     : 'They can change it by hand.';
 const whereOf = (one: Written | undefined) => (one?.place ? `in ${one.place}` : 'by hand');
 
-function rulingFrom(site: string, code: string): Ruling {
+function manifestFrom(site: string, code: string): Manifest | Unreadable {
   try {
     const manifest = readManifest(code);
     if (manifest.site === site) return manifest;

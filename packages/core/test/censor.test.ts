@@ -1,8 +1,8 @@
-import type { Manifest } from '@matcha/manifest';
+import type { Hides } from '@matcha/manifest';
 import { describe, expect, it } from 'vitest';
 import { Censor } from '../src/censor.ts';
 
-const manifest: Manifest = {
+const manifest: Hides = {
   site: 'example.com',
   everywhere: [{ hide: 'email' }, { hide: 'phone' }],
   pages: [{ address: '/in/{person}', rules: [{ hide: 'image', linksTo: '/in/*', name: 'photo' }] }],

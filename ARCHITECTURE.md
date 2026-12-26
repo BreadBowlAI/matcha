@@ -88,6 +88,8 @@ be sure that the page is done.
 - **What a manifest hides** (`matcha censor`) is read in `packages/manifest`, and worked out for each address in
   `packages/core/src/censor.ts`. `censored.ts` in `packages/browser` is a door around the whole runner, so no answer can go
   past it. See [manifests](docs/12-manifests.md).
+- **A shortcut** (`matcha run`) comes from the same file. `packages/core/src/shortcuts.ts` puts the values in its blanks, and
+  from there on it is a `do`: `steps.ts` takes the steps of both.
 - **Signing in** (`matcha sign-in`) is `packages/browser/src/signing-in.ts`. It asks `fields.ts` what the page
   wants, fills that in, and looks again. Passkeys are in `passkeys.ts`.
 - **A program with keys** (`matcha exec`) starts in `apps/cli/src/exec.ts`. Its requests come in through

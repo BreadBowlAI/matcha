@@ -1,14 +1,20 @@
 import type { Manifest, Rule } from './manifest.ts';
+import type { Doing } from './shortcuts.ts';
 
 const quoted = (text: string) => `'${text.replaceAll(/['\\]/g, '\\$&')}'`;
 
 const codeOf = ({ hide, linksTo }: Rule) =>
   `${hide}${linksTo === undefined ? '' : `.linksTo(${quoted(linksTo)})`}.hide()`;
 
+const verbs = { go: 'go', click: 'click', set: 'fill', key: 'press', see: 'see' } as const;
+const stepOf = ({ do: verb, ...given }: Doing) =>
+  `${verbs[verb]}(${Object.values(given).map(quoted).join(', ')})`;
+
 /** The code for a manifest, the way that people would write it. */
-export function writeManifest({ site, everywhere, pages }: Manifest): string {
-  const all = [...everywhere, ...pages.flatMap(({ rules }) => rules)];
-  const used = [...new Set(all.map(({ hide }) => hide)), 'site'].sort();
+export function writeManifest({ site, everywhere, pages, shortcuts }: Manifest): string {
+  const all = [...everywhere, ...pages.flatMap(({ rules }) => rules)].map(({ hide }) => hide);
+  const steps = shortcuts.flatMap((one) => one.steps.map((step) => verbs[step.do]));
+  const used = [...new Set([...all, ...steps, 'site'])].sort();
   const name = (one: string) => (/^[a-z_]\w*$/i.test(one) ? one : quoted(one));
   return [
     `import { ${used.join(', ')} } from 'matcha';`,
@@ -22,6 +28,17 @@ export function writeManifest({ site, everywhere, pages }: Manifest): string {
             `    ${quoted(address)}: {`,
             ...rules.map((rule) => `      ${name(rule.name ?? rule.hide)}: ${codeOf(rule)},`),
             '    },',
+          ]),
+          '  },',
+        ]
+      : []),
+    ...(shortcuts.length > 0
+      ? [
+          '  shortcuts: {',
+          ...shortcuts.flatMap((one) => [
+            `    ${name(one.name)}: [`,
+            ...one.steps.map((step) => `      ${stepOf(step)},`),
+            '    ],',
           ]),
           '  },',
         ]
@@ -60,23 +77,45 @@ declare module 'matcha' {
   /** Every phone number. */
   export const phone: Thing;
 
+  /** One step of a shortcut. Things are called by the name that the page shows. */
+  interface Step {
+    readonly step: true;
+  }
+
+  /** Go to a page of this site: go('/in/{person}'). */
+  export function go(address: \`/\${string}\` | \`https://\${string}\`): Step;
+  /** Press something: click('Send'). click('Tea pot > Add to cart') is the one near those words. */
+  export function click(name: string): Step;
+  /** Fill in a field, pick from a list, or turn a switch 'on' or 'off': fill('Country', '{country}'). */
+  export function fill(name: string, value: string): Step;
+  /** Press a key: press('Enter'). */
+  export function press(key: string): Step;
+  /** Wait until this text is there, and show the agent the lines around it: see('Total'). */
+  export function see(text: string): Step;
+
   /**
-   * What an agent may not see of a site, and of all that is below it.
+   * What an agent may not see of a site and of all that is below it, and shortcuts for what it does there.
    *
    * \`\`\`ts
    * export default site('linkedin.com', {
    *   everywhere: [email.hide(), phone.hide()],
    *   pages: { '/in/{person}': { photo: image.linksTo('/in/*').hide() } },
+   *   shortcuts: {
+   *     // matcha run linkedin.com message person=jane-doe text="Hi Jane"
+   *     message: [go('/in/{person}'), click('Message'), fill('Write a message', '{text}'), click('Send')],
+   *   },
    * });
    * \`\`\`
    */
   export function site(
     name: string,
-    hides: {
+    what: {
       /** On all of its pages, and in all that its API answers. */
       everywhere?: Hidden[];
       /** Only on pages with such an address. Each thing has a name of its own. */
       pages?: Record<\`/\${string}\`, Record<string, Hidden>>;
+      /** Names for what takes several steps. What is different each time is a blank, like {text}. */
+      shortcuts?: Record<string, Step[]>;
     },
   ): Hidden;
 }

@@ -207,14 +207,20 @@ describe('an answer', () => {
   });
 
   it('says what a manifest hides, and where a person can change that', () => {
-    const one = { site: 'a.test', hides: ['image everywhere'], place: '/home/a.test.ts' };
+    const one = {
+      ...{ site: 'a.test', hides: ['image everywhere'], shortcuts: [], place: '/home/a.test.ts' },
+    };
     expect(print('censor', one, 'main')).toBe(
-      'a.test hides:\n  image everywhere\n(To show something again, a person takes it out of /home/a.test.ts, or deletes that file.)',
+      'a.test hides this:\n  image everywhere\n(To show something again, a person takes it out of /home/a.test.ts, or deletes that file.)',
     );
     const all = { manifests: [{ ...one, code: 'the code' }] };
-    expect(print('manifest', all, 'main')).toMatch(/a\.test hides:.*\n\nthe code/s);
+    expect(print('manifest', all, 'main')).toMatch(/a\.test hides this:.*\n\nthe code/s);
     expect(print('manifest', { manifests: [] }, 'main')).toContain('matcha censor <site> image');
-    const broken = { site: 'a.test', hides: [], problem: 'Line 2: no.' };
+    const more = { site: 'a.test', hides: [], shortcuts: ['send text=…'], gone: ['buy'] };
+    expect(print('manifest.set', more, 'main')).toBe(
+      'a.test hides nothing.\nShortcuts:\n  matcha run a.test send text=…\nNot there any more: buy',
+    );
+    const broken = { site: 'a.test', hides: [], shortcuts: [], problem: 'Line 2: no.' };
     expect(print('manifest', { manifests: [broken] }, 'main')).toContain(
       'a.test has a mistake, so Matcha shows nothing of it. Line 2: no.',
     );

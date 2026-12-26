@@ -63,19 +63,25 @@ function page(things: Record<string, Target | (() => Target)>, more: string[] = 
 const button = (ref: string): Target => ({ ref, is: 'button' });
 
 describe('reading steps', () => {
-  it('knows the four kinds', () => {
-    expect(readSteps(['Log in', 'Note=a = b', 'key:Enter', 'see: Total', 'Empty='])).toEqual([
+  it('knows each kind', () => {
+    expect(
+      readSteps(['Log in', 'Note=a = b', 'key:Enter', 'see: Total', 'Empty=', 'go:/cart']),
+    ).toEqual([
       { do: 'click', name: 'Log in' },
       { do: 'set', name: 'Note', value: 'a = b' },
       { do: 'key', key: 'Enter' },
       { do: 'see', text: 'Total' },
       { do: 'set', name: 'Empty', value: '' },
+      { do: 'go', address: '/cart' },
     ]);
   });
 
-  it.each([['=ada'], [''], ['key:Control+V'], ['key:'], ['file:cv.pdf']])('refuses %j', (word) => {
-    expect(() => readSteps([word])).toThrow(MatchaError);
-  });
+  it.each([['=ada'], [''], ['key:Control+V'], ['key:'], ['see:'], ['go: '], ['file:cv.pdf']])(
+    'refuses %j',
+    (word) => {
+      expect(() => readSteps([word])).toThrow(MatchaError);
+    },
+  );
 
   it('puts each file with its own step', () => {
     const [cv, letter] = ['cv.pdf', 'letter.pdf'].map((name) => ({ name, data: '' }));

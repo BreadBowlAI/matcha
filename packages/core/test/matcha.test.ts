@@ -24,6 +24,7 @@ describe('who may do what', () => {
     for (const [name, input] of [
       ['click', act],
       ['do', { tab: 't1', steps: ['Buy'] }],
+      ['run', { tab: 't1', name: 'message' }],
       ['type', { ...act, text: 'hi' }],
       ['choose', { ...act, option: 'a' }],
       ['press', { tab: 't1', key: 'Enter' }],
@@ -45,7 +46,7 @@ describe('who may do what', () => {
       await expect(matcha.call(reader, name as string, input), name).rejects.toThrow(/only read/);
     }
     const writes = Object.values(operations).filter(({ kind }) => kind === 'write');
-    expect(writes).toHaveLength(19);
+    expect(writes).toHaveLength(20);
     // Taking what is there already presses nothing.
     await matcha.call(reader, 'download', { tab: 't1' });
     await matcha.call(reader, 'screenshot', { tab: 't1' });

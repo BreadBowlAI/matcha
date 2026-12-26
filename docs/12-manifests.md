@@ -1,16 +1,35 @@
 # 12. Manifests
 
-**Goal: the agent can use what it can't see.**
-
-A manifest says what an agent may not see of a site. It is one short file for each site:
+**Goal: one short file per site, that says what an agent should know about it.**
 
 ```ts
-import { email, image, site } from 'matcha';
+import { click, email, fill, go, image, see, site } from 'matcha';
 
 export default site('linkedin.com', {
+  // What an agent may not see.
   everywhere: [image.hide(), email.hide()],
+  // What it can do in one command.
+  shortcuts: {
+    message: [
+      go('/in/{person}'),
+      click('Message'),
+      fill('Write a message', '{text}'),
+      click('Send'),
+      see('Sent'),
+    ],
+  },
 });
 ```
+
+| Part                     | What it is for                                  | More                    |
+| ------------------------ | ----------------------------------------------- | ----------------------- |
+| `everywhere` and `pages` | Hides things. The agent can still use them      | [Hiding](#hiding)       |
+| `shortcuts`              | Steps that someone worked out once, with a name | [Shortcuts](#shortcuts) |
+
+Agents write these files, and Matcha sees to it that they hold. They can be this short because Matcha knows the big words:
+what an image is, what an email looks like, how to find a button by its name, and when a page is done.
+
+## Hiding
 
 ```
    Page of a person                    What the agent gets
@@ -23,7 +42,7 @@ export default site('linkedin.com', {
 
 The button still works, and so does a link with a hidden email in it. The site never knows about any of this.
 
-## Making one
+### Making one
 
 An agent writes it, because someone said "I don't want it to see the photos on LinkedIn":
 
@@ -35,7 +54,7 @@ matcha manifest set - < linkedin.ts         # for more than that: a whole manife
 
 It holds from the next command on, in every environment and for every agent.
 
-## Every line says three things
+### Every line says three things
 
 | What    | Where                  | How       |
 | ------- | ---------------------- | --------- |
@@ -62,7 +81,7 @@ the manifest has one too.
 **Matcha knows what an image, an email and a phone number are.** So a manifest never says how the page is built, and it
 stays true when the site gets a new design.
 
-## One line covers every way out
+### One line covers every way out
 
 | Way out                        | `image`                                 | `email` and `phone`                 |
 | ------------------------------ | --------------------------------------- | ----------------------------------- |
@@ -89,7 +108,7 @@ Both happen before anything leaves the runner.
 - **`linksTo` is only about pictures.** The addresses of all images on that page are hidden, because the same photo can be
   in the data under another name.
 
-## Who may change it
+### Who may change it
 
 | Who      | Hide more | Hide less                                |
 | -------- | --------- | ---------------------------------------- |
@@ -101,7 +120,7 @@ One hidden too many is easy to put right. But a page could talk an agent into sh
 The files are in `~/.matcha/manifests`, like `linkedin.com.ts`. To show something again, take it out of there, or delete the
 file. It counts from the next command on. An editor helps with writing them: Matcha puts what it needs next to them.
 
-## When in doubt, it hides
+### When in doubt, it hides
 
 | What happens                                    | What Matcha does                                                 |
 | ----------------------------------------------- | ---------------------------------------------------------------- |
@@ -110,16 +129,55 @@ file. It counts from the next command on. An editor helps with writing them: Mat
 | A site and a part of it both have one           | Follows both                                                     |
 | A page has a page of another site in it         | Follows the manifests of both                                    |
 
+## Shortcuts
+
+```
+ the first time                          every time after that
+┌─────────────────────────────┐        ┌───────────────────────────────────────────────────┐
+│ open, look, click, type, …  │ ─────► │ matcha run linkedin.com message person=… text=…   │
+│ the agent finds out how     │        │ one command, for every agent and environment      │
+└─────────────────────────────┘        └───────────────────────────────────────────────────┘
+```
+
+Every command costs an agent seconds of thinking. A shortcut needs one, and nothing to find out.
+
+```sh
+matcha run linkedin.com                                         # which ones there are, and what they need
+matcha run linkedin.com message person=jane-doe text="Hi Jane"  # opens a tab for it
+matcha run t1 message text="Hi Jane"                            # in this tab. Its address says who it is
+```
+
+An agent doesn't have to know that there are any. When it opens the site, the answer says
+`Shortcuts here: message.`
+
+**There are five steps:** `go`, `click`, `fill`, `press` and `see`. They are the steps of `matcha do`, so what works there
+can be written down as it is. They call things by the name that people see. So a shortcut stays true when the site is built in
+another way, as long as the button is still called "Send".
+
+**`{text}` is a blank.** All blanks have to be filled in before the first step, or nothing is done.
+
+**The best step is `go`.** Often one address does the work of a few clicks: a search, a filter, an empty form.
+
+| What happens                            | What Matcha does                                                        |
+| --------------------------------------- | ----------------------------------------------------------------------- |
+| A button is not there, or there are two | Stops there, says what is there, and which steps are not done           |
+| A step leads to another site            | Stops. A shortcut is for its own site only                              |
+| A blank is missing, or has another name | Does nothing, and shows how to write it                                 |
+| The site wants a login                  | Stops, and says so. `matcha sign-in` is not a step, and nor is a secret |
+| It is run twice                         | Does it twice. Two messages are what was asked for                      |
+
 ## It looks like code, and nobody runs it
 
 A manifest is read, line by line, by something that knows only these words. It can't loop, load anything or reach the
-internet. So one from a stranger can do no more than hide something.
+internet. So one from somebody else can hide things, and take steps on its own site that you can read in the file. It can't do
+more than that. Still, read the steps first: they are taken as the person who is signed in.
 
 - Allowed: `import … from 'matcha'`, `const`, and `export default site(…)`.
 - Everything else is a mistake, with the number of the line.
 
 ## What it can't do
 
+- **A shortcut has no "if".** It is one way from start to end. For everything else there is an agent.
 - **Without a manifest, only keys are hidden.** Images show in screenshots, and emails and phone numbers in the text.
 - **There is no "all but this one".** On GitHub, a link to a person looks like a link to an organization. So hiding the
   photos of people there also hides the logo of theirs.
@@ -133,5 +191,4 @@ internet. So one from a stranger can do no more than hide something.
 
 ## Later
 
-The same file can also say what to do on a site, and where its data is. First come shortcuts: a name for something that
-takes several clicks now.
+The same file can also say where a site has its data. Then a shortcut can ask for that, and needs no page at all.

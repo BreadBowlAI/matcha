@@ -305,13 +305,15 @@ const UUID = /[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}/i;
 /** Like the parts of "@scope/react17", "iPhone-notes-2026-12" and "v1.2-linux-arm64v8". */
 function isWord(part: string): boolean {
   if (part.length < 4 || /^[A-Za-z]\d+$/.test(part)) return true;
-  const [, letters = '', rest = ''] = /^([A-Za-z]*)(.*)$/.exec(part) ?? [];
+  const [, letters = '', rest = ''] = /^([A-Za-z]*)(.*)$/.exec(part.replace(INSIDE, '')) ?? [];
   const odd = letters.replace(/^[a-z](?=[A-Z])/, '').replaceAll(HUMPS, '');
   return odd === '' && /^(?:\d+[A-Za-z]{0,3}){0,2}$/.test(rest);
 }
+/** The number in names like "Http2Session" and "Socks5ProxyAgent". */
+const INSIDE = /(?<=[a-z]{2})\d{1,3}(?=[A-Z][a-z]{2})/;
 /** In a word, a capital letter begins something, or all of them are. */
 const HUMPS =
-  /[A-Z]?[a-z]{2,}|[A-Z]{2,}(?![a-z])|(?:As|At|By|Id|In|Is|My|Of|On|Or|To)(?![a-z])|[A-Z]{2,}/g;
+  /[A-Z]?[a-z]{2,}|[A-Z]{2,}(?![a-z])|(?:As|At|By|Id|If|In|Is|My|Of|On|Or|To|Up)(?![a-z])|[A-Z]{2,}/g;
 /** The way sites show the setup key for one-time codes: in groups of four. */
 const GROUPS = /\b(?:(?:[A-Z2-7]{4} ){3,20}[A-Z2-7]{1,4}|(?:[a-z2-7]{4} ){3,20}[a-z2-7]{1,4})\b/g;
 /** Short words that sentences put right before or after it. They look like a group too. */
@@ -321,11 +323,13 @@ const BESIDE =
 const WORDS = /(?<= -> |\/baseURI: )(\S+)|[\w!#$%&*+./:=?@\\^~-]+/g;
 /** What a sentence puts right before or after a word. */
 const isSign = (letter: string | undefined) => letter !== undefined && '.:!?*'.includes(letter);
-/** What a form sends: "a=1&b=2&c=3". Libraries put the title of a book in their pages like this. */
+/** What a form sends: "a=1&b=2&c=3". */
 export const FORM = /(?:&[\w.%-]{2,40}=[^&=]*){2}/;
+/** How libraries write down a book inside a page. It is all ids, and encyclopedias are full of it. */
+const BOOK = /^ctx_ver=Z39\.88/;
 
 /** The way it was before it was put in an address. */
-function decoded(text: string): string {
+export function decoded(text: string): string {
   try {
     return text.includes('%') ? decodeURIComponent(text) : text;
   } catch {
@@ -359,7 +363,7 @@ export function eachKey(text: string, swap: (key: string) => string): string {
     .replace(WORDS, (word: string, address?: string) => {
       if (word.length < 16) return word;
       // Addresses are full of ids, and an agent needs those to go there.
-      if (address) return word;
+      if (address || BOOK.test(word)) return word;
       // As words, every part of one counts by itself.
       if (word.includes('://') || FORM.test(word)) return word.replace(/[^/?#&=@:]+/g, part);
       let [from, to] = [0, word.length];

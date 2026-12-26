@@ -125,14 +125,8 @@ const printers: Printers = {
     tabLine(tab, where),
     next(say(`look ${tab.tab}`)),
   ],
-  do: ({ did, seen, problems, not_done, next: command, ...rest }, here) => [
-    did.length > 0 && `Did: ${did.join(', ')}.`,
-    ...problems.map(({ problem }) => `? ${problem}`),
-    not_done.length > 0 && `Not done: ${not_done.map(quoted).join(' ')}`,
-    command && next(here.say(command)),
-    ...seen.flatMap((lines) => [pageStarts, lines, '---']),
-    ...changed(rest, here),
-  ],
+  do: walked,
+  run: walked,
   click: changed,
   type: changed,
   choose: changed,
@@ -257,7 +251,7 @@ const printers: Printers = {
   manifest: ({ manifests }) => [
     ...manifests.flatMap((one) => [...manifestLines(one), one.code && `\n${one.code}`]),
     manifests.length === 0 &&
-      'Nothing is hidden there. To hide something: matcha censor <site> image email phone',
+      'There is none. To hide something: matcha censor <site> image email phone. To write shortcuts: matcha docs shortcuts',
   ],
   'manifest.set': manifestLines,
 
@@ -357,15 +351,23 @@ const kindOf = ({ temporary, only_me }: { temporary: boolean; only_me: boolean }
 /** Like: password, code and passkey. */
 const listed = (words: string[]) => words.join(', ').replace(/, ([^,]*)$/, ' and $1');
 
-function manifestLines({ site, hides, problem, place }: OutputOf<'censor'>): Lines {
+function manifestLines(info: OutputOf<'censor'>): Lines {
+  const { site, hides, shortcuts, gone, problem, place } = info;
+  if (problem) {
+    return [
+      `${site} has a mistake, so Matcha shows nothing of it. ${problem}`,
+      place && `A person can repair it in ${place}`,
+    ];
+  }
   return [
-    problem ? `${site} has a mistake, so Matcha shows nothing of it. ${problem}` : `${site} hides:`,
+    `${site} hides ${hides.length > 0 ? 'this:' : 'nothing.'}`,
     ...hides.map((one) => `  ${one}`),
-    !problem && hides.length === 0 && '  nothing',
-    place &&
-      (problem
-        ? `A person can repair it in ${place}`
-        : `(To show something again, a person takes it out of ${place}, or deletes that file.)`),
+    hides.length > 0 &&
+      place &&
+      `(To show something again, a person takes it out of ${place}, or deletes that file.)`,
+    shortcuts.length > 0 && 'Shortcuts:',
+    ...shortcuts.map((one) => `  matcha run ${site} ${one}`),
+    gone && `Not there any more: ${gone.join(', ')}`,
   ];
 }
 
@@ -395,6 +397,20 @@ const envLines = ({ sites, secrets, locale, timezone, notices }: EnvInfo) => [
   secrets.length > 0 ? 'Secrets it can use:' : 'No secrets it can use.',
   ...secrets.map((secret) => `  ${secretLine(secret)}`),
 ];
+
+function walked(
+  { did, seen, problems, not_done, next: command, ...rest }: OutputOf<'do'>,
+  here: Here,
+): Lines {
+  return [
+    did.length > 0 && `Did: ${did.join(', ')}.`,
+    ...problems.map(({ problem }) => `? ${problem}`),
+    not_done.length > 0 && `Not done: ${not_done.map(quoted).join(' ')}`,
+    command && next(here.say(command)),
+    ...seen.flatMap((lines) => [pageStarts, lines, '---']),
+    ...changed(rest, here),
+  ];
+}
 
 function changed(
   output: OutputOf<'click'>,

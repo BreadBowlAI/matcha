@@ -28,25 +28,26 @@ web page ─║ Chromium sandbox ║─ runner ─║ hiding ║─ gateway ─�
                                ║ vault ║         ║ password ║─ person
 ```
 
-| Wall              | What it does                                                                |
-| ----------------- | --------------------------------------------------------------------------- |
-| Chromium sandbox  | Keeps a bad page inside its tab. On by default                              |
-| Private pipe      | No open browser control port. Nobody else can drive the browser             |
-| Hiding            | Secrets are swapped for names before leaving the runner                     |
-| Manifests         | An agent can make a site show less, and only a person can make it show more |
-| Allowed sites     | A secret only goes to its own sites, over https, and into password fields   |
-| The courier       | Programs get a key's name. The key itself is put in on the way out          |
-| Untouched passkey | A page can ask for a passkey, but only the agent can say yes                |
-| Keys              | Every command needs one. Read-only keys exist                               |
-| The password      | A link alone opens nothing: not the live picture, and not the vault         |
-| The first link    | Only one made on Matcha's own machine lets someone pick the first password  |
-| Two vaults        | What is only-me can't be opened by Matcha itself, until its person does     |
-| One unlock        | Opens one environment. When its browser stops or crashes, that one locks    |
-| A program's pass  | Ends with the program, or with the key of its agent                         |
-| Proof             | The command line sends nothing before Matcha proves that it is the real one |
-| This machine only | The server listens on `127.0.0.1` unless told otherwise                     |
-| Blocked addresses | No `file:` or `chrome:` pages. No private network addresses, unless you     |
-|                   | allow them. Chromium itself refuses those, also after a redirect            |
+| Wall              | What it does                                                                       |
+| ----------------- | ---------------------------------------------------------------------------------- |
+| Chromium sandbox  | Keeps a bad page inside its tab. On by default                                     |
+| Private pipe      | No open browser control port. Nobody else can drive the browser                    |
+| Hiding            | Secrets are swapped for names before leaving the runner                            |
+| Manifests         | An agent can make a site show less, and only a person can make it show more        |
+| Shortcuts         | Only steps that an agent can take anyway. They end when the tab is on another site |
+| Allowed sites     | A secret only goes to its own sites, over https, and into password fields          |
+| The courier       | Programs get a key's name. The key itself is put in on the way out                 |
+| Untouched passkey | A page can ask for a passkey, but only the agent can say yes                       |
+| Keys              | Every command needs one. Read-only keys exist                                      |
+| The password      | A link alone opens nothing: not the live picture, and not the vault                |
+| The first link    | Only one made on Matcha's own machine lets someone pick the first password         |
+| Two vaults        | What is only-me can't be opened by Matcha itself, until its person does            |
+| One unlock        | Opens one environment. When its browser stops or crashes, that one locks           |
+| A program's pass  | Ends with the program, or with the key of its agent                                |
+| Proof             | The command line sends nothing before Matcha proves that it is the real one        |
+| This machine only | The server listens on `127.0.0.1` unless told otherwise                            |
+| Blocked addresses | No `file:` or `chrome:` pages. No private network addresses, unless you            |
+|                   | allow them. Chromium itself refuses those, also after a redirect                   |
 
 Chromium's own password helper is off. It asks Google whether each password was leaked, and if so it opens a
 warning. Nobody sees that here, and it takes every click on the page from then on.
@@ -61,6 +62,8 @@ Please read this part.
   The same goes for [manifests](12-manifests.md): they are files that you can change, and so can that agent.
   **For a real wall**, run Matcha as another user, in a container or on another machine, and give the agent
   only `MATCHA_URL` and `MATCHA_KEY`.
+- **A shortcut from somebody else.** It can't run code, see a secret or leave its site. But it presses what it says, as the
+  person who is signed in there. So read it first, like anything that you run.
 - **A copied environment is a signed-in browser.** `--from main` without `--site` copies every login. Copy
   what the job needs, and use `--temporary`.
 - **What a program does with its access.** A program started with `exec` gets a key's name, not the key. But while it

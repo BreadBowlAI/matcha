@@ -6,6 +6,9 @@ import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import {
+  blanksOf,
+  type Doing,
+  filled,
   fits,
   isOn,
   lostIn,
@@ -13,6 +16,7 @@ import {
   readManifest,
   rulesAt,
   types,
+  usageOf,
   writeManifest,
 } from '../src/index.ts';
 
@@ -29,6 +33,7 @@ export default site('linkedin.com', {
 });
 `;
 const read: Manifest = {
+  shortcuts: [],
   site: 'linkedin.com',
   everywhere: [{ hide: 'email' }, { hide: 'phone' }],
   pages: [{ address: '/in/{person}', rules: [{ hide: 'image', linksTo: '/in/*', name: 'photo' }] }],
@@ -151,6 +156,83 @@ export default site('linkedin.com', {
   });
 });
 
+describe('shortcuts', () => {
+  const code = (steps: string, more = '') => `
+import { click, fill, go, image, press, see, site } from 'matcha';
+${more}
+export default site('shop.example', {
+  shortcuts: {
+    buy: ${steps},
+  },
+});
+`;
+  const stepsOf = (steps: string, more?: string) =>
+    readManifest(code(steps, more)).shortcuts[0]?.steps;
+  const steps: Doing[] = [
+    { do: 'go', address: '/find?q={what}' },
+    { do: 'click', name: '{what} > Add to cart' },
+    { do: 'set', name: "Buyer's name", value: '{name}' },
+    { do: 'key', key: 'Enter' },
+    { do: 'see', text: 'Total' },
+  ];
+  const buy = { name: 'buy', steps };
+
+  it('are steps with a name, and with blanks for what is different each time', () => {
+    const written = `[
+      go('/find?q={what}'), click('{what} > Add to cart'),
+      fill("Buyer's name", '{name}'), press('Enter'), see('Total'),
+    ]`;
+    expect(stepsOf(written)).toEqual(steps);
+    expect(blanksOf(buy)).toEqual(['what', 'name']);
+    expect(usageOf(buy)).toBe('buy what=… name=…');
+    // Steps that several of them begin with need to be there only once.
+    const open = `const open = [go('/cart'), click('Pay')];`;
+    expect(stepsOf(`[...open, see('Thanks')]`, open)).toHaveLength(3);
+    expect(stepsOf(`[go('https://pay.shop.example/now')]`)).toHaveLength(1);
+  });
+
+  it('are written the way that they are read', () => {
+    const manifest = { site: 'shop.example', everywhere: [], pages: [], shortcuts: [buy] };
+    expect(readManifest(writeManifest(manifest))).toEqual(manifest);
+    const both = { ...read, shortcuts: [{ ...buy, name: 'send-it' }] };
+    expect(readManifest(writeManifest(both))).toEqual(both);
+  });
+
+  it.each([
+    [`[]`, 'Give the steps of buy in a list'],
+    [`click('Buy')`, 'Give the steps of buy in a list'],
+    [`['Buy']`, "Number 1 in buy is not a step, like click('Send')"],
+    [`[click('A'), image.hide()]`, 'Number 2 in buy is not a step'],
+    [`[click]`, 'Number 1 in buy is not a step'],
+    [`[click()]`, "Write it like: click('Send')"],
+    [`[click('A', 'B')]`, "Write it like: click('Send')"],
+    [`[fill('Name')]`, "Write it like: fill('Message', '{text}')"],
+    [`[see(' ')]`, "Write it like: see('Sent')"],
+    [`[press('Control+V')]`, 'Control+V is not a key'],
+    [`[go('orders')]`, '"orders" is not an address of this site'],
+    [`[go('//evil.example/x')]`, 'is not an address of this site'],
+    [`[go('javascript:alert(1)')]`, 'is not an address of this site'],
+    [`[go('https://evil.example/shop.example')]`, 'and that is not on shop.example'],
+    [`[wait(5)]`, 'There is no wait here'],
+    [`[click('A')], "send it": [click('B')]`, '"send it" is not a name to type'],
+  ])('say what is wrong with %s', (wrong, problem) => {
+    expect(() => readManifest(code(wrong))).toThrow(problem);
+  });
+
+  it('take a value as it is, and never as a part of the steps', () => {
+    const all = filled(buy, { what: 'tea & {name}/../x?', name: '{what}' });
+    expect(all.slice(0, 3)).toEqual([
+      { do: 'go', address: '/find?q=tea%20%26%20%7Bname%7D%2F..%2Fx%3F' },
+      { do: 'click', name: 'tea & {name}/../x? > Add to cart' },
+      { do: 'set', name: "Buyer's name", value: '{what}' },
+    ]);
+    // Other brackets are only text.
+    const odd = { name: 'odd', steps: [{ do: 'see', text: '{} {1} { a }' }] satisfies Doing[] };
+    expect(blanksOf(odd)).toEqual([]);
+    expect(filled(odd, {})).toEqual(odd.steps);
+  });
+});
+
 describe('where a rule holds', () => {
   it('covers the site and all below it, and no other', () => {
     const at = (address: string) => rulesAt(read, address).map(({ hide }) => hide);
@@ -234,11 +316,16 @@ it('gives an editor types that know what is right and what is wrong', async () =
     await writeFile(join(folder, 'good.ts'), linkedin);
     await writeFile(
       join(folder, 'bad.ts'),
-      `import { email, image, site } from 'matcha';
+      `import { click, email, fill, go, image, press, site } from 'matcha';
 export const all = [
 ${wrong.map((code) => `  site('a.com', { everywhere: [${code}] }),`).join('\n')}
   site('a.com', { always: [] }),
   site('a.com', { pages: { 'in/x': {} } }),
+  site('a.com', { shortcuts: { buy: [go('/cart'), click('Pay', 'Now')] } }),
+  site('a.com', { shortcuts: { buy: [go('cart')] } }),
+  site('a.com', { shortcuts: { buy: click('Pay') } }),
+  site('a.com', { shortcuts: { buy: [email.hide()] } }),
+  site('a.com', { shortcuts: { buy: [go('/cart'), fill('Name', '{name}'), press('Enter')] } }),
 ];
 `,
     );
@@ -254,7 +341,7 @@ ${wrong.map((code) => `  site('a.com', { everywhere: [${code}] }),`).join('\n')}
       line,
     ]);
     expect(new Set(lines.map(String))).toEqual(
-      new Set([3, 4, 5, 6, 7, 8, 9].map((line) => `bad,${line}`)),
+      new Set([3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].map((line) => `bad,${line}`)),
     );
   } finally {
     await rm(folder, { recursive: true, force: true });

@@ -1,4 +1,5 @@
 import type { Thing } from '@matcha/protocol';
+import type { Shortcut } from './shortcuts.ts';
 
 /** One line of a manifest: hide this, there. */
 export interface Rule {
@@ -10,7 +11,12 @@ export interface Rule {
 }
 
 /** What a manifest says. It is plain data, so it can be checked, compared and sent anywhere. */
-export interface Manifest {
+export interface Manifest extends Hides {
+  shortcuts: Shortcut[];
+}
+
+/** What it hides. The browser needs no more than this part. */
+export interface Hides {
   /** Like linkedin.com. Everything below it counts too. */
   site: string;
   everywhere: Rule[];
@@ -29,7 +35,7 @@ export interface RuleOf extends Rule {
 }
 
 /** All that holds for a page at this address. */
-export function rulesAt({ site, everywhere, pages }: Manifest, address: string): RuleOf[] {
+export function rulesAt({ site, everywhere, pages }: Hides, address: string): RuleOf[] {
   if (!isOn(site, address)) return [];
   const here = pages.filter((page) => fits(page.address, address, site));
   return [...everywhere, ...here.flatMap(({ rules }) => rules)].map((rule) => ({ ...rule, site }));
@@ -103,7 +109,7 @@ export function problemIn(pattern: string): string | undefined {
 }
 
 /** What the second one does not hide any more, in words. Empty when it hides at least as much. */
-export function lostIn(old: Manifest, next: Manifest): string[] {
+export function lostIn(old: Hides, next: Hides): string[] {
   const covers = (rules: Rule[], { hide, linksTo }: Rule) =>
     rules.some(
       (one) => one.hide === hide && (one.linksTo === undefined || one.linksTo === linksTo),
@@ -121,7 +127,7 @@ export function lostIn(old: Manifest, next: Manifest): string[] {
 }
 
 /** What it hides, a line for each. */
-export const inWords = ({ everywhere, pages }: Manifest): string[] => [
+export const inWords = ({ everywhere, pages }: Hides): string[] => [
   ...everywhere.map((rule) => `${say(rule)} everywhere`),
   ...pages.flatMap(({ address, rules }) =>
     rules.map((rule) => {

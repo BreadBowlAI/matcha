@@ -72,12 +72,14 @@ describe('new keys in a text', () => {
       '@scope/react17-internationalization',
       'matcha-0.2.1-linux-arm64v8.tar.gz',
       'getByPlaceholderText(anInternalServerError)',
+      'Socks5ProxyAgent: Agent#closeClientIfUnused, Http2ServerRequest.respondWithFile',
       '2026-12-26T10:11:12.123Z',
       'https://a.test/blog/2026/how-we-made-everything-faster',
       `Order -> https://a.test/orders/${key}`,
       `/baseURI: https://a.test/?from=https%3A%2F%2Fa.test%2F${key}`,
       // How libraries write down a book, in many pages of an encyclopedia.
       'ctx_ver=Z39.88-2004&rft_val_fmt=info%3Aofi%2Ffmt%3Akev%3Amtx%3Abook&rft.genre=book&rft.btitle=Sketch+of+the+Engine&rft_id=http%3A%2F%2Fwww.example.org%2Fbabbage%2Fsketch.html',
+      `ctx_ver=Z39.88-2004&rft.genre=book&rft_id=http%3A%2F%2Fwww.example.org%2Fbabbage%2F${key}`,
       '++++++++++++++++++++++++++++',
       '4242 4242 4242 4242',
     ]) {
@@ -135,6 +137,8 @@ describe('new keys on a page', () => {
       ids: [key],
       keys: [{ value: other, what: '20 letters', isSure: false, frame: undefined }],
     });
+    const written = `- link "10.1/${key}" [ref=e2]:\n  - /url: https://doi.test/10.1%2F${key}\n`;
+    expect(keysOn(written)).toEqual({ ids: [`10.1/${key}`], keys: [] });
   });
 
   it('looks at the top of a table for what is in it', () => {

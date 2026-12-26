@@ -1,3 +1,4 @@
+import { type Doing, isOn } from '@matcha/manifest';
 import {
   type Action,
   type ForPage,
@@ -14,12 +15,7 @@ import { brief, compare, fitting, NO_CHANGE, narrow, START_OF_PAGE, startOf } fr
 import type { Change, Kind, Look, Runner, Target } from './ports.ts';
 
 /** One word after "do", and what it asks for. */
-type Step =
-  | { do: 'click'; name: string }
-  | { do: 'set'; name: string; value: string }
-  | { do: 'give'; name: string; file: ForPage }
-  | { do: 'key'; key: string }
-  | { do: 'see'; text: string };
+type Step = Doing | { do: 'give'; name: string; file: ForPage };
 
 const MOST_CHOICES = 8;
 /** A page can draw a button again between finding it and pressing it. */
@@ -28,13 +24,15 @@ const LOOK_AGAIN_MS = 300;
 
 /**
  * `Login` presses, `Username=ada` fills in, `file:Resume=cv.pdf` gives a file, `key:Enter` presses a
- * key, and `see:Total` reads. The files come beside the words, in the same order.
+ * key, `go:/cart` goes to another page, and `see:Total` reads. The files come beside the words, in the
+ * same order.
  */
 export function readSteps(words: string[], given: ForPage[] = []): Step[] {
   const files = [...given];
   const steps = words.map((word): Step => {
-    const [, kind, rest = ''] = /^(key|see|file):(.*)$/s.exec(word) ?? [];
+    const [, kind, rest = ''] = /^(key|see|file|go):(.*)$/s.exec(word) ?? [];
     if (kind === 'see' && rest.trim()) return { do: 'see', text: rest.trim() };
+    if (kind === 'go' && rest.trim()) return { do: 'go', address: rest.trim() };
     if (kind === 'file') {
       const name = rest.slice(0, Math.max(0, rest.indexOf('='))).trim();
       if (!name) {
@@ -45,6 +43,7 @@ export function readSteps(words: string[], given: ForPage[] = []): Step[] {
       throw new MatchaError('BAD_INPUT', `The file for "${word}" is missing.`);
     }
     if (kind) {
+      if (kind !== 'key') throw new MatchaError('BAD_INPUT', `Nothing comes after "${word}".`);
       const parsed = key.safeParse(rest);
       if (parsed.success) return { do: 'key', key: parsed.data };
       throw new MatchaError('BAD_INPUT', `${word}: ${parsed.error.issues[0]?.message}`);
@@ -69,9 +68,20 @@ export function readSteps(words: string[], given: ForPage[] = []): Step[] {
   return steps;
 }
 
-/** Never the value: it could be a password. */
-const say = (step: Step) =>
-  step.do === 'key' ? step.key : step.do === 'see' ? `see:${step.text}` : step.name;
+/** Never the value: it could be a password. And what is behind a "?" can be a search. */
+function say(step: Step): string {
+  if (step.do === 'key') return step.key;
+  if (step.do === 'see') return `see:${step.text}`;
+  return step.do === 'go' ? `go:${step.address.replace(/[?#].*/s, '')}` : step.name;
+}
+
+/** What someone would type for it after "do". */
+function wordOf(step: Step): string {
+  if (step.do === 'go') return `go:${step.address}`;
+  if (step.do === 'key') return `key:${step.key}`;
+  if (step.do === 'give') return `file:${step.name}=${step.file.name}`;
+  return step.do === 'set' ? `${step.name}=${step.value}` : say(step);
+}
 
 /** Neither a tab nor an address is a mistake that is better heard before anything is opened. */
 export function checkPlace(where: string): void {
@@ -207,15 +217,15 @@ class Walk {
   isElsewhere = false;
   /** Where it is. A click can open another tab, and then the next step is for that one. */
   tab: string;
+  url: string;
   readonly #runner: Runner;
   readonly #ms: number;
-  #url: string;
   #isQuick = false;
 
   constructor(runner: Runner, { tab, url }: Look, ms: number) {
     this.#runner = runner;
     this.tab = tab;
-    this.#url = url;
+    this.url = url;
     this.#ms = ms;
   }
 
@@ -224,6 +234,7 @@ class Walk {
     // The next step waits for what it needs. But what is read next could still be the old answer.
     this.#isQuick = next !== undefined && next.do !== 'see';
     if (step.do === 'click') return this.#click(step.name);
+    if (step.do === 'go') return this.#go(step.address);
     if (step.do === 'set') return this.#set(step.name, step.value);
     if (step.do === 'give') await this.#give(step.name, step.file);
     else if (step.do === 'key') await this.#act(step.key, { do: 'press', key: step.key });
@@ -237,10 +248,18 @@ class Walk {
     return this.#follow('ref' in action ? await sayingName(name, action.ref, act) : await act());
   }
 
+  async #go(address: string): Promise<undefined> {
+    const { url, notices } = await this.#runner.go(this.tab, address);
+    this.isElsewhere = true;
+    this.url = url;
+    this.notices.push(...notices);
+    if (notices.includes(BOT_CHECK)) throw new Stuck(BOT_CHECK);
+  }
+
   /** Says if anything on the page is different now. */
   #follow(change: Change): boolean {
-    const from = this.#url;
-    this.#url = change.url;
+    const from = this.url;
+    this.url = change.url;
     this.isElsewhere ||= change.lines !== undefined;
     if (change.lines) this.tab = change.tab;
     this.notices.push(...change.notices);
@@ -312,10 +331,24 @@ const isLong = (line: string) => line.trim().length > 40;
 /** "matcha do": a whole form, or a whole order, in one command. */
 export async function doSteps(
   runner: Runner,
-  { tab: where, steps: words, files, seconds }: Omit<InputOf<'do'>, 'env' | 'why'>,
+  { tab, steps: words, files, seconds }: Omit<InputOf<'do'>, 'env' | 'why'>,
 ): Promise<OutputOf<'do'> & { what: string }> {
   const steps = readSteps(words, files);
-  checkPlace(where);
+  checkPlace(tab);
+  const done = await take(runner, { tab, steps, seconds });
+  return { ...done, what: done.did.join(', ') };
+}
+
+/** With a site, it goes no further once it is somewhere else. */
+export async function take(
+  runner: Runner,
+  {
+    tab: where,
+    steps,
+    seconds,
+    site,
+  }: { tab: string; steps: Step[]; seconds: number; site?: string },
+): Promise<OutputOf<'do'>> {
   const before: Look = isTab(where) ? await runner.look(where) : await runner.open(where);
   const walk = new Walk(runner, before, seconds * 1000);
   const did: string[] = [];
@@ -328,6 +361,10 @@ export async function doSteps(
     }
     let note: string | undefined;
     try {
+      if (site && step.do !== 'go' && !isOn(site, walk.url)) {
+        const { host } = new URL(walk.url);
+        throw new Stuck(`This is ${host || 'an empty page'} now, and the shortcut is for ${site}.`);
+      }
       note = await walk.take(step, steps[at + 1]);
     } catch (error) {
       if (!(error instanceof Stuck || error instanceof MatchaError)) throw error;
@@ -361,8 +398,7 @@ export async function doSteps(
     seen: walk.seen.filter((part) => !isShown(part)),
     ...(isNew ? { page: page.text, left_out: page.left_out, ...NO_CHANGE } : part),
     problems: problem && failed ? [{ name: say(failed), problem: problem.problem }] : [],
-    not_done: words.slice(did.length),
+    not_done: steps.slice(did.length).map(wordOf),
     ...(problem?.next && { next: problem.next }),
-    what: did.join(', '),
   };
 }
