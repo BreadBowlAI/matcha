@@ -5,14 +5,18 @@ import { type Environment, type Runner, type RunnerHost, sealed } from '@matcha/
 import { isPrivate, privateHostRules } from '@matcha/courier';
 import { MatchaError } from '@matcha/protocol';
 import { chromium } from 'playwright-core';
+import { explain } from './explain.ts';
+import { OwnChromium } from './own-chromium.ts';
 import { ChromiumRunner } from './runner.ts';
 import { readSession } from './session.ts';
 
 export interface ChromiumOptions {
   /** Where an environment keeps its browser files. Treat this folder like a password. */
   folder: (environment: Environment) => string;
-  /** Leave out to use the one Playwright downloaded. */
+  /** The Chromium to use. Leave out for the one that Matcha gets by itself. */
   executablePath?: string | undefined;
+  /** How it gets that one. */
+  own?: OwnChromium | undefined;
   allowPrivateNetwork?: boolean | undefined;
   /** Turns off Chromium's own protection. For testing only. */
   unsafeNoSandbox?: boolean | undefined;
@@ -24,8 +28,10 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
   /** What is behind each sealed door, for the one thing that may not come out of it. */
   const behind = new WeakMap<Runner, ChromiumRunner>();
   const sessionFile = (folder: string) => join(folder, 'session.json');
+  const own = options.own ?? new OwnChromium();
   return {
     async start({ environment, secrets, toHide, keep }) {
+      const executablePath = options.executablePath || (await own.path());
       const folder = options.folder(environment);
       // Before anything starts, because a newer Matcha may have written it.
       const session = await readSession(sessionFile(folder), `the environment ${environment.id}`);
@@ -50,17 +56,14 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
           handleSIGTERM: false,
           handleSIGHUP: false,
           viewport: screen ?? { width: 1280, height: 800 },
-          // The full Chromium. Playwright's smaller one is not what sites expect to meet.
-          ...(options.executablePath
-            ? { executablePath: options.executablePath }
-            : { channel: 'chromium' }),
+          executablePath,
           env,
           args: [`--host-resolver-rules=${rules.join(', ')}`],
           ...(locale && { locale }),
           ...(timezone && { timezoneId: timezone }),
         })
         .catch((error: Error) => {
-          throw new MatchaError('INTERNAL', explain(error.message));
+          throw new MatchaError('INTERNAL', explain(error.message, executablePath));
         });
       const runner = new ChromiumRunner({
         name: environment.id,
@@ -158,15 +161,4 @@ async function switchOffHelpers(profile: string): Promise<void> {
     autofill: { ...old.autofill, profile_enabled: false, credit_card_enabled: false },
   };
   await writeFile(file, JSON.stringify(settings), { mode: 0o600 });
-}
-
-function explain(message: string): string {
-  // The message has the whole command in it, and that says "--no-sandbox" when it is off.
-  if (/sandboxing failed/i.test(message)) {
-    return "Chromium's sandbox is blocked on this system. See docs/08-security.md, 'The Chromium sandbox'.";
-  }
-  if (/executable doesn't exist/i.test(message)) {
-    return 'Chromium is not installed. Run: pnpm browser:install';
-  }
-  return `Chromium did not start. ${message.split('\n')[0]}`;
 }

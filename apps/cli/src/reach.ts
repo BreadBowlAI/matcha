@@ -64,6 +64,7 @@ async function start(): Promise<Here> {
   });
   while (Date.now() < deadline) {
     const here = await running();
+    if (here?.notice) console.error(`! ${here.notice}`);
     if (here) return here;
     await sleep(25);
   }

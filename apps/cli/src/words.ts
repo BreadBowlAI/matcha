@@ -205,6 +205,7 @@ Matcha itself
   docs                             The guide. Read it once before you start.
   all                              Several commands at once, one on each line below it.
   help <command>                   Every flag of one command.
+  check                            Try out the browser, and say what to do when it does not work.
   stop                             Save everything and stop Matcha.
   serve, key, password             Set up a server. See: matcha help serve
 

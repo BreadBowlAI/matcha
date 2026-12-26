@@ -28,7 +28,7 @@ export async function serve({ port, listen, address, ready }: ServeOptions): Pro
   const release = await takeLock(join(home(), 'lock.db'), 'Matcha is already running here.');
   let url = '';
   const linkFor = (path: string) => new URL(path, address ?? url).href;
-  const { matcha, courier } = await compose(home(), linkFor);
+  const { matcha, courier, chromium } = await compose(home(), linkFor);
   // When this fails, the first command tries again and says why.
   if (ready) matcha.prepare('local', process.env.MATCHA_ENV ?? MAIN).catch(() => {});
 
@@ -65,16 +65,31 @@ export async function serve({ port, listen, address, ready }: ServeOptions): Pro
     server.listen(port, listen, resolve);
   });
   url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const here: Here = { url, key, pid: process.pid, hello, proof, version };
-  await writeFile(`${hereFile()}.new`, JSON.stringify(here), { mode: 0o600 });
-  await rename(`${hereFile()}.new`, hereFile());
+  let stopping = false;
+  const sayHere = async (notice?: string) => {
+    if (stopping) return;
+    const known = { url, key, pid: process.pid, hello, proof, version };
+    const here: Here = notice ? { ...known, notice } : known;
+    await writeFile(`${hereFile()}.new`, JSON.stringify(here), { mode: 0o600 });
+    await rename(`${hereFile()}.new`, hereFile());
+  };
+  if (chromium) {
+    const notice =
+      'Getting Chromium, the browser. That is only this once, and takes about a minute.';
+    console.log(notice);
+    await sayHere(notice);
+    chromium
+      .get()
+      .then(() => console.log('Chromium is here.'))
+      .catch((error: Error) => console.error(error.message))
+      .finally(() => sayHere());
+  } else await sayHere();
 
   if (process.env.MATCHA_UNSAFE_NO_SANDBOX === '1') {
     console.error('WARNING: the Chromium sandbox is OFF. Only use this for testing.');
   }
   console.log(`Matcha is ready on ${address ?? url}`);
 
-  let stopping = false;
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
     process.on(signal, async () => {
       if (stopping) return;

@@ -10,12 +10,17 @@ import { UsageError } from './words.ts';
 
 /** Everything that matcha.js could not leave to a Matcha that was running already. */
 export async function main(words: string[], input?: string): Promise<Said> {
+  /** "all" has many lines, and they need the same Matcha. */
+  let there: ReturnType<typeof reach> | undefined;
   const said = await run(words, {
     env: process.env.MATCHA_ENV,
     input,
     read,
     carry,
-    call: async (name, request) => connect({ ...(await reach()), version }).call(name, request),
+    call: async (name, request) => {
+      there ??= reach();
+      return connect({ ...(await there), version }).call(name, request);
+    },
   });
   const [first = '', ...rest] = words;
   // An agent reads the guide before its first command. By then everything can be running.

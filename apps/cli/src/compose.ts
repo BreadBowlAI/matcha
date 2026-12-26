@@ -1,13 +1,17 @@
+import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { chromiumHost } from '@matcha/browser';
-import { Matcha } from '@matcha/core';
+import { type ChromiumOptions, chromiumHost, OwnChromium } from '@matcha/browser';
+import { Matcha, type RunnerHost } from '@matcha/core';
 import { LocalCourier } from '@matcha/courier';
 import { FileKeys, FileTimeline, FolderEnvironments, FolderMaps } from '@matcha/local';
 import { MatchaError } from '@matcha/protocol';
 import { codeHolder, isCode, newCode, SealedVault, SqliteStore } from '@matcha/vault';
 
-const builtInMaps = resolve(import.meta.dirname, '../../../maps');
+/** They are beside the installed Matcha, and at the top of this repo. */
+const builtInMaps = ['../maps', '../../../maps']
+  .map((path) => resolve(import.meta.dirname, path))
+  .filter((path) => existsSync(path));
 
 export const keysIn = (home: string) => new FileKeys(join(home, 'keys.json'));
 
@@ -31,6 +35,23 @@ export async function vaultIn(home: string): Promise<SealedVault> {
   });
 }
 
+/** The browsers of this machine, the way its settings say. */
+export function browsers(folder: ChromiumOptions['folder']): {
+  runners: RunnerHost;
+  /** What still has to come before the first one can start. */
+  chromium: OwnChromium | undefined;
+} {
+  const { MATCHA_CHROMIUM, MATCHA_ALLOW_PRIVATE_NETWORK, MATCHA_UNSAFE_NO_SANDBOX } = process.env;
+  const own = MATCHA_CHROMIUM ? undefined : new OwnChromium();
+  const runners = chromiumHost({
+    ...{ folder, own },
+    executablePath: MATCHA_CHROMIUM,
+    allowPrivateNetwork: MATCHA_ALLOW_PRIVATE_NETWORK === '1',
+    unsafeNoSandbox: MATCHA_UNSAFE_NO_SANDBOX === '1',
+  });
+  return { runners, chromium: own?.isHere ? undefined : own };
+}
+
 /**
  * The one place where parts are plugged together.
  * Building your own Matcha? Write your own version of this function.
@@ -38,7 +59,7 @@ export async function vaultIn(home: string): Promise<SealedVault> {
 export async function compose(
   home: string,
   linkFor: (path: string) => string,
-): Promise<{ matcha: Matcha; courier: LocalCourier }> {
+): Promise<{ matcha: Matcha; courier: LocalCourier; chromium: OwnChromium | undefined }> {
   const environments = new FolderEnvironments(join(home, 'environments'));
   const vault = await vaultIn(home);
   const timeline = new FileTimeline(join(home, 'log.jsonl'));
@@ -59,22 +80,18 @@ export async function compose(
       }),
     allowPrivate,
   });
+  const { runners, chromium } = browsers(({ id }) => environments.folder(id));
   const matcha: Matcha = new Matcha({
     environments,
     vault,
     desk: vault,
-    runners: chromiumHost({
-      folder: ({ id }) => environments.folder(id),
-      executablePath: process.env.MATCHA_CHROMIUM,
-      allowPrivateNetwork: allowPrivate,
-      unsafeNoSandbox: process.env.MATCHA_UNSAFE_NO_SANDBOX === '1',
-    }),
-    maps: new FolderMaps(join(home, 'maps'), [builtInMaps]),
+    runners,
+    maps: new FolderMaps(join(home, 'maps'), builtInMaps),
     timeline,
     courier,
     linkFor,
   });
-  return { matcha, courier };
+  return { matcha, courier, chromium };
 }
 
 /** Made once and kept beside the vault, so Matcha can restart with nobody around. */

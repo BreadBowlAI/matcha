@@ -99,10 +99,16 @@ async function doItHere() {
   return main(words, input);
 }
 
+const [first] = words;
 const here = running();
-/** What the Matcha that runs here says to it. */
+if (here?.notice && first !== '--version') process.stderr.write(`! ${here.notice}\n`);
+/** What the Matcha that runs here says to it. "check" is about this one, and that can be another. */
 const told =
-  words[0] === '--version' ? { out: version, code: 0 } : here && (await ask(here, words));
+  first === '--version'
+    ? { out: version, code: 0 }
+    : here && first !== 'check'
+      ? await ask(here, words)
+      : undefined;
 /** @type {Said} */
 const { out, err, code } = told ?? (await doItHere());
 if (out !== undefined) process.stdout.write(`${out}\n`);

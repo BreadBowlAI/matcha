@@ -1,15 +1,21 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { Writable } from 'node:stream';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { MatchaError } from '@matcha/protocol';
-import { home, logFile } from './places.js';
+import { home, logFile, version } from './places.js';
 import { running } from './reach.ts';
 import { UsageError } from './words.ts';
 
-/** For whoever sets up a server. An agent on its own machine needs none of this. */
-export const setupHelp = `Setting up a server
+/** For whoever sets up Matcha. An agent needs none of this. */
+export const setupHelp = `Setting up
 
+  matcha check
+      Get Chromium if it isn't here yet, try it out, and say what to do when it
+      does not work.
   matcha serve [--port 4319] [--listen 127.0.0.1] [--address https://…]
       Run Matcha until it is stopped. --address is how people reach it from
       elsewhere: links in "ask" start with it.
@@ -42,6 +48,31 @@ export const setup: Record<string, (words: string[]) => Promise<void>> = {
     const { serve } = await import('./serve.ts');
     const { listen, address, ready } = values;
     await serve({ port: Number(values.port), listen, address, ready });
+  },
+
+  async check() {
+    const { browsers } = await import('./compose.ts');
+    const folder = await mkdtemp(join(tmpdir(), 'matcha-check-'));
+    try {
+      const { runners, chromium } = browsers(() => folder);
+      if (chromium) {
+        const { isTTY } = process.stderr;
+        const show = (far: string) =>
+          isTTY && process.stderr.write(`\rGetting Chromium, the browser: ${far}  `);
+        if (!isTTY) console.error('Getting Chromium, the browser.');
+        await chromium.get(show).finally(() => isTTY && process.stderr.write('\n'));
+      }
+      const runner = await runners.start({
+        environment: { tenant: 'local', id: 'check', settings: {} },
+        secrets: async () => [],
+        toHide: async () => [],
+        keep: async () => {},
+      });
+      await runner.stop();
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+    console.log(`Matcha ${version} works.`);
   },
 
   async stop() {

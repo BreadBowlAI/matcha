@@ -15,8 +15,9 @@ export const home = () => resolve(process.env.MATCHA_HOME ?? join(homedir(), '.m
 /**
  * How the command line finds the Matcha running on this machine. After a crash this is still
  * there, and some other program may answer at that address. So nobody gets the key, or any words,
- * before they answer `hello` with `proof`. Only the Matcha that wrote them knows both.
- * @typedef {{ url: string, key: string, pid: number, hello: string, proof: string, version: string }} Here
+ * before they answer `hello` with `proof`. Only the Matcha that wrote them knows both. `notice` is
+ * for whoever types the next command: why that takes long.
+ * @typedef {{ url: string, key: string, pid: number, hello: string, proof: string, version: string, notice?: string }} Here
  */
 export const hereFile = () => join(home(), 'here.json');
 /** How long it may take to prove that it is ours. */
