@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { type Head, withOrder } from '@matcha/core';
-import { sameSite } from '@matcha/protocol';
+import { MatchaError, sameSite } from '@matcha/protocol';
 import type { Frame, JSHandle, Page, Request } from 'playwright-core';
 
 const ASKS = ['document', 'xhr', 'fetch'];
@@ -25,6 +25,11 @@ interface Settling {
   /** For when something may happen that did not start with "watch". */
   fromNow?: boolean;
 }
+
+/** How long a command waits for a site to answer. */
+export const SITE_MS = 20_000;
+/** After this long without any answer, nobody is waiting for it any more. */
+const GIVE_UP_MS = 60_000;
 
 const READ_MS = 20_000;
 /** Reading takes less than this, unless a page inside the page does not answer. */
@@ -106,18 +111,41 @@ export class Loading {
   #watcher: JSHandle<Watcher> | undefined;
   /** The agent is busy in a page inside this page, so what that one loads counts too. */
   #isInside = false;
+  /**
+   * The next page, until its site answers. Chromium says nothing at all about a page that is
+   * waiting for that: whoever asks waits too.
+   */
+  #next: Request | undefined;
+  #left = () => {};
   /** It asked for data or another page since the last "watch". */
   asked = false;
+  /** It started to go to another page after it was quiet, like after "One moment". */
+  movedOn = false;
 
-  constructor(page: Page) {
+  constructor(page: Page, gaveUp = () => {}, giveUpMs = GIVE_UP_MS) {
     this.#page = page;
+    let timer: NodeJS.Timeout | undefined;
+    const leave = (next: Request | undefined) => {
+      clearTimeout(timer);
+      this.#next = next;
+      if (!next) return;
+      this.movedOn = true;
+      this.#left();
+      timer = setTimeout(() => this.stop().then(gaveUp), giveUpMs).unref();
+    };
+    const arrived = (request: Request) => {
+      if (this.#next === request) leave(undefined);
+    };
     page.on('request', (request) => {
+      if (request.isNavigationRequest() && isIn(page.mainFrame(), request)) leave(request);
       const type = request.resourceType();
       if (!COUNTS.includes(type) || !this.#isPart(request)) return;
       this.#requests.add(request);
       if (ASKS.includes(type)) this.asked = true;
     });
+    page.on('response', (response) => arrived(response.request()));
     const answered = (request: Request) => {
+      arrived(request);
       if (this.#requests.delete(request)) this.#answered = Date.now();
     };
     page.on('requestfinished', answered);
@@ -125,6 +153,40 @@ export class Loading {
     page.on('domcontentloaded', () => {
       this.#watcher = undefined;
     });
+    page.on('close', () => clearTimeout(timer));
+  }
+
+  /** Its next page is on the way, and the site has not answered yet. */
+  get isAway(): boolean {
+    return this.#next !== undefined;
+  }
+
+  /** Waits for the site to answer. Says if it did. */
+  async answer(ms: number): Promise<boolean> {
+    for (const end = Date.now() + ms; this.isAway && !this.#page.isClosed(); await sleep(10)) {
+      if (Date.now() >= end) return false;
+    }
+    return true;
+  }
+
+  /** Call this before asking anything about the page. */
+  async arrive(ms = SITE_MS): Promise<void> {
+    if (await this.answer(ms)) return;
+    throw new MatchaError(
+      'SITE_CHANGED',
+      'The site has not answered yet. Look again to wait longer, or go somewhere else.',
+    );
+  }
+
+  /** Like the stop button of a browser. The page from before stays. */
+  async stop(): Promise<void> {
+    if (!this.isAway) return;
+    const session = await this.#page
+      .context()
+      .newCDPSession(this.#page)
+      .catch(() => undefined);
+    await session?.send('Page.stopLoading').catch(() => {});
+    await session?.detach().catch(() => {});
   }
 
   /**
@@ -135,6 +197,7 @@ export class Loading {
     this.#requests.clear();
     this.#answered = 0;
     this.asked = false;
+    this.movedOn = false;
     this.#isInside = frame !== this.#page.mainFrame();
     // After a click or two on a tab behind another, Chromium draws it once a second from then on.
     await this.#page.bringToFront().catch(() => {});
@@ -145,15 +208,30 @@ export class Loading {
    * Waits until nothing is loading and the page has stopped changing, but not for ever: some
    * pages never do. Says if it did go quiet.
    */
-  async settle(
+  async settle(ms: number, how: Settling = {}): Promise<boolean> {
+    const isQuiet = await this.#settle(ms, how);
+    this.movedOn = false;
+    return isQuiet;
+  }
+
+  async #settle(
     ms: number,
-    { quiet = QUIET_MS, isPatient = false, fromNow = false }: Settling = {},
+    { quiet = QUIET_MS, isPatient = false, fromNow = false }: Settling,
   ): Promise<boolean> {
-    const deadline = Date.now() + ms;
+    let deadline = Date.now() + ms;
+    let patience = SITE_MS;
     const left = () => Math.max(1, deadline - Date.now());
     // Nothing was done on a page that is new, so there is no reaction to wait for.
     let start = START_MS;
-    while (Date.now() < deadline && !this.#page.isClosed()) {
+    while ((Date.now() < deadline || this.isAway) && !this.#page.isClosed()) {
+      if (this.isAway) {
+        // How long a site takes to answer says nothing about how long its page needs.
+        const from = Date.now();
+        if (!(await this.answer(patience))) return false;
+        patience -= Date.now() - from;
+        deadline += Date.now() - from;
+        continue;
+      }
       if (!this.#watcher) {
         start = 0;
         await this.#page.waitForLoadState('domcontentloaded', { timeout: left() }).catch(() => {});
@@ -171,15 +249,23 @@ export class Loading {
           })
           .then(() => 'quiet')
           .catch(() => 'gone'),
+        new Promise<string>((resolve) => {
+          this.#left = () => resolve('away');
+        }),
         sleep(left(), 'late'),
       ]);
       if (state === 'late') break;
-      if (state !== 'quiet') {
+      if (state === 'gone') {
         // It is moving to another page, and that one starts from nothing.
         this.#watcher = undefined;
         this.#isInside = false;
         await sleep(10);
-      } else if (this.#requests.size === 0 && Date.now() - this.#answered >= quiet) return true;
+      } else if (
+        state === 'quiet' &&
+        this.#requests.size === 0 &&
+        Date.now() - this.#answered >= quiet
+      )
+        return true;
     }
     return this.#page.isClosed();
   }
@@ -214,6 +300,15 @@ export class Loading {
   }
 }
 
+/** Not known for a page that opens in a new tab. */
+function isIn(frame: Frame, request: Request): boolean {
+  try {
+    return request.frame() === frame;
+  } catch {
+    return false;
+  }
+}
+
 interface Watcher {
   quiet(wanted: Required<Settling> & { start: number }): Promise<void>;
   idleFor(): number;
@@ -222,6 +317,8 @@ interface Watcher {
 
 /** Runs inside the page. Sees elements come and go, also in shadow roots. */
 function watchPage(): Watcher {
+  /** Timers are never quite on time. */
+  const LATE_MS = 25;
   const started = performance.now();
   /** When the last element came or went. Text alone can go on for ever, like a clock. */
   let last = started;
@@ -270,17 +367,25 @@ function watchPage(): Watcher {
     quiet: ({ quiet, start, isPatient, fromNow }) =>
       new Promise((resolve) => {
         if (fromNow) last = performance.now();
+        let due = performance.now();
+        const checkIn = (ms: number) => {
+          due = performance.now() + ms;
+          setTimeout(check, ms);
+        };
         const check = () => {
           const now = performance.now();
+          // Late means that the page or the machine was busy. That time does not count as quiet, so
+          // a slow one gets more of it.
+          if (now - due > LATE_MS) last = Math.min(now, last + now - due);
+          // What fades away is taken out just after that.
+          if (start > 0 && document.getAnimations().some(isLeaving)) last = now;
           const first = isChanged && !isPatient ? 0 : started + start - now;
           const left = Math.max(last + quiet - now, first);
-          const isWaiting =
-            document.readyState === 'loading' ||
-            (start > 0 && document.getAnimations().some(isLeaving));
-          if (left <= 0 && !isWaiting) resolve();
-          else setTimeout(check, Math.min(Math.max(left, 10), 25));
+          if (left <= 0 && document.readyState !== 'loading') resolve();
+          else checkIn(Math.min(Math.max(left, 10), 25));
         };
-        check();
+        // What the page still had to do goes first.
+        checkIn(0);
       }),
     idleFor: () => performance.now() - last,
     stop: () => observer.disconnect(),

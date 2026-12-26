@@ -323,16 +323,22 @@ async function respond(
          </script>`,
       );
     }
-    // Big web apps are busy for a while after everything has arrived, and then build the page.
-    case '/heavy':
+    // Big web apps are busy for a while after everything has arrived, and then build the page. With
+    // ?slow they stay busy until the end, like everything does on a slow machine.
+    case '/heavy': {
+      const isSlow = url.searchParams.has('slow');
       return page(
         'Heavy',
         `<div id="list"></div><script>
-          const add = (left) => { list.insertAdjacentHTML('beforeend', '<p>Part ' + left + '</p>');
-            if (left > 1) setTimeout(add, 60, left - 1); };
-          setTimeout(() => { const end = Date.now() + 500; while (Date.now() < end); add(5); });
+          let left = ${isSlow ? 12 : 5};
+          const work = (ms) => { const end = Date.now() + ms; while (Date.now() < end); };
+          const add = () => { list.insertAdjacentHTML('beforeend', '<p>Part ' + left-- + '</p>');
+            if (left > 0) setTimeout(add, 60); };
+          const stay = () => { work(110); if (left > 0) setTimeout(stay); };
+          setTimeout(() => { work(500); add(); ${isSlow ? 'stay();' : ''} });
         </script>`,
       );
+    }
     // A box lies over everything. With ?cookies it asks about those, and one button says no.
     case '/covered': {
       const about = url.searchParams.has('cookies')
@@ -380,14 +386,32 @@ async function respond(
     // The page inside this one gets no answer, ever.
     case '/stuck-inside':
       return page('Stuck inside', `<button>Do nothing</button><iframe src="/never"></iframe>`);
-    // The box fades away first, and is only gone at the end.
-    case '/fade':
+    // The box fades away first, and is only gone at the end. Or a little later, as many do it.
+    case '/fade': {
+      const after = Number(url.searchParams.get('after') ?? 0);
       return page(
         'Fade',
         `<style>#box { transition: opacity 500ms } #box.out { opacity: 0.1 }</style>
          <div id="box"><p>Are you sure?</p></div>
-         <button onclick="box.ontransitionend = () => box.remove(); box.className = 'out'">Close</button>`,
+         <button onclick="box.ontransitionend = () => setTimeout(() => box.remove(), ${after}); box.className = 'out'">Close</button>`,
       );
+    }
+    // Says something first, and then goes on by itself. It is so long that reading it takes a while.
+    case '/one-moment':
+      return page(
+        'Order',
+        `<button onclick="say.textContent = 'One moment'; setTimeout(() => { location = '/slow?ms=300' }, 130)">Order</button>
+         <p id="say"></p><ul>${'<li><a href="/list">Tea</a> and cake</li>'.repeat(1500)}</ul>`,
+      );
+    case '/leads-on':
+      return page(
+        'Leads on',
+        `<form action="${url.searchParams.get('to')}"><button name="ms" value="6000">Go on</button></form>`,
+      );
+    // The site needs this long to answer.
+    case '/slow':
+      await new Promise((resolve) => setTimeout(resolve, Number(url.searchParams.get('ms'))));
+      return page('Slow', '<p>Here at last</p>');
     // What another site's box does for itself says nothing about this page.
     case '/busy-box':
       return page(

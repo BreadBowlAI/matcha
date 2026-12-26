@@ -7,6 +7,7 @@ import type { Loading } from './loading.ts';
 /** How long a site may think about what it was given. */
 const REACT_MS = 8_000;
 const SETTLE_MS = 10_000;
+const CLICK_MS = 2_000;
 /** Reading a sign-in page too early costs a try, and there are only a few. */
 const QUIET = { quiet: 300, fromNow: true };
 /** A page that knows about passkeys asks for one as soon as it is there. */
@@ -48,7 +49,7 @@ export interface Progress {
 export async function signIn(parts: Parts): Promise<Progress> {
   const { page, loading, login, answered } = parts;
   const did: string[] = [];
-  const settle = () => loading.settle(SETTLE_MS, QUIET);
+  const settle = () => settled(loading);
   const usedPasskey = async (ms: number) => {
     if (did.includes('passkey') || !(await answered?.(ms))) return false;
     did.push('passkey');
@@ -114,12 +115,17 @@ export async function signIn(parts: Parts): Promise<Progress> {
   return { signed_in: did.some((step) => step !== 'user name'), did };
 }
 
+async function settled(loading: Loading): Promise<void> {
+  await loading.settle(SETTLE_MS, QUIET);
+  await loading.arrive(0);
+}
+
 /** Presses Enter. Some pages only listen to their button, so that is the second try. */
 async function submit({ page, loading, requests }: Parts, field: AskedField['field']) {
   const before = requests();
   await loading.watch();
-  await field.press('Enter');
-  await loading.settle(SETTLE_MS, QUIET);
+  await field.press('Enter', { noWaitAfter: true });
+  await settled(loading);
   const nothingHappened =
     requests() === before &&
     (await field.evaluate((input) => input.value !== '').catch(() => false));
@@ -128,7 +134,7 @@ async function submit({ page, loading, requests }: Parts, field: AskedField['fie
     input.form?.querySelector<HTMLElement>('button:not([type=button]), input[type=submit]'),
   );
   const own = button.asElement();
-  if (own) await own.click({ timeout: 2000 }).catch(() => {});
+  if (own) await own.click({ timeout: CLICK_MS, noWaitAfter: true }).catch(() => {});
   else {
     const named = page.getByRole('button', { name: NEXT_BUTTON }).filter({ visible: true });
     await clicked(named.first());
@@ -154,8 +160,9 @@ async function reaction(
   }
 }
 
-const clicked = (button: Locator) =>
-  button.click({ timeout: 500 }).then(
+const clicked = async (button: Locator) =>
+  (await button.count().catch(() => 0)) > 0 &&
+  button.click({ timeout: CLICK_MS, noWaitAfter: true }).then(
     () => true,
     () => false,
   );

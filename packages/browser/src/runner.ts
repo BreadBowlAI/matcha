@@ -93,6 +93,8 @@ import { type Progress, signIn } from './signing-in.ts';
 import { Trail } from './trail.ts';
 
 const ACT_MS = 5_000;
+/** Without this, a click counts as failed when the site then needs longer than that to answer. */
+const AT_ONCE = { timeout: ACT_MS, noWaitAfter: true };
 /** How long a page may take to show what it asked its site for. */
 const LATE_MS = 2_500;
 /** The same, when nothing changed at all. Most often nothing will. */
@@ -122,6 +124,8 @@ const FRAME_MS = 1_000;
 const WIGGLE_MS = 500;
 /** Sites need a moment between a click and asking for a passkey. */
 const PASSKEY_MS = 8_000;
+const GAVE_UP =
+  'The site did not answer for a minute, so Matcha stopped waiting. This is the page from before, but what was done there may have worked.';
 /** Codes stay hidden for a while after they were used. Later, the number means nothing. */
 const CODE_HIDDEN_MS = 5 * 60_000;
 /** A code this close to its end could be too late when it arrives. */
@@ -160,6 +164,8 @@ interface Tab {
   loading: Loading;
   trail: Trail;
   device: Promise<PasskeyDevice>;
+  /** What it kept for itself when it was last saved. */
+  storage?: Record<string, string> | undefined;
   /** A tab that this one opened, and that nobody looked at yet. */
   opened?: string | undefined;
   /** The address we already said "you have a login for this" about. */
@@ -257,6 +263,7 @@ export class ChromiumRunner implements Runner {
   async back(id: string): Promise<Look> {
     const tab = this.#tab(id);
     tab.trail.end();
+    await tab.loading.stop();
     await tab.loading.watch();
     await tab.page.goBack({ waitUntil: 'domcontentloaded', timeout: LOAD_MS });
     await settle(tab);
@@ -268,12 +275,23 @@ export class ChromiumRunner implements Runner {
   }
 
   async look(id: string): Promise<Look> {
-    const tab = this.#tab(id);
+    const tab = await this.#here(id);
     await tab.page.waitForLoadState('domcontentloaded', { timeout: LOAD_MS }).catch(() => {});
-    const lines = await this.#remember(tab);
+    let lines: string[];
+    let info: TabInfo;
+    let times = 0;
+    do {
+      if (tab.loading.movedOn) {
+        await settle(tab);
+        await tab.loading.arrive(0);
+      }
+      lines = await this.#remember(tab);
+      info = await this.#info(id);
+      // It can go on to another page meanwhile, and that one counts. Some never stop doing that.
+    } while (tab.loading.movedOn && ++times < 3);
     await this.#hint(id);
     return {
-      ...(await this.#info(id)),
+      ...info,
       lines: lines.map(quietIn(tab)),
       hidden: [],
       notices: [
@@ -288,8 +306,9 @@ export class ChromiumRunner implements Runner {
     const deadline = Date.now() + ms;
     const wanted = text.toLowerCase();
     for (;;) {
+      const read = tab.loading.isAway ? [] : await this.#read(tab.page).catch(() => []);
       // Hide first. Otherwise "found" would let someone guess a secret letter by letter.
-      const { value } = hide(await this.#read(tab.page).catch(() => []), await this.toHide());
+      const { value } = hide(read, await this.toHide());
       const lines = value.map(quietIn(tab));
       const found = lines.some((line) => line.toLowerCase().includes(wanted));
       if (found || Date.now() >= deadline) return { ...(await this.#info(id)), found };
@@ -302,7 +321,7 @@ export class ChromiumRunner implements Runner {
     wanted: Action,
     more: { private?: boolean; passkey?: string | undefined; quick?: boolean } = {},
   ): Promise<Change> {
-    const tab = this.#tab(id);
+    const tab = await this.#here(id);
     if (more.private) tab.private = true;
     return quietly(tab, () => this.#act(id, tab, wanted, more));
   }
@@ -331,10 +350,11 @@ export class ChromiumRunner implements Runner {
       // Suggestions come a moment after the last letter.
       { isQuick: more.quick, isPatient: action.do === 'type' && !action.enter },
     );
-    if (isPrivate || tab.private) tab.trail.end();
+    if (isPrivate || tab.private || tab.loading.isAway) tab.trail.end();
     else if (action.do !== 'scroll') {
       tab.trail.add((await this.#isClear(tab.page, step)) ? step : undefined);
     }
+    if (tab.loading.isAway) return change;
     void this.#arrive(tab);
     if (action.do === 'click' && !change.lines) {
       const order = await this.#orderOf(tab, action.ref);
@@ -343,6 +363,8 @@ export class ChromiumRunner implements Runner {
     const isSame = !change.lines && change.now.length + change.gone.length === 0;
     if (action.do === 'click' && isSame && !tab.page.isClosed() && !(await hears(tab.page))) {
       const again = commandIn(this.#options.name, `go ${id} ${quietAddress(tab, tab.page.url())}`);
+      // Or it just went on to another page, and that is why it says nothing.
+      if (tab.loading.movedOn) return this.#another(id, change);
       change.notices.push(
         `Clicks do not reach this page any more: Chromium has a box of its own open, like for paying. Open the page again: matcha ${again}`,
       );
@@ -355,7 +377,7 @@ export class ChromiumRunner implements Runner {
   }
 
   async find(id: string, name: string, use: Use, ms: number): Promise<Target> {
-    const tab = this.#tab(id);
+    const tab = await this.#here(id);
     for (const end = Date.now() + ms; ; await sleep(100)) {
       // Hide first. Otherwise a name that is found would tell what a secret is.
       const outline = await outlineOf(tab.page).catch(() => '');
@@ -446,8 +468,9 @@ export class ChromiumRunner implements Runner {
       const notices = [...newsOf(tab), 'The page closed this tab.'];
       return { ...done, tab: id, url: '', title: '', notices };
     }
-    if (!seen || !(await isStillOpen(tab.page, seen.page))) {
-      return { ...done, ...(await this.look(id)) };
+    const { loading } = tab;
+    if (loading.isAway || !seen || !(await isStillOpen(tab.page, seen.page))) {
+      return this.#another(id, done);
     }
     let { added, gone, now } = compare(seen.lines, await this.#remember(tab));
     // Nothing new here, but a new tab? Then that is where it goes on.
@@ -462,14 +485,14 @@ export class ChromiumRunner implements Runner {
       (countOf(gone) > MOST_GONE
         ? Date.now() < since + LATE_MS
         : gone.length === 0 && Date.now() < since + LATE_SIGN_MS);
-    while (!isQuick && tab.loading.asked && isHalf() && !tab.page.isClosed()) {
+    while (!isQuick && loading.asked && isHalf() && !loading.movedOn && !tab.page.isClosed()) {
       await sleep(100);
       const last = tab.seen;
-      if (!last || !(await isStillOpen(tab.page, last.page))) {
-        return { ...done, ...(await this.look(id)) };
-      }
+      if (!last || !(await isStillOpen(tab.page, last.page))) return this.#another(id, done);
       ({ added, gone, now } = compare(seen.lines, await this.#remember(tab)));
     }
+    const info = await this.#info(id);
+    if (!isQuick && loading.movedOn) return this.#another(id, done);
     // Some sites show another page without loading one. Then the page says it shorter.
     const letters = [...added, ...gone].join('\n').length;
     if (letters > MOST_CHANGED && placeOf(tab.page.url()) !== seen.at) {
@@ -477,12 +500,22 @@ export class ChromiumRunner implements Runner {
     }
     return {
       ...done,
-      ...(await this.#info(id)),
+      ...info,
       added: added.map(quietIn(tab)),
       gone: gone.map(quietIn(tab)),
       now: now.map(quietIn(tab)),
       notices: newsOf(tab),
     };
+  }
+
+  /** What was done led to another page, so that is the answer. Or its site is slow. */
+  async #another(id: string, done: Omit<Change, keyof TabInfo | 'notices'>): Promise<Change> {
+    const tab = this.#tab(id);
+    if (tab.loading.movedOn) await settle(tab);
+    if (!tab.loading.isAway) return { ...done, ...(await this.look(id)) };
+    const look = `matcha ${commandIn(this.#options.name, `look ${id}`)}`;
+    const silent = `This was done, but the site has not answered yet. Do not do it twice. Look again in a moment: ${look}`;
+    return { ...done, tab: id, url: '', title: '', notices: [...newsOf(tab), silent] };
   }
 
   /** The page in a tab that another one just opened. */
@@ -540,7 +573,7 @@ export class ChromiumRunner implements Runner {
     if (!cover) return;
     if (cover.no) {
       const name = await cover.no.innerText().catch(() => '');
-      await cover.no.click({ timeout: ACT_MS });
+      await cover.no.click(AT_ONCE);
       tab.notices.push(
         `A question about cookies was in the way, so Matcha pressed "${name.trim()}".`,
       );
@@ -576,7 +609,7 @@ export class ChromiumRunner implements Runner {
         await use(action.ref, async () => {
           const thing = await this.#find(page, action.ref);
           await this.#uncover(tab, thing, action.ref);
-          await thing.click({ timeout: ACT_MS }).catch(async (error: unknown) => {
+          await thing.click(AT_ONCE).catch(async (error: unknown) => {
             const isCovered = /intercepts pointer events/.test(String(error));
             const cover = isCovered && (await coverOf(thing).catch(() => undefined));
             throw cover ? await this.#coveredBy(tab, action.ref, cover) : error;
@@ -587,7 +620,7 @@ export class ChromiumRunner implements Runner {
         await use(action.ref, async () => {
           const field = await this.#find(page, action.ref);
           await field.fill(action.text, { timeout: ACT_MS });
-          if (action.enter) await field.press('Enter', { timeout: ACT_MS });
+          if (action.enter) await field.press('Enter', AT_ONCE);
           else await hearKey(page);
         });
         break;
@@ -614,7 +647,7 @@ export class ChromiumRunner implements Runner {
     name: string,
     more: { user?: string | undefined; enter?: boolean; code?: boolean } = {},
   ): Promise<Change> {
-    const { page } = this.#tab(id);
+    const { page } = await this.#here(id);
     const secret = await this.#secret(name);
     const field = await (await this.#find(page, ref)).elementHandle({ timeout: ACT_MS });
     if (!field) throw stale(ref);
@@ -631,7 +664,7 @@ export class ChromiumRunner implements Runner {
       if (user && text)
         await this.#do(this.#tab(id), { do: 'type', ref: user, text, enter: false });
       await put();
-      if (enter) await field.press('Enter', { timeout: ACT_MS }).catch(() => {});
+      if (enter) await field.press('Enter', AT_ONCE).catch(() => {});
       else await hearKey(page);
     });
   }
@@ -766,7 +799,7 @@ export class ChromiumRunner implements Runner {
     ref: string,
     { name, as, username }: { name: string; as: 'key' | 'password' | 'code'; username?: string },
   ): Promise<SecretInfo & { letters: number }> {
-    const tab = this.#tab(id);
+    const tab = await this.#here(id);
     const field = await (await this.#find(tab.page, ref)).elementHandle({ timeout: ACT_MS });
     if (!field) throw stale(ref);
     const addresses = await addressesOf(field);
@@ -822,7 +855,7 @@ export class ChromiumRunner implements Runner {
   }
 
   async html(id: string, ref: string): Promise<{ inside: string[]; html: string }> {
-    const tab = this.#tab(id);
+    const tab = await this.#here(id);
     await this.#rememberPasswords(tab.page);
     const found = await (await this.#find(tab.page, ref)).evaluate((element) => {
       const inside: string[] = [];
@@ -870,7 +903,7 @@ export class ChromiumRunner implements Runner {
   }
 
   async picture(id: string): Promise<Picture> {
-    const { page } = this.#tab(id);
+    const { page } = await this.#here(id);
     const image = await page.screenshot({
       type: 'jpeg',
       quality: 65,
@@ -913,7 +946,7 @@ export class ChromiumRunner implements Runner {
   }
 
   async teach(id: string, map: SiteMap, given: Record<string, string[]>): Promise<Taught> {
-    const tab = this.#tab(id);
+    const tab = await this.#here(id);
     const { page } = tab;
     const refs = Object.values(given).flatMap((values) =>
       values.flatMap((value) => /^@((?:f\d+)?e\d+)$/.exec(value)?.[1] ?? []),
@@ -1032,7 +1065,7 @@ export class ChromiumRunner implements Runner {
   }
 
   async watch(id: string, map: SiteMap) {
-    const tab = this.#tab(id);
+    const tab = await this.#here(id);
     const address = tab.page.url();
     const past = await tab.trail.since(plainAddress(address));
     const kind = kindAt(map, address);
@@ -1087,7 +1120,7 @@ export class ChromiumRunner implements Runner {
   }
 
   async perform(id: string, steps: Step[]): Promise<{ did: string[]; problem?: string }> {
-    const tab = this.#tab(id);
+    const tab = await this.#here(id);
     const { page } = tab;
     const { host } = new URL(page.url());
     tab.trail.end();
@@ -1101,6 +1134,7 @@ export class ChromiumRunner implements Runner {
       }
       did.push(say(step));
       await settle(tab);
+      if (tab.loading.isAway) return { did, problem: 'The site has not answered yet.' };
     }
     return { did };
   }
@@ -1120,12 +1154,12 @@ export class ChromiumRunner implements Runner {
       found = await this.#findControl(page, step.on);
     }
     if (!found) throw new Error('It is not on the page.');
-    if (step.do === 'click') await found.click({ timeout: ACT_MS });
+    if (step.do === 'click') await found.click(AT_ONCE);
     else if (step.do === 'choose') {
       await found.selectOption({ label: step.option }, { timeout: ACT_MS });
     } else {
       await found.fill(step.text, { timeout: ACT_MS });
-      if (step.enter) await found.press('Enter', { timeout: ACT_MS });
+      if (step.enter) await found.press('Enter', AT_ONCE);
       else await hearKey(page);
     }
   }
@@ -1280,9 +1314,10 @@ export class ChromiumRunner implements Runner {
       const cookies = all.filter((cookie) => cookie.expires === -1);
       const open = [...this.#tabs].filter(([, { page }]) => /^https?:/.test(page.url()));
       const tabs = await Promise.all(
-        open.map(async ([id, { page }]) => {
-          const storage = await readStorage(page);
-          return { id, url: page.url(), ...(storage && { storage }) };
+        open.map(async ([id, tab]) => {
+          const { page } = tab;
+          tab.storage = await soon(readStorage(page), FRAME_MS, tab.storage);
+          return { id, url: page.url(), ...(tab.storage && { storage: tab.storage }) };
         }),
       );
       await writeSession(this.#options.sessionFile, { ...this.#session, cookies, tabs });
@@ -1293,7 +1328,7 @@ export class ChromiumRunner implements Runner {
 
   #adopt(page: Page, id = `t${this.#session.nextTab++}`): string {
     const notices: string[] = [];
-    const loading = new Loading(page);
+    const loading = new Loading(page, () => notices.push(GAVE_UP));
     const device = PasskeyDevice.plugIn(this.#context, page);
     // It is only missed when a passkey is needed, and then the error comes up again.
     device.catch(() => {});
@@ -1334,6 +1369,13 @@ export class ChromiumRunner implements Runner {
     return id;
   }
 
+  /** The tab, once its page can be asked something. */
+  async #here(id: string): Promise<Tab> {
+    const tab = this.#tab(id);
+    await tab.loading.arrive();
+    return tab;
+  }
+
   #tab(id: string): Tab {
     const tab = this.#tabs.get(id);
     if (!tab) throw new MatchaError('NOT_FOUND', `There is no tab ${id}.`, { next: 'status' });
@@ -1367,7 +1409,9 @@ export class ChromiumRunner implements Runner {
 
   /** Reads the page, and keeps it to compare with later. */
   async #remember(tab: Tab): Promise<string[]> {
-    const page = await tab.page.evaluateHandle(() => globalThis);
+    const open = () => tab.page.evaluateHandle(() => globalThis);
+    // The first one can go away right then. The next one is there after that.
+    const page = await open().catch(open);
     await this.#rememberPasswords(tab.page);
     const lines = await this.#read(tab.page);
     // Again: a password may have been filled in while we were reading.
@@ -1384,6 +1428,7 @@ export class ChromiumRunner implements Runner {
   async #visit(id: string, address: string): Promise<void> {
     const tab = this.#tab(id);
     const { page } = tab;
+    await tab.loading.stop();
     await tab.loading.watch();
     // Sent back to the same sign-in page? Then the hint is news again.
     tab.hinted = undefined;
@@ -1541,7 +1586,7 @@ const hearKey = (page: Page) => page.keyboard.press('Shift').catch(() => {});
 async function settle({ loading, notices }: Tab, isPatient = false): Promise<void> {
   const still = 'The page was still loading, so there may be more. Look again in a moment.';
   const isQuiet = await loading.settle(SETTLE_MS, { isPatient });
-  if (!isQuiet && !notices.includes(still)) notices.push(still);
+  if (!isQuiet && !loading.isAway && !notices.includes(still)) notices.push(still);
 }
 
 /** Runs inside the page. */

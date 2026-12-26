@@ -7,7 +7,7 @@ when the agent asks.
 
 ## Get it running
 
-You need Node 22.18 or newer, and pnpm.
+You need Linux or a Mac, Node 22.18 or newer, and pnpm.
 
 ```sh
 pnpm install
@@ -197,6 +197,12 @@ Everything is in `~/.matcha`, or in `MATCHA_HOME`. **Treat that folder like a pa
 | `apps/site/test`       | The logo, and the commands on the homepage            | No       |
 
 While you work, run just one part: `pnpm vitest run packages/core` takes about a second.
+
+Mistakes in waiting hide on a fast computer. On Linux you can make yours slow, here with a fifth of one core:
+
+```sh
+systemd-run --user --scope -p CPUQuota=20% pnpm vitest run packages/browser --testTimeout=120000
+```
 
 The websites in the tests are fake, and live in `packages/testkit/src/site.ts`. No test needs the internet.
 

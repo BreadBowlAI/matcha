@@ -822,15 +822,52 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
       });
     });
 
-    it('waits for a page that is still building itself', async ({ runner }) => {
-      const { lines } = await runner.open(`${site.origin}/heavy`);
-      expect(lines.join()).toContain('Part 1');
+    it.for(['/heavy', '/heavy?slow'])(
+      'waits for a page that is still building itself: %s',
+      async (path, { runner }) => {
+        const { lines } = await runner.open(site.origin + path);
+        expect(lines).toContainEqual(expect.stringMatching(/Part 1$/));
+      },
+    );
+
+    it.for(['/fade', '/fade?after=60'])(
+      'waits for a box that fades away: %s',
+      async (path, { runner }) => {
+        const { tab, ref } = await visit(runner, site.origin + path);
+        const { gone } = await runner.act(tab, click(ref('Close')));
+        expect(gone.join()).toContain('Are you sure?');
+      },
+    );
+
+    it('answers with the page that it ends up on', async ({ runner }) => {
+      const { tab, ref } = await visit(runner, `${site.origin}/one-moment`);
+      const { title, url, lines, notices } = await runner.act(tab, click(ref('Order')));
+      expect({ title, url, notices }).toEqual({
+        ...{ title: 'Slow', url: `${site.origin}/slow?ms=300`, notices: [] },
+      });
+      expect(lines?.join()).toContain('Here at last');
     });
 
-    it('waits for a box that fades away', async ({ runner }) => {
-      const { tab, ref } = await visit(runner, `${site.origin}/fade`);
-      const { gone } = await runner.act(tab, click(ref('Close')));
-      expect(gone.join()).toContain('Are you sure?');
+    it('waits for a site that takes long to answer', async ({ runner }) => {
+      const { tab, ref } = await visit(runner, `${site.origin}/leads-on?to=/slow`);
+      const done = await runner.act(tab, click(ref('Go on')));
+      expect(done).toMatchObject({ title: 'Slow', notices: [] });
+      expect(done.lines?.join()).toContain('Here at last');
+    });
+
+    it('is not stuck when a site never answers', async ({ runner }) => {
+      const { tab, ref } = await visit(runner, `${site.origin}/leads-on?to=/never`);
+      const done = await runner.act(tab, click(ref('Go on')));
+      // Whoever thinks that it did not work, could order twice.
+      expect(done.notices).toEqual([expect.stringMatching(/^This was done, but .* look t1/)]);
+      expect(done).not.toHaveProperty('lines');
+      const started = Date.now();
+      expect(await runner.tabs()).toMatchObject([
+        { tab, url: expect.stringContaining('/leads-on') },
+      ]);
+      expect(await runner.wait(tab, 'Go on', 300)).toMatchObject({ found: false });
+      expect(await runner.go(tab, `${site.origin}/list`)).toMatchObject({ notices: [] });
+      expect(Date.now() - started).toBeLessThan(3000);
     });
 
     it('does not wait for a box from another site', async ({ runner }) => {
