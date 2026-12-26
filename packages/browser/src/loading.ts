@@ -44,6 +44,13 @@ const READ_MS = 20_000;
 const USUAL_READ_MS = 4_000;
 const ANSWER_MS = 500;
 
+/** How long a page inside a page may take to answer. */
+export const FRAME_MS = 1_000;
+
+/** What it gives, or `otherwise` when that takes too long. */
+export const soon = <T>(work: Promise<T>, ms: number, otherwise: T) =>
+  Promise.race([work, sleep(ms, otherwise)]);
+
 /**
  * The page itself, and the pages inside it. Not the ones that are still waiting for their site:
  * they have nothing to say, and asking them anything waits for as long as they do.

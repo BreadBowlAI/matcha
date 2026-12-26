@@ -1,0 +1,377 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+import { type Change, compare, hide, type Look, lineOf, pickFrom } from '@matcha/core';
+import { type Action, commandIn, MatchaError, type TabInfo } from '@matcha/protocol';
+import type { Locator, Page } from 'playwright-core';
+import { type Cover, coverOf, pressBeside } from './cover.ts';
+import { ACT_MS, click, hearKey, press, pressEnter } from './hands.ts';
+import type { Learning } from './learning.ts';
+import { FRAME_MS, framesOf, soon } from './loading.ts';
+import type { Secrets } from './secrets.ts';
+import { firstLine, LOAD_MS, opens, placeOf, type Tab } from './tab.ts';
+
+/** How long a page may take to show what it asked its site for. */
+const LATE_MS = 2_500;
+/** The same, when nothing changed at all. Most often nothing will. */
+const LATE_SIGN_MS = 800;
+/** Things. When more than this go away and nothing comes, the rest is still on its way. */
+const MOST_GONE = 10;
+const countOf = (lines: string[]) => lines.join(' | ').split(' | ').length;
+/** Letters. More changes than this, at another address, is a new page. */
+const MOST_CHANGED = 2_000;
+/** Boxes take a moment to close. */
+const CLOSING_MS = 400;
+/** The options to name when the one that was asked for is not there. */
+const MOST_NAMED = 8;
+/** How much of something that is in the way is enough to know it by. */
+const LONGEST = 60;
+/** How long a page may take to notice the mouse. */
+const WIGGLE_MS = 500;
+
+interface Options {
+  /** What the agent calls this environment. */
+  name: string;
+  secrets: Secrets;
+  learning: Learning;
+}
+
+interface How {
+  /** Does not wait for the page to finish, because the next step will. */
+  isQuick?: boolean | undefined;
+  /** Suggestions come a moment after the last letter. */
+  isPatient?: boolean;
+}
+
+/** Does things in a tab, and says what each one changed. */
+export class Acting {
+  readonly #options: Options;
+
+  constructor(options: Options) {
+    this.#options = options;
+  }
+
+  async act(
+    tab: Tab,
+    wanted: Action,
+    more: { private?: boolean; passkey?: string | undefined; quick?: boolean },
+  ): Promise<Change> {
+    await tab.ready();
+    if (more.private) tab.isPrivate = true;
+    return tab.quietly(() => this.#act(tab, wanted, more));
+  }
+
+  async #act(
+    tab: Tab,
+    wanted: Action,
+    { passkey, quick }: { passkey?: string | undefined; quick?: boolean },
+  ): Promise<Change> {
+    const { learning, secrets, name } = this.#options;
+    const action = wanted.do === 'choose' ? await this.#optionFor(tab, wanted) : wanted;
+    if (action.do !== 'scroll') {
+      tab.trail.next();
+      await learning.arrive(tab);
+    }
+    const isPrivate = passkey !== undefined || tab.isPrivate;
+    const step = isPrivate ? undefined : await learning.stepFor(tab, action);
+    const work = () => this.#do(tab, action);
+    const change = await this.#change(
+      tab,
+      'ref' in action ? action.ref : undefined,
+      passkey ? () => secrets.withPasskey(tab, passkey, work) : work,
+      { isQuick: quick, isPatient: action.do === 'type' && !action.enter },
+    );
+    if (isPrivate || tab.isPrivate || tab.loading.isAway) tab.trail.end();
+    else if (action.do !== 'scroll') {
+      tab.trail.add((await learning.isClear(tab, step)) ? step : undefined);
+    }
+    if (tab.loading.isAway) return change;
+    void learning.arrive(tab);
+    if (action.do === 'click' && !change.lines) {
+      const order = await orderOf(tab, action.ref);
+      if (order) change.notices.push(`This column is sorted now: ${order}.`);
+    }
+    const isSame = !change.lines && change.now.length + change.gone.length === 0;
+    if (action.do === 'click' && isSame && !tab.page.isClosed() && !(await hears(tab.page))) {
+      const again = commandIn(name, `go ${tab.id} ${tab.quietAddress()}`);
+      // Or it just went on to another page, and that is why it says nothing.
+      if (tab.loading.movedOn) return this.#another(tab, change);
+      change.notices.push(
+        `Clicks do not reach this page any more: Chromium has a box of its own open, like for paying. Open the page again: matcha ${again}`,
+      );
+    }
+    return change;
+  }
+
+  /** Puts a secret in a field. */
+  async fill(
+    tab: Tab,
+    ref: string,
+    name: string,
+    { user, enter, code }: { user?: string | undefined; enter?: boolean; code?: boolean },
+  ): Promise<Change> {
+    const { page } = tab;
+    await tab.ready();
+    const secret = await this.#options.secrets.get(name);
+    const field = await tab.hold(ref);
+    const put = await this.#options.secrets.preparePut(field, secret, code ? 'code' : 'value');
+    tab.trail.end();
+    const { username: text } = secret;
+    if (user && !text) {
+      throw new MatchaError('BAD_INPUT', `${name} has no user name saved. Type it yourself.`, {
+        next: `type ${tab.id} ${user} <user name>`,
+      });
+    }
+    return this.#change(tab, ref, async () => {
+      if (user && text) await this.#do(tab, { do: 'type', ref: user, text, enter: false });
+      await put();
+      if (enter) await pressEnter(page, field).catch(() => {});
+      else await hearKey(page);
+    });
+  }
+
+  /** Does something, and says what it changed. A whole new page is shown as it is. */
+  async #change(
+    tab: Tab,
+    ref: string | undefined,
+    work: () => Promise<void>,
+    { isQuick = false, isPatient = false }: How = {},
+  ): Promise<Change> {
+    const { page, loading, seen } = tab;
+    const what = ref && seen && lineOf(seen.lines, ref);
+    const done = {
+      what: what ? what.split(' [')[0] : undefined,
+      ...{ added: [], gone: [], now: [], hidden: [] },
+    };
+    tab.opened = undefined;
+    await loading.watch(await tab.frameOf(ref));
+    await work();
+    await (isQuick ? loading.wake() : tab.settle(isPatient));
+    if (page.isClosed() || loading.isAway || !seen || !(await tab.isSame())) {
+      return this.#another(tab, done);
+    }
+    let { added, gone, now } = compare(seen.lines, await tab.remember());
+    // Nothing new here, but a new tab? Then that is where it goes on.
+    if (tab.opened && now.length + gone.length === 0) {
+      return { ...done, ...(await this.#follow(tab.opened, tab)) };
+    }
+    // It asked the site for something, but shows nothing yet, or only took the old list away. Some
+    // pages take their time for that, and an old list that is gone means that more is coming.
+    const since = Date.now();
+    const isHalf = () =>
+      now.length === 0 &&
+      (countOf(gone) > MOST_GONE
+        ? Date.now() < since + LATE_MS
+        : gone.length === 0 && Date.now() < since + LATE_SIGN_MS);
+    while (!isQuick && loading.asked && isHalf() && !loading.movedOn && !page.isClosed()) {
+      await sleep(100);
+      if (!(await tab.isSame())) return this.#another(tab, done);
+      ({ added, gone, now } = compare(seen.lines, await tab.remember()));
+    }
+    const info = await tab.info();
+    if (!isQuick && loading.movedOn) return this.#another(tab, done);
+    // Some sites show another page without loading one. Then the page says it shorter.
+    const letters = [...added, ...gone].join('\n').length;
+    if (letters > MOST_CHANGED && placeOf(page.url()) !== seen.at) {
+      return { ...done, ...(await tab.look()) };
+    }
+    return {
+      ...done,
+      ...info,
+      added: added.map(tab.quiet),
+      gone: gone.map(tab.quiet),
+      now: now.map(tab.quiet),
+      notices: tab.news(),
+    };
+  }
+
+  /** What was done led to another page, so that is the answer. Or to none, or its site is slow. */
+  async #another(tab: Tab, done: Omit<Change, keyof TabInfo | 'notices'>): Promise<Change> {
+    if (tab.loading.movedOn) await tab.settle();
+    const isGone = tab.page.isClosed();
+    if (!isGone && !tab.loading.isAway) return { ...done, ...(await tab.look()) };
+    const look = `matcha ${commandIn(this.#options.name, `look ${tab.id}`)}`;
+    const why = isGone
+      ? 'The page closed this tab.'
+      : `This was done, but the site has not answered yet. Do not do it twice. Look again in a moment: ${look}`;
+    return { ...done, tab: tab.id, url: '', title: '', notices: [...tab.news(), why] };
+  }
+
+  /** The page in a tab that another one just opened. */
+  async #follow(tab: Tab, from: Tab): Promise<Look> {
+    await tab.page.waitForLoadState('domcontentloaded', { timeout: LOAD_MS }).catch(() => {});
+    await tab.settle();
+    const seen = await tab.look();
+    void this.#options.learning.arrive(tab);
+    const said = from.news().filter((one) => one !== opens(tab.id));
+    return {
+      ...seen,
+      notices: [
+        `It opened a new tab, ${tab.id}. ${from.id} is still there.`,
+        ...said,
+        ...seen.notices,
+      ],
+    };
+  }
+
+  /** Lists say more than people do: "33.8 oz  $49.00 (553 left)". */
+  async #optionFor(tab: Tab, action: Action & { do: 'choose' }): Promise<Action> {
+    const list = await tab.thing(action.ref);
+    const options = await list
+      .evaluate(
+        (element): string[] =>
+          element instanceof HTMLSelectElement
+            ? [...element.options].map((one) => one.label.trim())
+            : [],
+        undefined,
+        { timeout: ACT_MS },
+      )
+      .catch((): string[] => []);
+    if (options.length === 0) return action;
+    // Hide first. Otherwise a wrong option would tell what is in the list.
+    const { value } = hide(options, await this.#options.secrets.toHide());
+    const option = pickFrom(value, action.option);
+    if (option !== undefined)
+      return { ...action, option: options[value.indexOf(option)] ?? option };
+    const close = value.filter((one) => one.toLowerCase().includes(action.option.toLowerCase()));
+    const some = close.length > 0 ? close : value;
+    const more = some.length > MOST_NAMED ? `, and ${some.length - MOST_NAMED} more` : '';
+    const listed = some
+      .slice(0, MOST_NAMED)
+      .map((one) => JSON.stringify(one))
+      .join(', ');
+    const why = close.length > 1 ? 'could be more than one option' : 'is not in the list';
+    throw new MatchaError(
+      'BAD_INPUT',
+      `${JSON.stringify(action.option)} ${why}. It has: ${listed}${more}.`,
+    );
+  }
+
+  /**
+   * Moves a cookie banner out of the way, the way that agrees to nothing. Everything else that
+   * covers the thing is for the agent to decide about.
+   */
+  async #uncover(tab: Tab, thing: Locator, ref: string): Promise<void> {
+    const cover = await coverOf(thing).catch(() => undefined);
+    if (!cover) return;
+    if (cover.no) {
+      const name = await cover.no.innerText().catch(() => '');
+      await click(cover.no);
+      tab.notices.push(
+        `A question about cookies was in the way, so Matcha pressed "${name.trim()}".`,
+      );
+      return;
+    }
+    // A calendar can still be open under the field before.
+    if (cover.isSmall) await pressBeside(thing).catch(() => {});
+    // A loading sign goes away by itself, and so does a box that is just closing.
+    else if (cover.buttons.length === 0) return;
+    if (!(await coverOf(thing).catch(() => undefined))) return;
+    await sleep(CLOSING_MS);
+    const still = await coverOf(thing).catch(() => undefined);
+    if (still) throw await this.#coveredBy(tab, ref, still);
+  }
+
+  async #coveredBy(tab: Tab, ref: string, { says, buttons }: Cover): Promise<MatchaError> {
+    // Cut only after hiding. Cutting first could leave half a secret that nothing matches.
+    const text = tab.quiet(hide(says, await this.#options.secrets.toHide()).value);
+    const start = text.length > LONGEST ? `${text.slice(0, LONGEST).trimEnd()}…` : text;
+    const listed = buttons.map((one) => JSON.stringify(one)).join(', ');
+    const next = listed ? `Press one of these first: ${listed}.` : 'Try again in a moment.';
+    return new MatchaError(
+      'BAD_INPUT',
+      `${ref} is covered by ${JSON.stringify(start || 'something without words')}. ${next}`,
+    );
+  }
+
+  async #do(tab: Tab, action: Action): Promise<void> {
+    const { page } = tab;
+    switch (action.do) {
+      case 'click':
+        await use(action.ref, async () => {
+          const thing = await tab.thing(action.ref);
+          await this.#uncover(tab, thing, action.ref);
+          await click(thing).catch(async (error: unknown) => {
+            const isCovered = /intercepts pointer events/.test(String(error));
+            const cover = isCovered && (await coverOf(thing).catch(() => undefined));
+            throw cover ? await this.#coveredBy(tab, action.ref, cover) : error;
+          });
+        });
+        break;
+      case 'type':
+        await use(action.ref, async () => {
+          const field = await tab.thing(action.ref);
+          await field.fill(action.text, { timeout: ACT_MS });
+          if (action.enter) await pressEnter(page, field);
+          else await hearKey(page);
+        });
+        break;
+      case 'choose':
+        await use(action.ref, async () =>
+          (await tab.thing(action.ref)).selectOption({ label: action.option }, { timeout: ACT_MS }),
+        );
+        break;
+      case 'press':
+        await press(page, action.key);
+        break;
+      case 'scroll':
+        await press(page, action.to === 'down' ? 'PageDown' : 'PageUp');
+        break;
+    }
+  }
+}
+
+/** Which way the column is sorted that this is the head of. Nothing else on a page shows it. */
+async function orderOf(tab: Tab, ref: string): Promise<string | undefined> {
+  if (tab.page.isClosed()) return undefined;
+  const thing = await tab.thing(ref).catch(() => undefined);
+  const said = await thing
+    ?.evaluate((one) => one.closest('[aria-sort]')?.getAttribute('aria-sort'), undefined, {
+      timeout: FRAME_MS,
+    })
+    .catch(() => undefined);
+  if (said === 'ascending') return 'lowest or A first';
+  return said === 'descending' ? 'highest or Z first' : undefined;
+}
+
+/** Some of Chromium's own boxes take every click, and are not in the page. So wiggle the mouse. */
+async function hears(page: Page): Promise<boolean> {
+  const heard = framesOf(page).map((frame) =>
+    frame
+      .evaluate(
+        (ms) =>
+          new Promise<boolean>((resolve) => {
+            addEventListener('mousemove', () => resolve(true), { capture: true, once: true });
+            setTimeout(resolve, ms, false);
+          }),
+        WIGGLE_MS,
+      )
+      // It is moving to another page, so it did hear us.
+      .catch(() => true)
+      .then((isHeard) => isHeard || Promise.reject(new Error('Nothing.'))),
+  );
+  const first = Promise.any(heard).catch(() => false);
+  for (const at of [3, 4, 5, 6]) {
+    await page.mouse.move(at, at);
+    if (await Promise.race([first, sleep(WIGGLE_MS / 5, false)])) return true;
+  }
+  return soon(first, WIGGLE_MS, false);
+}
+
+/** Explains why an action could not happen, without Playwright's long logs. */
+async function use(ref: string, work: () => Promise<unknown>): Promise<void> {
+  try {
+    await work();
+  } catch (error) {
+    if (error instanceof MatchaError) throw error;
+    const message = error instanceof Error ? error.message : String(error);
+    const covered = /<([^>]{1,80})>.* intercepts pointer events/.exec(message)?.[1];
+    if (covered) throw new MatchaError('BAD_INPUT', `${ref} is covered by something: <${covered}>`);
+    const why = /not an? <(input|select)>|not a <select>|Element is not an/.test(message)
+      ? 'It is the wrong kind of thing for that. "type" is for fields, "choose" for drop-down lists, and "click" for the rest.'
+      : /not enabled/.test(message)
+        ? 'It is switched off.'
+        : /not visible|outside of the viewport/.test(message)
+          ? 'It can not be seen.'
+          : firstLine(error);
+    throw new MatchaError('BAD_INPUT', `Could not use ${ref}. ${why}`);
+  }
+}

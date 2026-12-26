@@ -7,13 +7,24 @@ import {
   isConfirmed,
   isFilledIn,
   type PageKind,
+  type Piece,
   Page as Pieces,
   type Reading,
   readBlanks,
   stillReads,
   valuesIn,
 } from '@matcha/blanks';
-import { type Found, type Glance, mentions, tidy, type Visit } from '@matcha/core';
+import {
+  type Found,
+  type Glance,
+  hide,
+  hideRandom,
+  hideTokens,
+  mentions,
+  type ToHide,
+  tidy,
+  type Visit,
+} from '@matcha/core';
 import { checkAddress } from '@matcha/courier';
 import { MatchaError, sameSite } from '@matcha/protocol';
 import type { BrowserContext, ElementHandle, Page } from 'playwright-core';
@@ -31,6 +42,8 @@ const LATE_MS = 3_000;
 /** When it is all there, but the page says two things, waiting rarely helps. */
 const DOUBT_MS = 600;
 const BIGGEST_BODY = 10_000_000;
+/** How much of the words before something is enough to find it by. */
+const BEFORE = 60;
 /** Enough for long lists, without hammering a site. */
 const MOST_PAGES = 10;
 const NEXT = /^(next( page)?|older( posts)?|more)?\s*[›»→>]?$/i;
@@ -39,9 +52,7 @@ const SIGN_IN = 'input[type=password]:visible, input[autocomplete~=username]:vis
 
 interface Options {
   context: BrowserContext;
-  /** Takes the secrets out of a page, or out of text. Nothing is read before that. */
-  hidePieces: (pieces: Pieces['pieces'], isPrivate?: boolean) => Promise<Pieces['pieces']>;
-  hideText: (text: string) => Promise<string>;
+  toHide: () => Promise<ToHide[]>;
   allowPrivate: boolean;
 }
 
@@ -59,11 +70,43 @@ export class Reader {
     return { page: await this.#piecesOf(taken, isPrivate), marked: taken.marked };
   }
 
+  /** Nothing is read before the secrets are taken out. */
+  #hideText = async (text: string) => hideTokens(hide(text, await this.#options.toHide()).value);
+
+  /** All the words of a page at once: hiding them one by one takes far longer. */
+  async #hidePieces(pieces: Piece[], isPrivate = false): Promise<Piece[]> {
+    const list = await this.#options.toHide();
+    const safe = (text: string) => {
+      const plain = hideTokens(hide(text, list).value);
+      return isPrivate ? hideRandom(plain) : plain;
+    };
+    const texts = pieces.flatMap(({ name, text = '', before = '', link = '', filled = '' }) => [
+      ...[name, text, before, link, filled],
+    ]);
+    const joined = safe(texts.join('\n')).split('\n');
+    const all = joined.length === texts.length ? joined : texts.map(safe);
+    return pieces.map((piece, index) => {
+      const [name = '', text, before, link, filled] = all.slice(index * 5, index * 5 + 5);
+      // Only now, because half a secret is not recognised.
+      const justBefore = before?.slice(-BEFORE);
+      const { in: around, nth, state, choice } = piece;
+      return {
+        ...{ name, in: around, nth },
+        ...(state && { state }),
+        ...(choice && { choice }),
+        ...(filled && { filled }),
+        ...(text && { text }),
+        ...(justBefore && { before: justBefore }),
+        ...(link && { link }),
+      };
+    });
+  }
+
   /** Addresses hold secrets now and then, and what is in them can be learned too. */
   async #piecesOf({ url, pieces }: Pick<Taken, 'url' | 'pieces'>, isPrivate = false) {
     const [safe, address] = await Promise.all([
-      this.#options.hidePieces(pieces, isPrivate),
-      this.#options.hideText(url),
+      this.#hidePieces(pieces, isPrivate),
+      this.#hideText(url),
     ]);
     return new Pieces(plainAddress(URL.canParse(address) ? address : new URL(url).origin), safe);
   }
@@ -98,8 +141,7 @@ export class Reader {
       });
       if (await isPdf(page)) throw new MatchaError('NOT_SUPPORTED', PDF);
       const status = answer?.status();
-      const look = async () =>
-        tidy(await this.#options.hideText(await outlineOf(page)), page.url());
+      const look = async () => tidy(await this.#hideText(await outlineOf(page)), page.url());
       const missing = (lines: string[]) => {
         const text = lines.join('\n');
         return words.filter((word) => !mentions(text, word)).length;
@@ -115,7 +157,7 @@ export class Reader {
           lines = await look();
         }
       }
-      const url = await this.#options.hideText(page.url());
+      const url = await this.#hideText(page.url());
       return { url, title: await this.#titleOf(page), status, lines };
     });
   }
@@ -317,13 +359,13 @@ export class Reader {
 
   async readData(address: string, body: string): Promise<Pieces | undefined> {
     try {
-      return dataPage(address, JSON.parse(await this.#options.hideText(body)));
+      return dataPage(address, JSON.parse(await this.#hideText(body)));
     } catch {
       return undefined;
     }
   }
 
-  #titleOf = async (page: Page) => this.#options.hideText(await page.title().catch(() => ''));
+  #titleOf = async (page: Page) => this.#hideText(await page.title().catch(() => ''));
 
   #check = (address: string) => checkAddress(address, this.#options.allowPrivate);
 

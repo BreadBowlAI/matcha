@@ -25,3 +25,9 @@ export async function pressEnter(page: Page, field: Locator | ElementHandle): Pr
   await field.focus();
   await press(page, 'Enter');
 }
+
+/**
+ * Text is put in all at once, and some pages only notice a key: a table that filters while you
+ * type, a button that waits for a password. Shift is one that types nothing and moves nothing.
+ */
+export const hearKey = (page: Page) => page.keyboard.press('Shift').catch(() => {});

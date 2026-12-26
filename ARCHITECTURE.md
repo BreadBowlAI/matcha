@@ -70,7 +70,7 @@ The agent types `matcha click t1 e3`. Open these files in this order, and you ha
 | 3    | The words become a command and its input                                  | `apps/cli/src/run.ts`, `words.ts`       |
 | 4    | The gateway checks the rules: may this key do that, and is a person busy? | `packages/core/src/matcha.ts`           |
 | 5    | It gets the environment's browser, and starts it if needed                | `packages/browser/src/host.ts`          |
-| 6    | The runner clicks, waits for the page to go quiet, and reads it           | `runner.ts`, `hands.ts`, `loading.ts`   |
+| 6    | The runner clicks, waits for the page to go quiet, and reads it           | `acting.ts`, `loading.ts`, `tab.ts`     |
 | 7    | The page becomes short text, and is compared with what the agent last saw | `packages/core/src/outline.ts`          |
 | 8    | Every known secret is swapped for its name                                | `sealed` in `packages/core/src/hide.ts` |
 | 9    | The gateway writes a line in the log                                      | `packages/core/src/matcha.ts`           |
@@ -125,6 +125,23 @@ apps/cli ─► server ─► core ─► blanks ─► protocol
 [build on Matcha without forking it](docs/09-building-on-matcha.md).
 
 `apps/cli/src/compose.ts` is the one place where all the parts are plugged together.
+
+### Inside the runner
+
+`packages/browser` is the biggest part. Each file has one job:
+
+| File                                        | Job                                                                              |
+| ------------------------------------------- | -------------------------------------------------------------------------------- |
+| `host.ts`                                   | Starts Chromium                                                                  |
+| `runner.ts`                                 | Opens, closes and remembers tabs. The parts below do the rest                    |
+| `tab.ts`                                    | One tab: looking, waiting, finding things by name                                |
+| `acting.ts`                                 | Clicking, typing and choosing, and saying what that changed                      |
+| `secrets.ts`                                | **The only one that touches a password.** Where it may go, and what may not show |
+| `signing-in.ts`, `fields.ts`, `passkeys.ts` | Signing in                                                                       |
+| `learning.ts`, `trail.ts`                   | Learning a page from what an agent says and does there                           |
+| `reader.ts`, `pieces.ts`                    | Reading pages without a tab                                                      |
+| `loading.ts`                                | Knowing when a page is done                                                      |
+| `session.ts`                                | Tabs, cookies and site data: saving them, and copying them                       |
 
 ## Try it: add a command
 

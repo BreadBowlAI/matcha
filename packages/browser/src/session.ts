@@ -2,6 +2,9 @@ import { readFile, rename, writeFile } from 'node:fs/promises';
 import { sameSite, siteOf } from '@matcha/protocol';
 import type { BrowserContext, Page } from 'playwright-core';
 
+/** Nothing is loaded from the site for this, but its address has to be there. */
+const OPEN_MS = 20_000;
+
 type State = Awaited<ReturnType<BrowserContext['storageState']>>;
 
 /** What Matcha remembers next to Chromium's own files. */
@@ -44,6 +47,17 @@ export async function openBlank(page: Page, address: string, timeout: number): P
     route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html>' }),
   );
   await page.goto(blank, { timeout });
+}
+
+/** Some sites keep your login in the tab itself, and Chromium forgets that on restart. */
+export const readStorage = (page: Page) =>
+  page
+    .evaluate(() => (sessionStorage.length > 0 ? { ...sessionStorage } : undefined))
+    .catch(() => undefined) as Promise<Record<string, string> | undefined>;
+
+export async function putStorage(page: Page, url: string, storage: Record<string, string>) {
+  await openBlank(page, url, OPEN_MS);
+  await page.evaluate((all) => Object.assign(sessionStorage, all), storage);
 }
 
 /** Does something on the origin of each place, one after the other, in a page nobody sees. */

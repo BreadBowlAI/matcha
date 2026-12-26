@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import type { Secret } from '@matcha/core';
+import type { Secret, SignedIn } from '@matcha/core';
 import type { Locator, Page } from 'playwright-core';
 import { type AskedField, findAsked, saysNo } from './fields.ts';
 import { click, pressEnter } from './hands.ts';
@@ -167,3 +167,39 @@ const clicked = async (button: Locator) =>
     () => true,
     () => false,
   );
+
+/** What happened when signing in did not work out, and the best thing to do about it. */
+export function explain(
+  { name, sites }: Secret,
+  tab: string,
+  did: string[],
+  stopped: Progress['stopped'],
+): Pick<SignedIn, 'problem' | 'next'> {
+  if (!stopped && did.length === 0) {
+    return { problem: 'Nothing here asks for a login. Maybe you are signed in already.' };
+  }
+  if (!stopped) {
+    if (did.some((step) => step !== 'user name')) return {};
+    return { problem: `The page took the user name of ${name}, but then asked for nothing.` };
+  }
+  if (stopped.why === 'new password') {
+    return { problem: 'This page is for making an account or a new password, not for signing in.' };
+  }
+  if (stopped.why !== 'missing') {
+    const what =
+      stopped.why === 'says no'
+        ? 'The page seems to say that it did not work. Read it first.'
+        : `The page asks for the ${stopped.asks} again, so it was not accepted.`;
+    return {
+      problem: `${what} Do not keep trying: sites lock accounts for that.`,
+      next: `ask help "Sign in to ${name}" --tab ${tab}`,
+    };
+  }
+  const { asks } = stopped;
+  const next: Record<string, string> = {
+    code: `ask help "Type the code for ${name}" --tab ${tab}`,
+    password: `ask secret "The password for ${name}" --name ${name} --site ${sites[0]}`,
+    'user name': `look ${tab} --actions`,
+  };
+  return { problem: `The page asks for a ${asks}, and ${name} has none.`, next: next[asks] };
+}
