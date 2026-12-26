@@ -43,6 +43,9 @@ const stepSeconds = z
   .default(5)
   .describe('How long each step may wait for its thing to show up');
 
+const most = z.number().int().min(200).max(2_000_000);
+const mostOfEach = most.optional().describe('Most letters to show, of each see: and of the page');
+
 const tabInfo = z.object({
   tab: z.string(),
   url: z.string(),
@@ -62,7 +65,7 @@ const looked = tabInfo.extend({
 const partOfPage = (max: number) => ({
   find: z.string().optional().describe('Only lines with this text, and what is around them'),
   actions: z.boolean().default(false).describe('Only things you can click or fill in'),
-  max: z.number().int().min(200).max(2_000_000).default(max).describe('Most letters to show'),
+  max: most.default(max).describe('Most letters to show'),
 });
 
 const changed = tabInfo.extend({
@@ -104,10 +107,15 @@ const sure = z.boolean().describe('Shown on two pages, or in two rows of a list'
 export const things = ['image', 'email', 'phone'] as const;
 export type Thing = (typeof things)[number];
 
+const shortcut = z.object({
+  usage: z.string().describe('Its name and its blanks, like "message person=… text=…"'),
+  about: z.string().optional().describe('What the comment above it says'),
+});
+
 const manifest = z.object({
   site: z.string().describe('It holds for all that is below it, too'),
   hides: z.array(z.string()).describe('Like "image everywhere"'),
-  shortcuts: z.array(z.string()).describe('Like "message person=… text=…", for "run"'),
+  shortcuts: z.array(shortcut).describe('For "run"'),
   gone: z.array(z.string()).optional().describe('Shortcuts that are not there any more'),
   code: z.string().optional(),
   place: z.string().optional().describe('Where a person can change it'),
@@ -319,6 +327,7 @@ export const operations = {
         ),
       files: z.array(forPage).default([]).describe('For file: steps, in the same order'),
       seconds: stepSeconds,
+      max: mostOfEach,
     }),
     output: walked,
   }),
@@ -336,8 +345,11 @@ export const operations = {
         .default([])
         .describe('What goes in its blanks, like text="Hi Jane"'),
       seconds: stepSeconds,
+      max: mostOfEach,
     }),
-    output: walked,
+    output: walked.extend({
+      shortcuts: z.array(shortcut).optional().describe('Without a name: the ones that there are'),
+    }),
   }),
   click: operation({
     usage: 'click <tab> <ref>',
@@ -661,7 +673,8 @@ export const operations = {
   }),
   manifest: operation({
     usage: 'manifest [<site>]',
-    about: 'What is hidden on a site, and the code that says so. Without a site: all of them.',
+    about:
+      'What is hidden on a site, its shortcuts, and the code that says so. Without a site: all of them. More: matcha docs hiding, and matcha docs shortcuts',
     kind: 'read',
     input: z.object({ site: site.optional() }),
     output: z.object({ manifests: z.array(manifest) }),
@@ -669,7 +682,7 @@ export const operations = {
   'manifest.set': operation({
     usage: 'manifest set <code>',
     about:
-      'Say in code what to hide on a site, like only the photos on some pages. It has to hide at least as much as before. How to write it: matcha docs hiding',
+      'Say in code what to hide on a site, and give it shortcuts. It has to hide at least as much as before. How to write it: matcha docs shortcuts, and matcha docs hiding',
     kind: 'write',
     input: z.object({ code: z.string().describe('The code, or - to read it from standard input') }),
     output: manifest,

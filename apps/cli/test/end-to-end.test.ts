@@ -303,8 +303,8 @@ describe('matcha, from end to end', () => {
               });`,
     });
     expect(written).toMatchObject({ code: 0, err: '' });
-    const names = await run(['run', site.host]);
-    expect(names.err).toContain(`matcha run ${site.host} save name=… size=…`);
+    const names = await matcha('run', site.host);
+    expect(names).toContain(`matcha run ${site.host} save name=… size=…`);
     const done = await matcha('run', site.host, 'save', 'name=Ada Lovelace', 'size=Large');
     expect(done).toContain('Saved');
     const [, tab = ''] = /\b(t\d+)\b/.exec(done) ?? [];

@@ -1,12 +1,12 @@
 import {
-  checkSites,
-  isSharedSuffix,
+  checkSite,
+  isEnding,
   key as keyName,
   MatchaError,
   type Thing,
   things,
 } from '@matcha/protocol';
-import { type AnyNode, type Expression, type Pattern, parse } from 'acorn';
+import { type AnyNode, type Comment, type Expression, type Pattern, parse } from 'acorn';
 import { isOn, type Manifest, type Page, problemIn, type Rule } from './manifest.ts';
 import type { Doing, Shortcut } from './shortcuts.ts';
 
@@ -101,10 +101,19 @@ const wrong = (node: AnyNode, problem: string) => mistake(problem, node.loc?.sta
 
 class Reader {
   readonly #names = new Map<string, Value>();
+  /** The ones that have a line to themselves. */
+  #comments: Comment[] = [];
   #count = 0;
 
   read(code: string): Manifest {
-    const { body } = parse(code, { ecmaVersion: 'latest', sourceType: 'module', locations: true });
+    const comments: Comment[] = [];
+    const { body } = parse(code, {
+      ...{ ecmaVersion: 'latest', sourceType: 'module', locations: true },
+      onComment: comments,
+    });
+    this.#comments = comments.filter(
+      ({ start, loc }) => !code.slice(start - (loc?.start.column ?? 0), start).trim(),
+    );
     let found: Value | undefined;
     for (const node of body) {
       if (node.type === 'ImportDeclaration') {
@@ -185,6 +194,21 @@ class Reader {
     throw wrong(node, `A manifest can't do this. ${CAN}`);
   }
 
+  /** What the comment right above something says. */
+  #above(node: AnyNode): string {
+    let line = node.loc?.start.line ?? 0;
+    const words: string[] = [];
+    for (const { type, value, loc } of this.#comments.toReversed()) {
+      if (loc?.end.line !== line - 1) continue;
+      line = loc.start.line;
+      const lines = value
+        .split('\n')
+        .map((one) => one.replace(type === 'Block' ? /^\s*\*/ : '', ''));
+      words.unshift(...lines.map((one) => one.trim()).filter(Boolean));
+    }
+    return words.join('\n');
+  }
+
   #text(
     quasis: { value: { cooked?: string | null | undefined } }[],
     expressions: Expression[],
@@ -213,7 +237,7 @@ class Reader {
       if (part instanceof Part) return calledOn(node, part, name, given);
     } else if (callee.type !== 'Super') {
       const called = this.#value(callee);
-      if (called === SITE) return siteFrom(node, given);
+      if (called === SITE) return siteFrom(node, given, (one) => this.#above(one));
       if (called instanceof Verb) return new Step(doingFrom(node, called.name, given));
     }
     throw wrong(node, `A manifest can't do this. ${CAN}`);
@@ -277,7 +301,12 @@ function doingFrom(node: AnyNode, verb: keyof typeof verbs, given: Value[]): Doi
 /** A name that can be typed without quotes, and is not taken for a flag. */
 const TYPED = /^[a-z][\w-]*$/i;
 
-function shortcutsFrom(site: string, all: Value, place: AnyNode): Shortcut[] {
+function shortcutsFrom(
+  site: string,
+  all: Value,
+  place: AnyNode,
+  above: (node: AnyNode) => string,
+): Shortcut[] {
   if (!(all instanceof Group)) {
     throw wrong(place, "Write it like: shortcuts: { orders: [go('/orders'), see('Total')] }");
   }
@@ -291,8 +320,10 @@ function shortcutsFrom(site: string, all: Value, place: AnyNode): Shortcut[] {
         `Give the steps of ${name} in a list: ${name}: [click('Send'), see('Sent')]`,
       );
     }
+    const about = above(here);
     return {
       name,
+      ...(about && { about }),
       steps: steps.map((one, at) => {
         if (!(one instanceof Step)) {
           throw wrong(here, `Number ${at + 1} in ${name} is not a step, like click('Send').`);
@@ -308,7 +339,11 @@ function shortcutsFrom(site: string, all: Value, place: AnyNode): Shortcut[] {
 }
 
 /** site('linkedin.com', { everywhere: […], pages: { … }, shortcuts: { … } }) */
-function siteFrom(node: AnyNode, [name, what]: Value[]): Manifest {
+function siteFrom(
+  node: AnyNode,
+  [name, what]: Value[],
+  above: (node: AnyNode) => string,
+): Manifest {
   if (typeof name !== 'string') throw wrong(node, `Say which site: site('example.com', { … })`);
   const site = siteCalled(name);
   if (!(what instanceof Group)) {
@@ -349,7 +384,7 @@ function siteFrom(node: AnyNode, [name, what]: Value[]): Manifest {
         };
       });
     } else if (key === 'shortcuts') {
-      shortcuts = shortcutsFrom(site, value, place);
+      shortcuts = shortcutsFrom(site, value, place, above);
     } else {
       throw wrong(place, `A site has everywhere, pages and shortcuts, and no ${key}.`);
     }
@@ -359,8 +394,8 @@ function siteFrom(node: AnyNode, [name, what]: Value[]): Manifest {
 
 /** The name of a site, from however someone writes it. Its "www." is only one part of it. */
 export function siteCalled(name: string): string {
-  const [site = name] = checkSites([name.toLowerCase()]);
+  const site = checkSite(name.toLowerCase());
   const all = site.replace(/^www\.(?=.+\.)/, '');
   // But there are many in gov.uk, and www.gov.uk is one of them.
-  return isSharedSuffix(all) ? site : all;
+  return isEnding(all) ? site : all;
 }

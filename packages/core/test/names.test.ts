@@ -63,6 +63,17 @@ describe('finding things by name', () => {
     expect(findNamed(form, name, 'set')).toEqual({ ref });
   });
 
+  it('knows the choices of a group that lacks the one that is wanted', () => {
+    const size = `- group "Size" [ref=e1]:
+  - radio "Small" [ref=e2]
+  - radio "Large" [ref=e3]
+- radio "Gift" [ref=e4]
+`;
+    expect(findNamed(size, 'Size > Small', 'set')).toEqual({ ref: 'e2' });
+    expect(findNamed(size, 'Size', 'set')).toMatchObject({ choices: ['Small', 'Large'] });
+    expect(findNamed(size, 'Sizes', 'set')).not.toHaveProperty('choices');
+  });
+
   it('says how to tell several apart', () => {
     expect(findNamed(shop, 'Add to cart', 'click')).toMatchObject({
       many: ['Tea pot > Add to cart', 'Tea tin > Add to cart'],

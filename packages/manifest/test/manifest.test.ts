@@ -52,7 +52,9 @@ describe('reading a manifest', () => {
     expect(siteIn('https://www.gov.uk/contact')).toBe('www.gov.uk');
     expect(siteIn('uk.linkedin.com')).toBe('uk.linkedin.com');
     expect(siteIn('127.0.0.1:8080')).toBe('127.0.0.1:8080');
-    expect(() => siteIn('com')).toThrow(/shared by strangers/);
+    // Below this one, strangers have a place. But it is a site too.
+    expect(siteIn('www.httpbin.org')).toBe('httpbin.org');
+    expect(() => siteIn('com')).toThrow(/only the end/);
   });
 
   const inside = (code: string) => `import { image, email, site } from 'matcha';
@@ -141,6 +143,40 @@ export default site('a.com', { everywhere: [
       expect(() => readManifest(code)).toThrow();
     }
     expect(performance.now() - start).toBeLessThan(2_000);
+  });
+});
+
+describe('the comment above a shortcut', () => {
+  it('is for whoever uses it, and is still there when Matcha writes the file', () => {
+    const { shortcuts, ...rest } = readManifest(`import { go, site } from 'matcha';
+      // About the file.
+      export default site('a.com', {
+        shortcuts: { // Not above one.
+          // size: Small or Large.
+          // More on this.
+          buy: [go('/buy/{size}')], // Behind it.
+
+          // Not right above it.
+
+          /**
+           * All
+           * orders.
+           */
+          orders: [
+            // Inside.
+            go('/orders'),
+          ],
+          home: [go('/')],
+        },
+      });`);
+    expect(shortcuts.map(({ about }) => about)).toEqual([
+      'size: Small or Large.\nMore on this.',
+      'All\norders.',
+      undefined,
+    ]);
+    const written = writeManifest({ ...rest, shortcuts });
+    expect(written).toContain('    // size: Small or Large.\n    // More on this.\n    buy: [');
+    expect(readManifest(written)).toEqual({ ...rest, shortcuts });
   });
 });
 

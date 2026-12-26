@@ -2,6 +2,7 @@ export {
   fits,
   type Hides,
   inWords,
+  isItsOwn,
   isOn,
   lostIn,
   type Manifest,

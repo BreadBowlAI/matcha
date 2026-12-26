@@ -209,7 +209,9 @@ import { click, fill, go, see, site } from 'matcha';
 
 export default site('linkedin.com', {
   shortcuts: {
+    // words: a name, or what someone does.
     people: [go('/search/results/people/?keywords={words}'), see('results')],
+    // person: the end of the address of their page, like jane-doe.
     message: [
       go('/in/{person}'),
       click('Message'),
@@ -221,19 +223,22 @@ export default site('linkedin.com', {
 });
 ```
 
-| Step                     | What it does                                                        |
-| ------------------------ | ------------------------------------------------------------------- |
-| `go('/in/{person}')`     | goes to a page of this site                                         |
-| `click('Message')`       | presses what the page calls that. `'Tea pot > Buy'` works too       |
-| `fill('Size', '{size}')` | fills in, or picks from a list. `'on'` and `'off'` are for switches |
-| `press('Enter')`         | presses a key                                                       |
-| `see('Sent')`            | waits for that text, and shows the lines around it                  |
+| Step                     | What it does                                                                   |
+| ------------------------ | ------------------------------------------------------------------------------ |
+| `go('/in/{person}')`     | goes to a page of this site                                                    |
+| `click('Message')`       | presses what the page calls that. `'Tea pot > Buy'` works too                  |
+| `fill('Size', '{size}')` | fills in, or picks from a list or a group. `'on'` and `'off'` are for switches |
+| `press('Enter')`         | presses a key                                                                  |
+| `see('Sent')`            | waits for that text, and shows the lines around it                             |
 
-- `{text}` is a blank. Whoever runs it says what goes there: `text="Hi Jane"`.
+- `{text}` is a blank. Whoever runs it says what goes there: `text="Hi Jane"`. In an address it is only one part, so
+  write `/{owner}/{repo}`, and not `/{repo}` with a `/` in the value.
+- **Say above it what goes in the blanks,** in a comment. `matcha run linkedin.com` shows that to the next agent.
 - **The best step is `go`.** Often the address can do it all: a search, a filter, page 2, an empty form. Look at the
   address after you did it by hand. One `go` is faster than three clicks, and it breaks less.
 - **Try the steps with `do` first.** It has the same ones: `matcha do linkedin.com go:/in/jane-doe Message`.
-- **End with `see`,** for something that only shows when it worked, or that you want to read.
+- **End with `see`,** for something that only shows when it worked, or that you want to read. Pick words that are always
+  there, and not a date. Capitals don't matter. A long list? Run it with `--max 20000`.
 - **It stops at the first step that does not work,** and says what is not done. Carry on from there with `do`. Don't run
   it again: that would do the first steps twice.
 - **Add to what is there.** `matcha manifest linkedin.com` shows the whole file. Give all of it back, with your part in it.

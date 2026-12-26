@@ -3,6 +3,7 @@ import { blanksOf, type Doing, filled, type Shortcut, usageOf } from '@matcha/ma
 import { finishAddress, type InputOf, MatchaError, type OutputOf } from '@matcha/protocol';
 import { namesIn } from './hide.ts';
 import { checkNamed, isTab, noTab } from './names.ts';
+import { NO_CHANGE } from './outline.ts';
 import type { Runner } from './ports.ts';
 import { checkPlace, take } from './steps.ts';
 
@@ -13,11 +14,18 @@ export type ShortcutOf = Shortcut & { site: string };
 export async function runShortcut(
   runner: Runner,
   known: (address: string) => Promise<ShortcutOf[]>,
-  { tab: where, name, blanks, seconds }: Omit<InputOf<'run'>, 'env' | 'why'>,
+  { tab: where, name, blanks, ...how }: Omit<InputOf<'run'>, 'env' | 'why'>,
 ): Promise<OutputOf<'run'>> {
   checkPlace(where);
   const url = isTab(where) ? await addressOf(runner, where) : finishAddress(where);
-  const shortcut = pick(await known(url), name, where);
+  const all = await known(url);
+  if (all.length === 0) {
+    throw new MatchaError('NOT_FOUND', `Nobody has written a shortcut for ${where} yet.`, {
+      next: 'docs shortcuts',
+    });
+  }
+  if (name === undefined) return { ...nothingDone(where, url), shortcuts: all.map(helpOf) };
+  const shortcut = pick(all, name, where);
   const steps = filled(shortcut, valuesFor(shortcut, readBlanks(blanks), where, url)).map((step) =>
     step.do === 'go' ? { ...step, address: whole(step.address, shortcut.site, url) } : step,
   );
@@ -25,9 +33,9 @@ export async function runShortcut(
   const [first, ...rest] = steps;
   // No need to see the front page of a site before going to another one there.
   if (!isTab(where) && first?.do === 'go') {
-    return take(runner, { tab: first.address, steps: rest, seconds, site });
+    return take(runner, { tab: first.address, steps: rest, site, ...how });
   }
-  return take(runner, { tab: where, steps, seconds, site });
+  return take(runner, { tab: where, steps, site, ...how });
 }
 
 async function addressOf(runner: Runner, tab: string): Promise<string> {
@@ -36,17 +44,21 @@ async function addressOf(runner: Runner, tab: string): Promise<string> {
   return info.url;
 }
 
-function pick(all: ShortcutOf[], name: string | undefined, where: string): ShortcutOf {
+export const helpOf = (one: Shortcut) => ({
+  usage: usageOf(one),
+  ...(one.about !== undefined && { about: one.about }),
+});
+
+const nothingDone = (where: string, url: string) => ({
+  ...{ tab: isTab(where) ? where : '', url, title: '', hidden: [], notices: [] },
+  ...{ did: [], seen: [], problems: [], not_done: [], ...NO_CHANGE, left_out: 0 },
+});
+
+function pick(all: ShortcutOf[], name: string, where: string): ShortcutOf {
   const found = all.find((one) => one.name === name);
   if (found) return found;
-  if (all.length === 0) {
-    throw new MatchaError('NOT_FOUND', `Nobody has written a shortcut for ${where} yet.`, {
-      next: 'docs shortcuts',
-    });
-  }
-  const start = name === undefined ? 'Say which shortcut' : `There is no shortcut "${name}" here`;
   const list = all.map((one) => `\n  matcha run ${where} ${usageOf(one)}`).join('');
-  throw new MatchaError(name === undefined ? 'BAD_INPUT' : 'NOT_FOUND', `${start}:${list}`);
+  throw new MatchaError('NOT_FOUND', `There is no shortcut "${name}" here:${list}`);
 }
 
 function readBlanks(words: string[]): Record<string, string> {
@@ -77,7 +89,8 @@ function valuesFor(
   url: string,
 ): Record<string, string> {
   const blanks = blanksOf(shortcut);
-  const usage = `matcha run ${where} ${usageOf(shortcut)}`;
+  const about = shortcut.about ? `\n${shortcut.about}` : '';
+  const usage = `matcha run ${where} ${usageOf(shortcut)}${about}`;
   const unknown = Object.keys(given).filter((name) => !blanks.includes(name));
   if (unknown.length > 0) {
     throw new MatchaError('BAD_INPUT', `${shortcut.name} has no ${unknown.join(' or ')}: ${usage}`);

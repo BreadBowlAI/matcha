@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { checkSites, finishAddress, isSharedSuffix, sameSite, siteCovers } from '../src/index.ts';
+import {
+  checkSite,
+  checkSites,
+  finishAddress,
+  isSharedSuffix,
+  sameSite,
+  siteCovers,
+} from '../src/index.ts';
 
 describe('sites', () => {
   it('treats subdomains as one site, but not strangers on a shared host', () => {
@@ -31,9 +38,20 @@ describe('sites', () => {
       ...['github.com', 'shop.test:8443'],
     ]);
     for (const shared of ['com.', 'github.io.', '.', 'https://com./']) {
-      expect(() => checkSites([shared]), shared).toThrow(/shared by strangers|not a host/);
+      expect(() => checkSites([shared]), shared).toThrow(
+        /shared by strangers|only the end|not a host/,
+      );
     }
   });
+});
+
+it('takes the name of a place that strangers share, when it is for no secret', () => {
+  expect(
+    ['httpbin.org', 'github.io', 'localhost:3000', 'GitHub.com'].map((one) =>
+      checkSite(one.toLowerCase()),
+    ),
+  ).toEqual(['httpbin.org', 'github.io', 'localhost:3000', 'github.com']);
+  for (const ending of ['com', 'co.uk']) expect(() => checkSite(ending)).toThrow(/only the end/);
 });
 
 it('finishes an address the way a browser would', () => {

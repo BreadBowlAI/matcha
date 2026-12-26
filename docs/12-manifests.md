@@ -10,6 +10,7 @@ export default site('linkedin.com', {
   everywhere: [image.hide(), email.hide()],
   // What it can do in one command.
   shortcuts: {
+    // person: the end of the address of their page, like jane-doe.
     message: [
       go('/in/{person}'),
       click('Message'),
@@ -148,7 +149,7 @@ matcha run t1 message text="Hi Jane"                            # in this tab. I
 ```
 
 An agent doesn't have to know that there are any. When it opens the site, the answer says
-`Shortcuts here: message.`
+`Shortcuts here: message.` And a comment above a shortcut is shown to whoever uses it.
 
 **There are five steps:** `go`, `click`, `fill`, `press` and `see`. They are the steps of `matcha do`, so what works there
 can be written down as it is. They call things by the name that people see. So a shortcut stays true when the site is built in

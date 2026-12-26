@@ -210,6 +210,13 @@ describe('doing steps', () => {
     expect(runner.act.mock.calls.map(([where]) => where)).toEqual(['t1', 't2']);
   });
 
+  it('says which choices a group has', async () => {
+    const { run } = page({ Size: { close: [], choices: ['Small', 'Large'] } });
+    expect((await run('Size=Huge')).problems[0]?.problem).toBe(
+      '"Size" is a group, and that is not one of its choices. It has: "Small", "Large".',
+    );
+  });
+
   it('only turns things on and off that can be', async () => {
     const { run } = page({ News: { ref: 'e1', is: 'on' } });
     expect((await run('News=maybe')).problems[0]?.problem).toContain('on or off');
@@ -257,7 +264,20 @@ describe('doing steps', () => {
     const { seen, page: rest } = await at('shop.example.com', 'see:Total');
     expect(seen.join('\n')).toContain(long);
     expect(rest).not.toContain(long);
-    expect(rest).toContain('Shop');
+    // But nobody should think that there is nothing in that place.
+    expect(rest).toContain('"Shop"\n(shown above)\n"Total $7"');
+  });
+
+  it('says when not all of it fits, and shows more when asked', async () => {
+    const all = Array.from({ length: 300 }, (_, at) => `listitem: Total number ${at}, and more`);
+    const few = await page({}, all).run('see:Total');
+    expect(few.seen.join()).not.toContain('number 299');
+    expect(few.notices.join()).toMatch(/There is more with "Total" than fits here: \d+ letters/);
+    const { runner } = page({}, all);
+    const ask = { tab: 't1', steps: ['see:Total'], files: [], seconds: 0, max: 50_000 };
+    const more = await doSteps(runner as unknown as Runner, ask);
+    expect(more.seen.join()).toContain('number 299');
+    expect(more.notices).toEqual([]);
   });
 
   it('shows the new page when a step led to one', async () => {

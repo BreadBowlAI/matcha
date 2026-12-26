@@ -1,4 +1,4 @@
-import { type Doing, isOn } from '@matcha/manifest';
+import { type Doing, isItsOwn } from '@matcha/manifest';
 import {
   type Action,
   type ForPage,
@@ -111,6 +111,10 @@ function notFound(name: string, use: Use, found: Exclude<Target, { ref: string }
       `"${name}" is only words here, not a button. If it can be pressed anyway, call it ${found.words}.`,
     );
   }
+  if (found.choices) {
+    const all = listed(found.choices.slice(0, MOST_CHOICES));
+    return new Stuck(`"${name}" is a group, and that is not one of its choices. It has: ${all}.`);
+  }
   const what = use === 'set' ? 'No field here is' : 'Nothing to press here is';
   const close = found.close.length > 0 ? ` These come close: ${listed(found.close)}.` : '';
   return new Stuck(`${what} called "${name}".${close}`);
@@ -220,10 +224,12 @@ class Walk {
   url: string;
   readonly #runner: Runner;
   readonly #ms: number;
+  readonly #max: number;
   #isQuick = false;
 
-  constructor(runner: Runner, { tab, url }: Look, ms: number) {
+  constructor(runner: Runner, { tab, url }: Look, ms: number, max = START_OF_PAGE) {
     this.#runner = runner;
+    this.#max = max;
     this.tab = tab;
     this.url = url;
     this.#ms = ms;
@@ -284,7 +290,13 @@ class Walk {
     const { found } = await this.#runner.wait(this.tab, text, this.#ms);
     if (!found) throw new Stuck(`"${text}" did not show up.`);
     const { lines } = await this.#runner.look(this.tab);
-    this.seen.push(fitting(narrow(lines, { find: text }), START_OF_PAGE).text);
+    const part = fitting(narrow(lines, { find: text }), this.#max);
+    this.seen.push(part.text);
+    if (part.left_out > 0) {
+      this.notices.push(
+        `There is more with "${text}" than fits here: ${part.left_out} letters are left out. "look" with --find shows them, and --max shows more next time.`,
+      );
+    }
   }
 
   #click(name: string): Promise<string | undefined> {
@@ -331,11 +343,11 @@ const isLong = (line: string) => line.trim().length > 40;
 /** "matcha do": a whole form, or a whole order, in one command. */
 export async function doSteps(
   runner: Runner,
-  { tab, steps: words, files, seconds }: Omit<InputOf<'do'>, 'env' | 'why'>,
+  { tab, steps: words, files, ...how }: Omit<InputOf<'do'>, 'env' | 'why'>,
 ): Promise<OutputOf<'do'> & { what: string }> {
   const steps = readSteps(words, files);
   checkPlace(tab);
-  const done = await take(runner, { tab, steps, seconds });
+  const done = await take(runner, { tab, steps, ...how });
   return { ...done, what: done.did.join(', ') };
 }
 
@@ -346,11 +358,12 @@ export async function take(
     tab: where,
     steps,
     seconds,
+    max,
     site,
-  }: { tab: string; steps: Step[]; seconds: number; site?: string },
+  }: { tab: string; steps: Step[]; seconds: number; max?: number | undefined; site?: string },
 ): Promise<OutputOf<'do'>> {
   const before: Look = isTab(where) ? await runner.look(where) : await runner.open(where);
-  const walk = new Walk(runner, before, seconds * 1000);
+  const walk = new Walk(runner, before, seconds * 1000, max);
   const did: string[] = [];
   let problem: { problem: string; next?: string | undefined } | undefined;
   const isStopped = before.notices.includes(BOT_CHECK);
@@ -361,7 +374,7 @@ export async function take(
     }
     let note: string | undefined;
     try {
-      if (site && step.do !== 'go' && !isOn(site, walk.url)) {
+      if (site && step.do !== 'go' && !isItsOwn(site, walk.url)) {
         const { host } = new URL(walk.url);
         throw new Stuck(`This is ${host || 'an empty page'} now, and the shortcut is for ${site}.`);
       }
@@ -381,9 +394,13 @@ export async function take(
   const isNew = !isTab(where) || walk.isElsewhere || problem !== undefined;
   const said = new Set(walk.seen.flatMap((part) => part.split('\n')).filter(isLong));
   const page = startOf(
-    lines.filter((line) => !said.has(line)),
+    lines.flatMap((line, at) => {
+      if (!said.has(line)) return [line];
+      // Not twice. But nobody should think that nothing is there.
+      return said.has(lines[at - 1] ?? '') ? [] : [line.replace(/\S.*/s, '(shown above)')];
+    }),
     // Whoever says what they want to see needs little of the rest.
-    said.size > 0 && !problem ? REST_OF_PAGE : START_OF_PAGE,
+    max ?? (said.size > 0 && !problem ? REST_OF_PAGE : START_OF_PAGE),
   );
   const part = brief(change);
   const text = isNew ? page.text : part.now;

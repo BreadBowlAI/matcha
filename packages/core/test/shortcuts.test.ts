@@ -83,13 +83,35 @@ describe('running a shortcut', () => {
     [['message', 'person=jane', 'text=[secret: shop]'], '"run" does not put in secrets'],
     [['message', 'person=jane', 'text=[hidden h1: 40 letters]'], 'h1 has no name yet'],
     [['mesage'], 'There is no shortcut "mesage" here:\n  matcha run example.com message person='],
-    [[], 'Say which shortcut:\n  matcha run example.com message person=… text=…'],
   ])('finds a mistake before it does anything: %s', async (words, problem) => {
     const { browser, run, acts } = await start();
     const [name, ...blanks] = words;
     await expect(run('example.com', name, ...blanks)).rejects.toThrow(problem);
     expect(browser.open).not.toHaveBeenCalled();
     expect(acts()).toEqual([]);
+  });
+
+  it('lists them without a name, with the words of whoever wrote them', async () => {
+    const { browser, run, write } = await start();
+    const usage = 'message person=… text=…';
+    const all = [{ usage }];
+    expect(await run('example.com')).toMatchObject({ tab: '', did: [], shortcuts: all });
+    expect(await run('t1')).toMatchObject({ tab: 't1', shortcuts: all });
+    expect(browser.open).not.toHaveBeenCalled();
+    await write(`shortcuts: {
+      // person: the end of the address of their page.
+      ${message}
+    }`);
+    const about = 'person: the end of the address of their page.';
+    expect((await run('example.com')).shortcuts).toEqual([{ usage, about }]);
+    await expect(run('example.com', 'message')).rejects.toThrow(`${usage}\n${about}`);
+  });
+
+  it('is only for the place itself where strangers have places below it', async () => {
+    const { run, write } = await start();
+    await write(`shortcuts: { home: [go('/')] }`, 'github.io');
+    expect((await run('github.io')).shortcuts).toEqual([{ usage: 'home' }]);
+    await expect(run('jane.github.io')).rejects.toThrow('Nobody has written a shortcut');
   });
 
   it('says how to make one where there is none', async () => {
@@ -160,9 +182,11 @@ describe('writing shortcuts', () => {
   it('says which there are, and which are gone', async () => {
     const { matcha, write } = await start();
     const { manifests } = await matcha.call(agent, 'manifest', {});
-    expect(manifests).toMatchObject([{ hides: [], shortcuts: ['message person=… text=…'] }]);
+    expect(manifests).toMatchObject([
+      { hides: [], shortcuts: [{ usage: 'message person=… text=…' }] },
+    ]);
     const next = await write(`shortcuts: { home: [go('/')] }`);
-    expect(next).toMatchObject({ shortcuts: ['home'], gone: ['message'] });
+    expect(next).toMatchObject({ shortcuts: [{ usage: 'home' }], gone: ['message'] });
     expect(await write(`shortcuts: { home: [go('/')] }`)).not.toHaveProperty('gone');
   });
 
@@ -172,14 +196,17 @@ describe('writing shortcuts', () => {
     const before = manifests.get('example.com') ?? '';
     const more = before
       .replace('{ email, site }', '{ click, email, site }')
-      .replace('});', "  shortcuts: {\n    buy: [\n      click('Buy'),\n    ],\n  },\n});");
+      .replace(
+        '});',
+        "  shortcuts: {\n    // For one.\n    // Now.\n    buy: [\n      click('Buy'),\n    ],\n  },\n});",
+      );
     await matcha.call(owner, 'manifest.set', { code: more });
     const done = await matcha.call(owner, 'censor', { site: 'example.com', things: ['image'] });
     expect(done).toMatchObject({
       hides: ['email everywhere', 'image everywhere'],
-      shortcuts: ['buy'],
+      shortcuts: [{ usage: 'buy', about: 'For one.\nNow.' }],
     });
-    expect(manifests.get('example.com')).toContain("buy: [\n      click('Buy'),");
+    expect(manifests.get('example.com')).toContain("// Now.\n    buy: [\n      click('Buy'),");
   });
 
   it('gives the browser only what to hide', async () => {

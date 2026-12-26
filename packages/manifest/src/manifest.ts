@@ -1,4 +1,4 @@
-import type { Thing } from '@matcha/protocol';
+import { isSharedSuffix, type Thing } from '@matcha/protocol';
 import type { Shortcut } from './shortcuts.ts';
 
 /** One line of a manifest: hide this, there. */
@@ -48,6 +48,14 @@ export function isOn(site: string, address: string): boolean {
   if (!url) return false;
   return url.host === site || url.hostname === site || url.hostname.endsWith(`.${site}`);
 }
+
+/**
+ * May a shortcut of the site do something here? Below "github.io" everyone has a place of their own, and
+ * those are other sites.
+ */
+export const isItsOwn = (site: string, address: string): boolean =>
+  isOn(site, address) &&
+  (!isSharedSuffix(site) || [site, `www.${site}`].includes(URL.parse(address)?.host ?? ''));
 
 /** Longer ones say nothing more about what kind of page it is. */
 const LONGEST = 2_000;

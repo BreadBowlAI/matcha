@@ -36,6 +36,7 @@ export function writeManifest({ site, everywhere, pages, shortcuts }: Manifest):
       ? [
           '  shortcuts: {',
           ...shortcuts.flatMap((one) => [
+            ...(one.about?.split('\n').map((line) => `    // ${line}`) ?? []),
             `    ${name(one.name)}: [`,
             ...one.steps.map((step) => `      ${stepOf(step)},`),
             '    ],',
@@ -101,7 +102,7 @@ declare module 'matcha' {
    *   everywhere: [email.hide(), phone.hide()],
    *   pages: { '/in/{person}': { photo: image.linksTo('/in/*').hide() } },
    *   shortcuts: {
-   *     // matcha run linkedin.com message person=jane-doe text="Hi Jane"
+   *     // person: the last part of the address of their page.
    *     message: [go('/in/{person}'), click('Message'), fill('Write a message', '{text}'), click('Send')],
    *   },
    * });
@@ -114,7 +115,10 @@ declare module 'matcha' {
       everywhere?: Hidden[];
       /** Only on pages with such an address. Each thing has a name of its own. */
       pages?: Record<\`/\${string}\`, Record<string, Hidden>>;
-      /** Names for what takes several steps. What is different each time is a blank, like {text}. */
+      /**
+       * Names for what takes several steps. What is different each time is a blank, like {text}. A comment
+       * right above one is shown to whoever uses it, so say there what goes in the blanks.
+       */
       shortcuts?: Record<string, Step[]>;
     },
   ): Hidden;

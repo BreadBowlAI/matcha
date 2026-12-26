@@ -126,7 +126,10 @@ const printers: Printers = {
     next(say(`look ${tab.tab}`)),
   ],
   do: walked,
-  run: walked,
+  run: ({ shortcuts, ...output }, here) =>
+    shortcuts
+      ? shortcutLines(shortcuts, output.tab || new URL(output.url).host, here.say)
+      : walked(output, here),
   click: changed,
   type: changed,
   choose: changed,
@@ -253,7 +256,7 @@ const printers: Printers = {
     manifests.length === 0 &&
       'There is none. To hide something: matcha censor <site> image email phone. To write shortcuts: matcha docs shortcuts',
   ],
-  'manifest.set': manifestLines,
+  'manifest.set': (info) => ['Saved.', ...manifestLines(info)],
 
   secrets: ({ secrets, elsewhere, only_me }, { say }) => [
     ...secrets.map(secretLine),
@@ -360,16 +363,28 @@ function manifestLines(info: OutputOf<'censor'>): Lines {
     ];
   }
   return [
-    `${site} hides ${hides.length > 0 ? 'this:' : 'nothing.'}`,
+    hides.length > 0
+      ? `${site} hides this:`
+      : shortcuts.length === 0 && `${site} hides nothing, and has no shortcuts.`,
     ...hides.map((one) => `  ${one}`),
     hides.length > 0 &&
       place &&
       `(To show something again, a person takes it out of ${place}, or deletes that file.)`,
     shortcuts.length > 0 && 'Shortcuts:',
-    ...shortcuts.map((one) => `  matcha run ${site} ${one}`),
+    ...shortcutLines(shortcuts, site).map((line) => `  ${line}`),
     gone && `Not there any more: ${gone.join(', ')}`,
   ];
 }
+
+const shortcutLines = (
+  all: OutputOf<'manifest.set'>['shortcuts'],
+  where: string,
+  say = (command: string) => `matcha ${command}`,
+): string[] =>
+  all.flatMap(({ usage, about = '' }) => [
+    say(`run ${where} ${usage}`),
+    ...about.split('\n').flatMap((line) => (line ? [`    ${line}`] : [])),
+  ]);
 
 const secretLine = ({ name, kind, sites, username, has }: SecretInfo) =>
   [

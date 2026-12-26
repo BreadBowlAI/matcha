@@ -10,6 +10,8 @@ export type Doing =
 /** A name for something that takes several steps. What is different each time is a blank, like {text}. */
 export interface Shortcut {
   name: string;
+  /** What the comment above it says. It is for whoever fills in the blanks. */
+  about?: string;
   steps: Doing[];
 }
 
@@ -19,7 +21,7 @@ const textsOf = (step: Doing): string[] =>
   Object.entries(step).flatMap(([key, text]) => (key === 'do' ? [] : [text]));
 
 /** The names of its blanks, in the order in which they are needed. */
-export const blanksOf = ({ steps }: Shortcut): string[] => [
+export const blanksOf = ({ steps }: Pick<Shortcut, 'steps'>): string[] => [
   ...new Set(
     steps
       .flatMap(textsOf)

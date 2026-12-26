@@ -22,6 +22,10 @@ export function isSharedSuffix(host: string): boolean {
   return getPublicSuffix(host, options) === host;
 }
 
+/** True for an ending that nobody has for themselves, like "com" or "co.uk". But "github.io" is a place too. */
+export const isEnding = (host: string) =>
+  getPublicSuffix(host, { allowPrivateDomains: false }) === host && host !== 'localhost';
+
 /** May something limited to `site` be used at this address? Subdomains count. https only. */
 export function siteCovers(site: string, address: string): boolean {
   const url = parseAddress(address);
@@ -58,19 +62,30 @@ export function finishAddress(address: string, page?: string): string {
   return originOf(host) + address.slice(host.length);
 }
 
+/** The name of a site, from however someone writes it. */
+export function checkSite(given: string): string {
+  // With a dot at the end it is the same name, but it would look like another one.
+  const name = (given.includes('://') && URL.parse(given)?.host) || given;
+  const site = name.replace(/\.+(?=$|:\d+$)/, '');
+  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)*(:\d+)?$/.test(site)) {
+    throw new MatchaError('BAD_INPUT', `${site} is not a host. Write it like github.com.`);
+  }
+  if (isEnding(site)) {
+    throw new MatchaError(
+      'BAD_INPUT',
+      `${site} is only the end of a name. Write it like github.com.`,
+    );
+  }
+  return site;
+}
+
 /** Refuses places that are not one site, before a secret is tied to them. */
 export function checkSites(given: string[]): string[] {
   if (given.length === 0) {
     throw new MatchaError('BAD_INPUT', 'Say which site it is for: --site github.com');
   }
-  const sites = given.map((site) =>
-    // With a dot at the end it is the same name, but it would look like another one.
-    ((site.includes('://') && URL.parse(site)?.host) || site).replace(/\.+(?=$|:\d+$)/, ''),
-  );
+  const sites = given.map(checkSite);
   for (const site of sites) {
-    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)*(:\d+)?$/.test(site)) {
-      throw new MatchaError('BAD_INPUT', `${site} is not a host. Write it like github.com.`);
-    }
     if (isSharedSuffix(site)) {
       throw new MatchaError('BAD_INPUT', `${site} is shared by strangers. Name one site.`);
     }

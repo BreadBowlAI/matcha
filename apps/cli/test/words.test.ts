@@ -216,9 +216,18 @@ describe('an answer', () => {
     const all = { manifests: [{ ...one, code: 'the code' }] };
     expect(print('manifest', all, 'main')).toMatch(/a\.test hides this:.*\n\nthe code/s);
     expect(print('manifest', { manifests: [] }, 'main')).toContain('matcha censor <site> image');
-    const more = { site: 'a.test', hides: [], shortcuts: ['send text=…'], gone: ['buy'] };
+    const more = {
+      site: 'a.test',
+      hides: [],
+      shortcuts: [{ usage: 'send text=…', about: 'text: a line.\nOr two.' }],
+      gone: ['buy'],
+    };
     expect(print('manifest.set', more, 'main')).toBe(
-      'a.test hides nothing.\nShortcuts:\n  matcha run a.test send text=…\nNot there any more: buy',
+      'Saved.\nShortcuts:\n  matcha run a.test send text=…\n      text: a line.\n      Or two.\nNot there any more: buy',
+    );
+    const none = { site: 'a.test', hides: [], shortcuts: [] };
+    expect(print('manifest.set', none, 'main')).toBe(
+      'Saved.\na.test hides nothing, and has no shortcuts.',
     );
     const broken = { site: 'a.test', hides: [], shortcuts: [], problem: 'Line 2: no.' };
     expect(print('manifest', { manifests: [broken] }, 'main')).toContain(

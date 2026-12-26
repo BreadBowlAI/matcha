@@ -1,17 +1,16 @@
 import {
   inWords,
-  isOn,
+  isItsOwn,
   lostIn,
   type Manifest,
   readManifest,
   siteCalled,
-  usageOf,
   writeManifest,
 } from '@matcha/manifest';
 import { MatchaError, type OutputOf, type Thing } from '@matcha/protocol';
 import { type Ruling, type Unreadable, unreadable } from './censor.ts';
 import type { ManifestStore, Written } from './ports.ts';
-import type { ShortcutOf } from './shortcuts.ts';
+import { helpOf, type ShortcutOf } from './shortcuts.ts';
 
 type Info = OutputOf<'manifest'>['manifests'][number];
 
@@ -42,7 +41,7 @@ export class Manifests {
 
   /** The shortcuts for a page. Those of a part of a site come before those of all of it. */
   async shortcuts(tenant: string, address: string): Promise<ShortcutOf[]> {
-    const all = (await this.#store.all(tenant)).filter(({ site }) => isOn(site, address));
+    const all = (await this.#store.all(tenant)).filter(({ site }) => isItsOwn(site, address));
     all.sort((a, b) => b.site.length - a.site.length);
     return all.flatMap((one) => {
       const manifest = this.#manifestOf(one);
@@ -76,7 +75,7 @@ export class Manifests {
     return {
       site,
       hides: isRead ? inWords(manifest) : [],
-      shortcuts: isRead ? manifest.shortcuts.map(usageOf) : [],
+      shortcuts: isRead ? manifest.shortcuts.map(helpOf) : [],
       ...(!isRead && { problem: manifest.problem }),
       ...(place !== undefined && { place }),
     };

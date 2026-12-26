@@ -19,8 +19,11 @@ export type Named =
   | { many: string[]; refs: string[] }
   /** It is there, but it can't be used right now. */
   | { off: true }
-  /** Nothing is called that. These come close. Or it is there, but only as words on the page. */
-  | { close: string[]; words?: string | undefined };
+  /**
+   * Nothing is called that. These come close. Or it is there, but only as words on the page, or as the
+   * name of a group, with these choices in it.
+   */
+  | { close: string[]; words?: string | undefined; choices?: string[] | undefined };
 
 interface Thing {
   node: Node;
@@ -64,6 +67,8 @@ const fields = new Set('textbox searchbox combobox spinbutton slider listbox'.sp
 const tables = new Set(['table', 'grid', 'treegrid']);
 const cells = new Set(['cell', 'gridcell', 'rowheader', 'columnheader']);
 const holders = new Set([...fields, 'checkbox', 'switch', 'menuitemcheckbox', 'radio']);
+const groups = new Set(['group', 'radiogroup']);
+const picks = new Set(['checkbox', 'switch', 'radio']);
 const choices = new Set('option menuitem menuitemcheckbox menuitemradio treeitem'.split(' '));
 const LONGEST_LABEL = 80;
 const MOST_CLOSE = 5;
@@ -340,7 +345,13 @@ function findThing(
       ({ node, name }) => node.children.length === 0 && likeness(name, target) === 2,
     );
     const close = closeTo(target, useful);
-    return use === 'click' && only && more.length === 0 ? { close, words: only.ref } : { close };
+    if (use === 'set') {
+      const isIn = ({ around }: Thing) =>
+        around.some(({ role, name }) => groups.has(role) && likeness(name, target) === 2);
+      const inside = things.filter((one) => picks.has(one.node.role) && isIn(one));
+      return { close, ...(inside.length > 0 && { choices: inside.map(({ name }) => name) }) };
+    }
+    return only && more.length === 0 ? { close, words: only.ref } : { close };
   }
   // A picture and a title often lead to the same page.
   const url = urlOf(first.node);

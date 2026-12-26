@@ -77,6 +77,9 @@ everything else: `matcha do t1 "First name=Ada" Country=Norway Continue` is a wh
 And what it does again and again on a site gets a name: `matcha run linkedin.com message person=jane-doe text=Hi`. Those
 are [shortcuts](12-manifests.md#shortcuts).
 
+**Nothing is left out in silence.** When not everything with the word after `see:` fits, the answer says how many letters
+are missing, and `--max` shows more. What it showed already is not shown twice, and in its place it says `(shown above)`.
+
 Every command costs an agent a turn, and a turn takes seconds of thinking. A page takes milliseconds. So the way to
 be fast is to need fewer turns. `matcha shop.com/{tea,mugs,pots} price` reads three pages, side by side, in one.
 
