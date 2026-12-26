@@ -1,9 +1,12 @@
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Environment, EnvironmentStore } from '@matcha/core';
-import { environmentId, MatchaError } from '@matcha/protocol';
+import { checkFormat, environmentId, MatchaError } from '@matcha/protocol';
 import { z } from 'zod';
 import { takeLock } from './lock.ts';
+
+/** Raise it when an older Matcha would do the wrong thing with a new one. */
+const FORMAT = 1;
 
 const schema = z.object({
   tenant: z.string(),
@@ -41,7 +44,7 @@ export class FolderEnvironments implements EnvironmentStore {
     const folder = this.folder(environment.id);
     await mkdir(folder, { recursive: true, mode: 0o700 });
     try {
-      const text = `${JSON.stringify(parsed.data, null, 2)}\n`;
+      const text = `${JSON.stringify({ format: FORMAT, ...parsed.data }, null, 2)}\n`;
       await writeFile(join(folder, 'environment.json'), text, { flag: 'wx', mode: 0o600 });
     } catch (error) {
       if (codeOf(error) !== 'EEXIST') throw error;
@@ -73,7 +76,9 @@ export class FolderEnvironments implements EnvironmentStore {
     if (!environmentId.safeParse(id).success) return undefined;
     try {
       const text = await readFile(join(this.folder(id), 'environment.json'), 'utf8');
-      return schema.parse(JSON.parse(text));
+      const saved = JSON.parse(text);
+      checkFormat(saved?.format, FORMAT, `the environment ${id}`);
+      return schema.parse(saved);
     } catch (error) {
       if (codeOf(error) === 'ENOENT') return undefined;
       throw error;

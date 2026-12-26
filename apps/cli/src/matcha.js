@@ -10,7 +10,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { join } from 'node:path';
-import { hereFile, home, PROOF_MS } from './places.js';
+import { hereFile, home, PROOF_MS, version } from './places.js';
 
 /** @import { Said } from './run.ts' */
 /** @import { Here } from './places.js' */
@@ -100,7 +100,18 @@ async function doItHere() {
 }
 
 const here = running();
-const { out, err, code } = (here && (await ask(here, words))) ?? (await doItHere());
+/** What the Matcha that runs here says to it. */
+const told =
+  words[0] === '--version' ? { out: version, code: 0 } : here && (await ask(here, words));
+/** @type {Said} */
+const { out, err, code } = told ?? (await doItHere());
 if (out !== undefined) process.stdout.write(`${out}\n`);
 if (err !== undefined) process.stderr.write(`${err}\n`);
+if (told && here && here.version !== version) {
+  // It would lose the links that a person has open, so it is not stopped by itself.
+  const other = here.version ? `Matcha ${here.version}` : 'An older Matcha';
+  process.stderr.write(
+    `! ${other} still runs here, and this is ${version}. To switch: matcha stop\n`,
+  );
+}
 process.exitCode = code;

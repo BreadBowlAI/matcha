@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:cr
 import type { KeyHolder } from '@matcha/core';
 import {
   type Box,
+  checkFormat,
   type Lock,
   MatchaError,
   VAULT_FORMAT,
@@ -75,10 +76,7 @@ export async function openLock(
 
 /** Checks what came out of a store. */
 export function readHead(head: unknown): VaultHead {
-  const format = (head as VaultHead | null)?.format as number | undefined;
-  if (typeof format === 'number' && format > VAULT_FORMAT) {
-    throw new MatchaError('NOT_SUPPORTED', 'A newer Matcha made this vault. Update this one.');
-  }
+  checkFormat((head as VaultHead | null)?.format, VAULT_FORMAT, 'this vault');
   return vaultHead.parse(head);
 }
 

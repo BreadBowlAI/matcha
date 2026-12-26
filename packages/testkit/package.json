@@ -1,6 +1,6 @@
 {
   "name": "@matcha/testkit",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "A fake website, and tests every swapped-in part must pass.",
   "license": "Apache-2.0",

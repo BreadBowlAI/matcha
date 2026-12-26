@@ -9,7 +9,7 @@ import { MAIN } from '@matcha/protocol';
 import { matchaServer } from '@matcha/server';
 import { z } from 'zod';
 import { compose, keysIn } from './compose.ts';
-import { type Here, hereFile, home } from './places.js';
+import { type Here, hereFile, home, version } from './places.js';
 import { run } from './run.ts';
 
 export interface ServeOptions {
@@ -56,13 +56,16 @@ export async function serve({ port, listen, address, ready }: ServeOptions): Pro
       .parse(line);
     return (await run(words, { env, input, call: call as MatchaClient['call'] })) ?? {};
   };
-  const server = matchaServer({ matcha, access, hosts, typed, connect, proof: { hello, proof } });
+  const server = matchaServer({
+    ...{ matcha, access, hosts, typed, connect, version },
+    proof: { hello, proof },
+  });
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, listen, resolve);
   });
   url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const here: Here = { url, key, pid: process.pid, hello, proof };
+  const here: Here = { url, key, pid: process.pid, hello, proof, version };
   await writeFile(`${hereFile()}.new`, JSON.stringify(here), { mode: 0o600 });
   await rename(`${hereFile()}.new`, hereFile());
 

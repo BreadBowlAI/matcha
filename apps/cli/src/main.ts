@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { connect } from '@matcha/client';
 import { exec } from './exec.ts';
+import { version } from './places.js';
 import { prepare, reach } from './reach.ts';
 import { failed, run, type Said } from './run.ts';
 import { setup } from './setup.ts';
@@ -12,7 +13,7 @@ export async function main(words: string[], input?: string): Promise<Said> {
     env: process.env.MATCHA_ENV,
     input,
     read,
-    call: async (name, request) => connect(await reach()).call(name, request),
+    call: async (name, request) => connect({ ...(await reach()), version }).call(name, request),
   });
   const [first = '', ...rest] = words;
   // An agent reads the guide before its first command. By then everything can be running.

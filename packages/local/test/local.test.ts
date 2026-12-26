@@ -42,6 +42,27 @@ describe('a lock', () => {
   );
 });
 
+describe('an environment', () => {
+  const saved = { tenant: 'local', id: 'work', settings: { locale: 'en-GB' }, only_me: true };
+  const open = async (content: object) => {
+    const root = await newFolder();
+    await mkdir(join(root, 'work'));
+    await writeFile(join(root, 'work', 'environment.json'), JSON.stringify(content));
+    return (await new FolderEnvironments(root).list('local'))[0];
+  };
+
+  it('opens when it was made before there were format numbers, and with one', async () => {
+    expect(await open(saved)).toMatchObject(saved);
+    expect(await open({ format: 1, ...saved })).toMatchObject(saved);
+  });
+
+  it('is refused when a newer Matcha made it', async () => {
+    await expect(open({ format: 2, ...saved })).rejects.toThrow(
+      'A newer Matcha made the environment work. Update this one.',
+    );
+  });
+});
+
 describe('the log', () => {
   it('gives the newest events, only of the environments asked for', async () => {
     const log = new FileTimeline(join(await newFolder(), 'log.jsonl'));
@@ -78,6 +99,41 @@ describe('keys', () => {
     const reads = await keys.create({ ...wanted, environments: 'all', may: 'read' });
     expect(await keys.allows(who?.key, 'work')).toBe(false);
     expect(await keys.allows((await keys.authenticate(reads))?.key, 'work')).toBe(false);
+  });
+
+  /** The key is "matcha_example". */
+  const first = {
+    ...{ agent: 'claude', environments: 'all', may: 'act' },
+    hash: 'fc7e95f91db7254f5febf82e5db6ead1af3379962faad255eb0c5a63ee25ce20',
+  };
+
+  it('from before there were format numbers still work', async () => {
+    const path = join(await newFolder(), 'keys.json');
+    await writeFile(path, JSON.stringify([first]));
+    const keys = new FileKeys(path);
+    expect(await keys.authenticate('matcha_example')).toMatchObject({ agent: 'claude' });
+    await keys.create({ agent: 'other', environments: 'all', may: 'read' });
+    expect(await keys.authenticate('matcha_example')).toMatchObject({ agent: 'claude' });
+    expect(JSON.parse(await readFile(path, 'utf8'))).toMatchObject({
+      format: 1,
+      keys: [first, {}],
+    });
+  });
+
+  it('keep what only a newer Matcha knows, and stop when that says it matters', async () => {
+    const path = join(await newFolder(), 'keys.json');
+    const newer = { ...first, note: 'For the shop' };
+    await writeFile(path, JSON.stringify({ format: 1, keys: [newer] }));
+    const keys = new FileKeys(path);
+    await keys.create({ agent: 'other', environments: 'all', may: 'read' });
+    expect(JSON.parse(await readFile(path, 'utf8')).keys[0]).toEqual(newer);
+
+    const important = JSON.stringify({ format: 2, keys: [{ ...first, ends_at: '2027-01-01' }] });
+    await writeFile(path, important);
+    const refused = /A newer Matcha made the list of keys/;
+    await expect(keys.authenticate('matcha_example')).rejects.toThrow(refused);
+    await expect(keys.remove('claude')).rejects.toThrow(refused);
+    expect(await readFile(path, 'utf8')).toBe(important);
   });
 });
 

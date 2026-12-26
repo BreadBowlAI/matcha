@@ -1,5 +1,5 @@
 import { readFile, rename, writeFile } from 'node:fs/promises';
-import { sameSite, siteOf } from '@matcha/protocol';
+import { checkFormat, sameSite, siteOf } from '@matcha/protocol';
 import type { BrowserContext, Page } from 'playwright-core';
 
 /** Nothing is loaded from the site for this, but its address has to be there. */
@@ -7,8 +7,12 @@ const OPEN_MS = 20_000;
 
 type State = Awaited<ReturnType<BrowserContext['storageState']>>;
 
+/** Raise it when an older Matcha would do the wrong thing with a new one. */
+const FORMAT = 1;
+
 /** What Matcha remembers next to Chromium's own files. */
 export interface Session {
+  format: typeof FORMAT;
   /** Only cookies without an end date. Chromium keeps the others itself. */
   cookies: State['cookies'];
   tabs: { id: string; url: string; storage?: Record<string, string> }[];
@@ -22,6 +26,7 @@ export interface Session {
 }
 
 export const newSession = (): Session => ({
+  format: FORMAT,
   cookies: [],
   tabs: [],
   nextTab: 1,
@@ -29,9 +34,12 @@ export const newSession = (): Session => ({
   logins: {},
 });
 
-export async function readSession(file: string): Promise<Session> {
+/** `whose` is for when a newer Matcha wrote it, and this one has to stop. */
+export async function readSession(file: string, whose: string): Promise<Session> {
   const text = await readFile(file, 'utf8').catch(() => undefined);
-  return { ...newSession(), ...(text && (JSON.parse(text) as Session)) };
+  const saved = text ? (JSON.parse(text) as Session) : undefined;
+  checkFormat(saved?.format, FORMAT, whose);
+  return { ...newSession(), ...saved };
 }
 
 /** Never leaves a half-written file. */

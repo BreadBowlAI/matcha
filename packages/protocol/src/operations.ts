@@ -158,7 +158,9 @@ function operation<I extends z.ZodRawShape, O extends z.ZodType>(definition: {
   input: z.ZodObject<I>;
   output: O;
 }) {
-  return { ...definition, input: definition.input.extend({ why }) };
+  // A field that this Matcha does not know is refused. Leaving it out could be the opposite of
+  // what the caller wants, like without --private.
+  return { ...definition, input: definition.input.extend({ why }).strict() };
 }
 
 /**

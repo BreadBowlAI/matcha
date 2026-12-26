@@ -44,7 +44,6 @@ import {
   isPartOf,
   newSession,
   putStorage,
-  readSession,
   readStorage,
   type Session,
   takeState,
@@ -61,6 +60,8 @@ interface Options {
   toHide: () => Promise<ToHide[]>;
   keep: (secret: Secret) => Promise<void>;
   sessionFile: string;
+  /** What was in that file. */
+  session: Session;
   allowPrivate: boolean;
   saveEveryMs: number;
   /** Remember what is done here, to learn how to do it again. Off where it should leave no trace. */
@@ -84,7 +85,7 @@ export class ChromiumRunner implements Runner {
   readonly #learning: Learning;
   readonly #acting: Acting;
   readonly #timer: NodeJS.Timeout;
-  #session: Session = newSession();
+  readonly #session: Session;
   #lastRequest = 0;
   #saving: Promise<void> = Promise.resolve();
   #stopping: Promise<void> | undefined;
@@ -93,6 +94,7 @@ export class ChromiumRunner implements Runner {
     const { name, context, allowPrivate, learns } = options;
     this.#options = options;
     this.#context = context;
+    this.#session = options.session;
     this.#secrets = new Secrets(options);
     this.#reader = new Reader({ context, allowPrivate, toHide: () => this.toHide() });
     this.#learning = new Learning({ reader: this.#reader, allowPrivate, learns });
@@ -347,16 +349,16 @@ export class ChromiumRunner implements Runner {
 
   /** Brings back what Chromium forgets: cookies without an end date, and open tabs. */
   async restore(): Promise<void> {
-    const { arrived, ...session } = await readSession(this.#options.sessionFile);
-    this.#session = session;
+    const { arrived, cookies, tabs } = this.#session;
     if (arrived) {
       await this.#context.setStorageState(arrived);
+      delete this.#session.arrived;
       await this.#save();
     }
-    await this.#context.addCookies(session.cookies);
+    await this.#context.addCookies(cookies);
     // Tabs keep their names, or an agent could come back and act on the wrong one.
     await Promise.all(
-      session.tabs.map(async ({ id, url, storage }) => {
+      tabs.map(async ({ id, url, storage }) => {
         const page = await this.#context.newPage();
         if (storage) await putStorage(page, url, storage).catch(() => {});
         const tab = this.#adopt(page, id);

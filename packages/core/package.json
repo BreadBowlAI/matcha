@@ -1,6 +1,6 @@
 {
   "name": "@matcha/core",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "The rules, and the parts you can swap.",
   "license": "Apache-2.0",

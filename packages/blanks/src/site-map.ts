@@ -1,4 +1,4 @@
-import { MatchaError, sameSite } from '@matcha/protocol';
+import { checkFormat, MatchaError, sameSite } from '@matcha/protocol';
 import { z } from 'zod';
 import {
   type AddressForm,
@@ -95,6 +95,7 @@ export function parseMap(text: string, source: string): SiteMap {
   } catch (error) {
     throw new MatchaError('INTERNAL', `${source} is broken. ${(error as Error).message}`);
   }
+  checkFormat((data as SiteMap | null)?.version, 1, source);
   const result = siteMapSchema.safeParse(data);
   if (result.success) return result.data;
   throw new MatchaError('INTERNAL', `${source} is broken.\n${z.prettifyError(result.error)}`);

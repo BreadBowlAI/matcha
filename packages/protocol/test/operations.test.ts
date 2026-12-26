@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { commandIn } from '../src/index.ts';
+import { checkFormat, commandIn, type OperationName, operations } from '../src/index.ts';
 
 it.each([
   ['main', 'look t1', 'look t1'],
@@ -13,4 +13,19 @@ it.each([
   ['job', 'status', 'status'],
 ])('in %s, "%s" is suggested as "%s"', (env, command, suggested) => {
   expect(commandIn(env, command)).toBe(suggested);
+});
+
+it.each(Object.keys(operations) as OperationName[])(
+  '%s refuses a field it does not know, and never just leaves it out',
+  (name) => {
+    const { error } = operations[name].input.safeParse({ not_known: true });
+    expect(error?.issues.at(-1)?.message).toContain('not_known');
+  },
+);
+
+it('knows when a newer Matcha saved something', () => {
+  expect(() => checkFormat(2, 1, 'this file')).toThrow('A newer Matcha made this file. Update');
+  // The first files had no number.
+  for (const found of [1, undefined])
+    expect(() => checkFormat(found, 1, 'this file')).not.toThrow();
 });

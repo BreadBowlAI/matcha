@@ -6,6 +6,7 @@ import { isPrivate, privateHostRules } from '@matcha/courier';
 import { MatchaError } from '@matcha/protocol';
 import { chromium } from 'playwright-core';
 import { ChromiumRunner } from './runner.ts';
+import { readSession } from './session.ts';
 
 export interface ChromiumOptions {
   /** Where an environment keeps its browser files. Treat this folder like a password. */
@@ -26,6 +27,8 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
   return {
     async start({ environment, secrets, toHide, keep }) {
       const folder = options.folder(environment);
+      // Before anything starts, because a newer Matcha may have written it.
+      const session = await readSession(sessionFile(folder), `the environment ${environment.id}`);
       const profile = join(folder, 'profile');
       await switchOffHelpers(profile);
       const { locale, timezone, screen } = environment.settings;
@@ -63,11 +66,16 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
         toHide,
         keep,
         sessionFile: sessionFile(folder),
+        session,
         allowPrivate: options.allowPrivateNetwork ?? false,
         saveEveryMs: options.saveEveryMs ?? 15_000,
         learns: !environment.only_me,
       });
-      await runner.restore();
+      await runner.restore().catch(async (error) => {
+        // Otherwise it stays, with nobody to close it.
+        await context.close();
+        throw error;
+      });
       const door = sealed(runner, () => runner.toHide());
       behind.set(door, runner);
       return door;

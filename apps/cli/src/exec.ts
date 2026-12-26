@@ -7,6 +7,7 @@ import { rootCertificates } from 'node:tls';
 import { connect } from '@matcha/client';
 import { DONE } from '@matcha/courier';
 import { MatchaError } from '@matcha/protocol';
+import { version } from './places.js';
 import { reach } from './reach.ts';
 import { readWords, UsageError } from './words.ts';
 
@@ -40,7 +41,7 @@ export async function exec(words: string[]): Promise<number> {
       'Programs can only use the keys of a Matcha on this machine, or one on your own network that is reached over http.',
     );
   }
-  const { pass, certificate } = await connect({ url, key }).call('exec', input as never);
+  const { pass, certificate } = await connect({ url, key, version }).call('exec', input as never);
   proxy.username = 'matcha';
   proxy.password = pass;
 

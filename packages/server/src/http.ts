@@ -41,6 +41,8 @@ export interface ServerOptions {
   typed?: (line: unknown, call: Call) => Promise<object>;
   /** Whoever says `hello` at /health is told the `proof`, and so knows that this is not a fake. */
   proof?: { hello: string; proof: string };
+  /** Told to whoever has a key, so that a program can say when it is older or newer. */
+  version?: string;
   /** Answers programs that ask for a connection to a website. They bring their own pass. */
   connect?: (request: IncomingMessage, socket: Duplex, head: Buffer) => Promise<void>;
 }
@@ -62,6 +64,7 @@ export function matchaServer({
   typed,
   connect,
   proof,
+  version = '',
 }: ServerOptions): NodeServer {
   const allowed = new Set(['localhost', '127.0.0.1', '[::1]', ...hosts]);
   const forPerson = personRoutes(matcha.person, owner);
@@ -87,14 +90,15 @@ export function matchaServer({
     if (!who) {
       return send(response, 401, problem(new MatchaError('NOT_ALLOWED', 'A valid key is needed.')));
     }
+    response.setHeader('matcha-version', version);
     if (request.method !== 'POST') {
       return send(response, 405, problem(new MatchaError('BAD_INPUT', 'Use POST.')));
     }
     const body = await readJson(request);
     if (path === '/mcp') {
       // Only loaded when someone comes this way. Matcha starts much sooner without it.
-      const { answerMcp } = await import('./mcp.ts');
-      return answerMcp(matcha, who, { request, response, body });
+      const { answerMcp, mcpServer } = await import('./mcp.ts');
+      return answerMcp(mcpServer(matcha, who, version), { request, response, body });
     }
     if (path === '/typed' && typed) {
       const call: Call = (name, input) =>

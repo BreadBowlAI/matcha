@@ -2,16 +2,24 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import type { Access, Principal } from '@matcha/core';
-import { environmentId, MatchaError } from '@matcha/protocol';
+import { checkFormat, environmentId, MatchaError } from '@matcha/protocol';
 import { z } from 'zod';
 
-const storedKey = z.object({
+/** Raise it when an older Matcha would do the wrong thing, like with a key that can run out. */
+const FORMAT = 1;
+
+export interface KeyInfo extends Pick<Principal, 'agent' | 'environments' | 'may'> {}
+interface StoredKey extends KeyInfo {
+  hash: string;
+}
+
+/** What is not known here is from a newer Matcha, and stays in the file. */
+const storedKey: z.ZodType<StoredKey> = z.looseObject({
   agent: z.string().min(1),
   environments: z.union([z.literal('all'), z.array(environmentId).min(1)]),
   may: z.enum(['read', 'act']),
   hash: z.string(),
 });
-export type KeyInfo = Omit<z.output<typeof storedKey>, 'hash'>;
 
 /** Agent keys in a file. Only a fingerprint is kept, so the file can't be used to log in. */
 export class FileKeys implements Access {
@@ -60,18 +68,22 @@ export class FileKeys implements Access {
     await this.#write(left);
   }
 
-  async #read() {
+  async #read(): Promise<StoredKey[]> {
     try {
-      return z.array(storedKey).parse(JSON.parse(await readFile(this.#path, 'utf8')));
+      const saved = JSON.parse(await readFile(this.#path, 'utf8'));
+      checkFormat(saved?.format, FORMAT, 'the list of keys');
+      // The first ones were just a list.
+      return z.array(storedKey).parse(Array.isArray(saved) ? saved : saved?.keys);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
       throw error;
     }
   }
 
-  async #write(keys: z.output<typeof storedKey>[]) {
+  async #write(all: StoredKey[]) {
     await mkdir(dirname(this.#path), { recursive: true, mode: 0o700 });
-    const text = `${JSON.stringify(z.array(storedKey).parse(keys), null, 2)}\n`;
+    const keys = z.array(storedKey).parse(all);
+    const text = `${JSON.stringify({ format: FORMAT, keys }, null, 2)}\n`;
     await writeFile(`${this.#path}.new`, text, { mode: 0o600 });
     await rename(`${this.#path}.new`, this.#path);
   }

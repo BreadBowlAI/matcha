@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { MatchaClient } from '@matcha/client';
-import { MAIN, MatchaError } from '@matcha/protocol';
+import { MAIN, MatchaError, operations } from '@matcha/protocol';
 import { all, allHelp } from './all.ts';
 import { print, printError } from './print.ts';
 import { setup, setupHelp } from './setup.ts';
@@ -105,7 +105,8 @@ export async function run(words: string[], around: Around): Promise<Said | undef
     const command = findCommand(wantsJson ? words.filter((_, at) => at !== json) : words);
     if (command.name === 'exec') return undefined;
     const input = readWords(command.name, command.rest, read);
-    if (env && !['env.new', 'env.delete'].includes(command.name)) input.env ??= env;
+    const takesEnv = 'env' in operations[command.name].input.shape;
+    if (env && takesEnv && !['env.new', 'env.delete'].includes(command.name)) input.env ??= env;
     const usual = most && usualOf(command.name, 'max');
     if (typeof usual === 'number') input.max ??= Math.min(usual, most ?? usual);
     const output = await call(command.name, input as never);

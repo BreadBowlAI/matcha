@@ -203,6 +203,21 @@ Everything is in `~/.matcha`, or in `MATCHA_HOME`. **Treat that folder like a pa
 | `keys.json`             | Fingerprints of agent keys                                              |
 | `here.json`, `lock`     | Where the running Matcha is, and proof that there is one                |
 
+### When you change what is saved
+
+People update Matcha, and sometimes go back. So each file says which format it has, like `"format": 1`, and
+`checkFormat` in `packages/protocol/src/formats.ts` looks at that first.
+
+- **A new Matcha reads every older format.** Add a test with such a file.
+- **An older Matcha may ignore what you add?** Then the number stays. What it doesn't know stays in the file too.
+- **It would do the wrong thing,** like using a key that has run out? Then the number goes up. Older ones stop there,
+  and say that they need an update.
+
+The vault is stricter: [anything new is a new number](docs/11-vault-protocol.md#changing-the-format).
+
+Commands work the same way. They may get new fields, but a field stays what it is. One that a Matcha doesn't know is
+refused, and never just left out.
+
 ## Tests
 
 | Tests                  | What they check                                       | Browser? |

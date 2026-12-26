@@ -1,9 +1,10 @@
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Runner } from '@matcha/core';
 import { privateHostRules } from '@matcha/courier';
 import { chromium } from 'playwright-core';
 import { expect, test } from 'vitest';
@@ -108,22 +109,54 @@ test('a way out that is somewhere else stays as it is', () => {
   expect(wayOut(env)).toEqual({ env, rules: [] });
 });
 
-test("Chromium's own password and form helpers stay off", async () => {
+/** Starts the browser of one environment, again and again. */
+async function inFolder(work: (folder: string, start: () => Promise<Runner>) => Promise<void>) {
   const folder = await mkdtemp(join(tmpdir(), 'matcha-host-'));
   const host = chromiumHost({
     folder: () => folder,
     executablePath: process.env.MATCHA_CHROMIUM,
     unsafeNoSandbox: process.env.MATCHA_UNSAFE_NO_SANDBOX === '1',
   });
-  try {
+  const start = () =>
+    host.start({
+      environment: { tenant: 'local', id: 'main', settings: {} },
+      secrets: async () => [],
+      toHide: async () => [],
+      keep: async () => {},
+    });
+  await work(folder, start).finally(() => rm(folder, { recursive: true, force: true }));
+}
+
+test('what was saved opens when it is older, and is left alone when it is newer', () =>
+  inFolder(async (folder, start) => {
+    const file = join(folder, 'session.json');
+    const older = { cookies: [], tabs: [{ id: 't7', url: 'about:blank' }], nextTab: 8 };
+    await writeFile(file, JSON.stringify(older));
+    const runner = await start();
+    expect(await runner.tabs()).toMatchObject([{ tab: 't7' }]);
+    await runner.stop();
+    expect(JSON.parse(await readFile(file, 'utf8'))).toMatchObject({ format: 1, nextTab: 8 });
+
+    const newer = JSON.stringify({ ...older, format: 2 });
+    await writeFile(file, newer);
+    await expect(start()).rejects.toThrow('A newer Matcha made the environment main. Update');
+    expect(await readFile(file, 'utf8')).toBe(newer);
+  }));
+
+test('a browser that can not be given its session back does not stay behind', () =>
+  inFolder(async (folder, start) => {
+    const file = join(folder, 'session.json');
+    await writeFile(file, JSON.stringify({ cookies: [{ name: 'broken' }] }));
+    await expect(start()).rejects.toThrow();
+    // Chromium lets nobody else use these files while it runs.
+    await rm(file);
+    await (await start()).stop();
+  }));
+
+test("Chromium's own password and form helpers stay off", () =>
+  inFolder(async (folder, start) => {
     for (const time of ['first', 'second']) {
-      const runner = await host.start({
-        environment: { tenant: 'local', id: 'main', settings: {} },
-        secrets: async () => [],
-        toHide: async () => [],
-        keep: async () => {},
-      });
-      await runner.stop();
+      await (await start()).stop();
       // Chromium writes this file again when it stops, so these are the ones it used.
       const file = join(folder, 'profile', 'Default', 'Preferences');
       const settings = JSON.parse(await readFile(file, 'utf8'));
@@ -134,7 +167,4 @@ test("Chromium's own password and form helpers stay off", async () => {
         autofill: { profile_enabled: false, credit_card_enabled: false },
       });
     }
-  } finally {
-    await rm(folder, { recursive: true, force: true });
-  }
-});
+  }));

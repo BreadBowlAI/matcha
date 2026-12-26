@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
+import { version } from '../src/places.js';
 
 const matcha = resolve(import.meta.dirname, '../src/matcha.js');
 
@@ -16,6 +17,7 @@ let asked: { path?: string | undefined; key?: string | undefined; body: string }
 let answer: (response: ServerResponse) => void;
 /** What it says when it is asked who it is. */
 let proof: string;
+let here: object;
 
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), 'matcha-door-'));
@@ -33,7 +35,7 @@ beforeEach(async () => {
   }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const here = { url, key: 'abc', pid: process.pid, hello: 'you', proof };
+  here = { url, key: 'abc', pid: process.pid, hello: 'you', proof, version };
   await writeFile(join(home, 'here.json'), JSON.stringify(here));
 });
 
@@ -75,6 +77,22 @@ it('does it by itself when the one that runs is older and knows no typed words',
     code: 0,
     out: expect.stringMatching(/look/),
   });
+});
+
+it('says so when another version runs here, and still works', async () => {
+  answer = (response) => response.end(JSON.stringify({ out: 'A page', code: 0 }));
+  const line = (which: string) =>
+    `! ${which} still runs here, and this is ${version}. To switch: matcha stop\n`;
+  await writeFile(join(home, 'here.json'), JSON.stringify({ ...here, version: '0.0.9' }));
+  expect(await run(['look', 't1'])).toEqual({
+    ...{ code: 0, out: 'A page\n', err: line('Matcha 0.0.9') },
+  });
+  expect(await run(['--version'])).toEqual({
+    ...{ code: 0, out: `${version}\n`, err: line('Matcha 0.0.9') },
+  });
+  // The first ones did not say which version they were.
+  await writeFile(join(home, 'here.json'), JSON.stringify({ ...here, version: undefined }));
+  expect((await run(['look', 't1'])).err).toBe(line('An older Matcha'));
 });
 
 it('never does something twice when the answer is lost', async () => {

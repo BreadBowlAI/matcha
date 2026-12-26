@@ -35,9 +35,9 @@ const tools = (Object.keys(operations) as OperationName[])
   });
 
 /** An MCP server for one caller. Its tools are the operations list, nothing more. */
-export function mcpServer(matcha: Matcha, who: Principal): Server {
+export function mcpServer(matcha: Matcha, who: Principal, version: string): Server {
   const server = new Server(
-    { name: 'matcha', version: '0.0.0' },
+    { name: 'matcha', version },
     { capabilities: { tools: {} }, instructions },
   );
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools }));
@@ -58,15 +58,13 @@ export function mcpServer(matcha: Matcha, who: Principal): Server {
 
 /** Answers one request. No session id: each one stands alone, and the key decides who is calling. */
 export async function answerMcp(
-  matcha: Matcha,
-  who: Principal,
+  server: Server,
   {
     request,
     response,
     body,
   }: { request: IncomingMessage; response: ServerResponse; body: unknown },
 ): Promise<void> {
-  const server = mcpServer(matcha, who);
   const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true });
   response.on('close', () => void server.close());
   await server.connect(transport as Parameters<typeof server.connect>[0]);
