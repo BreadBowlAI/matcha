@@ -14,6 +14,9 @@
       "path": "../blanks"
     },
     {
+      "path": "../manifest"
+    },
+    {
       "path": "../core"
     }
   ]

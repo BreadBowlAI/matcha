@@ -8,6 +8,9 @@
       "path": "packages/blanks"
     },
     {
+      "path": "packages/manifest"
+    },
+    {
       "path": "packages/core"
     },
     {

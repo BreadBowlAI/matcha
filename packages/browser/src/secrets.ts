@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
+  type Censor,
   type CodeSeed,
   codeAt,
   type Found,
@@ -69,6 +70,7 @@ interface Options {
   /** All that the vault wants hidden. */
   toHide: () => Promise<ToHide[]>;
   keep: (secret: Secret) => Promise<void>;
+  censor: Censor;
   /** A number for a secret without a name, like h1. */
   nextHidden: () => string;
 }
@@ -185,6 +187,14 @@ export class Secrets {
         return this.unnamed.say(value);
       }),
     ).value;
+
+  /** Hides what the manifests want hidden, in what came from these addresses. */
+  async censored<T>(data: T, from: string[]): Promise<T> {
+    const veil = this.#options.censor.at(from);
+    if (veil.rules.length === 0) return data;
+    // Of a secret with an email address in it, nothing may be left over. So secrets go first.
+    return veil.hide(hide(data, await this.toHide()).value).value;
+  }
 
   /** Hides the secrets in what a site answered. `from` is like in `Shown`. */
   async hideIn(data: string, from: string[]): Promise<string> {

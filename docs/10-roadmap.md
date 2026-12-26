@@ -3,7 +3,7 @@
 ## Working today
 
 - [x] Installs with one line, and gets its own Chromium
-- [x] 38 commands, with no setup. The browser starts and rests by itself
+- [x] 42 commands, with no setup. The browser starts and rests by itself
 - [x] Acting says what changed. Errors name the next command
 - [x] A whole form in one command, with the names the page shows
 - [x] The same things from up to 50 pages in one command, also on sites it never saw
@@ -14,6 +14,7 @@
 - [x] Environments: copy one, or some sites of one, look inside, throw away
 - [x] Logins, tabs and site data survive a restart
 - [x] Hiding in pages, changes, network data, results, errors and the log
+- [x] Manifests: photos, emails and phone numbers of a site hidden in pages, screenshots and API answers
 - [x] Blind mode: read and change things by name, learned by example, repaired by itself
 - [x] Reading from a site's own data, found while learning
 - [x] A person can help on the live tab, give a secret, look at one, or say yes or no
@@ -24,7 +25,13 @@
 - [x] Files both ways, also the ones that only open in a tab, like a PDF
 - [x] Screenshots for agents that can see, with secrets covered
 
-## Next: more in one command
+## Next: more in a manifest
+
+- [ ] Shortcuts: a name for what takes several clicks
+- [ ] Reading from a site's API with one line
+- [ ] Changing something through it, and looking if it worked
+
+## Then: more in one command
 
 - [ ] Changes tried on ten real sites that need a login
 - [ ] Changes inside a list, like "mark the third one as done"

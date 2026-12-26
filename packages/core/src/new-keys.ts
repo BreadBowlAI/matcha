@@ -1,4 +1,4 @@
-import { eachKey, hideTokens, isRandom, lettersIn, looksLike, shapes } from './hide.ts';
+import { eachKey, FORM, hideTokens, isRandom, lettersIn, looksLike, shapes } from './hide.ts';
 import { dataIn, linesOf, type Node, nameOf, readOutline } from './outline.ts';
 
 /** A secret that shows somewhere, and that has no name yet. */
@@ -92,7 +92,7 @@ export function newKeysIn(text: string, around = ''): NewKey[] {
 /** What stands alone is a key to the last letter. In a sentence, the "." after it is not. */
 function toItsEnd(key: string, text: string): string {
   const word = text.replace(/^(["'`])(.*)\1$/s, '$2');
-  if (/[\s"'`()[\]{}<>,;]|:\/\//.test(word)) return key;
+  if (/[\s"'`()[\]{}<>,;]|:\/\//.test(word) || FORM.test(word)) return key;
   const from = word.indexOf(key);
   return /[:=]$/.test(word.slice(0, from)) ? word.slice(from) : word;
 }

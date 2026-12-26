@@ -137,7 +137,8 @@ const printers: Printers = {
   type: changed,
   choose: changed,
   press: changed,
-  scroll: changed,
+  scroll: (output, here) =>
+    changed(output, here, 'No new text. A screenshot shows what is in the window now.'),
   upload: (output, here) => changed(output, here, 'The page has it. It shows nothing new.'),
   download: ({ files, problems, look, notices, next: command }, here) => [
     ...files.flatMap(savedLines),
@@ -252,6 +253,14 @@ const printers: Printers = {
     ]),
   ],
 
+  censor: manifestLines,
+  manifest: ({ manifests }) => [
+    ...manifests.flatMap((one) => [...manifestLines(one), one.code && `\n${one.code}`]),
+    manifests.length === 0 &&
+      'Nothing is hidden there. To hide something: matcha censor <site> image email phone',
+  ],
+  'manifest.set': manifestLines,
+
   secrets: ({ secrets, elsewhere, only_me }, { say }) => [
     ...secrets.map(secretLine),
     secrets.length === 0 &&
@@ -347,6 +356,18 @@ const kindOf = ({ temporary, only_me }: { temporary: boolean; only_me: boolean }
 
 /** Like: password, code and passkey. */
 const listed = (words: string[]) => words.join(', ').replace(/, ([^,]*)$/, ' and $1');
+
+function manifestLines({ site, hides, problem, place }: OutputOf<'censor'>): Lines {
+  return [
+    problem ? `${site} has a mistake, so Matcha shows nothing of it. ${problem}` : `${site} hides:`,
+    ...hides.map((one) => `  ${one}`),
+    !problem && hides.length === 0 && '  nothing',
+    place &&
+      (problem
+        ? `A person can repair it in ${place}`
+        : `(To show something again, a person takes it out of ${place}, or deletes that file.)`),
+  ];
+}
 
 const secretLine = ({ name, kind, sites, username, has }: SecretInfo) =>
   [

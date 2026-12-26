@@ -21,7 +21,8 @@
   },
   "dependencies": {
     "@matcha/protocol": "workspace:*",
-    "@matcha/blanks": "workspace:*"
+    "@matcha/blanks": "workspace:*",
+    "@matcha/manifest": "workspace:*"
   },
   "devDependencies": {
     "@matcha/testkit": "workspace:*"

@@ -6,7 +6,7 @@ import { createServer } from 'node:https';
 import type { AddressInfo, Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { accountId, newKey, REPORT, startTestSite, type TestSite } from '@matcha/testkit';
+import { accountId, jane, newKey, REPORT, startTestSite, type TestSite } from '@matcha/testkit';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright-core';
@@ -258,6 +258,34 @@ describe('matcha, from end to end', () => {
     await matcha('close', page.slice(0, 2));
   });
 
+  it('hides images, emails and phone numbers of a site, and only a person shows them', async () => {
+    const people = `${site.origin}/people`;
+    const [tab = ''] = (await matcha('open', people)).split(' ');
+    expect(await matcha('look', tab)).toContain(jane.email);
+    const said = await matcha('censor', site.host, 'image', 'email', 'phone');
+    const file = join(home, 'manifests', `${site.host}.ts`);
+    expect(said).toContain(`a person takes it out of ${file}, or deletes that file`);
+    const hidden = [
+      await matcha('look', tab),
+      await matcha('status'),
+      await matcha('request', `${people}/api`),
+      await matcha('screenshot', tab),
+    ];
+    for (const one of hidden) expect(one).not.toMatch(/jane\.doe@|010-0199|5550100199/);
+    expect(hidden[0]).toContain('[hidden: email]');
+    expect(hidden[3]).toMatch(/image/);
+    const shown = await run(['manifest', 'set', '-'], {
+      input: `import { image, site } from 'matcha';
+              export default site('${site.host}', { everywhere: [image.hide()] });`,
+    });
+    expect(shown.code).not.toBe(0);
+    expect(shown.err).toContain('Only a person decides that');
+    // Which they do like this.
+    await rm(file);
+    expect(await matcha('look', tab)).toContain(jane.email);
+    await matcha('close', tab);
+  });
+
   it('shows the person what is theirs', async () => {
     const page = await visit(await matcha('ask', 'show', 'Your login', '--name', 'site'));
     await expect.poll(() => page.getByLabel('User name', { exact: true }).inputValue()).toBe('sam');
@@ -306,8 +334,8 @@ describe('matcha, from end to end', () => {
     // The agent hears that there is more, and not what.
     const heardOf = await matcha('secrets');
     expect(heardOf).toContain('the person also has only-me secrets');
-    expect(heardOf).not.toMatch(/my-bank|mail/);
-    expect(await matcha('log')).not.toMatch(/my-bank|mail/);
+    expect(heardOf).not.toMatch(/my-bank|\bmail\b/);
+    expect(await matcha('log')).not.toMatch(/my-bank|\bmail\b/);
     await page.close();
   });
 

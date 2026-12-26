@@ -33,6 +33,7 @@ web page ─║ Chromium sandbox ║─ runner ─║ hiding ║─ gateway ─�
 | Chromium sandbox  | Keeps a bad page inside its tab. On by default                              |
 | Private pipe      | No open browser control port. Nobody else can drive the browser             |
 | Hiding            | Secrets are swapped for names before leaving the runner                     |
+| Manifests         | An agent can make a site show less, and only a person can make it show more |
 | Allowed sites     | A secret only goes to its own sites, over https, and into password fields   |
 | The courier       | Programs get a key's name. The key itself is put in on the way out          |
 | Untouched passkey | A page can ask for a passkey, but only the agent can say yes                |
@@ -57,6 +58,7 @@ Please read this part.
 - **An agent on the same account as Matcha.** If your agent runs commands as the same user, it can open
   Matcha's files, or its key, and get around the hiding. Hiding then stops **accidents and tricks**, not an
   agent that sets out to break in.
+  The same goes for [manifests](12-manifests.md): they are files that you can change, and so can that agent.
   **For a real wall**, run Matcha as another user, in a container or on another machine, and give the agent
   only `MATCHA_URL` and `MATCHA_KEY`.
 - **A copied environment is a signed-in browser.** `--from main` without `--site` copies every login. Copy

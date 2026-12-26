@@ -23,6 +23,7 @@
     "@matcha/core": "workspace:*",
     "@matcha/protocol": "workspace:*",
     "@matcha/blanks": "workspace:*",
+    "@matcha/manifest": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {

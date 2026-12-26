@@ -7,7 +7,14 @@ import { join, resolve } from 'node:path';
 import { newMap, type PageKind, parseMap, withPage } from '@matcha/blanks';
 import { environmentContract } from '@matcha/testkit';
 import { afterAll, describe, expect, it } from 'vitest';
-import { FileKeys, FileTimeline, FolderEnvironments, FolderMaps, takeLock } from '../src/index.ts';
+import {
+  FileKeys,
+  FileTimeline,
+  FolderEnvironments,
+  FolderManifests,
+  FolderMaps,
+  takeLock,
+} from '../src/index.ts';
 
 const folders: string[] = [];
 afterAll(() => Promise.all(folders.map((folder) => rm(folder, { recursive: true, force: true }))));
@@ -147,6 +154,39 @@ describe('keys', () => {
     await expect(keys.authenticate('matcha_example')).rejects.toThrow(refused);
     await expect(keys.remove('claude')).rejects.toThrow(refused);
     expect(await readFile(path, 'utf8')).toBe(important);
+  });
+});
+
+describe('manifests', () => {
+  it('are files that a person can open, and that an editor can check', async () => {
+    const folder = join(await newFolder(), 'manifests');
+    const manifests = new FolderManifests(folder);
+    expect(await manifests.all('local')).toEqual([]);
+    await manifests.write('local', 'b.test', 'two');
+    await manifests.write('local', 'a.test:80', 'one');
+    await manifests.write('local', 'b.test', 'three');
+    expect(await manifests.all('local')).toEqual([
+      { site: 'a.test:80', code: 'one', place: join(folder, 'a.test:80.ts') },
+      { site: 'b.test', code: 'three', place: join(folder, 'b.test.ts') },
+    ]);
+    expect(await readFile(join(folder, 'matcha.d.ts'), 'utf8')).toContain("module 'matcha'");
+    expect(JSON.parse(await readFile(join(folder, 'tsconfig.json'), 'utf8'))).toBeTypeOf('object');
+    expect((await stat(join(folder, 'b.test.ts'))).mode & 0o077).toBe(0);
+    // Theirs to change or to throw away, and that counts at once.
+    await writeFile(join(folder, 'b.test.ts'), 'by hand');
+    await rm(join(folder, 'a.test:80.ts'));
+    expect(await manifests.all('local')).toMatchObject([{ site: 'b.test', code: 'by hand' }]);
+  });
+
+  it('can not be written anywhere else, and say so when nobody can read them', async () => {
+    const folder = join(await newFolder(), 'manifests');
+    const manifests = new FolderManifests(folder);
+    for (const site of ['../a', 'a/b', '.', '', 'a\\b', 'A.test', 'matcha.d.ts/..', '/etc/a']) {
+      await expect(manifests.write('local', site, ''), site).rejects.toThrow(/not the name/);
+    }
+    expect(await manifests.all('local')).toEqual([]);
+    await mkdir(join(folder, 'a.test.ts'), { recursive: true });
+    await expect(manifests.all('local')).rejects.toThrow();
   });
 });
 

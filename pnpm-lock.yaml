@@ -167,6 +167,9 @@ catalogs:
     '@modelcontextprotocol/sdk':
       specifier: 1.32.3
       version: 1.32.3
+    acorn:
+      specifier: 8.19.2
+      version: 8.19.2
     playwright-core:
       specifier: 1.66.1
       version: 1.66.1
@@ -309,6 +312,9 @@ importers:
       '@matcha/blanks':
         specifier: workspace:*
         version: link:../blanks
+      '@matcha/manifest':
+        specifier: workspace:*
+        version: link:../manifest
       '@matcha/protocol':
         specifier: workspace:*
         version: link:../protocol
@@ -334,6 +340,9 @@ importers:
       '@matcha/core':
         specifier: workspace:*
         version: link:../core
+      '@matcha/manifest':
+        specifier: workspace:*
+        version: link:../manifest
       '@matcha/protocol':
         specifier: workspace:*
         version: link:../protocol
@@ -344,6 +353,15 @@ importers:
       '@matcha/testkit':
         specifier: workspace:*
         version: link:../testkit
+
+  packages/manifest:
+    dependencies:
+      '@matcha/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      acorn:
+        specifier: 'catalog:'
+        version: 8.19.2
 
   packages/protocol:
     dependencies:
@@ -759,6 +777,11 @@ packages:
   accepts@2.0.0:
     resolution: {integrity: sha512-5cvg6CtKwfgdmVqY1WIiXKc3Q1bkRqGLi+2W/6ao+6Y7gu/RCwRuAhGEzh5B4KlszSuTLgZYuqFqo5bImjNKng==}
     engines: {node: '>= 0.6'}
+
+  acorn@8.19.2:
+    resolution: {integrity: sha512-UlXz1bm+5jr58+6wbIbp2doUeFW8j+aQzLQjdP5o3jymYJ4GzQcYgqEKrMXG+4GSaQ3UB6pF6TmtxQwLmLq6gA==}
+    engines: {node: '>=0.4.0'}
+    hasBin: true
 
   ajv-formats@3.0.1:
     resolution: {integrity: sha512-8iUql50EUR+uUcdRQ3HDqa6EVyo3docL8g5WJ3FNcWmu62IbkGUue/pEyLBW8VGKKucTPgqeks4fIU1DA4yowQ==}
@@ -1612,6 +1635,8 @@ snapshots:
     dependencies:
       mime-types: 3.0.2
       negotiator: 1.1.0
+
+  acorn@8.19.2: {}
 
   ajv-formats@3.0.1:
     dependencies:

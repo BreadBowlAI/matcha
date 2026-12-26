@@ -22,7 +22,7 @@ export const typed = (name: OperationName) => name.replace('.', ' ');
 
 /** The commands that start with a word: "env" gives env.new, env.show and so on. */
 export const groupOf = (word: string): OperationName[] =>
-  names.filter((name) => name.startsWith(`${word}.`));
+  names.filter((name) => name === word || name.startsWith(`${word}.`));
 
 /** Finds the command: "secret new github" -> secret.new, and the words that are left. */
 export function findCommand(words: string[]): { name: OperationName; rest: string[] } {
@@ -186,6 +186,7 @@ const parts: [title: string, commands: OperationName[]][] = [
   ['Sign in', ['sign-in', 'secrets', 'fill']],
   ['Keep secrets', ['secret.new', 'secret.save', 'secret.share', 'show']],
   ['Use keys', ['request', 'exec']],
+  ['Hide things on a site', ['censor', 'manifest', 'manifest.set']],
   ['When you need a person', ['ask', 'answer', 'vault']],
   ['Environments', ['env.new', 'env.show', 'env.close', 'env.delete']],
 ];

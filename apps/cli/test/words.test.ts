@@ -59,6 +59,10 @@ describe('reading a command', () => {
     [['env', 'new', 'work'], { env: 'work' }],
     [['env', 'close', '--env', 'work'], { env: 'work' }],
     [['env', 'close', 'work'], { env: 'work' }],
+    [['censor', 'a.test', 'image', 'email'], { site: 'a.test', things: ['image', 'email'] }],
+    [['manifest', 'a.test'], { site: 'a.test' }],
+    [['manifest'], {}],
+    [['manifest', 'set', 'the code'], { code: 'the code' }],
     [['click', '--tab', 't1', 'e1'], { tab: 't1', ref: 'e1' }],
     [['sign-in', 'github', 't1'], { secret: 'github', tab: 't1' }],
     // The tab comes first, but only for something that is in one.
@@ -77,6 +81,7 @@ describe('reading a command', () => {
     expect(read(['type', 't1', 'e1', '-'], 'a long\nletter').input).toMatchObject({
       text: 'a long\nletter',
     });
+    expect(read(['manifest', 'set', '-'], 'code').input).toEqual({ code: 'code' });
     expect(read(['press', 't1', '-']).input).toMatchObject({ key: '-' });
     const line = ['request', 'https://a.test', '--body', '-', '--header', 'X: -'];
     expect(read(line, '{}').input).toMatchObject({ body: '{}', header: ['X: -'] });
@@ -119,7 +124,9 @@ describe('help', () => {
 
   it('knows the commands that start with one word, so "help env" is not a circle', () => {
     expect(groupOf('env')).toEqual(['env.new', 'env.show', 'env.close', 'env.delete']);
-    expect(groupOf('look')).toEqual([]);
+    expect(groupOf('look')).toEqual(['look']);
+    // One word can be a command, and also the start of others.
+    expect(groupOf('manifest')).toEqual(['manifest', 'manifest.set']);
   });
 
   it.each(names)('explains every part of "%s"', (name) => {
@@ -197,6 +204,20 @@ describe('an answer', () => {
       '  seller  seen on one page only',
       '  leads to /s/{seller}',
     ]);
+  });
+
+  it('says what a manifest hides, and where a person can change that', () => {
+    const one = { site: 'a.test', hides: ['image everywhere'], place: '/home/a.test.ts' };
+    expect(print('censor', one, 'main')).toBe(
+      'a.test hides:\n  image everywhere\n(To show something again, a person takes it out of /home/a.test.ts, or deletes that file.)',
+    );
+    const all = { manifests: [{ ...one, code: 'the code' }] };
+    expect(print('manifest', all, 'main')).toMatch(/a\.test hides:.*\n\nthe code/s);
+    expect(print('manifest', { manifests: [] }, 'main')).toContain('matcha censor <site> image');
+    const broken = { site: 'a.test', hides: [], problem: 'Line 2: no.' };
+    expect(print('manifest', { manifests: [broken] }, 'main')).toContain(
+      'a.test has a mistake, so Matcha shows nothing of it. Line 2: no.',
+    );
   });
 
   it('says that closing also locked', () => {

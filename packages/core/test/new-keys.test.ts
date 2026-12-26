@@ -76,12 +76,19 @@ describe('new keys in a text', () => {
       'https://a.test/blog/2026/how-we-made-everything-faster',
       `Order -> https://a.test/orders/${key}`,
       `/baseURI: https://a.test/?from=https%3A%2F%2Fa.test%2F${key}`,
+      // How libraries write down a book, in many pages of an encyclopedia.
+      'ctx_ver=Z39.88-2004&rft_val_fmt=info%3Aofi%2Ffmt%3Akev%3Amtx%3Abook&rft.genre=book&rft.btitle=Sketch+of+the+Engine&rft_id=http%3A%2F%2Fwww.example.org%2Fbabbage%2Fsketch.html',
       '++++++++++++++++++++++++++++',
       '4242 4242 4242 4242',
     ]) {
       expect(valuesIn(text), text).toEqual([]);
       expect(hideRandom(text), text).toBe(text);
     }
+  });
+
+  it('still finds one in what a form sends', () => {
+    expect(valuesIn(`name=Jane+Doe&city=Paris&key=${key}&more=yes`)).toEqual([key]);
+    expect(valuesIn(`a=1&next=x%2Fy&to=${key}%2F${key}`)).toEqual([`${key}%2F${key}`]);
   });
 
   it('knows those that data calls one, and keeps them apart', () => {

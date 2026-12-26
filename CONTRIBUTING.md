@@ -43,6 +43,6 @@ GitHub packs Matcha, installs it on computers that never had it, and only then m
 
 1. **No dead ends.** An error says why, and gives the next command if there is one.
 2. **No hiding, no feature.** Anything that shows page data to an agent goes through `sealed`.
-3. **`protocol`, `blanks` and `core` stay pure.** No files, no network, no Playwright. A test checks this.
+3. **`protocol`, `blanks`, `manifest` and `core` stay pure.** No files, no network, no Playwright. A test checks this.
 4. **Every bug fix comes with a test** that failed before the fix.
 5. **Change a big choice? Change its row** in [decisions](docs/decisions.md).

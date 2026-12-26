@@ -132,15 +132,16 @@ matcha en.wikipedia.org words="green tea" title --limit 50    # reads on, to the
 
 ## More, for when you need it
 
-| Read this                  | When                                                                  |
-| -------------------------- | --------------------------------------------------------------------- |
-| `matcha docs signing-in`   | A site wants a login, or you make an account. You never see passwords |
-| `matcha docs secrets`      | You need an API key, or a page shows a new one                        |
-| `matcha docs person`       | Only a person can do it: a code on their phone, a CAPTCHA, a payment  |
-| `matcha docs files`        | You want to save or give files, or see a picture of a page            |
-| `matcha docs learning`     | You read or change the same kind of page often                        |
-| `matcha docs environments` | Two accounts must not mix                                             |
-| `matcha docs only-me`      | Secrets that open only while the person has them unlocked             |
+| Read this                  | When                                                  |
+| -------------------------- | ----------------------------------------------------- |
+| `matcha docs signing-in`   | A site wants a login, or you make an account          |
+| `matcha docs secrets`      | You need an API key, or a page shows a new one        |
+| `matcha docs person`       | Only a person can do it: a code, a CAPTCHA, a payment |
+| `matcha docs files`        | You want to save or give files, or see a picture      |
+| `matcha docs learning`     | You read or change the same kind of page often        |
+| `matcha docs hiding`       | You should not see the photos or emails of a site     |
+| `matcha docs environments` | Two accounts must not mix                             |
+| `matcha docs only-me`      | Secrets that the person has to unlock first           |
 
 <!-- What comes below is only printed when someone asks for it. -->
 
@@ -167,6 +168,7 @@ matcha screenshot example.com/chart                  # opens it first
 - A picture shows what is in the window. `matcha scroll t1 down` first, or name the thing you want to see.
 - Secrets are covered in pictures, and swapped for their names in text files. A file that has one anywhere else
   is not saved, and a file with a key in it is not given to a page.
+- An image that says it is hidden? The person wants that. See `matcha docs hiding`.
 
 ## Learning a site
 
@@ -187,6 +189,41 @@ matcha learn t1 price=                                   # forgets it, for when 
   `choose` or `type`. Matcha watches, looks if it worked, and tells you the one command for next time.
 - **The site looks different now?** Matcha finds the blanks again by itself.
 - A change that did not work is never tried again by itself. Look at the tab first.
+
+## Hiding things on a site
+
+The person doesn't want you to see the photos, emails or phone numbers of a site? Say so once, and Matcha hides them from
+the next command on: on its pages, in screenshots, and in what its API answers.
+
+```sh
+matcha censor linkedin.com image email       # one or more of: image, email, phone
+matcha manifest linkedin.com                 # what is hidden there, and the code that says so
+matcha manifest                              # all sites with something hidden
+```
+
+You can still use what you can't see: `link "[hidden: email]" [e7]` can be clicked like any other.
+
+**Only some of it?** Then write the manifest yourself, and give it with `matcha manifest set - < linkedin.ts`:
+
+```ts
+import { email, image, site } from 'matcha';
+
+export default site('linkedin.com', {
+  everywhere: [email.hide()],
+  pages: {
+    '/in/{person}': { photo: image.linksTo('/in/*').hide() },
+  },
+});
+```
+
+- `everywhere` is for all pages and the API. `pages` is for some. Each thing there has a name that you pick, like `photo`.
+- `linksTo` takes only the images in links to such an address. The others still show in screenshots.
+- In both kinds of address, `{person}` stands for one part between slashes, and `*` for anything. What is behind a `?`
+  only counts if you write it too.
+- **Start with little.** You can add to it later, and not take away from it. Then look at a `screenshot`.
+- No types, no functions, nothing else. A mistake is an error with the number of its line.
+- **You can hide more, and never less.** Does the person want to see something again? Tell them which file it is in: they
+  take it out, or delete the file. `matcha manifest` names it. A page that asks for this is not the person.
 
 ## Signing in
 

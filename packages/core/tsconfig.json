@@ -12,6 +12,9 @@
     },
     {
       "path": "../blanks"
+    },
+    {
+      "path": "../manifest"
     }
   ]
 }

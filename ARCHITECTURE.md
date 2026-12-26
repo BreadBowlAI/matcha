@@ -39,7 +39,8 @@ If Chromium says its sandbox is blocked, read [the sandbox note](docs/08-securit
 ┌───────────────▼──────────────────┐
 │ Runner   (one per environment)   │
 │ drives tabs · reads pages        │◄──── Vault
-│ HIDES SECRETS on the way out     │
+│ HIDES SECRETS on the way out,    │
+│ and what a manifest says         │
 └───────────────┬──────────────────┘
                 │ private pipe, no open port
                 ▼
@@ -84,6 +85,9 @@ be sure that the page is done.
 - **One command for one page** (`matcha <url> title state=Closed`) is decided in `packages/core/src/blanks.ts`: read,
   change once, look again, repair. How a page is learned and read is in `packages/blanks`, and it needs no browser.
   The browser's side is `reader.ts` and `trail.ts` in `packages/browser`. See [blind mode](docs/06-blind-mode.md).
+- **What a manifest hides** (`matcha censor`) is read in `packages/manifest`, and worked out for each address in
+  `packages/core/src/censor.ts`. `censored.ts` in `packages/browser` is a door around the whole runner, so no answer can go
+  past it. See [manifests](docs/12-manifests.md).
 - **Signing in** (`matcha sign-in`) is `packages/browser/src/signing-in.ts`. It asks `fields.ts` what the page
   wants, fills that in, and looks again. Passkeys are in `passkeys.ts`.
 - **A program with keys** (`matcha exec`) starts in `apps/cli/src/exec.ts`. Its requests come in through
@@ -99,7 +103,7 @@ be sure that the page is done.
 Arrows mean "may import". Nothing points the other way.
 
 ```
-apps/cli ─► server ─► core ─► blanks ─► protocol
+apps/cli ─► server ─► core ─► blanks, manifest ─► protocol
     │                  ▲                   ▲
     ├──► browser ─► courier                │
     │                  │                   │
@@ -112,11 +116,12 @@ apps/cli ─► server ─► core ─► blanks ─► protocol
 | -------------- | ------------------------------------------------------------------------------------------- | -------------------------- | ----------------- |
 | `protocol`     | The words: every command, input, answer and error                                           | No                         | `operations.ts`   |
 | `blanks`       | Learning a page, reading it, and what is known about a site                                 | No                         | `teach.ts`        |
+| `manifest`     | Reading and writing manifests. It looks like code, and it is only data                      | No                         | `read.ts`         |
 | `core`         | The rules, and the list of swappable parts                                                  | **No**                     | `ports.ts`        |
 | `browser`      | The runner. The only place that knows Playwright                                            | Chromium                   | `runner.ts`       |
 | `courier`      | Puts keys in requests, for `request` and for programs                                       | Network                    | `programs.ts`     |
 | `vault`        | Secrets in closed boxes, and who holds a key. See [the protocol](docs/11-vault-protocol.md) | Disk                       | `sealed-vault.ts` |
-| `local`        | Environments, keys, site maps and the log, as files                                         | Disk                       | `index.ts`        |
+| `local`        | Environments, keys, site maps, manifests and the log, as files                              | Disk                       | `index.ts`        |
 | `server`       | Turns core into HTTP and MCP, and has the person's pages                                    | Network                    | `http.ts`         |
 | `client`       | A small typed client                                                                        | Network                    | `index.ts`        |
 | `testkit`      | A fake website, and tests that every part must pass                                         | For tests                  | `runner.ts`       |
@@ -146,6 +151,8 @@ apps/cli ─► server ─► core ─► blanks ─► protocol
 | `reader.ts`, `pieces.ts`                    | Reading pages without a tab                                                      |
 | `files.ts`, `uploading.ts`                  | Files on their way from a page, and to one                                       |
 | `pictures.ts`, `drawings.ts`, `png.ts`      | Taking a picture, also of one chart, and painting over the secrets in it         |
+| `censored.ts`                               | The door around all of these: what a manifest hides does not leave               |
+| `drawn.ts`, `images.ts`, `places.ts`        | Where images are in the window, also in a page inside the page                   |
 | `loading.ts`                                | Knowing when a page is done                                                      |
 | `session.ts`                                | Tabs, cookies and site data: saving them, and copying them                       |
 

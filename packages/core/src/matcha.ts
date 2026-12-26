@@ -21,6 +21,7 @@ import { Asks, infoOf, randomId } from './asks.ts';
 import { Blanks } from './blanks.ts';
 import { downloadAll } from './downloads.ts';
 import { hideRandom, namesIn, type ToHide, toHideOf } from './hide.ts';
+import { Manifests } from './manifests.ts';
 import { checkNamed, isDrawing, isRef, isTab, noTab } from './names.ts';
 import { brief, fitting, NO_CHANGE, narrow, START_OF_PAGE, startOf } from './outline.ts';
 import { noPassword, PersonDoor } from './person.ts';
@@ -31,6 +32,7 @@ import {
   type EnvironmentStore,
   type Kept,
   type Look,
+  type ManifestStore,
   type Place,
   type Principal,
   type Program,
@@ -59,6 +61,7 @@ export interface Parts {
   /** The same vault, for the person it belongs to. */
   desk: VaultDesk;
   maps: SiteMaps;
+  manifests: ManifestStore;
   timeline: Timeline;
   courier: Courier;
   /** Turns a path, like /vault, into an address that a person can open. */
@@ -84,6 +87,7 @@ export class Matcha {
   readonly person: PersonDoor;
   readonly #parts: Parts;
   readonly #blanks: Blanks;
+  readonly #manifests: Manifests;
   readonly #asks = new Asks();
   readonly #live = new Map<string, Promise<Live>>();
   readonly #idle = new Map<string, ReturnType<typeof setTimeout>>();
@@ -99,6 +103,7 @@ export class Matcha {
 
   constructor(parts: Parts) {
     this.#parts = parts;
+    this.#manifests = new Manifests(parts.manifests);
     this.#blanks = new Blanks({
       maps: parts.maps,
       runner: (tenant, env) => this.#runner(tenant, env),
@@ -317,6 +322,20 @@ export class Matcha {
     read: (who, input) => this.#blanks.read(who, input),
     learn: (who, input) => this.#blanks.learn(who, input),
     map: (who, input) => this.#blanks.map(who, input),
+
+    censor: async (who, { site, things }) => {
+      needsAll(who, 'change what is hidden');
+      const done = await this.#manifests.censor(who.tenant, site, things);
+      return { ...done, what: things.join(', ') };
+    },
+    manifest: async (who, { site }) => ({
+      manifests: await this.#manifests.list(who.tenant, site),
+    }),
+    'manifest.set': async (who, { code }) => {
+      needsAll(who, 'change what is hidden');
+      const done = await this.#manifests.set(who.tenant, code);
+      return { ...done, what: done.site };
+    },
 
     secrets: async (who, { env }) => {
       const { vault } = this.#parts;
@@ -783,6 +802,7 @@ export class Matcha {
         secrets: () => this.#parts.vault.granted(tenant, environment),
         toHide: () => this.#toHide(environment),
         keep: (secret) => this.#parts.vault.put(tenant, environment, secret),
+        manifests: () => this.#manifests.rulings(tenant),
       });
       const finished = runner.gone.then(async () => {
         // What was unlocked was this browser, also when it crashed. The next one is another job.

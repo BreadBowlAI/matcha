@@ -19,6 +19,7 @@ about why they are the way they are.
 | Sign in            | `sign-in` `secrets` `fill`                       |
 | Keep secrets       | `secret new` `secret save` `secret share` `show` |
 | Use keys           | `request` `exec`                                 |
+| Hide on a site     | `censor` `manifest` `manifest set`               |
 | Need a person      | `ask` `answer` `vault`                           |
 | Environments       | `env new` `env show` `env close` `env delete`    |
 

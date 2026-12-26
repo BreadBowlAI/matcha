@@ -61,6 +61,7 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
               if (old) Object.assign(old, secret);
               else vault.push(secret);
             },
+            manifests: async () => [],
           });
           started.push(runner);
           return runner;

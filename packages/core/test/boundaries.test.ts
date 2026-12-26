@@ -8,7 +8,9 @@ const packages = resolve(import.meta.dirname, '../..');
 const mayImport: Record<string, string[]> = {
   protocol: ['tldts', 'zod'],
   blanks: ['@matcha/protocol', 'zod'],
-  core: ['@matcha/protocol', '@matcha/blanks'],
+  // The last one is only a word in there: what a manifest has to import.
+  manifest: ['@matcha/protocol', 'acorn', 'matcha'],
+  core: ['@matcha/protocol', '@matcha/blanks', '@matcha/manifest'],
 };
 
 it.each(Object.entries(mayImport))('%s touches nothing outside', (name, allowed) => {

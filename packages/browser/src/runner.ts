@@ -21,7 +21,7 @@ import type {
   WebAnswer,
   WebRequest,
 } from '@matcha/core';
-import { hideTokens, isTab, noTab } from '@matcha/core';
+import { Censor, hideTokens, isTab, noTab } from '@matcha/core';
 import { askApi, checkAddress } from '@matcha/courier';
 import {
   type Action,
@@ -68,6 +68,8 @@ interface Options {
   secrets: () => Promise<Secret[]>;
   toHide: () => Promise<ToHide[]>;
   keep: (secret: Secret) => Promise<void>;
+  /** What the manifests hide. */
+  censor?: Censor;
   /** Where files wait on their way in and out. */
   files: string;
   sessionFile: string;
@@ -92,6 +94,7 @@ export class ChromiumRunner implements Runner {
   readonly #context: BrowserContext;
   readonly #tabs = new Map<string, Tab>();
   readonly #secrets: Secrets;
+  readonly #censor: Censor;
   readonly #reader: Reader;
   readonly #learning: Learning;
   readonly #acting: Acting;
@@ -110,8 +113,10 @@ export class ChromiumRunner implements Runner {
     this.#context = context;
     this.#session = options.session;
     const nextHidden = () => `h${this.#session.nextHidden++}`;
-    this.#secrets = new Secrets({ ...options, nextHidden });
-    this.#reader = new Reader({ context, allowPrivate, secrets: this.#secrets });
+    const censor = options.censor ?? new Censor();
+    this.#censor = censor;
+    this.#secrets = new Secrets({ ...options, censor, nextHidden });
+    this.#reader = new Reader({ context, allowPrivate, secrets: this.#secrets, censor });
     this.#learning = new Learning({ reader: this.#reader, allowPrivate, learns });
     this.#acting = new Acting({ name, secrets: this.#secrets, learning: this.#learning });
     this.#files = new Files({
@@ -134,6 +139,16 @@ export class ChromiumRunner implements Runner {
 
   toHide(): Promise<ToHide[]> {
     return this.#secrets.toHide();
+  }
+
+  /** Without what the manifests of these addresses hide. */
+  censored<T>(data: T, from: string[]): Promise<T> {
+    return this.#secrets.censored(data, from);
+  }
+
+  /** Those of a tab and of the pages in it, or none when it is gone. */
+  addressesIn(id: string): string[] {
+    return this.#tabs.get(id)?.addresses ?? [];
   }
 
   async tabs(): Promise<TabInfo[]> {
@@ -468,7 +483,8 @@ export class ChromiumRunner implements Runner {
     const nextRequest = () => ++this.#lastRequest;
     const early = this.#early.filter((request) => frameOf(request) === page.mainFrame());
     this.#early = this.#early.filter((request) => !early.includes(request));
-    const tab = new Tab({ name, id, page, secrets: this.#secrets, nextRequest, early });
+    const shared = { secrets: this.#secrets, censor: this.#censor, nextRequest };
+    const tab = new Tab({ name, id, page, ...shared, early });
     this.#tabs.set(id, tab);
     page.on('close', () => {
       this.#tabs.delete(id);

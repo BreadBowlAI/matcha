@@ -123,6 +123,7 @@ async function inFolder(work: (folder: string, start: () => Promise<Runner>) => 
       secrets: async () => [],
       toHide: async () => [],
       keep: async () => {},
+      manifests: async () => [],
     });
   await work(folder, start).finally(() => rm(folder, { recursive: true, force: true }));
 }

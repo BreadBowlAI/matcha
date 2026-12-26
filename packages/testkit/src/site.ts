@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { type CodeSeed, codeAt } from '@matcha/core';
 import { answerDesk, type Desk, newDesk } from './blank-pages.ts';
 import { answerFiles } from './file-pages.ts';
+import { answerPeople } from './people-pages.ts';
 
 const people = ['Jane Doe', 'Janet Roe', 'Sam Poe'];
 
@@ -158,6 +159,7 @@ async function respond(
     return page(answer.title, answer.body);
   }
   if (url.pathname.startsWith('/files')) return answerFiles({ url, method, response, page });
+  if (/^\/people(?:\/|$)/.test(url.pathname)) return answerPeople({ url, response, page });
 
   switch (url.pathname) {
     case '/login': {

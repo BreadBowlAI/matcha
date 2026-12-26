@@ -15,10 +15,12 @@ import {
   valuesIn,
 } from '@matcha/blanks';
 import {
+  type Censor,
   type Found,
   type Glance,
   hide,
   hideTokens,
+  inPlaceOf,
   mentions,
   tidy,
   type Visit,
@@ -53,6 +55,7 @@ const SIGN_IN = 'input[type=password]:visible, input[autocomplete~=username]:vis
 interface Options {
   context: BrowserContext;
   secrets: Secrets;
+  censor: Censor;
   allowPrivate: boolean;
 }
 
@@ -71,20 +74,26 @@ export class Reader {
   }
 
   /** Nothing is read before the secrets are taken out. */
-  #hideText = async (text: string) =>
-    hideTokens(hide(text, await this.#options.secrets.toHide()).value);
+  #hideText = async (text: string, from: string) => {
+    const { secrets } = this.#options;
+    const safe = hideTokens(hide(text, await secrets.toHide()).value);
+    return secrets.censored(safe, [from]);
+  };
 
   /** All the words of a page at once: hiding them one by one takes far longer. */
-  async #hidePieces(pieces: Piece[]): Promise<Piece[]> {
+  async #hidePieces(pieces: Piece[], from: string): Promise<Piece[]> {
+    const veil = this.#options.censor.at([from]);
     const list = await this.#options.secrets.toHide();
     // This is compared with the same page on another day, and then the numbers are others.
     const safe = (text: string) =>
-      hideTokens(hide(text, list).value).replaceAll(/\[hidden h\d+: /g, '[hidden: ');
+      veil.hide(hideTokens(hide(text, list).value).replaceAll(/\[hidden h\d+: /g, '[hidden: '))
+        .value;
     const texts = pieces.flatMap(({ name, text = '', before = '', link = '', filled = '' }) => [
       ...[name, text, before, link, filled],
     ]);
     const joined = safe(texts.join('\n')).split('\n');
     const all = joined.length === texts.length ? joined : texts.map(safe);
+    const hidesImages = veil.hides('image');
     return pieces.map((piece, index) => {
       const [name = '', text, before, link, filled] = all.slice(index * 5, index * 5 + 5);
       // Only now, because half a secret is not recognised.
@@ -97,14 +106,17 @@ export class Reader {
         ...(filled && { filled }),
         ...(text && { text }),
         ...(justBefore && { before: justBefore }),
-        ...(link && { link }),
+        ...(link && { link: isShown(piece) || !hidesImages ? link : inPlaceOf('image') }),
       };
     });
   }
 
   /** Addresses hold secrets now and then, and what is in them can be learned too. */
   async #piecesOf({ url, pieces }: Pick<Taken, 'url' | 'pieces'>) {
-    const [safe, address] = await Promise.all([this.#hidePieces(pieces), this.#hideText(url)]);
+    const [safe, address] = await Promise.all([
+      this.#hidePieces(pieces, url),
+      this.#hideText(url, url),
+    ]);
     return new Pieces(plainAddress(URL.canParse(address) ? address : new URL(url).origin), safe);
   }
 
@@ -137,7 +149,10 @@ export class Reader {
       const { secrets } = this.#options;
       const look = async () => {
         const url = page.url();
-        const outline = await outlineOf(page);
+        const from = () => page.frames().map((frame) => frame.url());
+        const before = from();
+        const read = await outlineOf(page);
+        const outline = await secrets.censored(read, [...before, ...from()]);
         secrets.knows(url.replace(/[?#].*/, ''));
         // It could be on its way to another site. And nobody can come back for what is in a box here.
         const here = page.url() === url ? [url] : [];
@@ -162,7 +177,7 @@ export class Reader {
           lines = await look();
         }
       }
-      const url = await this.#hideText(page.url());
+      const url = await this.#hideText(page.url(), page.url());
       return { url, title: await this.#titleOf(page), status, lines };
     });
   }
@@ -357,13 +372,13 @@ export class Reader {
 
   async readData(address: string, body: string): Promise<Pieces | undefined> {
     try {
-      return dataPage(address, JSON.parse(await this.#hideText(body)));
+      return dataPage(address, JSON.parse(await this.#hideText(body, address)));
     } catch {
       return undefined;
     }
   }
 
-  #titleOf = async (page: Page) => this.#hideText(await page.title().catch(() => ''));
+  #titleOf = async (page: Page) => this.#hideText(await page.title().catch(() => ''), page.url());
 
   #check = (address: string) => checkAddress(address, this.#options.allowPrivate);
 
@@ -394,6 +409,10 @@ export class Reader {
 
 /** Without the place on the page. Some web apps keep the whole address there, and then it stays. */
 export const plainAddress = (address: string) => address.replace(/#(?!!?\/).*$/, '');
+
+/** What a picture links to is itself. */
+const isShown = ({ name }: Piece) =>
+  !/^(?:img|source|video|image|embed|object)(?![\w-])/.test(name);
 
 const isWhole = ({ missing }: Reading) => Object.keys(missing).length === 0;
 

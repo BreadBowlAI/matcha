@@ -51,6 +51,7 @@ export function blanksContract(name: string, makeHost: () => Promise<RunnerHost>
             secrets: async () => vault,
             toHide: async () => vault.flatMap(toHideOf),
             keep: async () => {},
+            manifests: async () => [],
           });
           started.push(runner);
           return runner;

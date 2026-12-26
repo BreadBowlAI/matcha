@@ -74,26 +74,40 @@ export function hide<T>(
   const signs = [...known.values()]
     .sort((a, b) => b.value.length - a.value.length)
     .flatMap(signsOf)
-    .filter(({ sign }) => everything.includes(sign));
+    .filter((one) => canHold(everything, one));
+  const nameOf = new Map<string, string>();
   /** Making one takes longer than using it, and pages have thousands of lines. */
-  const patterns = new Map<string, RegExp>();
+  const patterns = new Map<Sign, RegExp>();
+  let size = 0;
+  const patternOf = (one: Sign): RegExp => {
+    const known = patterns.get(one);
+    if (known) return known;
+    const pattern = new RegExp(one.way(), 'g');
+    // A page can be full of long ones, and all of them together would not fit in memory.
+    size += pattern.source.length;
+    if (size < MOST_PATTERN) patterns.set(one, pattern);
+    return pattern;
+  };
 
   const text = (given: string): string => {
     const input = given.replaceAll(CONTROL, '');
-    let output = input;
-    const found = [...signs.entries()].filter(([, { sign }]) => input.includes(sign));
-    if (found.length > 0) {
-      const key = found.map(([at]) => at).join();
-      const any =
-        patterns.get(key) ?? new RegExp(found.map(([, { way }]) => `(${way()})`).join('|'), 'g');
-      patterns.set(key, any);
-      output = output.replace(any, (_, ...ways: unknown[]) => {
-        const [, { name = 'secret', shown = undefined } = {}] =
-          found[ways.findIndex((way) => way !== undefined)] ?? [];
-        names.add(name);
-        return shown ?? `[secret: ${name}]`;
-      });
+    // Every second part is hidden already, and then nothing else looks at that.
+    let parts = [input];
+    for (const one of signs) {
+      if (!canHold(input, one)) continue;
+      const { name, shown = `[secret: ${name}]` } = one;
+      nameOf.set(shown, name);
+      // Nearly always it is there as it is, and a pattern for all other ways takes long to make.
+      for (const way of [() => one.plain, () => patternOf(one)]) {
+        parts = parts.flatMap((part, at) => {
+          if (at % 2 === 1 || !canHold(part, one)) return [part];
+          return part.split(way()).flatMap((left, index) => (index === 0 ? [left] : [shown, left]));
+        });
+      }
     }
+    // In the order of the text, and not longest first.
+    for (const [at, part] of parts.entries()) if (at % 2 === 1) names.add(nameOf.get(part) ?? part);
+    let output = parts.join('');
     for (const [label, pattern] of shapes) {
       output = output.replace(pattern, () => {
         names.add(label);
@@ -128,20 +142,42 @@ function textsIn(data: unknown): string[] {
 
 const literally = (text: string) => text.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** In letters. Some of them take a few hundred in a pattern. */
+const LONG = 64;
+const MOST_PATTERN = 3e6;
+
 interface Sign extends Pick<ToHide, 'name' | 'shown'> {
-  /** Quick to look for. Without it, the secret is not there. */
-  sign: string;
-  /** The pattern to look for when it is. */
+  plain: string;
+  /** The letters that are the same in every way of writing it. */
+  signs: string[];
+  /** The pattern for every way of writing it. */
   way: () => string;
 }
 
+/** Quick to tell, and when it is no, the secret is not there. */
+function canHold(text: string, { signs }: Sign): boolean {
+  let at = 0;
+  return signs.every((sign) => {
+    const found = text.indexOf(sign, at);
+    at = found + sign.length;
+    return found >= 0;
+  });
+}
+
 function signsOf({ name, value, shown }: ToHide): Sign[] {
-  // The longest part that is the same in every way of writing it.
-  const parts = value.split(/[^A-Za-z0-9]+/);
-  const sign = parts.reduce((best, part) => (part.length > best.length ? part : best), '');
+  const signs = value.split(/[^A-Za-z0-9]+/).filter(Boolean);
+  // After so many letters it can be no other, and it goes on for as long as nothing ends it.
+  const isLong = value.length > LONG && !/[\s"'<>]/.test(value);
+  const way = () => {
+    const letters = [...(isLong ? value.slice(0, LONG) : value)];
+    return letters.map(waysToWrite).join('') + (isLong ? `[^\\s"'<>]*` : '');
+  };
   return [
-    { name, shown, sign, way: () => [...value].map(waysToWrite).join('') },
-    ...packed(value).map((one) => ({ name, shown, sign: one, way: () => literally(one) })),
+    { name, shown, plain: value, signs, way },
+    ...packed(value).map((one) => ({
+      ...{ name, shown, plain: one, signs: [one] },
+      way: () => literally(one),
+    })),
   ];
 }
 
@@ -285,6 +321,17 @@ const BESIDE =
 const WORDS = /(?<= -> |\/baseURI: )(\S+)|[\w!#$%&*+./:=?@\\^~-]+/g;
 /** What a sentence puts right before or after a word. */
 const isSign = (letter: string | undefined) => letter !== undefined && '.:!?*'.includes(letter);
+/** What a form sends: "a=1&b=2&c=3". Libraries put the title of a book in their pages like this. */
+export const FORM = /(?:&[\w.%-]{2,40}=[^&=]*){2}/;
+
+/** The way it was before it was put in an address. */
+function decoded(text: string): string {
+  try {
+    return text.includes('%') ? decodeURIComponent(text) : text;
+  } catch {
+    return text;
+  }
+}
 
 /** What is the key in a word: all of it, or what comes after its name, like in "API_KEY=…". */
 function keyIn(word: string): string | undefined {
@@ -306,7 +353,7 @@ function keyInGroups(groups: string, swap: (key: string) => string): string {
 /** Goes through what looks like a key in a text, each one as a whole, and swaps it. */
 export function eachKey(text: string, swap: (key: string) => string): string {
   if (!/[\w+/=.~-]{16}/.test(text) && text.search(GROUPS) < 0) return text;
-  const part = (one: string) => (isRandom(one) ? swap(one) : one);
+  const part = (one: string) => (isRandom(decoded(one)) ? swap(one) : one);
   return text
     .replace(GROUPS, (groups) => keyInGroups(groups, swap))
     .replace(WORDS, (word: string, address?: string) => {
@@ -314,7 +361,7 @@ export function eachKey(text: string, swap: (key: string) => string): string {
       // Addresses are full of ids, and an agent needs those to go there.
       if (address) return word;
       // As words, every part of one counts by itself.
-      if (word.includes('://')) return word.replace(/[^/?#&=@:]+/g, part);
+      if (word.includes('://') || FORM.test(word)) return word.replace(/[^/?#&=@:]+/g, part);
       let [from, to] = [0, word.length];
       while (isSign(word[from])) from++;
       while (to > from && isSign(word[to - 1])) to--;

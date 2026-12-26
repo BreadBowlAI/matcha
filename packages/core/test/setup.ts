@@ -141,6 +141,7 @@ function fakeVault() {
 /** A Matcha with everything around it faked, so these tests need no browser and no files. */
 export function setup(readings: Found[] = [], more: Partial<Parts> = {}, map?: SiteMap) {
   const maps = new Map(map && [[map.site, map]]);
+  const manifests = new Map<string, string>();
   const log: TimelineEvent[] = [];
   const released = vi.fn();
   const tab = { tab: 't1', url: 'https://www.example.com/', title: 'Example' };
@@ -256,6 +257,11 @@ export function setup(readings: Found[] = [], more: Partial<Parts> = {}, map?: S
         if (next) maps.set(host, next);
       },
     },
+    manifests: {
+      all: async () =>
+        [...manifests].map(([site, code]) => ({ site, code, place: `a file for ${site}` })),
+      write: async (_tenant, site, code) => void manifests.set(site, code),
+    },
     timeline: {
       add: async (event) => void log.push(event),
       last: async (_tenant, which, count) =>
@@ -264,6 +270,6 @@ export function setup(readings: Found[] = [], more: Partial<Parts> = {}, map?: S
     linkFor: (path) => `https://matcha.test${path}`,
     ...more,
   });
-  const state = { log, secrets, environments, maps, forgetPassword };
+  const state = { log, secrets, environments, maps, manifests, forgetPassword };
   return { matcha, vault, browsers, start, copy, admit, released, ...state };
 }

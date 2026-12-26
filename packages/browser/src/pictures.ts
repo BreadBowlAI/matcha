@@ -2,11 +2,14 @@
 // Some functions in this file run inside the page.
 
 import { setTimeout as sleep } from 'node:timers/promises';
-import { isDrawing, type Spot, spotsIn, type ToHide } from '@matcha/core';
+import { isDrawing, type Spot, spotsIn, type ToHide, type Veil } from '@matcha/core';
 import { MatchaError } from '@matcha/protocol';
-import type { CDPSession, Page } from 'playwright-core';
+import type { Page } from 'playwright-core';
 import { drawingAt } from './drawings.ts';
+import { around, boxOf, Drawn, lookAt, type Seen } from './drawn.ts';
+import { type Image, imagesOf } from './images.ts';
 import { FRAME_MS, linesTo, soon } from './loading.ts';
+import { inWindow, type Place, placeOfFrame, placesOf, WINDOW } from './places.ts';
 import { type Box, paintOver } from './png.ts';
 import type { Secrets } from './secrets.ts';
 import type { Tab } from './tab.ts';
@@ -45,25 +48,35 @@ export async function takePicture(
   const { width, height } = page.viewportSize() ?? { width: 0, height: 0 };
   const window = { x: 0, y: 0, width, height };
   const part = ref === undefined ? undefined : await partOf(tab, ref, window);
-  await soon(
-    page.evaluate(showPictures, LATE_MS).catch(() => {}),
-    2 * LATE_MS,
-    undefined,
-  );
+  // Nobody waits for what nobody gets to see.
+  if (!tab.veil.rules.some(({ hide, linksTo }) => hide === 'image' && !linksTo)) {
+    await soon(
+      page.evaluate(showPictures, LATE_MS).catch(() => {}),
+      2 * LATE_MS,
+      undefined,
+    );
+  }
   const clip = part?.box ?? window;
   const lines = await linesTo(page);
   const shoot = () => page.screenshot({ clip, scale: 'css', timeout: READ_MS });
+  let letGo = async () => {};
   try {
+    if (tab.veil.hides('image')) letGo = await holdStill(lines);
     if (ref && isDrawing(ref)) await untilStill(shoot);
     for (let times = 0; times < TRIES; times++) {
       await Promise.all([secrets.rememberPasswords(page), tab.findSecrets()]);
       const list = await secrets.toHide();
-      const look = async () =>
-        (await coversIn(page, lines, list)).filter((one) => meets(one, clip));
+      const { veil } = tab;
+      const look = async () => {
+        const { covers, images } = await coversIn(page, lines, list, veil);
+        return { covers: covers.filter((one) => meets(one, clip)), images };
+      };
       const before = await look();
       const png = await shoot();
-      const covers = await look();
-      if (JSON.stringify(before) !== JSON.stringify(covers)) continue;
+      const after = await look();
+      if (JSON.stringify(before.covers) !== JSON.stringify(after.covers)) continue;
+      const images = coversOfImages(before.images, after.images, veil);
+      const covers = [...after.covers, ...images.covers.filter((one) => meets(one, clip))];
       const boxes = covers.map((one) => ({ ...one, x: one.x - clip.x, y: one.y - clip.y }));
       const names = covers.flatMap(({ name }) => name ?? []);
       return {
@@ -71,6 +84,7 @@ export async function takePicture(
         hidden: [...new Set(names)],
         notices: [
           ...(part?.notices ?? []),
+          ...images.notices,
           ...(names.length < covers.length
             ? ['A page inside this one did not say what is in it, so it is covered.']
             : []),
@@ -78,12 +92,36 @@ export async function takePicture(
       };
     }
   } finally {
+    await letGo();
     await Promise.all(lines.map(({ line }) => line.detach().catch(() => {})));
   }
   throw new MatchaError(
     'SITE_CHANGED',
     'Something secret on this page keeps moving, so it can not be covered. Try again in a moment, or take only a part: name what you want to see.',
   );
+}
+
+/**
+ * What Chromium moves by itself is a bit further than it says, so that has to wait for the picture. The
+ * page is not told. Gives back what lets it all go on.
+ */
+async function holdStill(lines: Lines): Promise<() => Promise<void>> {
+  const held = await Promise.all(
+    lines.map(async ({ line }) => {
+      const animations: string[] = [];
+      line.on('Animation.animationStarted', ({ animation: { id, playState } }) => {
+        // One that is done would start again.
+        if (playState === 'running') animations.push(id);
+      });
+      const pause = async (paused: boolean) => {
+        if (animations.length > 0) await line.send('Animation.setPaused', { animations, paused });
+      };
+      const hold = line.send('Animation.enable').then(() => pause(true));
+      await soon(hold, FRAME_MS, undefined).catch(() => {});
+      return () => soon(pause(false), FRAME_MS, undefined).catch(() => {});
+    }),
+  );
+  return async () => void (await Promise.all(held.map((letGo) => letGo())));
 }
 
 /** A chart that is only half there tells the wrong story. */
@@ -150,80 +188,128 @@ async function showPictures(ms: number): Promise<void> {
 
 type Lines = Awaited<ReturnType<typeof linesTo>>;
 
+/** What someone could see in the window, and maybe should not. */
+interface Found {
+  covers: Cover[];
+  /** Which of them to cover is only known when all are there. */
+  images: Image[];
+}
+
 /** Where the window shows a secret, in the page and in all the pages inside it. */
-async function coversIn(page: Page, lines: Lines, list: ToHide[]): Promise<Cover[]> {
+async function coversIn(page: Page, lines: Lines, list: ToHide[], veil: Veil): Promise<Found> {
   const all = await Promise.all(
-    lines.map(async ({ frame, line }): Promise<Cover[]> => {
-      if (frame === page.mainFrame()) return coversOf(await read(line), list);
-      const place = async () => (await frame.frameElement()).boundingBox();
-      const box = await soon(place(), FRAME_MS, null).catch(() => null);
-      if (!box) return [];
-      const seen = await soon(read(line), FRAME_MS, undefined).catch(() => undefined);
-      if (!seen) return [box];
-      // Which place in its window that is in ours is hard to tell, so all of it goes.
-      return coversOf(seen, list).map(({ name = '' }) => ({ ...box, name }));
+    lines.map(async ({ frame, line }, at): Promise<Found> => {
+      const read = () => lookAt(line, veil.rules.length > 0, READ_MS);
+      if (frame === page.mainFrame()) return foundIn(await read(), WINDOW, list, veil);
+      const place = await soon(placeOfFrame(frame), FRAME_MS, undefined).catch(() => undefined);
+      if (!place) return { covers: [], images: [] };
+      const seen = await soon(read(), FRAME_MS, undefined).catch(() => undefined);
+      if (!seen) return { covers: [place.inside], images: [] };
+      const { covers, images } = foundIn(seen, place, list, veil);
+      return { covers, images: images.map((one) => ({ ...one, id: `${at}/${one.id}` })) };
     }),
   );
-  return all.flat();
+  return {
+    covers: all.flatMap(({ covers }) => covers),
+    images: all.flatMap(({ images }) => images),
+  };
 }
 
-/** Every text that Chromium draws, and where. Also what no script can see, like closed shadow roots. */
-const read = (line: CDPSession) =>
-  line.send('DOMSnapshot.captureSnapshot', { computedStyles: [] }, { timeout: READ_MS });
-
-type Seen = Awaited<ReturnType<typeof read>>;
-type Inner = Seen['documents'][number];
-
-function coversOf({ documents, strings }: Seen, list: ToHide[]): Cover[] {
-  const say = (at = -1) => strings[at] ?? '';
-  return documents.flatMap((inner, at) => {
-    const { texts, boxesOf } = textsIn(inner, say);
-    const spots = spotsIn(texts, list);
-    const found = spots.flatMap((spot) =>
-      boxesOf(spot).map((box) => ({ ...box, name: spot.name })),
-    );
-    if (at === 0) return found.map((one) => inWindow(one, inner));
-    // The same as for the ones from another site: the whole page inside the page goes.
-    const holder = found.length > 0 ? holderOf(documents, at) : undefined;
-    return found.flatMap(({ name }) => (holder ? [{ ...holder, name }] : []));
+/**
+ * Those that a manifest hides. They may move while the picture is taken: pages have many that do. Then
+ * all the way from here to there is covered, and as much again on each side.
+ */
+function coversOfImages(
+  before: Image[],
+  after: Image[],
+  veil: Veil,
+): { covers: Cover[]; notices: string[] } {
+  const last = new Map(after.map((one) => [one.id, one]));
+  const joined = before.map((one) => {
+    const now = last.get(one.id);
+    last.delete(one.id);
+    const all = [...one.boxes, ...(now?.boxes ?? [])];
+    const isStill = !now || JSON.stringify(one.boxes) === JSON.stringify(now.boxes);
+    if (isStill || all.length === 0) return one;
+    const { x, y, width, height } = all.reduce(around);
+    const [first] = all as [Box];
+    const [across, down] = [width - first.width, height - first.height];
+    const box = {
+      x: x - across,
+      y: y - down,
+      width: width + 2 * across,
+      height: height + 2 * down,
+    };
+    return { ...one, boxes: [box] };
   });
+  const all = [...joined, ...last.values()];
+  const images = all.filter((one) => !one.isDrawing);
+  const { names, missing } = veil.images(images.map(({ link }) => link));
+  const covers = images.flatMap(({ boxes }, at) => {
+    const name = names[at];
+    return name === undefined ? [] : boxes.map((box) => ({ ...box, name }));
+  });
+  const isDrawn = all.some((one) => one.isDrawing && one.boxes.length > 0);
+  return {
+    covers,
+    notices: [
+      ...missing.map(
+        (name) =>
+          `The manifest of ${veil.whose('image')} hides ${name}, and that is not on this page. So every image is covered.`,
+      ),
+      ...(isDrawn
+        ? ['This page drew something by itself. That is not covered, also if an image is in it.']
+        : []),
+    ],
+  };
 }
 
-/** Chromium counts from the start of the page, and a picture from the start of the window. */
-const inWindow = <T extends Box>(one: T, { scrollOffsetX = 0, scrollOffsetY = 0 }: Inner): T => ({
-  ...one,
-  x: one.x - scrollOffsetX - EDGE,
-  y: one.y - scrollOffsetY - EDGE,
-  width: one.width + 2 * EDGE,
-  height: one.height + 2 * EDGE,
-});
-
-/** The box in the page itself that this page is in, also when there are more in between. */
-function holderOf(documents: Inner[], at: number): Box | undefined {
-  for (const [parent, { nodes }] of documents.entries()) {
-    const { index = [], value = [] } = nodes.contentDocumentIndex ?? {};
-    const node = index[value.indexOf(at)];
-    if (node === undefined) continue;
-    if (parent > 0) return holderOf(documents, parent);
-    const inner = documents[0] as Inner;
-    const box = boxOf(inner.layout.bounds[inner.layout.nodeIndex.indexOf(node)]);
-    return box && inWindow(box, inner);
-  }
-  return undefined;
+function foundIn(seen: Seen, root: Place, list: ToHide[], veil: Veil): Found {
+  const pages = seen.documents.map((_, at) => new Drawn(seen, at));
+  const all = placesOf(pages, root).flatMap((place, at): Found[] => {
+    const page = pages[at];
+    if (!place || !page) return [];
+    const { texts, boxesOf } = textsIn(page);
+    const personal = veil.find(texts);
+    const names = new Set(personal.map(({ name }) => name));
+    const isPersonal = ({ name }: Spot) => names.has(name);
+    const covered = (spots: Spot[], where: Place) =>
+      spots.flatMap((spot) =>
+        boxesOf(spot).map((box) => ({ ...inWindow(box, page, where, EDGE), name: spot.name })),
+      );
+    // Of a page inside the page all goes for a secret, because then nothing can be off by a bit.
+    const whole = place === WINDOW ? WINDOW : { ...place, start: undefined };
+    const images = veil.hides('image') ? imagesOf(page) : [];
+    return [
+      {
+        covers: [
+          ...covered(spotsIn(texts, list), whole),
+          ...covered(names.size > 0 ? spotsIn(texts, personal).filter(isPersonal) : [], place),
+        ],
+        images: images.map(({ boxes, ...image }) => ({
+          ...image,
+          boxes: boxes.map((box) => inWindow(box, page, place, 1)).filter(isThere),
+        })),
+      },
+    ];
+  });
+  return {
+    covers: all.flatMap(({ covers }) => covers).filter(isThere),
+    images: all.flatMap(({ images }) => images),
+  };
 }
 
-const boxOf = ([x = 0, y = 0, width = 0, height = 0]: number[] = []): Box => ({
-  ...{ x, y, width, height },
-});
+const isThere = ({ width, height }: Box) => width > 0 && height > 0;
 
 /** All that can be read in a page, in the order of the page, and a way back to where it is. */
-function textsIn({ nodes, layout, textBoxes }: Inner, say: (at?: number) => string) {
+function textsIn(page: Drawn) {
+  const { layout, textBoxes } = page.inner;
   const texts: string[] = [];
   const places: ((spot: Spot) => Box[])[] = [];
   const boxesAt = Map.groupBy(textBoxes.layoutIndex.keys(), (at) => textBoxes.layoutIndex[at] ?? 0);
   for (const [at, text] of layout.text.entries()) {
     if (text < 0) continue;
-    texts.push(say(text));
+    texts.push(page.say(text));
     // Of a long text, only the lines that have some of it.
     places.push(({ from, to }) =>
       (boxesAt.get(at) ?? [])
@@ -236,38 +322,33 @@ function textsIn({ nodes, layout, textBoxes }: Inner, say: (at?: number) => stri
   }
   // What is typed in a field is in no text, and its place is the field. These go after each other,
   // because some pages have a field for each letter of a code.
-  const layoutOf = new Map(layout.nodeIndex.map((node, at) => [node, at]));
-  for (const [node, text] of fieldsIn(nodes, say)) {
-    const at = layoutOf.get(node);
+  for (const [node, text] of fieldsIn(page)) {
+    const at = page.atOf(node);
     if (at === undefined) continue;
     texts.push(text);
-    places.push(() => [boxOf(layout.bounds[at])]);
+    places.push(() => [page.boxAt(at)]);
   }
   return { texts, boxesOf: (spot: Spot) => places[spot.at]?.(spot) ?? [] };
 }
 
 /** What each field shows. */
-function fieldsIn(nodes: Inner['nodes'], say: (at?: number) => string): Map<number, string> {
+function fieldsIn(page: Drawn): Map<number, string> {
+  const { nodes } = page.inner;
   const shows = new Map<number, string>();
-  const attribute = (node: number, name: string) => {
-    const all = nodes.attributes?.[node] ?? [];
-    const at = all.findIndex((one, index) => index % 2 === 0 && say(one) === name);
-    return at < 0 ? '' : say(all[at + 1]);
-  };
+  const attribute = (node: number, name: string) => page.attributeOf(node, name) ?? '';
   for (const { index, value } of [nodes.inputValue, nodes.textValue].filter((one) => !!one)) {
     for (const [at, node] of index.entries()) {
       // Dots.
       if (attribute(node, 'type').toLowerCase() === 'password') continue;
-      shows.set(node, say(value[at]) || attribute(node, 'placeholder'));
+      shows.set(node, page.say(value[at]) || attribute(node, 'placeholder'));
     }
   }
   for (const node of nodes.optionSelected?.index ?? []) {
     let list = node;
-    while (list >= 0 && say(nodes.nodeName?.[list]) !== 'SELECT')
-      list = nodes.parentIndex?.[list] ?? -1;
+    while (list >= 0 && page.nameOf(list) !== 'SELECT') list = nodes.parentIndex?.[list] ?? -1;
     const text = nodes.parentIndex?.indexOf(node) ?? -1;
     if (list < 0) continue;
-    shows.set(list, attribute(node, 'label') || say(nodes.nodeValue?.[text]));
+    shows.set(list, attribute(node, 'label') || page.say(nodes.nodeValue?.[text]));
   }
   return shows;
 }

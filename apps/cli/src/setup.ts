@@ -67,6 +67,7 @@ export const setup: Record<string, (words: string[]) => Promise<void>> = {
         secrets: async () => [],
         toHide: async () => [],
         keep: async () => {},
+        manifests: async () => [],
       });
       await runner.stop();
     } finally {

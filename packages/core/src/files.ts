@@ -1,4 +1,5 @@
 import { type ForPage, type FromPage, MatchaError } from '@matcha/protocol';
+import type { Veil } from './censor.ts';
 import { hide, hideTokens, SHORTEST_SECRET, shapes, type ToHide, writtenAs } from './hide.ts';
 import { CALLED_TOKEN } from './spots.ts';
 
@@ -49,7 +50,7 @@ export function safeFile(
   file: FromPage,
   secrets: ToHide[],
 ): FromPage | { name: string; problem: string } {
-  const { name, data } = file;
+  const { name, data, hidden: before } = file;
   const letters = atob(data);
   const text = textIn(letters);
   if (text === undefined) {
@@ -64,8 +65,50 @@ export function safeFile(
   const safe = hideTokens(value);
   if (names.length === 0 && safe === value) return file;
   const swapped = lettersOf(safe);
-  const hidden = [...names, ...(safe === value ? [] : [CALLED_TOKEN])];
+  const hidden = [...before, ...names, ...(safe === value ? [] : [CALLED_TOKEN])];
   return { name, data: btoa(swapped), size: swapped.length, hidden };
+}
+
+/** How the files begin that hold a picture or a video. */
+const STARTS = [
+  ...['\x89PNG', '\xff\xd8\xff', 'GIF8', 'II*\0', 'MM\0*'],
+  ...['\0\0\x01\0', '\0\0\x02\0', '\x1aE\xdf\xa3'],
+];
+const PICTURES = [
+  /^RIFF.{4}(?:WEBP|AVI )/s,
+  /^BM.{4}\0\0\0\0/s,
+  // Also what phones make. But not what is only sound.
+  /^.{4}ftyp(?!M4[AB])/s,
+  /^\s*(?:<\?xml[^>]*>\s*)?(?:<!--.*?-->\s*|<!DOCTYPE[^>]*>\s*)*<svg[\s>]/is,
+];
+
+const isPicture = (letters: string) =>
+  STARTS.some((start) => letters.startsWith(start)) ||
+  PICTURES.some((start) => start.test(letters.slice(0, 2_000)));
+
+/** A file on its way out of a site that has a manifest. */
+export function censorFile(
+  file: FromPage,
+  veil: Veil,
+): { file?: FromPage; problem?: { name: string; problem: string }; notice?: string } {
+  const { name, data } = file;
+  if (veil.rules.length === 0) return { file };
+  const letters = atob(data);
+  if (veil.hides('image') && isPicture(letters)) {
+    const problem = `${name} is an image, and the manifest of ${veil.whose('image')} hides those. So it was not saved.`;
+    return { problem: { name, problem } };
+  }
+  const text = textIn(letters);
+  if (text === undefined) {
+    const hidden = [...new Set(veil.rules.map(({ hide }) => hide))].join(', ');
+    const notice = `${name} is not plain text, so nobody looked for what the manifest of ${veil.rules[0]?.site} hides: ${hidden}.`;
+    return { file, notice };
+  }
+  const { value, names } = veil.hide(text);
+  if (names.length === 0) return { file };
+  const safe = lettersOf(value);
+  const hidden = [...new Set([...file.hidden, ...names])];
+  return { file: { name, data: btoa(safe), size: safe.length, hidden } };
 }
 
 /** Many texts only talk about one, and then there is nothing behind its first line. */

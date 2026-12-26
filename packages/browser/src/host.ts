@@ -1,10 +1,11 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type Environment, type Runner, type RunnerHost, sealed } from '@matcha/core';
+import { Censor, type Environment, type Runner, type RunnerHost, sealed } from '@matcha/core';
 import { isPrivate, privateHostRules } from '@matcha/courier';
 import { MatchaError } from '@matcha/protocol';
 import { chromium } from 'playwright-core';
+import { censored } from './censored.ts';
 import { explain } from './explain.ts';
 import { OwnChromium } from './own-chromium.ts';
 import { ChromiumRunner } from './runner.ts';
@@ -30,7 +31,7 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
   const sessionFile = (folder: string) => join(folder, 'session.json');
   const own = options.own ?? new OwnChromium();
   return {
-    async start({ environment, secrets, toHide, keep }) {
+    async start({ environment, secrets, toHide, keep, manifests }) {
       const executablePath = options.executablePath || (await own.path());
       const folder = options.folder(environment);
       // Before anything starts, because a newer Matcha may have written it.
@@ -65,12 +66,15 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
         .catch((error: Error) => {
           throw new MatchaError('INTERNAL', explain(error.message, executablePath));
         });
+      const censor = new Censor();
+      censor.follow(await manifests());
       const runner = new ChromiumRunner({
         name: environment.id,
         context,
         secrets,
         toHide,
         keep,
+        censor,
         files,
         sessionFile: sessionFile(folder),
         session,
@@ -83,7 +87,7 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
         await context.close();
         throw error;
       });
-      const door = sealed(runner, () => runner.toHide());
+      const door = sealed(censored(runner, censor, manifests), () => runner.toHide());
       behind.set(door, runner);
       return door;
     },

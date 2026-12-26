@@ -2,10 +2,12 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import {
   BOT_CHECK,
   boxesIn,
+  type Censor,
   type Extra,
   findNamed,
   hide,
   hideTokens,
+  inPlaceOf,
   isBotCheck,
   type KeyOnPage,
   type Kind,
@@ -16,7 +18,9 @@ import {
   type Target,
   tidy,
   type Use,
+  type Veil,
   withExtras,
+  withoutImages,
 } from '@matcha/core';
 import { commandIn, MatchaError, type RequestInfo, sameSite, type TabInfo } from '@matcha/protocol';
 import type {
@@ -31,7 +35,7 @@ import type {
 import { behindBox, openBox } from './cover.ts';
 import { countDrawings } from './drawings.ts';
 import { ACT_MS } from './hands.ts';
-import { FRAME_MS, fileIn, frameOf, Loading, outlineOf, soon } from './loading.ts';
+import { FRAME_MS, fileIn, frameOf, framesOf, Loading, outlineOf, soon } from './loading.ts';
 import { PasskeyDevice } from './passkeys.ts';
 import { addressesOf, type Secrets } from './secrets.ts';
 import { Trail } from './trail.ts';
@@ -53,6 +57,7 @@ interface Options {
   id: string;
   page: Page;
   secrets: Secrets;
+  censor: Censor;
   /** Requests have a number of their own in the whole environment. */
   nextRequest: () => number;
   /** What a new tab asked its site for before anyone could listen. */
@@ -81,6 +86,7 @@ export class Tab {
   hinted: string | undefined;
   readonly #name: string;
   readonly #secrets: Secrets;
+  readonly #censor: Censor;
   /** Secrets that nobody was told about yet. */
   #found: { number: string; isSure: boolean }[] = [];
   #status: number | undefined;
@@ -89,11 +95,12 @@ export class Tab {
   /** The last one that it told us. */
   #title = '';
 
-  constructor({ name, id, page, secrets, nextRequest, early = [] }: Options) {
+  constructor({ name, id, page, secrets, censor, nextRequest, early = [] }: Options) {
     this.#name = name;
     this.id = id;
     this.page = page;
     this.#secrets = secrets;
+    this.#censor = censor;
     const { notices, requests } = this;
     this.loading = new Loading(page, (news) => notices.push(news));
     this.device = PasskeyDevice.plugIn(page.context(), page);
@@ -112,7 +119,8 @@ export class Tab {
       const from = [page.url()];
       const keys = newKeysIn(says).map((key) => ({ ...key, from }));
       this.#tell(await secrets.number(keys).catch(() => []));
-      notices.push(`The page showed ${box} and it was dismissed: ${secrets.quiet(says)}`);
+      const safe = await secrets.censored(secrets.quiet(says), this.addresses).catch(() => '…');
+      notices.push(`The page showed ${box} and it was dismissed: ${safe}`);
       await dialog.dismiss().catch(() => {});
     });
     const isPage = (request: Request) =>
@@ -120,6 +128,7 @@ export class Tab {
     const asked = (request: Request) => {
       const from = request.isNavigationRequest() ? request.url() : page.url();
       requests.push({ id: `r${nextRequest()}`, from, request });
+      if (isPicture(request)) censor.sawImage(from, request.url());
       if (requests.length > MOST_REQUESTS) requests.shift();
     };
     const answered = (response: Response) => {
@@ -145,6 +154,24 @@ export class Tab {
     });
   }
 
+  /** Of its page, and of those inside it. */
+  get addresses(): string[] {
+    return framesOf(this.page).map((frame) => frame.url());
+  }
+
+  /** What the manifests hide of what it shows now. */
+  get veil(): Veil {
+    return this.#censor.at(this.addresses);
+  }
+
+  /** The page as text, without what the manifests hide. */
+  async #outline(files: Extra[] = []): Promise<string> {
+    const before = this.addresses;
+    const outline = withExtras(await outlineOf(this.page), 'button', files, { isWhole: true });
+    // Another page could have taken its place meanwhile, also inside this one.
+    return this.#secrets.censored(outline, [...before, ...this.addresses]);
+  }
+
   /** Waits until its page can be asked something. */
   async ready(): Promise<void> {
     this.#check();
@@ -164,10 +191,15 @@ export class Tab {
       FRAME_MS,
       this.#title,
     );
+    const url = this.page.url();
+    const seen = { url: this.quietAddress(), title: hideTokens(this.#secrets.quiet(this.#title)) };
+    const safe = await this.#secrets.censored(seen, [url]).catch(() => ({
+      // Nobody can read its manifest, and a list of all tabs should still tell that it is there.
+      ...{ url: URL.parse(url)?.origin ?? '', title: '' },
+    }));
     return {
       tab: this.id,
-      url: this.quietAddress(),
-      title: hideTokens(this.#secrets.quiet(this.#title)),
+      ...safe,
       ...(this.#status !== undefined && { status: this.#status }),
     };
   }
@@ -304,7 +336,7 @@ export class Tab {
     await this.ready();
     for (const end = Date.now() + ms; ; await sleep(100)) {
       // Hide first. Otherwise a name that is found would tell what a secret is.
-      const outline = await outlineOf(this.page).catch(() => '');
+      const outline = await this.#outline().catch(() => '');
       const { value } = hide(outline, await this.#secrets.toHide());
       const page = this.#secrets.quiet(value);
       let found = findNamed(page, name, use, { not, inside });
@@ -349,7 +381,7 @@ export class Tab {
 
   /** With the page as it was before this, the new secrets on it get a number. */
   async #read(files: Extra[] = [], page?: JSHandle): Promise<string[]> {
-    const outline = withExtras(await outlineOf(this.page), 'button', files, { isWhole: true });
+    const outline = await this.#outline(files);
     // Often it is at the very end, and a long page is cut before that.
     const first = await openBox(this.page, boxesIn(outline));
     if (page) {
@@ -481,18 +513,31 @@ export class Tab {
       return { inside, html: element.outerHTML };
     });
     // Where things lead and how they look is full of ids.
-    const parts = found.html.split(/(\s(?:href|src|srcset|action|class|style)="[^"]*")/);
+    const isHidden = this.#censor.at(from).hides('image');
+    const all = isHidden ? withoutImages(found.html) : found.html;
+    const parts = all.split(/(\s(?:href|src|srcset|action|class|style)="[^"]*")/);
     const keys = parts.flatMap((part, at) => (at % 2 ? [] : newKeysIn(part)));
     await this.#secrets.number(keys.map((key) => ({ ...key, from })));
     const html = parts.map((part, at) => (at % 2 ? part : this.#secrets.quiet(part))).join('');
     return { ...found, html };
   }
 
-  network(): RequestInfo[] {
-    return this.requests.map(({ id, request, response }) => ({
+  async network(): Promise<RequestInfo[]> {
+    const list = await this.#secrets.toHide();
+    const safe = (address: string, from: string, isPicture: boolean) => {
+      try {
+        const veil = this.#censor.at([from]);
+        if (isPicture && veil.hides('image')) return inPlaceOf('image');
+        return veil.hide(hide(this.quietAddress(address), list).value).value;
+      } catch {
+        // The manifest of a site that this tab was on before can't be read.
+        return '[hidden]';
+      }
+    };
+    return this.requests.map(({ id, from, request, response }) => ({
       request: id,
       method: request.method(),
-      url: this.quietAddress(request.url()),
+      url: safe(request.url(), from, isPicture(request)),
       type: request.resourceType(),
       status: response?.status() ?? 0,
     }));
@@ -522,11 +567,14 @@ export class Tab {
     const url = found.request.url();
     // A page can ask others too, and then nobody can tell whose secret it is.
     const isOwn = sameSite(hostOf(url), hostOf(found.from));
-    return this.#secrets.hideIn(body, isOwn ? [url] : []);
+    const safe = await this.#secrets.hideIn(body, isOwn ? [url] : []);
+    return this.#secrets.censored(safe, [url, found.from]);
   }
 }
 
 export const opens = (tab: string) => `A new tab opened: ${tab}`;
+
+const isPicture = (request: Request) => /^(?:image|media)$/.test(request.resourceType());
 
 const stale = (ref: string) =>
   new MatchaError('REF_STALE', `${ref} is not on the page any more. Look at the tab again.`);

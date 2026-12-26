@@ -13,6 +13,7 @@ import type {
   VaultHead,
   VaultItem,
 } from '@matcha/protocol';
+import type { Ruling } from './censor.ts';
 import type { ToHide } from './hide.ts';
 import type { Named, Use } from './names.ts';
 
@@ -218,6 +219,8 @@ export interface RunnerHost {
     toHide: () => Promise<ToHide[]>;
     /** Keeps a new secret, or adds to one: a passkey, or the sign-in page that worked. */
     keep: (secret: Secret) => Promise<void>;
+    /** What may not show of some sites, fresh each time. `Censor` knows what to do with them. */
+    manifests: () => Promise<Ruling[]>;
   }): Promise<Runner>;
   /**
    * Fills a new environment with the logins and site data of one that is running, or only
@@ -522,6 +525,22 @@ export interface SiteMaps {
     host: string,
     change: (map: SiteMap | undefined) => SiteMap | undefined,
   ): Promise<void>;
+}
+
+/** A manifest as it was written. */
+export interface Written {
+  site: string;
+  code: string;
+  /** Where a person can change it, like the way to a file. */
+  place?: string;
+}
+
+/** What people want hidden on sites, as the code that says so. One for each site. */
+export interface ManifestStore {
+  /** Must throw when it can't tell. Otherwise everything would show. */
+  all(tenant: string): Promise<Written[]>;
+  /** In place of the one that was there. */
+  write(tenant: string, site: string, code: string): Promise<void>;
 }
 
 /** One line in the log. Never holds typed text, inputs, secrets, or more of a page than a button's name. */

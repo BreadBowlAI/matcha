@@ -9,7 +9,7 @@ You may want to run Matcha your own way: for many teams, or on many machines.
 ┌────────────────────────┐   ┌───────────────────────┐
 │ protocol  core         │◄──│ your parts            │
 │ blanks    browser      │   │ your sign-in, billing │
-│ testkit                │   │ your composition file │
+│ manifest  testkit      │   │ your composition file │
 └────────────────────────┘   └───────────────────────┘
 ```
 
@@ -27,6 +27,7 @@ They are all in `packages/core/src/ports.ts`.
 | `VaultStore`         | SQLite, one file         | Postgres                                |
 | `KeyHolder`          | A code in a file         | A cloud key service                     |
 | `SiteMaps`           | The `maps/` folder       | A shared library that is always fresh   |
+| `ManifestStore`      | The `manifests/` folder  | A table, with a page to change them     |
 | `Courier`            | A proxy on this machine  | One next to each customer's agents      |
 | `Access`             | A file of keys           | Your accounts                           |
 | `Timeline`           | A log file               | Your event system, metering             |
@@ -49,7 +50,8 @@ nothing else changes.
 ## Don't weaken the walls
 
 - One customer's browser must never share a machine boundary with another's.
-- Hiding happens **inside** the runner. If your runner is remote, hide before sending.
+- Hiding happens **inside** the runner. If your runner is remote, hide before sending. It asks for the manifests of its
+  owner each time, through the `manifests` that `RunnerHost.start` gets.
 - Only the runner and the courier may ask the vault for a real value. Neither gives one back.
 
 ## If a part is missing

@@ -59,6 +59,8 @@ matcha github.com/me/shop/issues/7 state=Closed            # give it a value to 
   often from the site's own data. It sees how you change something, and does it for you next time.
 - **A person only when needed.** For a code on your phone or a real decision, the agent sends you a
   link. You help, and it carries on.
+- **You say what agents may see.** `matcha censor linkedin.com image email` hides photos and email addresses there: on
+  pages, in screenshots and in data. The agent can still click on them. [How that works](docs/12-manifests.md).
 - **Some things are only yours.** Put your bank login in the vault as _only me_. An agent has to ask, and you unlock it
   for that one job.
 

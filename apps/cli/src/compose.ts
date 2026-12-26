@@ -4,7 +4,13 @@ import { join, resolve } from 'node:path';
 import { type ChromiumOptions, chromiumHost, OwnChromium } from '@matcha/browser';
 import { Matcha, type RunnerHost } from '@matcha/core';
 import { LocalCourier } from '@matcha/courier';
-import { FileKeys, FileTimeline, FolderEnvironments, FolderMaps } from '@matcha/local';
+import {
+  FileKeys,
+  FileTimeline,
+  FolderEnvironments,
+  FolderManifests,
+  FolderMaps,
+} from '@matcha/local';
 import { MatchaError } from '@matcha/protocol';
 import { codeHolder, isCode, newCode, SealedVault, SqliteStore } from '@matcha/vault';
 
@@ -87,6 +93,7 @@ export async function compose(
     desk: vault,
     runners,
     maps: new FolderMaps(join(home, 'maps'), builtInMaps),
+    manifests: new FolderManifests(join(home, 'manifests')),
     timeline,
     courier,
     linkFor,

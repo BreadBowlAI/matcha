@@ -82,6 +82,18 @@ const fromPage = forPage.extend({
 });
 
 const sure = z.boolean().describe('Shown on two pages, or in two rows of a list');
+/** What can be hidden on a site. These are also the words for it in a manifest. */
+export const things = ['image', 'email', 'phone'] as const;
+export type Thing = (typeof things)[number];
+
+const manifest = z.object({
+  site: z.string().describe('It holds for all that is below it, too'),
+  hides: z.array(z.string()).describe('Like "image everywhere"'),
+  code: z.string().optional(),
+  place: z.string().optional().describe('Where a person can change it'),
+  problem: z.string().optional().describe('Why it can not be read. Until then its site is closed'),
+});
+
 const usableSites = z
   .array(z.string())
   .describe('Where it may be used, like github.com. Can repeat');
@@ -610,6 +622,33 @@ export const operations = {
         }),
       ),
     }),
+  }),
+
+  censor: operation({
+    usage: 'censor <site> <things>...',
+    about:
+      'Hide things on a site from now on: image, email, phone. On its pages, in screenshots, and in what its API answers. Only a person can show them again.',
+    kind: 'write',
+    input: z.object({
+      site,
+      things: z.array(z.enum(things)).min(1).describe('One or more of: image, email, phone'),
+    }),
+    output: manifest,
+  }),
+  manifest: operation({
+    usage: 'manifest [<site>]',
+    about: 'What is hidden on a site, and the code that says so. Without a site: all of them.',
+    kind: 'read',
+    input: z.object({ site: site.optional() }),
+    output: z.object({ manifests: z.array(manifest) }),
+  }),
+  'manifest.set': operation({
+    usage: 'manifest set <code>',
+    about:
+      'Say in code what to hide on a site, like only the photos on some pages. It has to hide at least as much as before. How to write it: matcha docs hiding',
+    kind: 'write',
+    input: z.object({ code: z.string().describe('The code, or - to read it from standard input') }),
+    output: manifest,
   }),
 
   secrets: operation({

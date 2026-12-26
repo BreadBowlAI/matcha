@@ -31,6 +31,7 @@ export function filesContract(name: string, makeHost: () => Promise<RunnerHost>)
           secrets: async () => vault,
           toHide: async () => vault.flatMap(toHideOf),
           keep: async () => {},
+          manifests: async () => [],
         });
         onCleanup(() => runner.stop());
         return runner;

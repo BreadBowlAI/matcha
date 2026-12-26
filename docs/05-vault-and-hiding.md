@@ -1,6 +1,7 @@
 # 5. Vault and hiding
 
-**Goal: the agent can use a secret without ever seeing it.**
+**Goal: the agent can use a secret without ever seeing it.** For photos, emails and phone numbers there are
+[manifests](12-manifests.md).
 
 ```
 Page shows     wJalrXUtnFEMI...

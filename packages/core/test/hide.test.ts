@@ -88,6 +88,35 @@ describe('hide', () => {
     expect(performance.now() - started).toBeLessThan(TOO_LONG);
   });
 
+  it('keeps up with a page full of long ones, each full of signs', () => {
+    const many = Array.from({ length: 200 }, (_, at) => ({
+      name: `s${at}`,
+      value: `key-${at}-${'a%2F+b.c/d=e&'.repeat(60)}`,
+    }));
+    // Some of them the way that an address has them.
+    const lines = many.map(
+      ({ value }, at) => `Now ${at % 20 === 0 ? encodeURIComponent(value) : value} "and more"`,
+    );
+    const started = performance.now();
+    const hidden = hide(lines, many).value;
+    expect(hidden).toEqual(many.map(({ name }) => `Now [secret: ${name}] "and more"`));
+    expect(performance.now() - started).toBeLessThan(TOO_LONG);
+  });
+
+  it('hides all of a long one, and never looks into what it put there', () => {
+    const long = `${'kX7pQ2-'.repeat(100)}end`;
+    const both = [
+      { name: 'secret', value: 'secret' },
+      { name: 'long', value: long },
+    ];
+    expect(hide(`a ${long} b "${long}", secret`, both).value).toBe(
+      'a [secret: long] b "[secret: long]", [secret: secret]',
+    );
+    // Something with spaces in it has to be there as it is, up to the end.
+    const text = `-----BEGIN-----\n${long}\n-----END-----`;
+    expect(hide(`${text} more`, [{ name: 'text', value: text }]).value).toBe('[secret: text] more');
+  });
+
   it('leaves out what could write over the terminal', () => {
     expect(hide('Tea\u001b[2K\u001b[1A\r\u0007 is\u009b1m\there\nnow', []).value).toBe(
       'Tea[2K[1A is1m\there\nnow',

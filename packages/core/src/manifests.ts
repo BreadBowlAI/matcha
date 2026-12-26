@@ -1,0 +1,140 @@
+import {
+  inWords,
+  lostIn,
+  type Manifest,
+  readManifest,
+  siteCalled,
+  writeManifest,
+} from '@matcha/manifest';
+import { MatchaError, type OutputOf, type Thing } from '@matcha/protocol';
+import type { Ruling } from './censor.ts';
+import type { ManifestStore, Written } from './ports.ts';
+
+type Info = OutputOf<'manifest'>['manifests'][number];
+
+/** What people want hidden on sites. An agent may add to that, and only a person may take from it. */
+export class Manifests {
+  readonly #store: ManifestStore;
+  /** They are read for each command, and hardly ever change. */
+  readonly #read = new Map<string, Ruling>();
+
+  constructor(store: ManifestStore) {
+    this.#store = store;
+  }
+
+  async rulings(tenant: string): Promise<Ruling[]> {
+    const all = await this.#store.all(tenant);
+    for (const key of this.#read.keys()) if (this.#read.size > all.length) this.#read.delete(key);
+    return all.map((one) => this.#rulingOf(one));
+  }
+
+  #rulingOf({ site, code }: Written): Ruling {
+    const key = `${site}\n${code}`;
+    const ruling = this.#read.get(key) ?? rulingFrom(site, code);
+    this.#read.set(key, ruling);
+    return ruling;
+  }
+
+  /** All of them, or the ones for this site, with their code. */
+  async list(tenant: string, name?: string): Promise<Info[]> {
+    const all = await this.#store.all(tenant);
+    if (name === undefined) return all.map((one) => this.#infoOf(one));
+    const site = siteCalled(name);
+    const isFor = (one: string) => site === one || site.endsWith(`.${one}`);
+    return all
+      .filter((one) => isFor(one.site))
+      .map((one) => ({ ...this.#infoOf(one), code: one.code }));
+  }
+
+  #infoOf(one: Written): Info {
+    const { site, place } = one;
+    const ruling = this.#rulingOf(one);
+    const isRead = !('problem' in ruling);
+    return {
+      site,
+      hides: isRead ? inWords(ruling) : [],
+      ...(!isRead && { problem: ruling.problem }),
+      ...(place !== undefined && { place }),
+    };
+  }
+
+  /** Hides these everywhere on a site. */
+  async censor(tenant: string, name: string, things: Thing[]): Promise<Info> {
+    const site = siteCalled(name);
+    const old = await this.#find(tenant, site);
+    const known = old && this.#mustRead(old);
+    const isThere = ({ hide, linksTo }: { hide: Thing; linksTo?: string }) =>
+      linksTo === undefined && things.includes(hide);
+    const there = known?.everywhere.filter(isThere).map(({ hide }) => hide) ?? [];
+    const more = [...new Set(things)].filter((thing) => !there.includes(thing));
+    if (more.length > 0) {
+      const { everywhere, pages } = known ?? { everywhere: [], pages: [] };
+      // Someone gave this one its shape, and may have written in it why.
+      if (known && old && writeManifest(known).trim() !== old.code.trim()) {
+        const words = more.map((thing) => `${thing}.hide()`).join(', ');
+        throw new MatchaError(
+          'BAD_INPUT',
+          `The manifest of ${site} was written by hand, so Matcha does not change it. Put ${words} in its "everywhere", and give all of it to: matcha manifest set -`,
+          { next: `manifest ${site}` },
+        );
+      }
+      const next = { site, everywhere: [...everywhere, ...more.map((hide) => ({ hide }))], pages };
+      await this.#store.write(tenant, site, writeManifest(next));
+    }
+    return this.#infoFor(tenant, site);
+  }
+
+  /** A whole new one. It has to hide at least as much as the one before. */
+  async set(tenant: string, code: string): Promise<Info> {
+    const next = readManifest(code);
+    const { site } = next;
+    const old = await this.#find(tenant, site);
+    const lost = old ? lostIn(this.#mustRead(old), next) : [];
+    if (lost.length > 0) {
+      throw new MatchaError(
+        'NEEDS_PERSON',
+        `This would show again what is hidden on ${site} now: ${lost.join(', ')}. Only a person decides that. ${undoing(old)}`,
+        { next: `manifest ${site}` },
+      );
+    }
+    await this.#store.write(tenant, site, code);
+    return this.#infoFor(tenant, site);
+  }
+
+  async #find(tenant: string, site: string): Promise<Written | undefined> {
+    return (await this.#store.all(tenant)).find((one) => one.site === site);
+  }
+
+  async #infoFor(tenant: string, site: string): Promise<Info> {
+    const found = await this.#find(tenant, site);
+    if (!found) throw new MatchaError('INTERNAL', `The manifest of ${site} was not kept.`);
+    return this.#infoOf(found);
+  }
+
+  #mustRead(one: Written): Manifest {
+    const ruling = this.#rulingOf(one);
+    if (!('problem' in ruling)) return ruling;
+    throw new MatchaError(
+      'NEEDS_PERSON',
+      `The manifest of ${one.site} has a mistake, so nobody can tell what it hides. A person can repair it ${whereOf(one)}. ${ruling.problem}`,
+      { next: `manifest ${one.site}` },
+    );
+  }
+}
+
+const undoing = (one: Written | undefined) =>
+  one?.place
+    ? `They take it out of ${one.place}, or delete that file. It counts from the next command on.`
+    : 'They can change it by hand.';
+const whereOf = (one: Written | undefined) => (one?.place ? `in ${one.place}` : 'by hand');
+
+function rulingFrom(site: string, code: string): Ruling {
+  try {
+    const manifest = readManifest(code);
+    if (manifest.site === site) return manifest;
+    return { site, problem: `It says that it is for ${manifest.site}, but its name says ${site}.` };
+  } catch (error) {
+    if (error instanceof MatchaError) return { site, problem: error.message };
+    throw error;
+  }
+}
