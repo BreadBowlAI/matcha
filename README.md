@@ -160,7 +160,7 @@ Then see [contributing](CONTRIBUTING.md).
 | [11. Vault protocol](docs/11-vault-protocol.md)          | The password manager, here and in the cloud |
 | [12. Manifests](docs/12-manifests.md)                    | What agents may see, and shortcuts          |
 | [13. On a server](docs/13-on-a-server.md)                | Only when agents are on another machine     |
-| [Decisions](docs/decisions.md)                           | Every big choice, and why                   |
+| [Decisions](docs/decisions.md)                           | The big choices, and why                    |
 
 ## Licence
 
