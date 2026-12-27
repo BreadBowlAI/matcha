@@ -98,10 +98,12 @@ export function personRoutes(door: PersonDoor, owner: string) {
           return answer(door.save(pass, await read(typed)));
         case 'delete':
           return answer(door.remove(pass, (await read(id)).id));
-        case 'bring': {
+        case 'import': {
           const { text, only_me } = await read(file);
-          return answer(door.bringIn(pass, text, only_me));
+          return answer(door.importLogins(pass, text, only_me));
         }
+        case 'export':
+          return answer(door.exportLogins(pass, (await read(z.object({ password }))).password));
         case 'lock':
           return answer(door.lock(pass));
       }

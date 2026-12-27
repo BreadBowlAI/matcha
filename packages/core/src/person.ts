@@ -1,7 +1,7 @@
 import { MAIN, MatchaError, key as pressable, staysOn, type TabInfo } from '@matcha/protocol';
 import { type Ask, type Asks, infoOf, randomId } from './asks.ts';
-import { readExport } from './bring-in.ts';
 import { codeAt, readSeed } from './codes.ts';
+import { readExport, writeExport } from './csv.ts';
 import type {
   DeskItem,
   Environment,
@@ -202,13 +202,27 @@ export class PersonDoor {
   }
 
   /** Logins from another password manager. */
-  async bringIn(pass: string, text: string, only_me: boolean) {
+  async importLogins(pass: string, text: string, only_me: boolean) {
     const { tenant, desk } = this.#visit(pass);
     const where = { only_me, environments: only_me ? [] : [MAIN] };
     const { drafts, left_out } = readExport(text, await desk.items(), where);
     await desk.save(drafts);
-    await this.#options.log(tenant, 'brought in secrets', `${drafts.length}`);
-    return { added: drafts.length, left_out };
+    await this.#options.log(tenant, 'imported secrets', `${drafts.length}`);
+    return { count: drafts.length, left_out };
+  }
+
+  /**
+   * Everything, for another password manager. It takes the password once more, because the page may be
+   * open on a computer that someone walked away from.
+   */
+  async exportLogins(pass: string, password: string) {
+    const { tenant } = this.#visit(pass);
+    const open = await this.#guarded(tenant, () => this.#options.desk.open(tenant, { password }));
+    if (!open) throw new MatchaError('NOT_ALLOWED', 'That is not the password.');
+    const all = await Promise.all((await open.items()).map(({ id }) => open.item(id)));
+    const made = writeExport(all.filter((item) => item !== undefined));
+    await this.#options.log(tenant, 'exported secrets', `${made.count}`);
+    return made;
   }
 
   /** For agents, and for this person too. */

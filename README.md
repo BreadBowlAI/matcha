@@ -117,7 +117,7 @@ That is all. The [guide](apps/cli/guide.md) is built in, so it always matches th
 ## Your own vault
 
 `matcha vault` gives you a link to a page with everything in the vault. The first time, you pick a password. Then you can
-search, change and delete, and bring in the logins you have in your browser or another password manager.
+search, change and delete, import the logins you have in your browser or another password manager, and export them again.
 [More about it](docs/07-when-a-person-helps.md#the-vault-page).
 
 ## Settings

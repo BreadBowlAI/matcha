@@ -446,16 +446,31 @@ describe('matcha, from end to end', () => {
     expect(await now.getByLabel(/^Until/).inputValue()).toBe(bankPassword);
     await now.getByRole('button', { name: 'Back' }).click();
 
-    await now.getByRole('button', { name: 'Bring in logins' }).click();
+    await now.getByRole('button', { name: 'Import' }).click();
     const csv = `name,url,username,password\nMail,https://mail.test/in,jo,${bankPassword}\nWifi,,,x\n`;
     const file = { name: 'passwords.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) };
     await now.getByLabel('The file').setInputFiles(file);
-    await now.getByRole('button', { name: 'Bring them in' }).click();
-    await now.getByRole('heading', { name: 'Brought in 1 login' }).waitFor();
+    await now.getByRole('button', { name: 'Import' }).click();
+    await now.getByRole('heading', { name: 'Imported 1 login' }).waitFor();
     await now.getByText(/^Wifi: Its password is shorter/).waitFor();
     await now.getByRole('button', { name: 'Done' }).click();
     await now.getByLabel('Search').fill('');
     await expect.poll(() => list.getByRole('button').allInnerTexts()).toHaveLength(4);
+
+    await now.getByRole('button', { name: 'Export' }).click();
+    await now.getByLabel('Your password again').fill('not that one');
+    await now.getByRole('button', { name: 'Save the file' }).click();
+    await now.getByText('That is not the password.').waitFor();
+    await now.getByLabel('Your password again').fill(theirs);
+    const saving = page.waitForEvent('download');
+    await now.getByRole('button', { name: 'Save the file' }).click();
+    const saved = await saving;
+    expect(saved.suggestedFilename()).toBe('matcha-logins.csv');
+    const rows = await readFile(await saved.path(), 'utf8');
+    expect(rows).toMatch(/^Title,URL,Username,Password,Notes,OTPAuth\r\n/);
+    expect(rows).toContain(`mail,https://mail.test/,jo,${bankPassword},,`);
+    await now.getByRole('heading', { name: 'Exported 4 logins' }).waitFor();
+    await now.getByRole('button', { name: 'Done' }).click();
 
     // The agent hears that there is more, and not what.
     const heardOf = await matcha('secrets');

@@ -13,7 +13,7 @@ const body = `
   <ul id="list"></ul>
   <p class="soft" id="vault-none"></p>
   <p class="stop" role="alert"></p>
-  <div class="row"><button id="vault-bring">Bring in logins</button><button id="vault-settings">Password and recovery</button></div>
+  <div class="row"><button id="vault-import">Import</button><button id="vault-export">Export</button><button id="vault-settings">Password and recovery</button></div>
 </main>
 
 <main id="item" hidden>
@@ -56,26 +56,38 @@ const body = `
   </form>
 </main>
 
-<main id="bring" hidden>
-  <h1>Bring in logins</h1>
+<main id="import" hidden>
+  <h1>Import logins</h1>
   <p>In your other password manager, or your browser, export your passwords as a <strong>CSV</strong> file. Then pick that file here.</p>
-  <form id="bring-form">
-    <label for="bring-file">The file</label>
-    <input id="bring-file" type="file" accept=".csv,text/csv" required>
+  <form id="import-form">
+    <label for="import-file">The file</label>
+    <input id="import-file" type="file" accept=".csv,text/csv" required>
     <fieldset><legend>When may agents use them?</legend>
-      <label class="pick"><input type="radio" name="bring-who" value="only-me" checked><span><strong>Only me.</strong> They have to ask, and I unlock it</span></label>
-      <label class="pick"><input type="radio" name="bring-who" value="agents"><span>Any time, without asking</span></label>
+      <label class="pick"><input type="radio" name="import-who" value="only-me" checked><span><strong>Only me.</strong> They have to ask, and I unlock it</span></label>
+      <label class="pick"><input type="radio" name="import-who" value="agents"><span>Any time, without asking</span></label>
     </fieldset>
     <p class="soft">You can change this for each login later.</p>
     <p class="stop" role="alert"></p>
-    <div class="row"><button class="main">Bring them in</button><button type="button" data-back>Back</button></div>
+    <div class="row"><button class="main">Import</button><button type="button" data-back>Back</button></div>
   </form>
 </main>
 
-<main id="brought" hidden>
-  <h1 id="brought-title"></h1>
-  <p class="note"><strong>Now delete that file.</strong> Anyone who finds it can read all your passwords.</p>
-  <div id="brought-left"><p>These did not come along, or only in part:</p><ul id="brought-list"></ul></div>
+<main id="export" hidden>
+  <h1>Export logins</h1>
+  <p>This saves everything in your vault as a <strong>CSV</strong> file. Browsers and other password managers can import that.</p>
+  <p class="note"><strong>Nothing in that file is locked.</strong> Whoever opens it can read all your passwords, and so can an agent on this computer. Import it in the other place, and then delete it.</p>
+  <form id="export-form">
+    <label for="export-password">Your password again</label>
+    <input id="export-password" type="password" autocomplete="off" required>
+    <p class="stop" role="alert"></p>
+    <div class="row"><button class="main">Save the file</button><button type="button" data-back>Back</button></div>
+  </form>
+</main>
+
+<main id="moved" hidden>
+  <h1 id="moved-title"></h1>
+  <p class="note" id="moved-note"></p>
+  <div id="moved-left"><p>These did not come along, or only in part:</p><ul id="moved-list"></ul></div>
   <div class="row"><button class="main" data-back>Done</button></div>
 </main>
 
@@ -142,7 +154,7 @@ function list() {
     return line;
   }));
   $('list').hidden = found.length === 0;
-  $('vault-none').textContent = found.length > 0 ? '' : all.length > 0 ? 'Nothing matches that.' : 'Nothing here yet. Add a login, or bring in the ones you have in another password manager.';
+  $('vault-none').textContent = found.length > 0 ? '' : all.length > 0 ? 'Nothing matches that.' : 'Nothing here yet. Add a login, or import the ones you have in another password manager.';
 }
 $('find').oninput = list;
 
@@ -246,14 +258,26 @@ $('item-delete').onclick = async () => {
   try { await call('delete', { id: item.id }); await opened(); } catch (error) { say(error.message); }
 };
 
-sent($('bring-form'), async () => {
-  const text = await $('bring-file').files[0].text();
-  const { added, left_out } = await data('bring', { text, only_me: picked('bring-who') === 'only-me' });
-  $('bring-form').reset();
-  $('brought-title').textContent = added === 1 ? 'Brought in 1 login' : 'Brought in ' + added + ' logins';
-  $('brought-left').hidden = left_out.length === 0;
-  $('brought-list').replaceChildren(...left_out.map(({ name, why }) => made('li', name + ': ' + why)));
-  show('brought');
+function moved(what, { count, left_out }, note) {
+  $('moved-title').textContent = what + (count === 1 ? ' 1 login' : ' ' + count + ' logins');
+  $('moved-note').textContent = note;
+  $('moved-left').hidden = left_out.length === 0;
+  $('moved-list').replaceChildren(...left_out.map(({ name, why }) => made('li', name + ': ' + why)));
+  show('moved');
+}
+sent($('import-form'), async () => {
+  const text = await $('import-file').files[0].text();
+  const now = await data('import', { text, only_me: picked('import-who') === 'only-me' });
+  $('import-form').reset();
+  moved('Imported', now, 'Now delete that file. Anyone who finds it can read all your passwords.');
+});
+sent($('export-form'), async () => {
+  const now = await data('export', { password: $('export-password').value });
+  $('export-form').reset();
+  const href = URL.createObjectURL(new Blob([now.text], { type: 'text/csv' }));
+  made('a', undefined, { href, download: 'matcha-logins.csv' }).click();
+  setTimeout(() => URL.revokeObjectURL(href), 60_000);
+  moved('Exported', now, 'The file is matcha-logins.csv, where your browser saves things. Import it in the other place, and then delete it.');
 });
 sent($('password-form'), async () => {
   const password = $('password-new').value;
@@ -269,7 +293,8 @@ sent($('renew-form'), async () => {
 });
 
 $('vault-add').onclick = () => edit(undefined);
-$('vault-bring').onclick = () => { say(''); show('bring'); };
+$('vault-import').onclick = () => { say(''); show('import'); };
+$('vault-export').onclick = () => { say(''); show('export'); $('export-password').focus(); };
 $('vault-settings').onclick = () => { say(''); show('settings'); };
 $('vault-lock').onclick = async () => {
   try { await call('lock'); forget(); await gate(); } catch (error) { say(error.message); }

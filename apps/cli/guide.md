@@ -702,7 +702,7 @@ matcha answer aB3xK --seconds 300
 
 While they are on a tab, leave that tab alone. Afterwards, `look` again.
 
-Do they want to see or change what is saved, or bring in logins from another password manager?
+Do they want to see or change what is saved, or import or export logins?
 `matcha vault` gives a link for that.
 
 ## Only-me secrets

@@ -31,6 +31,17 @@ export function readSeed(text: string): CodeSeed {
   return { secret, digits, period, algorithm };
 }
 
+/** The address that a QR code for an authenticator app holds. */
+export function writeSeed(
+  { secret, algorithm, digits, period }: CodeSeed,
+  site: string,
+  user: string,
+) {
+  const who = [site, user].filter(Boolean).map(encodeURIComponent).join(':');
+  const how = `algorithm=${algorithm.replace('-', '')}&digits=${digits}&period=${period}`;
+  return `otpauth://totp/${who}?secret=${secret}&issuer=${encodeURIComponent(site)}&${how}`;
+}
+
 /** Which code it is. Sites take each one only once. */
 export const turnAt = ({ period }: CodeSeed, ms: number) => Math.floor(ms / 1000 / period);
 

@@ -1,5 +1,5 @@
-import { checkSites, MatchaError, siteOf } from '@matcha/protocol';
-import { readSeed } from './codes.ts';
+import { checkSites, MatchaError, originOf, siteOf, type VaultItem } from '@matcha/protocol';
+import { readSeed, writeSeed } from './codes.ts';
 import { SHORTEST_SECRET } from './hide.ts';
 import type { DeskItem, ItemDraft } from './ports.ts';
 
@@ -20,6 +20,35 @@ export interface BroughtIn {
   /** What did not come along, or not all of it, and why. */
   left_out: { name: string; why: string }[];
 }
+
+/**
+ * The names that Apple's Passwords app uses. Chrome, Firefox, Bitwarden and Proton Pass know them too, and
+ * unlike Chrome's own they have a place for one-time codes.
+ */
+const TITLES = ['Title', 'URL', 'Username', 'Password', 'Notes', 'OTPAuth'];
+
+/** Writes a CSV file that other password managers can read, and this one too. */
+export function writeExport(
+  items: Pick<VaultItem, 'name' | 'sites' | 'username' | 'value' | 'code' | 'note' | 'passkeys'>[],
+) {
+  const left_out: BroughtIn['left_out'] = [];
+  const rows: string[][] = [];
+  let count = 0;
+  for (const item of items) {
+    const { name, sites, username = '', value = '', code, note = '', passkeys = [] } = item;
+    if (passkeys.length > 0) left_out.push({ name, why: "A CSV file can't hold its passkey." });
+    if (!value && !code) continue;
+    count++;
+    const seed = code ? writeSeed(code, name, username) : '';
+    // The others have one website for each login.
+    for (const one of sites) rows.push([name, `${originOf(one)}/`, username, value, note, seed]);
+  }
+  const lines = [TITLES, ...rows].map((cells) => cells.map(inCell).join(','));
+  return { text: `${lines.join('\r\n')}\r\n`, count, left_out };
+}
+
+const inCell = (text: string) =>
+  /[",\r\n]|^\s|\s$/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 
 /** Reads the CSV file that another password manager exports. */
 export function readExport(

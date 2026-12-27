@@ -824,7 +824,7 @@ export const operations = {
   vault: operation({
     usage: 'vault',
     about:
-      'A link to the vault, for the person: to look something up, change it, or bring in logins from another password manager. It asks for their password.',
+      'A link to the vault, for the person: to look something up, change it, or import and export logins. It asks for their password.',
     kind: 'read',
     input: nothing,
     output: z.object({ link: z.string() }),

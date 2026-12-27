@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { readExport } from '../src/index.ts';
+import { type ItemDraft, readExport, writeExport } from '../src/index.ts';
 
 const where = { only_me: true, environments: [] };
 const read = (text: string, known: Parameters<typeof readExport>[1] = []) =>
   readExport(text, known, where);
 
-describe('bringing in logins', () => {
+describe('importing logins', () => {
   // The first line of each is how that program names its columns.
   it.each<[string, string, string]>([
     ['Chrome', 'name,url,username,password,note', 'GitHub,https://github.com/login,sam,PW,'],
@@ -96,5 +96,62 @@ known,https://known.test,sam,my long password,
       expect(() => read(text), text).toThrow(/Export your logins as CSV/);
     }
     expect(() => read('name,url,username,password\na,b,c,"not closed')).toThrow(/broken at row 2/);
+  });
+});
+
+describe('exporting logins', () => {
+  const seed = { secret: 'JBSWY3DPEHPK3PXP', digits: 8, period: 60, algorithm: 'SHA-256' } as const;
+  const passkey = { id: '1', site: 'shop.test', key: 'k', user: 'u', count: 1 };
+  const simple = { name: 'github', sites: ['github.com'], username: 'sam', value: 'my password' };
+
+  it('writes what Apple, Chrome, Firefox and Bitwarden read', () => {
+    expect(writeExport([simple, { ...simple, name: 'key', username: undefined }])).toEqual({
+      text: 'Title,URL,Username,Password,Notes,OTPAuth\r\ngithub,https://github.com/,sam,my password,,\r\nkey,https://github.com/,,my password,,\r\n',
+      count: 2,
+      left_out: [],
+    });
+  });
+
+  it('reads all of it back, however odd it is', () => {
+    const seedOf = ({ code }: ItemDraft) => (code === 'none' ? undefined : code);
+    const drafts: ItemDraft[] = [
+      { ...simple, value: '  a,"b"\r\nc ', note: '"two"\nlines, with a comma', code: seed },
+      {
+        ...simple,
+        name: 'shop',
+        sites: ['localhost:8080'],
+        username: 'a b:c@d.test',
+        value: '=1+"1"',
+      },
+      { ...simple, name: 'tea', sites: ['tea.test'], username: undefined, value: "密码 💚 'x'" },
+    ].map((one) => ({ ...where, kind: 'login', note: undefined, code: undefined, ...one }));
+    expect(read(writeExport(drafts.map((one) => ({ ...one, code: seedOf(one) }))).text)).toEqual({
+      drafts,
+      left_out: [],
+    });
+  });
+
+  it('has a line for each website, and says what does not fit in', () => {
+    const { text, count, left_out } = writeExport([
+      { ...simple, sites: ['github.com', 'localhost:8080'] },
+      { ...simple, name: 'both', passkeys: [passkey] },
+      { name: 'only-passkey', sites: ['shop.test'], passkeys: [passkey] },
+      { name: 'only-code', sites: ['code.test'], code: seed },
+    ]);
+    expect(
+      text
+        .split('\r\n')
+        .slice(1, -1)
+        .map((line) => line.split(',')[1]),
+    ).toEqual([
+      ...[
+        'https://github.com/',
+        'http://localhost:8080/',
+        'https://github.com/',
+        'https://code.test/',
+      ],
+    ]);
+    expect(count).toBe(3);
+    expect(left_out.map(({ name }) => name)).toEqual(['both', 'only-passkey']);
   });
 });

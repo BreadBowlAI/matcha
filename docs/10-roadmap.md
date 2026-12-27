@@ -26,7 +26,7 @@
 - [x] Blind mode: read and change things by name, learned by example, repaired by itself
 - [x] Reading from a site's own data, found while learning
 - [x] A person can help on the live tab, give a secret, look at one, or say yes or no
-- [x] A password manager for the person: search, look, change, delete, bring in logins
+- [x] A password manager for the person: search, look, change, delete, import, export
 - [x] Only-me secrets: locked until their person lets an agent in, for one job
 - [x] MCP and HTTP as side doors, with keys that can be read-only
 - [x] Tests that any swapped-in part must pass
@@ -55,6 +55,7 @@ _Done when: an agent does ten everyday jobs on real sites, each in one command._
 - [ ] Replay of what an agent did
 - [ ] Outside security review
 - [ ] On npm too
+- [ ] Passkeys in an export too, with [CXF](https://fidoalliance.org/specs/cx/cxf-v1.0-ps-20250814.html), once other password managers can open such a file
 
 ## Not in this repo
 

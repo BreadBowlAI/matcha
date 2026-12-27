@@ -302,6 +302,32 @@ describe('their vault', () => {
     expect(await person.renew('local', 'another one')).toEqual({ recovery: 'ANOTHER-PAPER' });
   });
 
+  it('gives all of it as a file, only for their password, and never to the log', async () => {
+    const { matcha, secrets, log } = setup();
+    const { person } = matcha;
+    const login = { kind: 'login' as const, sites: ['github.com'], environments: ['main'] };
+    secrets.push(
+      { ...login, id: 'a', name: 'github', username: 'sam', value: 'for agents', only_me: false },
+      { ...login, id: 'b', name: 'my-bank', value: 'only for me', only_me: true },
+    );
+    const { pass } = await person.enter('local', password);
+    await expect(person.exportLogins('made up', password)).rejects.toMatchObject({
+      code: 'LOCKED',
+    });
+    await expect(person.exportLogins(pass, 'a guess')).rejects.toThrow(/not the password/);
+    const { text, count } = await person.exportLogins(pass, password);
+    expect(count).toBe(2);
+    expect(text).toContain('github,https://github.com/,sam,for agents,');
+    expect(text).toContain('my-bank,https://github.com/,,only for me,');
+    expect(log.at(-1)).toMatchObject({ call: 'exported secrets', target: '2' });
+    expect(JSON.stringify(log)).not.toMatch(/my-bank|only for me|for agents/);
+
+    for (let guess = 0; guess < 5; guess++) {
+      await expect(person.exportLogins(pass, `guess ${guess}`)).rejects.toThrow(/not the password/);
+    }
+    await expect(person.exportLogins(pass, password)).rejects.toThrow(/Too many/);
+  });
+
   it('is theirs to fill, look into and empty, and the log does not say what is only for them', async () => {
     const { matcha, person, pass, log } = await inside();
     await person.save(pass, { ...bank, environments: ['main'] });
