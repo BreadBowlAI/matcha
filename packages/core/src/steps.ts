@@ -4,7 +4,7 @@ import {
   type Doing,
   isAsking,
   isItsOwn,
-  isList,
+  listsIn,
   type Sending,
   wantedIn,
 } from '@matcha/manifest';
@@ -500,8 +500,9 @@ class Walk {
 
   #keep(answer: DataAnswer, fields: Asking['fields']): void {
     this.answered = answer.url;
-    for (const [name, path] of Object.entries(fields)) {
-      if (isList(path)) this.#lists.set(name, answer);
+    const inRows = listsIn(fields);
+    for (const name of Object.keys(fields)) {
+      if (inRows.has(name)) this.#lists.set(name, answer);
       else this.#lists.delete(name);
     }
     if (Object.keys(answer.values).length + answer.rows.length > 0) this.data.push(answer);

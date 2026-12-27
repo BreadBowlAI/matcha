@@ -179,15 +179,62 @@ export function waysIn(data: unknown, most: number): { ways: string[]; more: num
   return { ways: [...all].slice(0, most), more: Math.max(0, all.size - most) };
 }
 
+/** So many names around it are enough to know it by. */
+const MOST_NAMES = 6;
+
+/**
+ * For what is somewhere in a list, but has names around it that nothing else there has. A page that is
+ * made of blocks says "..videoInfo.title", and not that it is in the third one: that can change.
+ */
+export function onlyOnes(data: unknown): (path: Path) => Path | undefined {
+  const often = new Map<string, number>();
+  /** From the shortest: "title", "videoInfo.title". */
+  const tailsOf = (path: Path): Path[] => {
+    const tails: Path[] = [];
+    for (let at = path.length - 2; at >= Math.max(0, path.length - MOST_NAMES); at--) {
+      if (typeof path[at] === 'string') tails.push(path.slice(at));
+    }
+    return tails;
+  };
+  /** All that are in one list have the same one. So a tail with a number in it is one of one. */
+  const keyOf = (tail: Path) =>
+    tail.map((part) => (typeof part === 'number' ? '' : part)).join('\n');
+  const walk = (value: unknown, path: Path): void => {
+    if (Array.isArray(value)) for (const [at, one] of value.entries()) walk(one, [...path, at]);
+    else if (isGroup(value)) {
+      for (const [name, one] of Object.entries(value)) walk(one, [...path, name]);
+    } else {
+      for (const key of tailsOf(path).map(keyOf)) often.set(key, (often.get(key) ?? 0) + 1);
+    }
+  };
+  walk(data, []);
+  return (path) => {
+    // A name with a number like that is made up, and there is another one next time.
+    if (path.some((part) => isCss(part) || /\d{2}/.test(String(part)))) return undefined;
+    // With one name more than it takes, it is still the only one on a page with a little more on it.
+    const [short = [], longer = []] = tailsOf(path).filter((tail) => often.get(keyOf(tail)) === 1);
+    const numbersIn = (tail: Path) => tail.filter((part) => typeof part === 'number').length;
+    const isBetter = longer.length > 0 && numbersIn(longer) === numbersIn(short);
+    const [first, ...rest] = isBetter ? longer : short;
+    if (typeof first !== 'string') return undefined;
+    const only: Path = [{ any: first }, ...rest];
+    return allAt(data, only).length === 1 ? only : undefined;
+  };
+}
+
 const LONG = 4;
 
 /** Leaves out the way to a list deep inside, when a name in it or its own name is enough to find it. */
-function shorter(data: unknown, path: Path): Path {
+export function shorter(data: unknown, path: Path): Path {
   if (path.length <= LONG || path.some(isCss)) return path;
   const says = (way: Path) => JSON.stringify(allAt(data, way));
   const inList = path.findLastIndex((_, at) => path[at - 1] === true && at < path.length - 1);
   const ofList = path.lastIndexOf(true) - 1;
-  for (const start of [inList, ofList]) {
+  // Which one of a list it is can be another one next time.
+  const inOne = path.findLastIndex(
+    (_, at) => typeof path[at - 1] === 'number' && at < path.length - 1,
+  );
+  for (const start of [inList, ofList, inOne]) {
     const [first, ...rest] = path.slice(Math.max(0, start));
     if (start < 1 || typeof first !== 'string') continue;
     const short: Path = [{ any: first }, ...rest];

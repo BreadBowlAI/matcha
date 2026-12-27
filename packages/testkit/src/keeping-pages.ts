@@ -35,6 +35,7 @@ export function answerKeeping({ url, response, page, json }: Asked) {
                <h3><a href="tea/${id}">${name.replace(' of ', ' <em>of</em> ')}</a></h3>
                <span class="tea-price">€ ${price.toFixed(2)}</span> <i>from</i>
                <span class="place mt-2">${from}</span>
+               <span class="tag yf-87rm1i"></span><span class="tag yf-87rm1i">Tea no ${at + 1}</span>
                <time datetime="2026-0${at + 1}-02">${at + 1} months ago</time>
                <script>document.title = 'It ran'</script><b>${sold.toLocaleString('en')} sold</b></li>`,
            )
@@ -67,6 +68,18 @@ export function answerKeeping({ url, response, page, json }: Asked) {
     case '/collect':
     case '/api/say':
       return json(200, { ok: true });
+    // It takes a while until it begins to ask.
+    case '/slow':
+      return page(
+        'Teas',
+        `<ul id="list"></ul><script>
+           fetch('/keeping/wait').then(() => fetch('/keeping/api/teas?q=${encodeURIComponent(words)}'))
+             .then((answer) => answer.json()).then(({ teas }) => {
+               list.innerHTML = teas.map(({ name }) => '<li>' + name + '</li>').join(''); });
+         </script>`,
+      );
+    case '/wait':
+      return void setTimeout(() => json(200, { ok: true }), 5_000);
     case '/busy':
       response.writeHead(429, { 'content-type': 'text/html' });
       return void response.end('<p>Too many questions</p>');
@@ -76,7 +89,9 @@ export function answerKeeping({ url, response, page, json }: Asked) {
     const others = teas.filter((one) => one !== tea);
     return page(
       tea.name,
-      `${menu}<h1>${tea.name}</h1><table>
+      `${menu}<h1><span class="searchmatch">${tea.name.split(' ')[0]}</span> of ${tea.name.split(' ')[2]}</h1>
+       <div><div><p>Sold <b>${tea.sold.toLocaleString('en')}</b> times</p><p>By <a href="/ada">Ada</a></p></div></div>
+       <table>
          <tr><th>Comes from</th><td>${tea.from}</td></tr>
          <tr><th>Costs:</th><td>€ ${tea.price.toFixed(2)}</td></tr>
          <tr><th>Cup</th><td>A small one</td></tr></table>

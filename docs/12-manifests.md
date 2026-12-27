@@ -197,6 +197,30 @@ What the page shows of the answer is what somebody went there for. So those are 
 
 What a page sends by itself when it opens, like "somebody was here", never counts as something that was done.
 
+**One example is enough.** With `--want`, an agent says what it saw, the way that the page has it. What it typed and what it
+saw are the two ends, and Matcha looks for the way between them:
+
+```
+$ matcha keep t1 facts owner=BurntSushi repo=ripgrep --want stars=71.3k --want version=16.0.0
+Kept. From now on this is one command:
+  matcha run github.com facts owner=… repo=…
+Tried it once, without the page: 0.45 seconds, and it says the same.
+stars: 71285
+version: 16.0.0
+```
+
+| What someone saw                           | What Matcha does with it                                                       |
+| ------------------------------------------ | ------------------------------------------------------------------------------ |
+| `71.3k`, `1,204`, `3 days ago`             | Finds the number or the time behind it, and gives that                         |
+| The name of one thing in a list            | Gives it for each one in the list                                              |
+| Two things in two answers                  | Makes two steps, which are asked at the same time                              |
+| A few places say the same                  | Takes the one that is called the same. Data comes before what is only written  |
+| Something in a page that is made of blocks | Goes by a name that nothing else there has, and not by the number of the block |
+| Something that is nowhere                  | Keeps nothing. It names what is missing, and who has the rest                  |
+
+**It asks for as little as it can.** Pages send a lot along that nobody needs, and some of that is only good for today. So the
+first try is without any of it. Only what the site really wants to see stays in the steps.
+
 ### The steps
 
 **Five steps use the page:** `go`, `click`, `fill`, `press` and `see`. They are the steps of `matcha do`, so what works there

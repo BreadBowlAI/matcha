@@ -120,7 +120,7 @@ const isFirst = (part: Part | undefined): part is { first: number } =>
   typeof part === 'object' && 'first' in part;
 /** Can lead to many things. */
 const isMany = (part: Part) => part === true || isAny(part) || isFirst(part);
-export const isList = (path: Path): boolean => path.some(isMany);
+const isList = (path: Path): boolean => path.some(isMany);
 
 export const isGroup = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -209,13 +209,23 @@ function sharedBy([first = [], ...others]: Path[]): number {
   return 0;
 }
 
+/** The names of the fields that are in a list. The others have only one value. */
+export function listsIn(fields: Record<string, Path>): Set<string> {
+  const many = Object.entries(fields).filter(([, path]) => isList(path));
+  const sure = many.filter(([, path]) => path.some((part) => part === true || isFirst(part)));
+  // "..info.title" and "..shop.name" are about two things, so nothing says which goes with which.
+  const isApart = sharedBy(many.map(([, path]) => path)) === 0;
+  return new Set((isApart ? sure : many).map(([name]) => name));
+}
+
 /**
  * Finds the fields in data. Each thing in a list is a row, and a list inside of it is one value in that
  * row. Lists that lie side by side, like all days and all temperatures, are read side by side.
  */
 export function pick(data: unknown, fields: Record<string, Path>): Picked {
   const all = Object.entries(fields);
-  const lists = all.filter(([, path]) => isList(path));
+  const inRows = listsIn(fields);
+  const lists = all.filter(([name]) => inRows.has(name));
   const shared = sharedBy(lists.map(([, path]) => path));
   const columns = lists.map(([name, path]) => {
     const end = shared || path.findIndex(isMany) + 1;
@@ -225,7 +235,7 @@ export function pick(data: unknown, fields: Record<string, Path>): Picked {
     return { name, path, cells, isThere };
   });
   const single = all
-    .filter(([, path]) => !isList(path))
+    .filter(([name]) => !inRows.has(name))
     .map(([name, path]) => ({ name, path, value: valueAt(data, path) }));
   const length = Math.max(0, ...columns.map(({ cells }) => cells.length));
   const lost = [

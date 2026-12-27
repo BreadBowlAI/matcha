@@ -1,0 +1,105 @@
+import { describe, expect, it } from 'vitest';
+import { pick, textOf } from '../src/fields.ts';
+import { seenIn } from '../src/seen.ts';
+import type { Beside } from '../src/shown.ts';
+import { PageWords } from '../src/words.ts';
+
+const now = Date.parse('2026-12-27T12:00:00Z');
+const page = new PageWords([], { url: 'https://shop.example/teas/sencha', now });
+const see = (data: unknown, seen: Record<string, string>, beside?: Beside) => {
+  const shown = seenIn(data, page, seen, beside);
+  if (!shown) return undefined;
+  const fields = Object.entries(shown.fields).map(([name, path]) => [name, textOf(path)]);
+  const { values, rows } = pick(data, shown.fields);
+  return { ...shown, fields: Object.fromEntries(fields), values, rows };
+};
+
+const teas = [
+  { id: 1, names: [{ text: 'Gyokuro' }], price: { amount: 24.5 }, at: '/teas/gyokuro' },
+  { id: 2, names: [{ text: 'Sencha' }], price: { amount: 9 }, at: '/teas/sencha' },
+  { id: 3, names: [{ text: 'Hojicha' }], price: { amount: 7.25 }, at: '/teas/hojicha' },
+];
+
+describe('where some data says what someone saw', () => {
+  it('finds it the way that a page writes it', () => {
+    const shop = { stars: 71285, sold: 1204, at: '2026-12-24T14:51:11Z', by: 'Ada Tea &amp; Co' };
+    const seen = { liked: '71.3k', sold: '1,204', since: '3 days ago', maker: 'Ada Tea & Co' };
+    expect(see({ shop }, seen)).toMatchObject({
+      fields: { liked: 'shop.stars', sold: 'shop.sold', since: 'shop.at', maker: 'shop.by' },
+      values: { liked: '71285', sold: '1204' },
+      missing: [],
+    });
+  });
+
+  it('takes all of a list when it is one of many', () => {
+    const shown = see(
+      { found: { teas }, took: 9 },
+      { name: 'Sencha', price: '9', link: '/teas/sencha' },
+    );
+    expect(shown?.fields).toEqual({
+      name: 'found.teas[].names[].text',
+      price: 'found.teas[].price.amount',
+      link: 'found.teas[].at',
+    });
+    expect(shown?.rows[2]).toEqual({ name: 'Hojicha', price: '7.25', link: '/teas/hojicha' });
+    expect(shown?.others).toContain('found.teas[].id');
+    // Names that are lists of one are no rows of their own.
+    expect(see({ teas }, { name: 'Sencha' })?.fields).toEqual({ name: 'teas[].names[0].text' });
+  });
+
+  it('knows a fact from a list beside it', () => {
+    const data = { total: 41, teas };
+    expect(see(data, { count: '41', name: 'Hojicha', price: '7.25' })?.fields).toEqual({
+      ...{ count: 'total', name: 'teas[].names[].text', price: 'teas[].price.amount' },
+    });
+    // The page is about this one, and it is in the list of all too.
+    const one = {
+      tea: { name: 'Sencha', price: 9 },
+      teas: teas.map(({ id }) => ({ id, name: 'Sencha' })),
+    };
+    expect(see(one, { name: 'Sencha', price: '9' }, { isOne: true })?.fields).toEqual({
+      ...{ name: 'tea.name', price: 'tea.price' },
+    });
+  });
+
+  it('knows what is in a block by a name that no other one has', () => {
+    const blocks = [
+      { menu: { items: [{ text: 'Home' }, { text: 'Cart' }] } },
+      { teaInfo: { title: { text: 'Sencha' } } },
+      { maker: { shop: { text: 'Ada Tea' } } },
+    ];
+    const shown = see({ page: { blocks } }, { title: 'Sencha', maker: 'Ada Tea' }, { isOne: true });
+    expect(shown?.fields).toEqual({
+      ...{ title: '..teaInfo.title.text', maker: '..maker.shop.text' },
+    });
+    // They are about two things, and no row of a list.
+    expect(shown?.values).toEqual({ title: 'Sencha', maker: 'Ada Tea' });
+  });
+
+  it('takes the one that is called the same, and data before what is written', () => {
+    const data = {
+      '(p.price)': [{ '@text': '9' }],
+      tea: { inStock: 9, unitPrice: 9, rank: 9 },
+    };
+    expect(see(data, { price: '9' })?.fields).toEqual({ price: 'tea.unitPrice' });
+    expect(see(data, { stock: '9' })?.fields).toEqual({ stock: 'tea.inStock' });
+    const { tea: _, ...page } = data;
+    expect(see(page, { stock: '9' })?.fields).toEqual({ stock: '(p.price)' });
+  });
+
+  it('says what is not there', () => {
+    expect(see({ teas }, { name: 'Sencha', cup: 'A small one' })?.missing).toEqual(['cup']);
+    expect(see({ teas }, { cup: 'A small one' })).toBeUndefined();
+    // A word in a long text is not what the text says.
+    const text = 'We have Sencha, and a lot of other teas that you may like as well as that one';
+    expect(see({ text }, { name: 'Sencha' })).toBeUndefined();
+    expect(see({ text: 'Sencha tea' }, { name: 'Sencha' })?.fields).toEqual({ name: 'text' });
+  });
+
+  it('is not what is there for every question', () => {
+    const menu = { open: 'From nine to five', teas };
+    const seen = { hours: 'From nine to five' };
+    expect(see(menu, seen, { other: menu })).toBeUndefined();
+    expect(see({ teas }, { name: 'Sencha', price: '9' }, { other: { teas } })).toBeUndefined();
+  });
+});

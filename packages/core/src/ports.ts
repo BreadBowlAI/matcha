@@ -531,9 +531,13 @@ export interface Runner {
   requests(tab: string, find?: string): Promise<RequestInfo[]>;
   /**
    * Works out the steps from these values to what a tab shows now, or to what was changed there. Nothing
-   * of it was tried.
+   * of it was tried. With `seen` it looks for that, by the names that are given there.
    */
-  workOut(tab: string, values: Record<string, string>): Promise<WorkedOut>;
+  workOut(
+    tab: string,
+    values: Record<string, string>,
+    seen: Record<string, string>,
+  ): Promise<WorkedOut>;
   /** One of them, with what came back for it. */
   requestOf(tab: string, request: string): Promise<RequestInfo & { body: string }>;
   /** Reads blanks the quickest way it knows, without touching the agent's tabs. */

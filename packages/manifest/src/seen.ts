@@ -1,0 +1,294 @@
+import { onlyOnes, shorter } from './data.ts';
+import { allAt, isCss, isGroup, type Path, plain, textOf } from './fields.ts';
+import {
+  AS_WORDS,
+  type Beside,
+  bare,
+  isAlways,
+  isRough,
+  isWritten,
+  labelledIn,
+  MOST_OTHERS,
+  middle,
+  oddness,
+  pathsIn,
+  type ShownParts,
+  shortWay,
+  textAt,
+  without,
+} from './shown.ts';
+import type { PageWords } from './words.ts';
+
+/** What someone saw on a page and wants to know from now on, by the name that they gave it. */
+export type Seen = Record<string, string>;
+
+/** A place in some data that says what someone saw. */
+interface Place {
+  /** With the number of each thing that is in a list. */
+  path: Path;
+  /** Where in that way it is one of many. */
+  many: number[];
+  /** It says that, and nothing else. */
+  isAll: boolean;
+}
+
+const LONG = 40;
+/** The words are only a part of what is said there. More than that around them is another text. */
+const AROUND = 3;
+
+/** Does some data say what someone saw? They wrote it the way that the page has it, like "1,234". */
+function sayer(page: PageWords, text: string): (value: string) => 'all' | 'part' | undefined {
+  const wanted = page.said(text).ways[0]?.join(' ') ?? '';
+  const isLink = /^(?:https?:)?\/\/?\S+$/.test(text);
+  const whole = (address: string) => bare(URL.parse(address, page.url)?.href ?? address);
+  return (value) => {
+    if (isLink) return whole(value) === whole(text) ? 'all' : undefined;
+    const said = page.said(value).ways.map((way) => way.join(' '));
+    if (wanted === '' || said.length === 0) return undefined;
+    const [first = ''] = said;
+    const isCut = wanted.length > LONG && first.startsWith(wanted);
+    if (isCut || said.includes(wanted)) return 'all';
+    const isIn = ` ${first} `.includes(` ${wanted} `);
+    return isIn && first.length <= wanted.length * AROUND ? 'part' : undefined;
+  };
+}
+
+/** All places in some data that say what someone saw, for each name. */
+function placesIn(data: unknown, page: PageWords, seen: Seen, isOne = false): Map<string, Place[]> {
+  const found = new Map<string, Place[]>(Object.keys(seen).map((name) => [name, []]));
+  const sayers = Object.entries(seen).map(([name, text]) => ({ name, says: sayer(page, text) }));
+  const add = (path: Path, many: number[], text: string) => {
+    for (const { name, says } of sayers) {
+      const how = says(text);
+      if (how) found.get(name)?.push({ path, many, isAll: how === 'all' });
+    }
+  };
+  const walk = (value: unknown, path: Path, many: number[]): void => {
+    if (Array.isArray(value)) {
+      const isAlone = value.length === 1 && (isOne || isCss(path.at(-1)));
+      const more = isAlone ? many : [...many, path.length];
+      for (const [at, one] of value.entries()) walk(one, [...path, at], more);
+    } else if (isGroup(value)) {
+      for (const [name, one] of Object.entries(value)) {
+        if (name !== '@called') walk(one, [...path, name], many);
+      }
+    } else if (typeof value === 'string' || typeof value === 'number') {
+      add(path, many, plain(String(value)));
+    }
+  };
+  walk(data, [], []);
+  for (const { path } of labelledIn(data)) add(path, [], textAt(data, path) ?? '');
+  for (const [name, places] of found) {
+    if (places.some(({ isAll }) => isAll)) {
+      found.set(
+        name,
+        places.filter(({ isAll }) => isAll),
+      );
+    }
+  }
+  return found;
+}
+
+/** "closed" is what the site calls closedCount. */
+function isCalled(path: Path, name: string): boolean {
+  const small = (text: string) => text.toLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, '');
+  const names = path.filter((part) => typeof part === 'string' && !isRough(part)).slice(-2);
+  const [its, wanted] = [names.map((one) => small(String(one))), small(name)];
+  return its.some((one) => one.length > 2 && (one.includes(wanted) || wanted.includes(one)));
+}
+
+const parentOf = (path: Path) => textOf(path.slice(0, -1));
+
+/** Of all the places that say it, the one that is most likely the one that was meant. */
+function bestOf(name: string, places: Place[], parent?: string): Place | undefined {
+  const rank = ({ path }: Place) =>
+    oddness(path) -
+    (isCalled(path, name) ? 15 : 0) -
+    (parent !== undefined && parentOf(path) === parent ? 12 : 0);
+  return places.toSorted((a, b) => rank(a) - rank(b))[0];
+}
+
+/** One thing in a list, with all that was seen of it. */
+interface Element {
+  /** Up to its own number. */
+  path: Path;
+  its: Map<string, Place[]>;
+}
+
+function elementsIn(found: Map<string, Place[]>): Element[] {
+  const all = new Map<string, Element>();
+  for (const [name, places] of found) {
+    for (const place of places) {
+      for (const at of place.many) {
+        const path = place.path.slice(0, at + 1);
+        const key = textOf(path);
+        const element = all.get(key) ?? { path, its: new Map<string, Place[]>() };
+        element.its.set(name, [...(element.its.get(name) ?? []), place]);
+        all.set(key, element);
+      }
+    }
+  }
+  return [...all.values()];
+}
+
+interface Rows {
+  way: Path;
+  rows: unknown[];
+  fields: Map<string, Path>;
+  worth: number;
+}
+
+const MOST_ROWS = 40;
+/** In so many of all lists it has to be as in this one, to take them all. */
+const ENOUGH = 0.6;
+
+/** All that are like this one, and where in each of them the same thing is said. */
+function rowsLike(data: unknown, { path, its }: Element, seen: Seen, page: PageWords): Rows {
+  const at = path.length - 1;
+  const [row] = allAt(data, path);
+  /** How many there usually are in the lists inside of each row. */
+  const lists: number[] = [];
+  const inRow = (name: string, place: Place): Path => {
+    const inside = place.path.slice(at + 1);
+    const whole = inside.map((part, index) => {
+      const isMany = place.many.includes(at + 1 + index) && !isCss(inside[index - 1]);
+      return isMany ? true : part;
+    });
+    const says = sayer(page, seen[name] ?? '');
+    // In one row all names of the authors are one value. By itself a list like that would be the rows.
+    const isSame = its.size > 1 && says(textAt(row, whole) ?? '') === 'all';
+    if (!isSame) {
+      for (const [index, part] of whole.entries()) if (part === true) lists.push(index);
+    }
+    return isSame ? whole : inside;
+  };
+  const fields = new Map(
+    [...its].flatMap(([name, places]) => {
+      const best = bestOf(name, places);
+      return best ? [[name, inRow(name, best)] as const] : [];
+    }),
+  );
+  const one: Path = path.slice(0, -1);
+  const all: Path = one.map((part, index) => {
+    const isMany = typeof part === 'number' && !isCss(one[index - 1]);
+    return isMany ? true : part;
+  });
+  const isWhole = (row: unknown) =>
+    [...fields.values()].every((field) => textAt(row, field) !== undefined);
+  const rowsOf = (way: Path) => allAt(data, [...way, true]);
+  const share = (rows: unknown[]) => rows.filter(isWhole).length / Math.max(1, rows.length);
+  // The same kind of list can be there more than once, for each part of a page.
+  const way = share(rowsOf(all)) >= share(rowsOf(one)) * ENOUGH ? all : one;
+  const rows = rowsOf(way);
+  const sizes = allAt(data, way).map((list) => (Array.isArray(list) ? list.length : 0));
+  // A text in pieces is also a list, but nobody thinks of it as one.
+  const isPieces = sizes.length > 1 && middle(sizes) <= 1;
+  const worth =
+    Math.min(rows.filter(isWhole).length, MOST_ROWS) *
+    (isPieces ? 0.3 : 1) *
+    // Data says what it is, and a page can look different next week.
+    (isWritten(way) ? 0.5 : 1) *
+    0.3 ** lists.length *
+    (rows.length > 1 ? 1 : 0.5);
+  return { way: [...way, true], rows, fields, worth };
+}
+
+/**
+ * Where some data says what someone saw on the page. When that is one of many, like the first of all that
+ * was found, it gives the way to all of them. It says what it could not find too.
+ */
+export function seenIn(
+  data: unknown,
+  page: PageWords,
+  seen: Seen,
+  beside: Beside = {},
+): ShownParts | undefined {
+  if (typeof data !== 'object' || data === null) return undefined;
+  const found = placesIn(data, page, seen, beside.isOne);
+  const names = [...found].filter(([, places]) => places.length > 0).map(([name]) => name);
+  if (names.length === 0) return undefined;
+
+  const alone = new Map(
+    names.map((name) => [name, (found.get(name) ?? []).filter(({ many }) => many.length === 0)]),
+  );
+  const isInOne = [...elementsIn(found)].some(({ its }) =>
+    names.every((name) => its.has(name) || alone.get(name)?.length),
+  );
+  if (beside.isOne || !isInOne) {
+    // Each of them can be in a block of its own, and then a name tells which one.
+    const onlyOne = onlyOnes(data);
+    for (const [name, places] of alone) {
+      if (places.length > 0) continue;
+      const only = (found.get(name) ?? []).flatMap(({ path, isAll }): Place[] => {
+        const way = onlyOne(path);
+        return way ? [{ path: way, many: [], isAll }] : [];
+      });
+      alone.set(name, only);
+    }
+  }
+  const isFact = (name: string) => (alone.get(name) ?? []).length > 0;
+  const parents = Map.groupBy(
+    names.flatMap((name) =>
+      [...new Set((alone.get(name) ?? []).map(({ path }) => parentOf(path)))].map((parent) => ({
+        name,
+        parent,
+      })),
+    ),
+    ({ parent }) => parent,
+  );
+  const [parent, together = []] =
+    [...parents].toSorted(([, a], [, b]) => b.length - a.length)[0] ?? [];
+  const inRows = names.filter((name) => !isFact(name));
+  const elements = elementsIn(found).filter(({ its }) => inRows.every((name) => its.has(name)));
+  const most = Math.max(0, ...elements.map(({ its }) => its.size));
+  // What is said in one place is about one thing.
+  const isFacts =
+    inRows.length === 0 &&
+    (beside.isOne || names.length === 1 || together.length >= most || most < 2);
+  const [list] = isFacts
+    ? []
+    : elements
+        .filter(({ its }) => its.size === most)
+        .map((element) => rowsLike(data, element, seen, page))
+        .filter(({ way, rows }) => !isAlways({ path: way, rows }, beside))
+        .toSorted((a, b) => b.worth - a.worth);
+
+  const fields: Record<string, Path> = {};
+  const way = list && shortWay(data, list.way);
+  for (const name of Object.keys(seen)) {
+    const inRow = list?.fields.get(name);
+    if (way && inRow) fields[name] = [...way, ...inRow];
+    else {
+      const best = bestOf(name, alone.get(name) ?? [], parent);
+      if (best) fields[name] = shorter(data, best.path);
+    }
+  }
+  const paths = Object.values(fields);
+  if (paths.length === 0) return undefined;
+  if (!list && beside.other !== undefined) {
+    const [now, then] = [without(beside.asked), without(beside.instead)];
+    const isSame = (path: Path) =>
+      now(textAt(data, path) ?? '') === then(textAt(beside.other, path) ?? '');
+    // It says that for everything else too, so it is not the answer.
+    if (paths.every(isSame)) return undefined;
+  }
+  const taken = new Set(paths.map(textOf));
+  const others = (
+    list && way
+      ? pathsIn(list.rows.slice(0, MOST_ROWS)).map((path): Path => [...way, ...path])
+      : pathsIn([data])
+  )
+    .filter((path) => !isWritten(path))
+    .map(textOf)
+    .filter((path) => !taken.has(path));
+  const called = Object.entries(fields).filter(([name, path]) => isCalled(path, name)).length;
+  // A page about one thing says it once, and one with a list says it for each.
+  const isUsual = (list === undefined) === (beside.isOne ?? false);
+  const known = paths.length + called / 10 + (isUsual ? 0.5 : 0);
+  return {
+    fields,
+    score: paths.some(isWritten) ? known * AS_WORDS : known,
+    others: others.slice(0, MOST_OTHERS),
+    missing: Object.keys(seen).filter((name) => !Object.hasOwn(fields, name)),
+  };
+}

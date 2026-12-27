@@ -34,9 +34,14 @@ export function keepingContract(name: string, makeHost: () => Promise<RunnerHost
       runner.get({ address: `${site.origin}/keeping${path}`, fields, headers: {} });
     const row = (...way: Fields[string]): Fields[string] => ['(li.tea)', true, ...way];
     /** The steps that it found, the best first. */
-    const stepsFor = async (runner: Runner, path: string, values: Record<string, string>) => {
+    const stepsFor = async (
+      runner: Runner,
+      path: string,
+      values: Record<string, string>,
+      seen: Record<string, string> = {},
+    ) => {
       const { tab } = await runner.open(`${site.origin}/keeping${path}`);
-      const worked = await runner.workOut(tab, values);
+      const worked = await runner.workOut(tab, values, seen);
       const steps = worked.ways.map(({ steps }) =>
         steps.map((step) =>
           step.do === 'get' ? writeAsking(step) : `${step.method} ${step.address}`,
@@ -133,6 +138,31 @@ export function keepingContract(name: string, makeHost: () => Promise<RunnerHost
       expect(Object.values(values)).not.toContain('We are open from nine to five');
     });
 
+    it('finds what someone saw, wherever it is written', async ({ runner }) => {
+      const seen = { name: 'Sencha of summer', sold: '1,204', from: 'Shizuoka' };
+      const { ways } = await stepsFor(runner, '/tea/sencha', { tea: 'sencha' }, seen);
+      expect(ways[0]?.sample.values).toEqual(seen);
+      const [{ steps: [step] = [] } = {}] = ways;
+      const again = step?.do === 'get' ? { ...step.fields } : {};
+      const other = await ask(runner, '/tea/hojicha', again);
+      expect(other.values).toEqual({ name: 'Hojicha of autumn', sold: '77', from: 'Kaga' });
+    });
+
+    it('takes the right one of a few that are alike, also when some say nothing', async ({
+      runner,
+    }) => {
+      const seen = { name: 'Sencha of summer', number: 'Tea no 2' };
+      const { steps, ways } = await stepsFor(runner, '/written?q=of', { words: 'of' }, seen);
+      // The name of the class is another one with each new version of the page.
+      expect(steps[0]?.[0]).toContain("number: '(li.tea)[](span.tag)[1]'");
+      expect(ways[0]?.sample.rows[3]).toEqual({ name: 'Kukicha of winter', number: 'Tea no 4' });
+    });
+
+    it('waits for a page that is not done yet', async ({ runner }) => {
+      const { steps } = await stepsFor(runner, '/slow?q=of', { words: 'of' });
+      expect(steps[0]).toEqual(["get('/keeping/api/teas?q={words}', { name: 'teas[].name' })"]);
+    });
+
     it('finds what someone sent, and does not send it again', async ({ runner }) => {
       const { tab, lines } = await runner.open(`${site.origin}/keeping/app?q=of`);
       const ref = (label: string) =>
@@ -141,7 +171,7 @@ export function keepingContract(name: string, makeHost: () => Promise<RunnerHost
       await runner.act(tab, { do: 'click', ref: ref('Say it') });
       const said = () => site.seen.filter((one) => one.includes('/api/say')).length;
       await vi.waitUntil(() => said() === 1);
-      const { ways } = await runner.workOut(tab, { text: 'Hello tea' });
+      const { ways } = await runner.workOut(tab, { text: 'Hello tea' }, {});
       expect(ways).toHaveLength(1);
       expect(ways[0]?.steps).toMatchObject([
         {

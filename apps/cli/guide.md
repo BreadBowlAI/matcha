@@ -221,12 +221,23 @@ tries it without the page. **Only when the same comes back, it is kept.** The an
 | Wrote or changed something                | `matcha keep t1 comment text="Nice work"`    |
 | Opened a page for two things, like a repo | `matcha keep t1 repo owner=nodejs name=node` |
 
+**You only want to know a few things?** Say what the page has for them now, and call them what you like:
+
+```sh
+matcha open github.com/BurntSushi/ripgrep
+matcha keep t1 facts owner=BurntSushi repo=ripgrep --want stars=71.3k --want version=16.0.0
+matcha run github.com facts owner=sharkdp repo=bat
+```
+
+Matcha finds out where the site has them. It gives what the site itself has, so `71.3k` comes back as `71285`. Is one of
+them in a list, then you get it for each one in that list. Two answers can have a part each, and then it asks both at once.
+
 - **Say the values the way that the page has them,** and say what each of them is: `town=Lisbon`, and not only `Lisbon`.
 - **Something that you wrote or changed is not tried,** because that would do it twice. Look at the steps, and run it first
   where it does no harm.
 - **It is not sure?** Then nothing is kept, and it says why. `--request r12` says which one you mean, when there are two.
-- **It keeps too little, or too much?** "The site says more than its page" shows what else there is. Change the fields in the
-  manifest: `matcha manifest crates.io`. How they are written is in `matcha docs shortcuts`.
+- **It keeps too little, or too much?** Say what you want with `--want`, and `--replace`. "The site says more than its page"
+  shows what else there is. That goes in by hand: `matcha manifest crates.io`. How is in `matcha docs shortcuts`.
 - **Another one with the same name?** `--replace` puts the new one in its place.
 - Some pages have all of it already, and ask nobody when you search there. Then there is nothing to keep. Write down the
   steps that you took: `matcha docs shortcuts`.

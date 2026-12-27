@@ -22,13 +22,15 @@ interface Given {
   lines?: string[];
   /** What comes back for something else, by address. Without it the site has nothing for that. */
   others?: Record<string, unknown>;
+  /** What someone saw on the page, and wants to know. */
+  seen?: Record<string, string>;
 }
 async function work(all: Once[], values: Record<string, string>, given: Given = {}) {
   const page = new PageWords(given.lines ?? lines, {
     url: given.url ?? 'https://shop.example/find',
   });
   const ask = vi.fn(async ({ address }: Asking) => given.others?.[address]);
-  const { ways, ...rest } = await waysFrom(all, page, values, ask);
+  const { ways, ...rest } = await waysFrom(all, page, values, ask, given.seen);
   const steps = ways.map((one) =>
     one.steps.map((step) =>
       step.do === 'get' ? writeAsking(step) : `${step.method} ${step.address}`,
@@ -118,6 +120,68 @@ describe('working out a shortcut', () => {
     // An id that is there for anyone says nothing about who was meant.
     const anyone = { '/api/who?name=zqxvkj': { people: [{ id: 'u-7781', name: 'zqxvkj' }] } };
     expect((await work([first, second], { name: 'ada' }, { others: anyone })).ways).toEqual([]);
+  });
+
+  it('does not take a list that the page made for what someone typed', async () => {
+    const step = get('/api/prices?ids=sencha,hojicha,gyokuro.jp,green.tea,bancha');
+    const others = { '/api/prices?ids=sencha,hojicha,gyokuro.jp,zqxvkj,bancha': {} };
+    const made = { ...found, step };
+    expect((await work([made], { words: 'gyokuro' }, { others })).ways).toEqual([]);
+    const typed = { ...found, step: get('/api/teas?q=green, black, and white tea') };
+    const { steps } = await work(
+      [typed],
+      { words: 'white tea' },
+      { others: {}, seen: { a: '1204' } },
+    );
+    expect(steps[0]?.[0]).toContain('and%20{words}');
+  });
+
+  it('looks for what someone saw, and nothing else', async () => {
+    const { steps, ways } = await work(
+      [found],
+      { words: 'green tea' },
+      { others: nothing, seen: { count: '1,204' } },
+    );
+    expect(steps).toEqual([["get('/api/teas?q={words}&n=20', { count: 'teas[].sold' })"]]);
+    expect(ways[0]?.sample.rows).toEqual([{ count: '18843' }, { count: '1204' }]);
+  });
+
+  it('puts two answers together when each says a part of it', async () => {
+    const tea: Once = {
+      ...{ request: 'r3', step: get('/api/teas/sencha') },
+      data: { tea: { title: 'Sencha' } },
+    };
+    const price: Once = {
+      ...{ request: 'r4', step: get('/api/prices?tea=sencha') },
+      data: { price: 9.5, rate: 1.1 },
+    };
+    const url = 'https://shop.example/teas/sencha';
+    const seen = { name: 'Sencha', price: '9.5' };
+    const { steps, ways } = await work([tea, price], { tea: 'sencha' }, { url, seen });
+    expect(steps).toEqual([
+      [
+        "get('/api/prices?tea={tea}', { price: 'price' })",
+        "get('/api/teas/{tea}', { name: 'tea.title' })",
+      ],
+    ]);
+    expect(ways[0]).toMatchObject({
+      ...{ requests: ['r4', 'r3'], sample: { values: { price: '9.5', name: 'Sencha' } } },
+    });
+    const more = { url, seen: { ...seen, cup: 'A small one' } };
+    const { unclear } = await work([tea, price], { tea: 'sencha' }, more);
+    expect(unclear).toEqual([
+      'Nothing that came back says cup="A small one". r4 says price. r3 says name. Say it the way the page has it, or leave it out.',
+    ]);
+  });
+
+  it('knows a page about one thing by an id in its address', async () => {
+    const data = { info: { title: 'Sencha in ten minutes', views: 1204 }, teas };
+    const one: Once = { request: 'r1', step: get('/watch?v=x9Zk1'), data };
+    const others = { '/watch?v=zqxvkj': { teas } };
+    const watch = { lines: ['# Sencha in ten minutes', '1,204 views', ...lines], others };
+    const url = 'https://shop.example/watch?v=x9Zk1';
+    const { steps } = await work([one], { id: 'x9Zk1' }, { ...watch, url });
+    expect(steps[0]?.[0]).toMatch(/title: 'info\.title', views: 'info\.views'/);
   });
 
   it('never asks what was sent again', async () => {

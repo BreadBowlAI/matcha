@@ -225,7 +225,11 @@ export function setup(readings: Found[] = [], more: Partial<Parts> = {}, map?: S
         ...{ status: 200, body: 'x'.repeat(1000) },
       })),
       workOut: vi.fn(
-        async (_tab: string, _values: Record<string, string>): Promise<WorkedOut> => ({
+        async (
+          _tab: string,
+          _values: Record<string, string>,
+          _seen: Record<string, string>,
+        ): Promise<WorkedOut> => ({
           ...{ url: tab.url, notices: [], refused: [], ways: [], unclear: [], silent: [] },
         }),
       ),

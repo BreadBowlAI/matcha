@@ -42,7 +42,7 @@ describe('keeping what was just done', () => {
   it('tries it without the page, and then it is one command', async () => {
     const { browser, keep, manifests, matcha } = await start({ ways: [way(search)] });
     const kept = await keep('find', ['words=green tea'], { about: 'words: like green tea' });
-    expect(browser.workOut).toHaveBeenCalledWith('t1', { words: 'green tea' });
+    expect(browser.workOut).toHaveBeenCalledWith('t1', { words: 'green tea' }, {});
     expect(kept).toMatchObject({
       ...{ site: 'example.com', tried: true, others: ['teas[].id'], data: [{ rows }] },
       shortcut: { usage: 'find words=…', about: 'words: like green tea' },
@@ -103,6 +103,40 @@ export default site('example.com', { everywhere: [email.hide()] });
       { rows: rows.map((row) => ({ ...row, sold: '20000' })) },
     );
     expect(await keep('find', ['words=tea'])).toMatchObject({ tried: true });
+  });
+
+  it('looks for what someone wants to know, and says what is wrong with that', async () => {
+    const { browser, keep } = await start({ ways: [way(search)] });
+    await keep('find', ['words=tea'], { want: ['title=Sencha', 'sold=1,204'] });
+    const seen = { title: 'Sencha', sold: '1,204' };
+    expect(browser.workOut).toHaveBeenCalledWith('t1', { words: 'tea' }, seen);
+    for (const [want, problem] of [
+      ['the price=9', '"the price" can\'t be the name of something to know.'],
+      ['words=tea', 'words is what you typed.'],
+      ['price=', 'Say what the page has for price now'],
+      ['key=[hidden h3]', 'key is hidden'],
+    ]) {
+      await expect(keep('other', ['words=tea'], { want: [want] })).rejects.toThrow(problem);
+    }
+    expect(browser.workOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves out what the site does not need, first all of it, and then what is made up', async () => {
+    const id = '0a6a24c7-6eff-9cc3-cb81-cd4fce3ed4b0';
+    const headers = { 'x-asked-by': 'page', 'x-visit': `v2:${id}` };
+    for (const needed of [[], ['x-asked-by'], ['x-asked-by', 'x-visit']]) {
+      const { browser, keep } = await start({ ways: [way({ ...search, headers })] });
+      browser.get.mockImplementation(async ({ address, headers }) => {
+        const isGood = needed.every((name) => Object.hasOwn(headers, name));
+        return {
+          ...{ url: address, status: isGood ? 200 : 400, values: {}, missing: {} },
+          rows: isGood ? rows : [],
+        };
+      });
+      const { steps } = await keep('find', ['words=tea']);
+      const left = Object.keys(headers).filter((name) => steps[0]?.includes(name));
+      expect(left).toEqual(needed);
+    }
   });
 
   it('never tries what changes something, and says so', async () => {

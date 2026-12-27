@@ -281,8 +281,12 @@ export class Reader {
    * Makes data of a page that has none, with the elements in it by their selectors. Without `wanted` it is
    * everything that someone could want to know.
    */
-  async elements(html: string, url: string, wanted?: Wanted): Promise<Written> {
-    const read = (page: Page) => page.evaluate(readElements, { html, url, wanted });
+  async elements(
+    html: string,
+    url: string,
+    { wanted, texts }: { wanted?: Wanted | undefined; texts?: string[] } = {},
+  ): Promise<Written> {
+    const read = (page: Page) => page.evaluate(readElements, { html, url, wanted, texts });
     const answer = await this.#blank.on(url, read);
     if ('data' in answer) return answer.data;
     throw new MatchaError('BAD_INPUT', answer.problem, { next: 'docs manifest' });

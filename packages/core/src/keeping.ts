@@ -35,7 +35,7 @@ const SAME = 0.5;
 export async function keepShortcut(
   runner: Runner,
   shelf: Shelf,
-  { tab, name, blanks, about, request, replace }: Omit<InputOf<'keep'>, 'env' | 'why'>,
+  { tab, name, blanks, want, about, request, replace }: Omit<InputOf<'keep'>, 'env' | 'why'>,
 ): Promise<OutputOf<'keep'>> {
   if (!isTab(tab)) {
     const problem = `${tab} is not a tab. Do it once in a tab first, and then keep it.`;
@@ -44,10 +44,12 @@ export async function keepShortcut(
   checkName(name);
   const values = readBlanks(blanks);
   for (const [blank, value] of Object.entries(values)) checkBlank(blank, value);
+  const seen = readBlanks(want);
+  for (const [field, value] of Object.entries(seen)) checkWanted(field, value, values);
   const url = await addressOf(runner, tab);
   await checkFree(shelf, { url, name, replace });
 
-  const worked = await runner.workOut(tab, values);
+  const worked = await runner.workOut(tab, values, seen);
   const ways = worked.ways.filter((one) => !request || one.requests.includes(request));
   const [first] = ways;
   if (!first) throw nothingFound(tab, values, worked, request);
@@ -61,14 +63,14 @@ export async function keepShortcut(
 
   const problems: string[] = [];
   for (const way of ways.filter((one) => !isSend(one)).slice(0, MOST_TRIES)) {
-    const { site, shortcut } = await shortcutFrom(shelf, way, { url, name, about });
-    const began = Date.now();
-    const tried = await tryOut(runner, { ...shortcut, site }, values, way);
+    const { site, shortcut: whole } = await shortcutFrom(shelf, way, { url, name, about });
+    const tried = await tryLess(runner, { ...whole, site }, values, way);
     if ('problem' in tried) {
       problems.push(`${way.requests.join(' and ')}: ${tried.problem}`);
       continue;
     }
-    const ms = Date.now() - began;
+    const { ms } = tried;
+    const shortcut = { ...whole, steps: tried.steps };
     await shelf.keep(site, shortcut);
     return {
       ...{ ...kept(site, shortcut, worked), tried: true, ms },
@@ -109,6 +111,17 @@ function checkBlank(blank: string, value: string): void {
   }
 }
 
+function checkWanted(field: string, value: string, values: Record<string, string>): void {
+  const problem = !NAME.test(field)
+    ? `"${field}" can't be the name of something to know. Take one word.`
+    : Object.hasOwn(values, field)
+      ? `${field} is what you typed. Give what you want to know another name.`
+      : /\[(?:hidden|secret)\b/.test(value)
+        ? `${field} is hidden, so nothing can look for it.`
+        : value.trim() === '' && `Say what the page has for ${field} now, like ${field}="12.99".`;
+  if (problem) throw new MatchaError('BAD_INPUT', problem);
+}
+
 async function checkFree(
   shelf: Shelf,
   { url, name, replace }: { url: string; name: string; replace: boolean },
@@ -143,6 +156,40 @@ async function shortcutFrom(
   return { site, shortcut: { name, ...(about && { about }), steps: written } };
 }
 
+/** Like the number of a visit, or of the version that is on the site today. */
+const isMadeUp = (value: unknown) =>
+  typeof value === 'string' && /[\da-f]{8}-[\da-f]{4}-|[\da-f]{20,}/i.test(value);
+
+/**
+ * Pages send a lot along that the site never asked for, and some of it is only good for a day. So the first
+ * try is without all that, and the next one without what is made up. Only when the answer is another one,
+ * it stays.
+ */
+async function tryLess(
+  runner: Runner,
+  shortcut: Shortcut & { site: string },
+  values: Record<string, string>,
+  way: WayFound,
+) {
+  const { steps } = shortcut;
+  const withThose = (isLeft: (value: unknown) => boolean) =>
+    steps.map((step) => {
+      if (step.do !== 'get') return step;
+      const left = Object.entries(step.headers).filter(([, value]) => isLeft(value));
+      return { ...step, headers: Object.fromEntries(left) };
+    });
+  const all = [withThose(() => false), withThose((value) => !isMadeUp(value)), steps];
+  const ways = [...new Map(all.map((one) => [JSON.stringify(one), one])).values()];
+  const tryWith = async (those: Shortcut['steps']) => {
+    const began = Date.now();
+    const tried = await tryOut(runner, { ...shortcut, steps: those }, values, way);
+    return { ...tried, steps: those, ms: Date.now() - began };
+  };
+  let tried = await tryWith(ways[0] ?? steps);
+  for (const those of ways.slice(1)) if ('problem' in tried) tried = await tryWith(those);
+  return tried;
+}
+
 /** Asks it all again, without the page. It has to say what the page said. */
 async function tryOut(
   runner: Runner,
@@ -160,8 +207,12 @@ async function tryOut(
   if ('problem' in ran) return ran;
   const [problem] = ran.problems;
   if (problem) return { problem: problem.problem };
-  const last = ran.data?.at(-1);
-  const now = { values: last?.values ?? {}, rows: last?.rows ?? [] };
+  // It can take more than one question, and then each says a part of it.
+  const all = ran.data ?? [];
+  const now = {
+    values: Object.assign({}, ...all.map(({ values }) => values)) as Row,
+    rows: all.findLast(({ rows = [] }) => rows.length > 0)?.rows ?? [],
+  };
   const isThere =
     sample.rows.length > 0
       ? sample.rows.some((row) => now.rows.some((one) => isAlike(row, one)))

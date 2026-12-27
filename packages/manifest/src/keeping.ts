@@ -1,7 +1,8 @@
 import { allAt, isGroup, type Path, type Picked, pick, plain, textOf } from './fields.ts';
+import { type Seen, seenIn } from './seen.ts';
 import { type Asking, isNumber, type Leaf, type Sending, type Sent, withAlong } from './sending.ts';
 import { filled } from './shortcuts.ts';
-import { type ShownParts, shownIn } from './shown.ts';
+import { type Beside, type ShownParts, shownIn } from './shown.ts';
 import type { PageWords } from './words.ts';
 
 /** Something that a page asked or sent, as the step that does the same, and what came back. */
@@ -45,6 +46,8 @@ const small = (text: string) => plain(text).toLowerCase();
 const isShort = (value: string) => value.length < 3;
 /** Code, or data in a way of its own. Another value in there could change what it means. */
 const isCode = (text: string) => /["'{}()[\]\\]/.test(text) || text.length > 300;
+/** Like the ids of all that was found: the page made that of an answer, and nobody typed it. */
+const isMade = (text: string) => !/[,;|]\s/.test(text) && text.split(/[,;|]/).length > 3;
 
 /** One value in what was sent, and what the site calls it there. */
 interface Spot {
@@ -162,7 +165,7 @@ function withBlanks(step: Asking | Sending, values: Record<string, string>, isAs
         has.add(name);
         return mark(name);
       }
-      if (isShort(value) || isCode(text)) continue;
+      if (isShort(value) || isCode(text) || isMade(text)) continue;
       const inside = new RegExp(
         `(?<![\\p{L}\\p{N}${OPEN}])${literally(value)}(?![\\p{L}\\p{N}${CLOSE}])`,
         'giu',
@@ -370,15 +373,24 @@ function another({ url, links }: PageWords, values: Record<string, string>) {
   return undefined;
 }
 
-/** Is the page itself about one thing, like /gems/rails, and not a search, like /search/rails? */
+const SEARCH =
+  /^(?:s|k|q|search|query|find|results?|keywords?|terms?|text|words?|filter|sort|tags?|topics?|type|categor(?:y|ies))$/i;
+/**
+ * Is the page itself about one thing, like /gems/rails or /watch?v=9bZkp7q19f0, and not a search, like
+ * /search/rails?
+ */
 function isAboutOne({ url }: PageWords, asked: string[]): boolean {
+  const isAsked = (text: string) => asked.some((one) => small(text) === small(one));
+  const ids = [...(URL.parse(url ?? '')?.searchParams ?? [])];
+  if (ids.some(([name, id]) => !SEARCH.test(name) && isAsked(id) && isId(id) && /\d/.test(id))) {
+    return true;
+  }
   const parts = (url ?? '')
     .replace(/\/?(?:[?#].*)?$/s, '')
     .split('/')
     .slice(3);
   const [before = '', last = ''] = parts.slice(-2);
-  const isSearch = /^(?:s|q|search|find|results?|tags?|topics?|categor(?:y|ies))$/i.test(before);
-  return parts.length > 1 && !isSearch && asked.some((one) => small(decoded(last)) === small(one));
+  return parts.length > 1 && !SEARCH.test(before) && isAsked(decoded(last));
 }
 
 /**
@@ -388,37 +400,51 @@ function isAboutOne({ url }: PageWords, asked: string[]): boolean {
  *
  * `ask` asks a question once more, about nonsense. What is there for that too is a menu or a setting, and
  * not the answer. It gives nothing when the site has nothing for it.
+ *
+ * With `seen`, it looks for that, and not for all that the page shows.
  */
 export async function waysFrom(
   all: Once[],
   page: PageWords,
   values: Record<string, string>,
   ask: (step: Asking, request: string) => Promise<unknown>,
+  seen: Seen = {},
 ): Promise<WaysFound> {
   const names = Object.keys(values);
   const asked = Object.values(values);
   const isOne = isAboutOne(page, asked);
+  const isSeen = Object.keys(seen).length > 0;
+  const look = (data: unknown, beside: Beside = {}) => {
+    const more = { asked, isOne, ...beside };
+    return isSeen ? seenIn(data, page, seen, more) : shownIn(data, page, more);
+  };
   const [ways, unclear]: [(WayFound & { rank: number })[], Set<string>] = [[], new Set()];
   const silent: string[] = [];
-  const seen = new Set<string>();
+  const added = new Set<string>();
   const add = (steps: WayFound['steps'], more: Omit<WayFound, 'steps'>, rank: number) => {
     // A page can ask the same twice.
     const code = JSON.stringify(steps.map(({ fields: _, ...step }) => step));
-    if (seen.has(code)) return;
-    seen.add(code);
+    if (added.has(code)) return;
+    added.add(code);
     ways.push({ ...more, steps: steps.map(finished), rank });
   };
+  /** Those that say only a part of what someone saw. */
+  const parts: { step: Asking; one: Once; shown: ShownParts }[] = [];
   const addShown = (
     steps: WayFound['steps'],
     requests: string[],
-    { data }: Once,
+    one: Once,
     shown: ShownParts,
     more = 1,
   ) => {
-    const { missing: _, values, rows } = pick(data, shown.fields);
+    const { missing: _, values, rows } = pick(one.data, shown.fields);
     const { fields, score, others } = shown;
     const last = steps.at(-1);
     if (!last) return;
+    if (shown.missing?.length) {
+      if (steps.length === 1) parts.push({ step: last as Asking, one, shown });
+      return;
+    }
     const sample = { values, rows: rows.slice(0, SAMPLE) };
     add(
       [...steps.slice(0, -1), { ...last, fields }],
@@ -439,6 +465,7 @@ export async function waysFrom(
     const put = withBlanks(one.step, values);
     const isDirect = has(put, names);
     if (put.step.do === 'send') {
+      if (isSeen) continue;
       const more = {
         requests: [one.request],
         score: 0,
@@ -450,7 +477,7 @@ export async function waysFrom(
       else linkUp(one, at);
       continue;
     }
-    const shown = shownIn(one.data, page, { asked, isOne });
+    const shown = look(one.data);
     if (!shown) {
       if (names.length > 0 && isDirect) silent.push(one.request);
       continue;
@@ -509,6 +536,44 @@ export async function waysFrom(
     else add(chain.steps, { requests, ...nothing }, 0.5);
   }
 
+  /** What someone saw can come from two answers, like a thing and its price. */
+  function putTogether() {
+    const left = new Set(Object.keys(seen));
+    const taken: typeof parts = [];
+    const newIn = ({ shown }: (typeof parts)[number]) =>
+      Object.keys(shown.fields).filter((name) => left.has(name));
+    while (left.size > 0) {
+      const [best] = parts.toSorted(
+        (a, b) => newIn(b).length - newIn(a).length || b.shown.score - a.shown.score,
+      );
+      const names = best ? newIn(best) : [];
+      if (!best || names.length === 0) break;
+      const fields = Object.fromEntries(names.map((name) => [name, best.shown.fields[name] ?? []]));
+      taken.push({ ...best, shown: { ...best.shown, fields } });
+      for (const name of names) left.delete(name);
+    }
+    const wanted = [...left].map((name) => `${name}=${JSON.stringify(seen[name])}`).join(' or ');
+    if (left.size > 0) {
+      const others = taken.map(({ one, shown }) => {
+        return `${one.request} says ${Object.keys(shown.fields).join(' and ')}. `;
+      });
+      const why = `Nothing that came back says ${wanted}. ${others.join('')}Say it the way the page has it, or leave it out.`;
+      if (names.length === 0 || direct.length + silent.length > 0) unclear.add(why);
+      return;
+    }
+    const all = taken.map(({ one, shown }) => pick(one.data, shown.fields));
+    const rows = all.findLast((one) => one.rows.length > 0)?.rows ?? [];
+    const sample = {
+      values: Object.assign({}, ...all.map(({ values }) => values)),
+      rows: rows.slice(0, SAMPLE),
+    };
+    add(
+      taken.map(({ step, shown }) => ({ ...step, fields: shown.fields })),
+      { requests: taken.map(({ one }) => one.request), score: 1, others: [], sample },
+      1,
+    );
+  }
+
   const most = (a: { shown?: ShownParts | undefined }, b: typeof a) =>
     (b.shown?.score ?? 0) - (a.shown?.score ?? 0);
   await Promise.all([
@@ -519,13 +584,15 @@ export async function waysFrom(
       const isOther = JSON.stringify(asIs) !== JSON.stringify(step);
       const first = await compare(step, one);
       const again = first ?? (isOther ? await compare(asIs, one) : undefined);
-      // When nobody can tell what is always there, it could be all of it.
-      const left = again && shownIn(one.data, page, { asked, isOne, ...again });
-      if (left) addShown([first ? step : asIs], [one.request], one, left, SIMPLER);
+      // When nobody can tell what is always there, it could be all of it. But someone who says what they
+      // want can tell.
+      const left = again || isSeen ? look(one.data, again) : undefined;
+      if (left) addShown([again && !first ? asIs : step], [one.request], one, left, SIMPLER);
       else silent.push(one.request);
     }),
     ...chains.toSorted(most).map(addChained),
   ]);
+  if (isSeen && ways.length === 0) putTogether();
   const ranked = ways.toSorted((a, b) => b.rank - a.rank);
   return { ways: ranked.map(({ rank: _, ...way }) => way), unclear: [...unclear], silent };
 }

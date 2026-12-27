@@ -96,8 +96,9 @@ describe('what a page about one thing shows', () => {
   const asked = ['gyokuro'];
   const page = ['# Gyokuro', 'Uji, Kyoto', 'First flush', 'link "x" -> /', `link "y" -> ${url}`];
 
+  const one = { asked, isOne: true };
+
   it('is its facts, and the list beside them', () => {
-    const one = { asked, isOne: true };
     const facts = { region: 'tea.region', harvest: 'tea.harvest' };
     expect(see(data, page, one, url)?.fields).toEqual(facts);
     const shown = see(data, [...page, 'Sencha', 'Hojicha', 'Gyokuro', ...lines], one, url);
@@ -113,6 +114,51 @@ describe('what a page about one thing shows', () => {
     '(p.foot)': [{ '@text': 'Our shop is open all day' }],
   };
   const all = [...page, 'Region', 'Harvest', 'Our shop is open all day'];
+
+  it('begins with what comes after the title of the page', () => {
+    const data = { ask: 'Sign in to buy', tea: { region: 'Shizuoka', maker: 'Ada Tea' } };
+    const more = Object.fromEntries(
+      Array.from({ length: 11 }, (_, at) => [`m${at}`, `Menu ${at}00`]),
+    );
+    const page = [
+      'Sign in to buy',
+      ...Object.values(more),
+      '# Sencha',
+      'From Shizuoka',
+      'By Ada Tea',
+    ];
+    const shown = see({ ...more, ...data }, page, one, url);
+    expect(Object.keys(shown?.fields ?? {}).slice(0, 3)).toEqual(['region', 'maker', 'ask']);
+  });
+
+  it('calls it what the site does, and not how it is written down there', () => {
+    const tea = {
+      title: { runs: [{ text: 'Sencha of summer' }] },
+      views: { accessibility: { label: '1,204 views' }, simpleText: '1.2K' },
+      price: { value: 24.5 },
+    };
+    const page = ['# Sencha of summer', '1.2K', '1,204 views', '€ 24.5'];
+    expect(see({ tea }, page, one, url)?.fields).toMatchObject({
+      ...{ title: '..title.runs[0].text', price: 'tea.price.value' },
+      views: 'tea.views.simpleText',
+    });
+  });
+
+  it('takes no blocks of all kinds for a list', () => {
+    const blocks = [
+      { info: { title: 'Sencha', from: 'Shizuoka' } },
+      { maker: { name: 'Ada Tea', since: 'A long time ago' } },
+      { others: { hint: 'You may like these', more: 'All our teas' } },
+      { shop: { open: 'From nine to five', at: 'Mill Lane' } },
+    ];
+    const page = [
+      '# Sencha',
+      ...blocks.flatMap((block) => Object.values(Object.values(block)[0] as object) as string[]),
+    ];
+    const fields: string[] = Object.values(see({ blocks }, page, one, url)?.fields ?? {});
+    expect(fields).toContain('..info.from');
+    expect(fields.filter((path) => path.includes('[]'))).toEqual([]);
+  });
 
   it('has the names that a table gives', () => {
     const other = { '(p.foot)': written['(p.foot)'] };

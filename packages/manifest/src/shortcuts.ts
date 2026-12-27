@@ -1,4 +1,4 @@
-import { isCss, isList, type Path } from './fields.ts';
+import { isCss, listsIn, type Path } from './fields.ts';
 import {
   type Along,
   type Asking,
@@ -107,8 +107,9 @@ export function unclearIn(steps: Doing[]): { step: Doing; blanks: string[] } | u
     const [list, ...others] = new Set(blanks.map((name) => lists.get(name)));
     if (others.length > 0 || (list !== undefined && step.do !== 'get')) return { step, blanks };
     if (!isAsking(step)) continue;
-    for (const [name, path] of Object.entries(step.fields)) {
-      const is = list ?? (isList(path) ? at : undefined);
+    const inRows = listsIn(step.fields);
+    for (const name of Object.keys(step.fields)) {
+      const is = list ?? (inRows.has(name) ? at : undefined);
       if (is === undefined) lists.delete(name);
       else lists.set(name, is);
     }

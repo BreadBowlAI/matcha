@@ -12,6 +12,8 @@ interface Asked {
   url: string;
   /** Without this it finds out by itself what there could be to know. */
   wanted?: Wanted | undefined;
+  /** Then all that says one of these has to be there too, wherever it is. */
+  texts?: string[] | undefined;
 }
 
 /**
@@ -23,6 +25,7 @@ export function readElements({
   html,
   url,
   wanted,
+  texts = [],
 }: Asked): { data: Written } | { problem: string } {
   const root = new DOMParser().parseFromString(html, 'text/html');
   const base = root.querySelector('base')?.getAttribute('href') ?? '';
@@ -93,7 +96,7 @@ export function readElements({
   const [MOST_GROUPS, MOST_ROWS, MOST_INSIDE, MOST_ALONE] = [50, 40, 40, 200];
   /** Build tools make them up, and they are other ones next week. */
   const isRandom = (name: string) =>
-    /\d{3}|^(?:css|sc|jsx|emotion|svelte)-|^_/.test(name) ||
+    /(?:^|[-_])[a-z]*\d+[a-z]+\d+[a-z]*$|\d{3}|^(?:css|sc|jsx|emotion|svelte)-|^_/.test(name) ||
     (/[a-z]/.test(name) && /[A-Z]/.test(name.slice(1)) && /\d/.test(name));
   /** They say how it looks, or how it is right now. */
   const isLook = (name: string) =>
@@ -114,8 +117,16 @@ export function readElements({
     return [...said, ...classes.map((name) => `.${name}`)];
   };
   const tagOf = (element: Element) => CSS.escape(element.localName);
+  /** Short ones that all begin the same were given by a program, like #mwAg, #mwAw and #mwBA. */
+  const begin = (id: string) => (id.length < 7 ? id.slice(0, 2) : '');
+  const begins = new Map<string, number>();
+  for (const { id } of root.querySelectorAll('[id]')) {
+    begins.set(begin(id), (begins.get(begin(id)) ?? 0) + 1);
+  }
+  const isGiven = (id: string) => begin(id) !== '' && (begins.get(begin(id)) ?? 0) > 20;
   /** What comes only once on a page. */
-  const idOf = ({ id }: Element) => (isPlain(id) && !/\d/.test(id) ? `#${id}` : undefined);
+  const idOf = ({ id }: Element) =>
+    isPlain(id) && !/\d/.test(id) && !isGiven(id) ? `#${id}` : undefined;
 
   // What someone can choose is not what a page has to say.
   const left = [...skipped, 'SELECT', 'DATALIST', 'BUTTON'].join();
@@ -175,8 +186,11 @@ export function readElements({
     return `> ${steps.join(' > ')}`;
   };
 
+  /** The words that someone was looking for, in another color. */
+  const MARKED = /(?:^|[-_])(?:search)?(?:match(?:ed)?|highlight(?:ed)?|hit|marked?|hl)(?:$|[-_])/i;
   /** Only for how the words look, or where a line can end. */
   const isStyle = (element: Element) =>
+    (element.tagName === 'SPAN' && [...element.classList].some((name) => MARKED.test(name))) ||
     /^(?:B|I|EM|STRONG|MARK|BR|WBR|SUB|SUP|CODE|U|S|SMALL|FONT|ABBR|KBD)$/.test(element.tagName) ||
     (element.tagName === 'A' && Boolean(tidy(ownOf(element.parentElement as Element))));
   /** Paragraphs that are only paragraphs, one after the other, are one text. */
@@ -271,9 +285,8 @@ export function readElements({
         const inside: Written = { ...said.get(row) };
         for (const one of insideOf(row).slice(0, MOST_INSIDE)) {
           const way = wayIn(row, one);
-          if (!way) continue;
-          const name = `(${way})`;
-          inside[name] = [...((inside[name] as Written[] | undefined) ?? []), said.get(one) ?? {}];
+          // All that fit it, also those that say nothing: the second one has to be the second one again.
+          if (way) inside[`(${way})`] ??= allOf(row, way).map((other) => said.get(other) ?? {});
         }
         return inside;
       });
@@ -288,6 +301,38 @@ export function readElements({
     if (!only || data[`(${only})`] || allOf(root, only).length !== 1) continue;
     data[`(${only})`] = [what];
     if (++alone >= MOST_ALONE) break;
+  }
+
+  /** The way to this one and no other, however plain it is. */
+  const wayTo = (element: Element): string => {
+    let way = '';
+    for (let here = element; ; here = here.parentElement as Element) {
+      const tag = tagOf(here);
+      const longer = (step: string) => (way ? `${step} > ${way}` : step);
+      const isOnly = (step: string) => allOf(root, longer(step)).length === 1;
+      const names = namesOf(here).map((name) => tag + name);
+      const own = idOf(here) ?? names.toSorted((a, b) => countOf(a) - countOf(b))[0];
+      if (own && isOnly(own)) return longer(own);
+      const all = [...(here.parentElement?.children ?? [])];
+      const isOneOfMany = all.filter((one) => one.localName === here.localName).length > 1;
+      way = longer((own ?? tag) + (isOneOfMany ? `:nth-child(${all.indexOf(here) + 1})` : ''));
+      const isTold = /^(?:h1|main|body)$/.test(tag) || way.includes('.') || way.includes('#');
+      if (tag === 'body' || (isTold && allOf(root, way).length === 1)) return way;
+    }
+  };
+  const lettersOf = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  const asked = new Set(texts.map(lettersOf).filter(Boolean));
+  const saysIt = (element: Element) =>
+    asked.has(lettersOf(wordsOf(element))) ||
+    (element.localName === 'a' && asked.has(lettersOf(written(element, 'href') ?? '')));
+  for (const element of asked.size > 0 ? root.body.querySelectorAll('*') : []) {
+    if (element.closest(skipped.join()) || !saysIt(element)) continue;
+    // The smallest one that says it.
+    if ([...element.children].some((one) => !isStyle(one) && saysIt(one))) continue;
+    const way = wayTo(element);
+    const link = element.localName === 'a' ? written(element, 'href') : undefined;
+    const what = { '@text': tidy(wordsOf(element)), ...(link && { '@href': link }) };
+    data[`(${way})`] ??= [what];
   }
   return { data };
 }

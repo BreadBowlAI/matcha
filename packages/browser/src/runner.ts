@@ -450,7 +450,7 @@ export class ChromiumRunner implements Runner {
     const data = dataFrom(text);
     const wanted = wantedOf(fields);
     if (!wanted || !isPage(text)) return data;
-    return { ...(data as object), ...(await this.#reader.elements(text, url, wanted)) };
+    return { ...(data as object), ...(await this.#reader.elements(text, url, { wanted })) };
   }
 
   async send({ fields, ...wanted }: Omit<Sending, 'do'>): Promise<SendAnswer> {
@@ -508,7 +508,8 @@ export class ChromiumRunner implements Runner {
     return { values, rows, missing: Object.fromEntries(missing) };
   }
 
-  #elements = (html: string, url: string) => this.#reader.elements(html, url);
+  #elements = (html: string, url: string, texts: string[]) =>
+    this.#reader.elements(html, url, { texts });
 
   async sites(): Promise<EnvInfo['sites']> {
     return countState(this.#context, this.#session);
@@ -539,8 +540,12 @@ export class ChromiumRunner implements Runner {
     return (await this.#tab(id)).requestOf(request);
   }
 
-  async workOut(id: string, values: Record<string, string>): Promise<WorkedOut> {
-    return (await this.#tab(id)).workOut(values, {
+  async workOut(
+    id: string,
+    values: Record<string, string>,
+    seen: Record<string, string>,
+  ): Promise<WorkedOut> {
+    return (await this.#tab(id)).workOut(values, seen, {
       ask: (step) => this.#reader.ask(step),
       elements: this.#elements,
     });

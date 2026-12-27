@@ -90,6 +90,8 @@ export class PageWords {
   readonly links: { at: number; to: string }[] = [];
   readonly now: number;
   readonly url: string | undefined;
+  /** Where its title is. What comes before that is menus, and what lies over the page. */
+  readonly start: number;
   readonly #words: string[] = [];
   readonly #places = new Map<string, number[]>();
   readonly #found = new Map<string, number[]>();
@@ -99,7 +101,9 @@ export class PageWords {
   constructor(lines: string[], { url, now = Date.now() }: { url?: string; now?: number } = {}) {
     this.now = now;
     this.url = url;
+    let start: number | undefined;
     for (const line of lines) {
+      if (/^\s*#\s/.test(line)) start ??= this.#words.length;
       for (const [at, part] of line
         .replaceAll(/\[e\d+\]/g, ' ')
         .split(/ -> (\S+)/)
@@ -110,6 +114,7 @@ export class PageWords {
         else this.#words.push(...wordsOf(part));
       }
     }
+    this.start = start ?? 0;
     for (const [at, word] of this.#words.entries()) {
       const places = this.#places.get(word);
       if (places) places.push(at);

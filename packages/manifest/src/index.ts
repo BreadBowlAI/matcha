@@ -3,7 +3,7 @@ export { dataFrom, isPage, type Place, refusalIn, waysIn, whereIs } from './data
 export { nameInPage, type Wanted, wantedOf } from './elements.ts';
 export {
   isCss,
-  isList,
+  listsIn,
   type Path,
   type Picked,
   partsOf,

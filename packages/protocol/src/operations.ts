@@ -410,6 +410,12 @@ export const operations = {
         .array(z.string())
         .default([])
         .describe('What is different each time, and what it was now, like words="http client"'),
+      want: z
+        .array(z.string())
+        .default([])
+        .describe(
+          'What you want to know, the way that the page says it now, like price="12.99". Can repeat. Without it: all that the page shows about it',
+        ),
       about: z
         .string()
         .max(500)

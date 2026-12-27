@@ -21,6 +21,7 @@
 - [x] Asking a site for its data in a shortcut, without a page. Matcha says where a page has its words from
 - [x] Changing something on a site in a shortcut, without a page. Sent once, and "nobody can tell" is an answer too
 - [x] `keep`: do it once on the page, and it is a shortcut. Worked out, tried, and only kept when it says the same
+- [x] `keep --want`: one example of what you saw says what to keep
 - [x] Reading what is only written on a page, without opening it
 - [x] Blind mode: read and change things by name, learned by example, repaired by itself
 - [x] Reading from a site's own data, found while learning

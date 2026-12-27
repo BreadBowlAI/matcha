@@ -90,6 +90,8 @@ const MOST_LOOKED = 80;
 const MOST_DATA = 5_000_000;
 /** Some answers never end: the site keeps them open, to say more when there is news. */
 const [STREAM_MS, PAGE_MS] = [3_000, 10_000];
+/** For a page that has not shown yet what someone wants to keep. */
+const SLOW_MS = 15_000;
 /** A page is not worth much as a question when it takes longer than that. */
 const AGAIN_MS = 20_000;
 /** Enough to see what is in an answer. */
@@ -116,8 +118,8 @@ type ToHide = Awaited<ReturnType<Secrets['toHide']>>;
 /** What it takes to ask something again, without the page. */
 interface Again {
   ask: (step: Asking) => Promise<{ status: number; text: string; url: string }>;
-  /** What a page says in words, as data. */
-  elements: (html: string, url: string) => Promise<object>;
+  /** What a page says in words, as data. These texts have to be in it, if they are on the page. */
+  elements: (html: string, url: string, texts: string[]) => Promise<object>;
 }
 
 interface Asked {
@@ -656,7 +658,24 @@ export class Tab {
    * Works out how a site can be asked for what this page shows, or told what was changed here, from what
    * someone typed for it.
    */
-  async workOut(values: Record<string, string>, { ask, elements }: Again): Promise<WorkedOut> {
+  async workOut(
+    values: Record<string, string>,
+    seen: Record<string, string>,
+    again: Again,
+  ): Promise<WorkedOut> {
+    const isQuiet = await this.loading.settle(SETTLE_MS);
+    const worked = await this.#workOut(values, seen, again);
+    if (isQuiet || worked.ways.length > 0) return worked;
+    // What it is about can still be on the way.
+    await this.loading.settle(SLOW_MS);
+    return this.#workOut(values, seen, again);
+  }
+
+  async #workOut(
+    values: Record<string, string>,
+    seen: Record<string, string>,
+    { ask, elements }: Again,
+  ): Promise<WorkedOut> {
     const { url, lines, notices } = await this.look();
     const { host } = new URL(url);
     const made = this.requests.filter(({ request, response, byItself }) => {
@@ -671,31 +690,38 @@ export class Tab {
     const allIn = async (text: string, url: string) => {
       const data = dataFrom(text);
       if (!isPage(text)) return data;
-      return { ...(await elements(text, url).catch(() => ({}))), ...(data as object) };
+      const said = await elements(text, url, Object.values(seen)).catch(() => ({}));
+      return { ...said, ...(data as object) };
     };
     const refused: WorkedOut['refused'] = this.requests.flatMap(({ id, request, response }) => {
       const status = response?.status() ?? 0;
       if (status < 400 || !hasData(request) || !says(request, values)) return [];
       return [{ request: id, why: `The site answered ${status}.` }];
     });
+    // Some pages ask a lot, and what they asked first can still be the one.
+    const isLikely = ({ request }: Asked) =>
+      request.resourceType() === 'document' || says(request, values);
+    const late = new Set(made.slice(-MOST_LOOKED));
     const all = await Promise.all(
-      made.slice(-MOST_LOOKED).map(async (one): Promise<Once | undefined> => {
-        const { id, request } = one;
-        const told = await this.#stepFor(this.#beginOf(one));
-        const step = 'step' in told ? told.step : undefined;
-        const isHere = sameSite(hostOf(request.url()), host) || (step && isLentThere(step));
-        if (!step || !isHere) {
-          const why = 'why_not' in told ? told.why_not : `It is for ${hostOf(request.url())}.`;
-          if (says(request, values)) refused.push({ request: id, why });
-          return undefined;
-        }
-        if (step.do === 'send') return { request: id, step };
-        const { 'content-length': size = 0 } = one.response?.headers() ?? {};
-        const body = this.body(id).catch(() => '');
-        const ms = request.resourceType() === 'document' ? PAGE_MS : STREAM_MS;
-        const text = Number(size) > MOST_DATA ? '' : await soon(body, ms, '');
-        return { request: id, step, data: await allIn(text, request.url()) };
-      }),
+      made
+        .filter((one) => late.has(one) || isLikely(one))
+        .map(async (one): Promise<Once | undefined> => {
+          const { id, request } = one;
+          const told = await this.#stepFor(this.#beginOf(one));
+          const step = 'step' in told ? told.step : undefined;
+          const isHere = sameSite(hostOf(request.url()), host) || (step && isLentThere(step));
+          if (!step || !isHere) {
+            const why = 'why_not' in told ? told.why_not : `It is for ${hostOf(request.url())}.`;
+            if (says(request, values)) refused.push({ request: id, why });
+            return undefined;
+          }
+          if (step.do === 'send') return { request: id, step };
+          const { 'content-length': size = 0 } = one.response?.headers() ?? {};
+          const body = this.body(id).catch(() => '');
+          const ms = request.resourceType() === 'document' ? PAGE_MS : STREAM_MS;
+          const text = Number(size) > MOST_DATA ? '' : await soon(body, ms, '');
+          return { request: id, step, data: await allIn(text, request.url()) };
+        }),
     );
     const found = all.filter((one) => one !== undefined);
     const again = async (step: Asking, request: string) => {
@@ -712,7 +738,7 @@ export class Tab {
       if (status === 504) throw new MatchaError('SITE_CHANGED', 'It does not answer in time.');
       return status < 400 ? allIn(await this.#hideIn(text, made), url) : undefined;
     };
-    const ways = await waysFrom(found, new PageWords(lines, { url }), values, again);
+    const ways = await waysFrom(found, new PageWords(lines, { url }), values, again, seen);
     return { url, notices, refused, ...ways };
   }
 
@@ -767,7 +793,7 @@ export class Tab {
       return whereIs(dataFrom(await this.body(id)), text);
     }
     if (!elements || request.resourceType() !== 'document' || !isPage(whole)) return [];
-    return whereIs(await elements(await this.body(id), response.url()), text);
+    return whereIs(await elements(await this.body(id), response.url(), [text]), text);
   }
 
   /** The ways to what is in an answer, to read some of it. */
