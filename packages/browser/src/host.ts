@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Censor, type Environment, type Runner, type RunnerHost, sealed } from '@matcha/core';
@@ -179,9 +179,16 @@ export function wayOut(given: NodeJS.ProcessEnv): { env: NodeJS.ProcessEnv; rule
 /** Or it forgets the cookies without an end date when it closes, and with those many logins. */
 const KEEP_COOKIES = '--restore-last-session';
 
-/** That one also brings back the tabs, and Matcha opens them itself. */
-const forgetTabs = (profile: string) =>
-  rm(join(profile, 'Default', 'Sessions'), { recursive: true, force: true });
+/**
+ * That one also brings back the tabs, and Matcha opens them itself. Chromium keeps them in "Sessions", and
+ * newer ones in "Sessions_Encrypted" too. "Session Storage" is something else, and stays.
+ */
+async function forgetTabs(profile: string): Promise<void> {
+  const folder = join(profile, 'Default');
+  const all = await readdir(folder).catch(() => []);
+  const those = all.filter((name) => name.startsWith('Sessions'));
+  await Promise.all(those.map((name) => rm(join(folder, name), { recursive: true, force: true })));
+}
 
 const withShortTemp = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
   tmpdir().length > LONGEST_TEMP ? { ...env, TMPDIR: '/tmp' } : env;
