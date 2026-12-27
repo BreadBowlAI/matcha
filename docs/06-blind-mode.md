@@ -48,8 +48,9 @@ Later the spots **vote**. Two thirds of those that say something have to agree. 
 - **A choice is read from its group.** The word "Dark" is on a settings page whether it is picked or not. So Matcha
   reads what is picked, and not that the word is there.
 - **Taught it wrong?** `matcha learn t1 price=` forgets it.
-- **A page nobody taught** may be read like one that looks alike. Then the answer says that it is a guess, and
-  nothing is ever changed on a guess.
+- **A page nobody taught** may look like one that is known. Then the answer says "Not sure", what it could be, and
+  how to teach it. That counts as no answer, so the exit code is 1. And nothing is ever changed on it.
+- **Several changes at once are all or nothing.** Is one of them not clear? Then none is made.
 
 ## Three ways to read, fastest first
 

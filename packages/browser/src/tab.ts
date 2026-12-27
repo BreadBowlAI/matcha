@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
   BOT_CHECK,
+  BREAK,
   boxesIn,
   type Censor,
   type Extra,
@@ -335,7 +336,7 @@ export class Tab {
       lines: this.#secrets.quiet(lines),
       hidden: [],
       notices: [
-        ...(isBotCheck(await page.title().catch(() => '')) ? [BOT_CHECK] : []),
+        ...(isBotCheck(await page.title().catch(() => ''), page.url()) ? [BOT_CHECK] : []),
         ...(await this.#saysMore()),
         ...this.news(),
       ],
@@ -439,7 +440,18 @@ export class Tab {
       this.#secrets.knows(this.page.url().replace(/[?#].*/, ''));
       this.#tell(await this.#secrets.numberOn(outline, (keys) => this.#placed(keys, page)));
     }
-    return tidy(hideTokens(outline), this.page.url(), { first, show: this.#secrets.say });
+    const safe = await this.#hideInLines(hideTokens(outline));
+    return tidy(safe, this.page.url(), { first, show: this.#secrets.say });
+  }
+
+  /** A key can go over several lines. Once those are apart, nobody would see that it is one. */
+  async #hideInLines(outline: string): Promise<string> {
+    if (!outline.includes(BREAK)) return outline;
+    const known = await this.#secrets.toHide();
+    // Those with a name first. What only looks like a key can be a part of one.
+    const safe = (line: string) => this.#secrets.quiet(hide(line, known).value);
+    const lines = outline.split('\n').map((line) => (line.includes(BREAK) ? safe(line) : line));
+    return lines.join('\n');
   }
 
   /** A secret may only ever go back to its own site, so find out where each one is. */
@@ -645,10 +657,14 @@ export class Tab {
       });
     }
     const type = found.response?.headers()['content-type'] ?? '';
-    if (found.response && !/json|text|javascript|xml/.test(type)) {
-      throw new MatchaError('NOT_SUPPORTED', `${id} is not text. It is ${type || 'unnamed'}.`);
+    if (type && !/json|text|javascript|xml/.test(type)) {
+      throw new MatchaError('NOT_SUPPORTED', `${id} is not text. It is ${type}.`);
     }
     const body = await found.response?.text().catch(() => undefined);
+    if (!type && body && NO_TEXT.test(body)) {
+      const problem = `${id} is not text, and the site does not say what it is.`;
+      throw new MatchaError('NOT_SUPPORTED', problem);
+    }
     if (body === undefined) {
       throw new MatchaError(
         'NOT_FOUND',
@@ -666,6 +682,9 @@ export class Tab {
 }
 
 export const opens = (tab: string) => `A new tab opened: ${tab}`;
+
+/** What is left of a picture or a packed file, when it is read as text. */
+const NO_TEXT = /[\0\ufffd]/;
 
 const isPicture = (request: Request) => /^(?:image|media)$/.test(request.resourceType());
 

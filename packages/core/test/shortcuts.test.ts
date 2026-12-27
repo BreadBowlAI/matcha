@@ -216,6 +216,22 @@ describe('running a shortcut', () => {
     browser.open.mockResolvedValue({ ...page, url: 'https://shop.example.com/' });
     expect((await open()).notices[0]).toContain('Shortcuts here: search, message, home.');
   });
+
+  it('comes with how to make an account, for whoever has none', async () => {
+    const { matcha } = await start();
+    const steps = `[go('/join'), fill('Name', '{name}'), click('Join')]`;
+    await matcha.call(owner, 'manifest.set', {
+      code: code(`signUp: { email: ${steps}, google: ${steps} }`),
+    });
+    const open = async () =>
+      (await matcha.call(agent, 'open', { url: 'https://example.com' })).notices;
+    expect(await open()).toEqual([
+      'To make an account here: matcha sign-up <new name> t1 name=… --way email, or --way google',
+    ]);
+    const login = { name: 'ada', site: ['example.com'], username: 'ada', length: 20 };
+    await matcha.call(agent, 'secret.new', login);
+    expect(await open()).toEqual([]);
+  });
 });
 
 describe('a shortcut that asks for data', () => {

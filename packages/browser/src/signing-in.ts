@@ -195,6 +195,9 @@ async function clicked(button: Locator): Promise<boolean> {
   return click(button.first(), CLICK_MS).then(yes, no);
 }
 
+/** Someone finds out how it goes here, and nobody should have to do that twice. */
+const WRITE = ' Then write down how: matcha docs sign-in';
+
 /** What happened when signing in did not work out, and the best thing to do about it. */
 export function explain(
   { name, sites }: Secret,
@@ -219,13 +222,13 @@ export function explain(
   if (stopped.why === 'unclear') {
     const fields = stopped.fields.map((one) => JSON.stringify(one)).join(', ');
     return {
-      problem: `This page asks for ${fields}, and it does not say plainly what goes where. So nothing was filled in there. Do it yourself, field by field.`,
+      problem: `This page asks for ${fields}, and it does not say plainly what goes where. So nothing was filled in there. Do it yourself, field by field.${WRITE}`,
       next: look,
     };
   }
   if (stopped.why === 'no button') {
     return {
-      problem: `The ${stopped.asks} is filled in, but Enter does nothing here, and it is not clear which button goes on. Press the right one.`,
+      problem: `The ${stopped.asks} is filled in, but Enter does nothing here, and it is not clear which button goes on. Press the right one.${WRITE}`,
       next: look,
     };
   }

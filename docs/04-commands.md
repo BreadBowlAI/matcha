@@ -16,7 +16,7 @@ about why they are the way they are.
 | See                                 | `look` `screenshot` `wait` `network` `html`         |
 | Do                                  | `do` `run` `click` `type` `choose` `press` `scroll` |
 | Files                               | `download` `upload`                                 |
-| Sign in                             | `sign-in` `secrets` `fill`                          |
+| Sign in, and make accounts          | `sign-in` `sign-up` `secrets` `fill`                |
 | Keep secrets                        | `secret new` `secret save` `secret share` `show`    |
 | Use keys                            | `request` `exec`                                    |
 | Hide on a site, and write shortcuts | `censor` `manifest` `manifest set`                  |
@@ -84,7 +84,21 @@ are missing, and `--max` shows more. What it showed already is not shown twice, 
 Every command costs an agent a turn, and a turn takes seconds of thinking. A page takes milliseconds. So the way to
 be fast is to need fewer turns. `matcha shop.com/{tea,mugs,pots} price` reads three pages, side by side, in one.
 
-**9. Jobs don't wait for each other.** `matcha all` takes a command on each line and carries them out at the same
+**9. When it isn't sure, it changes nothing.** It says what it sees, and the agent decides. That costs a turn, and a
+wrong click can cost an account. So there is one question for every part of Matcha: can this be wrong without anyone
+noticing? Then it asks.
+
+| Part                                            | Sure enough to go on                             | Otherwise                                           |
+| ----------------------------------------------- | ------------------------------------------------ | --------------------------------------------------- |
+| [Pressing and filling in](#refs)                | Exactly one thing has that name                  | Lists what is there                                 |
+| [Reading a blank](06-blind-mode.md)             | Two thirds of the spots agree, on a page like it | Shows what it could be, as a question               |
+| [Changing a blank](06-blind-mode.md)            | It was taught here, and is seen to work          | Does nothing                                        |
+| [Signing in](05-vault-and-hiding.md#signing-in) | The page names its fields, or a manifest does    | Fills in nothing, and says what the page asks for   |
+| [Signing up](12-manifests.md#signing-in-and-up) | A manifest says how                              | Doesn't begin                                       |
+| Several logins for one site                     | One of them was used there last                  | Names them all                                      |
+| Whether it worked                               | Something shows it that was not there before     | Says that nothing shows it, and leaves the tab open |
+
+**10. Jobs don't wait for each other.** `matcha all` takes a command on each line and carries them out at the same
 time. Five forms on five sites take 2 seconds together, and 6 one after another. More important: they take one turn, and
 not five. This works because every command names its tab. Nothing is "the current page", so nothing gets in the way.
 
@@ -102,12 +116,15 @@ Everything useful on a page has a ref, like `e3`.
   say what it wants before it has seen the page.
 - **What gets pressed is never guessed.** "Delete" is not "Delete account". When two things have the name, the
   answer lists both, with words to tell them apart: `"Tea pot > Add to cart"`.
+- **A ref of a card presses the card.** Many cards have a button in their middle, and a mouse would hit that. Matcha looks
+  for a place that belongs to the card itself. When there is none, it says which buttons are in it.
 - **An open box comes first.** While "Delete this?" keeps people from the rest of the page, `Delete` is the button in
   that box, and the text of the page starts with it. Pressing something behind it says what is open, and what closes it.
 - **Any list can be picked from.** Many sites make a drop-down out of a button and a box. `choose`, and `Size=Large` in
   `do`, open it and press the choice. If it is not there, the answer says what is.
-- **Fields are found more easily**, because many sites name them badly. The head of the column counts, the words
-  right before the field, or how its name starts. Then the answer says what the page calls it.
+- **Fields have more than one name**, because many sites name them badly. The words right before a field count too, the
+  hint inside it, and the head of its column. The answer says what the page calls it. But "Name" is not "Name on card":
+  a name that only begins the same is a question.
 - `do` is not part of `matcha <url> <blanks>`, though they look alike. There, a bare word like `star` reads. Here, it
   presses. One word must never mean both. `run` is a command of its own for the same reason.
 

@@ -570,6 +570,7 @@ export const operations = {
         .max(500)
         .optional()
         .describe('For lists: read on to the next pages, until there are this many'),
+      max: most.default(6000).describe('Most letters to show, when it shows the page'),
     }),
     output: z.object({
       url: z.string(),
@@ -617,6 +618,7 @@ export const operations = {
         .max(50)
         .describe('Addresses. shop.com/{tea,mugs} stands for two of them'),
       names: z.array(z.string()).min(1).describe('What to read on each, like title or likes'),
+      max: most.default(2000).describe('Most letters to show of each page'),
     }),
     output: z.object({
       pages: z.array(
@@ -630,6 +632,7 @@ export const operations = {
             .string()
             .optional()
             .describe('For what has no value: the heading, and the lines with your words'),
+          left_out: z.number().optional().describe('Letters of those lines that did not fit'),
           problems: z.array(
             z.object({
               name: z.string(),

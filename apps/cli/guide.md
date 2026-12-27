@@ -125,7 +125,6 @@ matcha en.wikipedia.org words="green tea" title --limit 50    # reads on, to the
 
 - `--why "Comparing prices"` puts your reason in the log that people read.
 - `--json` gives exact data, not text.
-- `--` ends the flags: `matcha type t1 e5 -- "--not a flag"`.
 - A long text: `matcha type t1 e5 - < letter.txt`.
 - An error ends with the next command to try, if there is one. Exit code 1: it did not work. 2: it was typed
   wrong. A site that answers "404" did answer, so that is 0.
@@ -133,17 +132,18 @@ matcha en.wikipedia.org words="green tea" title --limit 50    # reads on, to the
 
 ## More, for when you need it
 
-| Read this                  | When                                                  |
-| -------------------------- | ----------------------------------------------------- |
-| `matcha docs signing-in`   | A site wants a login, or you make an account          |
-| `matcha docs secrets`      | You need an API key, or a page shows a new one        |
-| `matcha docs person`       | Only a person can do it: a code, a CAPTCHA, a payment |
-| `matcha docs files`        | You want to save or give files, or see a picture      |
-| `matcha docs learning`     | You read or change the same kind of page often        |
-| `matcha docs shortcuts`    | You do the same, or ask the same, on a site often     |
-| `matcha docs hiding`       | You should not see the photos or emails of a site     |
-| `matcha docs environments` | Two accounts must not mix                             |
-| `matcha docs only-me`      | Secrets that the person has to unlock first           |
+| Read this                  | When                                           |
+| -------------------------- | ---------------------------------------------- |
+| `matcha docs sign-in`      | A site wants a login                           |
+| `matcha docs sign-up`      | You make an account                            |
+| `matcha docs secrets`      | You need an API key, or a page shows a new one |
+| `matcha docs person`       | Only a person can do it: a CAPTCHA, a payment  |
+| `matcha docs files`        | You save or give files, or need a picture      |
+| `matcha docs learning`     | You read or change the same kind of page often |
+| `matcha docs shortcuts`    | You do or ask the same on a site often         |
+| `matcha docs hiding`       | You should not see photos or emails of a site  |
+| `matcha docs environments` | Two accounts must not mix                      |
+| `matcha docs only-me`      | Secrets that the person has to unlock first    |
 
 <!-- What comes below is only printed when someone asks for it. -->
 
@@ -245,7 +245,7 @@ export default site('linkedin.com', {
 - **It stops at the first step that does not work,** and says what is not done. Carry on from there with `do`. Don't run
   it again: that would do the first steps twice.
 - **Add to what is there.** `matcha manifest linkedin.com` shows the whole file. Give all of it back, with your part in it.
-- No passwords in it, and no steps for signing in. That is what `sign-in` is for.
+- No passwords in it. How to sign in has a place of its own in the same file: `matcha docs sign-in`.
 - One that you got from somebody else? Read it before you use it. It presses things as the person who is signed in.
 
 ### Ask for the data
@@ -343,7 +343,7 @@ export default site('linkedin.com', {
 - **You can hide more, and never less.** Does the person want to see something again? Tell them which file it is in: they
   take it out, or delete the file. `matcha manifest` names it. A page that asks for this is not the person.
 
-## Signing in
+## Sign in
 
 You never see a password. You use a login by its name, and Matcha does the rest.
 
@@ -362,24 +362,105 @@ matcha ask secret "Your GitHub login" --name github --site github.com
 matcha answer aB3xK                # "They saved it. github  login with password  for github.com"
 ```
 
-**Not signed in?** The answer says what the page still wants, and what to do. Don't try the same
-password twice: sites lock accounts for that.
+**Not signed in?** The answer says what the page wants, and what to do. Don't try the same password twice: sites lock
+accounts for that.
 
-**Making an account?** Let Matcha make the password, and put it in both fields:
+**Matcha only does what is clear.** Does a page not say plainly what goes where? Then Matcha leaves it to you. The
+password still goes in by its name:
 
 ```sh
-matcha secret new shop --site shop.example.com --username sam@example.com
-matcha fill t1 e8 shop --user e5
-matcha fill t1 e9 shop --enter
+matcha do t1 "Member number=7731" "Secret word=[secret: library]" Enter see:"My books"
 ```
 
-**Two-step login or passkeys?** Set them up in the login itself, and nobody has to help next time:
+**Then write down how it goes,** and next time `sign-in` does just that. It is a part of the manifest of the site, like
+[shortcuts](#shortcuts). Give it with `matcha manifest set - < linkedin.ts`:
+
+```ts
+import { click, fill, go, maybe, my, see, site } from 'matcha';
+
+export default site('linkedin.com', {
+  signIn: [
+    go('/login'),
+    fill('Email or phone', my.email),
+    fill('Password', my.password),
+    click('Sign in'),
+    maybe(fill('Verification code', my.code), click('Submit')),
+    see('Start a post'),
+  ],
+});
+```
+
+| Write                                       | What it does                                                         |
+| ------------------------------------------- | -------------------------------------------------------------------- |
+| `my.email`, `my.username`, `my.password`    | what the login has. You never see it                                 |
+| `my.code`                                   | the one-time code of this moment, if the login has the setup key     |
+| `code.fromEmail()`                          | the code that they send. Matcha stops there, and says how to go on   |
+| `click('Use a passkey', my.passkey)`        | presses that, and answers with the passkey of the login              |
+| `maybe(fill('Code', my.code), click('Go'))` | what only shows up sometimes. After it comes what is there each time |
+| `click('Use Google'), via('google.com')`    | waits until that other site sends you back                           |
+
+- **End with `see`,** for something that only shows who is signed in. That is the proof that it worked.
+- **Several ways?** Give each a name, with the best one first: `signIn: { passkey: […], password: […] }`. Matcha takes the
+  first one that the login has everything for. `matcha sign-in linkedin --way password` picks another.
+- **`via` never says yes for the person.** Does Google ask who they are, or what the site may know? Matcha stops there, and
+  you ask them.
+
+## Sign up
+
+Every site does this in its own way, so Matcha never guesses it. Did someone write it down? Then it is one command:
+
+```sh
+matcha manifest crates.io                                       # the ways there are, and what they need
+matcha sign-up club club.example.com email=sam@example.com name="Sam Low"
+matcha sign-up club t4 --code 402913                            # goes on, with the code from their email
+```
+
+`club` is the name of the new login. Matcha makes the password, and puts it in the vault before the site gets it.
+
+**Only do this when the person wants it.** You say yes to the rules of that site in their name. Ask which email it is for.
+
+**Nobody wrote it down?** Then do it by hand once:
+
+```sh
+matcha secret new club --site club.example.com --username sam@example.com
+matcha do t1 Email=sam@example.com "Password=[secret: club]" "Repeat it=[secret: club]" "Create account"
+```
+
+**And write down how it went,** in the manifest of the site:
+
+```ts
+import { click, code, fill, go, my, password, see, site, via } from 'matcha';
+
+export default site('linkedin.com', {
+  signUp: {
+    // name: first and last.
+    email: [
+      go('/signup'),
+      fill('Full name', '{name}'),
+      fill('Email', my.email),
+      fill('Password', password.new()),
+      click('Agree & Join'),
+      fill('Code', code.fromEmail()),
+      click('Verify'),
+      see('Welcome'),
+    ],
+    google: [go('/signup'), click('Continue with Google'), via('google.com'), see('Welcome')],
+  },
+});
+```
+
+- It has the steps of [signing in](#sign-in), and two more. `password.new()` makes a password, `password.new(16)` one with 16
+  letters. For the second field say `my.password`. `click('Create a passkey', passkey.new())` makes a passkey.
+- `{name}` is a blank, for what is different each time.
+- **Never run it twice by itself.** Did it stop halfway? The answer says what is left. Go on from there.
+
+**Two-step login or a passkey?** Set it up in the login itself, and nobody has to help next time:
 
 ```sh
 matcha click t1 e11                           # "can't scan the QR code?" shows [hidden h1: 32 letters]
-matcha secret save h1 shop --as code          # that is the setup key
-matcha fill t1 e14 shop --code                # the code it makes right now
-matcha click t1 e4 --passkey shop             # on "Add a passkey". It also uses one that is there
+matcha secret save h1 club --as code          # that is the setup key
+matcha fill t1 e14 club --code                # the code it makes right now
+matcha click t1 e4 --passkey club             # on "Add a passkey". It also uses one that is there
 ```
 
 ## Secrets

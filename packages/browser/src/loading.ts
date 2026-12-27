@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import { type Extra, withExtras } from '@matcha/core';
+import { type Extra, type Lines, withExtras, withLines } from '@matcha/core';
 import { MatchaError, sameSite } from '@matcha/protocol';
 import type { CDPSession, Frame, JSHandle, Page, Request } from 'playwright-core';
 
@@ -67,9 +67,11 @@ export const framesOf = (page: Page) => page.frames().filter((frame) => frame.ur
  * inside it too, and gives nothing at all when one of those never answers. So hide it from sight.
  */
 export async function outlineOf(page: Page): Promise<string> {
-  const outline = await snapshotOf(page);
+  const read = await snapshotOf(page);
+  // It can get stuck in its own code right after that.
+  const outline = withLines(read, await soon(linesIn(page), USUAL_READ_MS, []));
   if (!outline.includes('columnheader')) return outline;
-  return withExtras(outline, 'columnheader', await headsIn(page));
+  return withExtras(outline, 'columnheader', await soon(headsIn(page), USUAL_READ_MS, []));
 }
 
 async function snapshotOf(page: Page): Promise<string> {
@@ -122,6 +124,25 @@ export async function linesTo(page: Page): Promise<{ frame: Frame; line: CDPSess
     const line = lines[at];
     return line ? [{ frame, line }] : [];
   });
+}
+
+/** Code, long texts in fields, and files with only text. The page as text has all of it on one line. */
+async function linesIn(page: Page): Promise<Lines[]> {
+  return page
+    .locator('pre, textarea')
+    .evaluateAll((all) =>
+      all.flatMap((one): Lines[] => {
+        if (!one.checkVisibility()) return [];
+        const isField = one instanceof HTMLTextAreaElement;
+        // Many have a button to copy it right beside the code.
+        const [code, ...others] = one.querySelectorAll('code');
+        const box = code && others.length === 0 ? code : (one as HTMLElement);
+        // biome-ignore lint/performance/useDomNodeTextContent: What shows, line by line.
+        const text = isField ? one.value : box.innerText;
+        return /\n|\s{2}/.test(text.trim()) ? [{ text, isField }] : [];
+      }),
+    )
+    .catch(() => []);
 }
 
 /** Which column a table is sorted by. The page as text leaves that out. */

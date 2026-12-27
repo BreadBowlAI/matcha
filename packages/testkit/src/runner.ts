@@ -121,6 +121,14 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         }
       });
 
+      it('keeps the lines of code, and of what is in a field', async ({ runner }) => {
+        const { page } = await visit(runner, `${site.origin}/code`);
+        expect(page).toMatch(
+          /^```\ndef f\(x\):\n {4}if x:\n {8}return 1\n```\nlink "return" \[e\d+\] -> \/f$/m,
+        );
+        expect(page).toMatch(/^textbox "Note" \[e\d+\]: one ⏎ {3}two$/m);
+      });
+
       it('explains why something could not be used', async ({ runner }) => {
         const { tab, ref } = await visit(runner, `${site.origin}/list`);
         const wrong = { do: 'choose', ref: ref('Size'), option: 'Huge' } as const;
@@ -453,6 +461,16 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
           code: 'NOT_FOUND',
           next: `go ${tab} ${site.origin}/app?q=jan`,
         });
+      });
+
+      it('shows what a site sent without saying what it is, when that is text', async ({
+        runner,
+      }) => {
+        const { tab } = await runner.open(`${site.origin}/bare-app`);
+        const all = await runner.requests(tab);
+        const of = (end: string) => all.find(({ url }) => url.endsWith(end))?.request ?? '';
+        expect(await runner.body(tab, of('/bare'))).toBe('only words');
+        await expect(runner.body(tab, of('?picture'))).rejects.toThrow('is not text, and the site');
       });
 
       it('shows the HTML of one thing', async ({ runner }) => {
@@ -823,6 +841,31 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         const stuck = await runner.act(tab, click(ref('Go on'))).catch(String);
         expect(stuck).toContain('covered by "[secret: long]');
         expect(stuck).not.toContain('every-letter');
+      });
+
+      it('hides one that goes over several lines, known or not', async ({ runner, vault }) => {
+        const [first, last] = ['MIIEvQIBADANBgkqhkiG9w0BAQEFAASC', 'short/end'];
+        const key = (name: string) => [
+          `-----BEGIN ${name}-----`,
+          first,
+          last,
+          `-----END ${name}-----`,
+        ];
+        const show = async (lines: string[]) => {
+          const shown = encodeURIComponent(lines.join('\n'));
+          const { page } = await visit(runner, `${site.origin}/lines?say=${shown}`);
+          expect(page).toContain('All of it');
+          return page;
+        };
+        // In a runner, because this file would not be let through otherwise.
+        const unknown = await show(key(['PRIVATE', 'KEY'].join(' ')));
+        expect(unknown).not.toContain(last);
+        const own = ['own words', first.toLowerCase(), last];
+        expect(await show(own)).toContain(last);
+        vault.push({ name: 'pem', kind: 'api_key', sites: [site.host], value: own.join('\n') });
+        const known = await show(own);
+        expect(known).toContain('[secret: pem]');
+        expect(known).not.toContain(last);
       });
 
       it('fills a login or a key only into a password field', async ({ runner, vault }) => {

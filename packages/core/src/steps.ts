@@ -621,7 +621,7 @@ export async function doSteps(
 function checkAnswer({ url, status, instead, missing }: DataAnswer, fields: number): void {
   const { host } = new URL(url);
   const said = instead ? ` It says: ${instead}` : '';
-  if (instead && isBotCheck(instead)) throw new MatchaError('NOT_ALLOWED', BOT_CHECK);
+  if (isBotCheck(instead ?? '', url)) throw new MatchaError('NOT_ALLOWED', BOT_CHECK);
   if (status === 401) {
     const problem = `${host} wants a login for this.${said}`;
     throw new MatchaError('LOGIN_EXPIRED', problem, { next: 'secrets' });

@@ -260,6 +260,25 @@ async function respond(
          <input name="email" type="email" aria-label="Email">
          <input name="password" type="password" aria-label="Password"><button>Join</button></form>`,
       );
+    case '/code':
+      return page(
+        'How to',
+        `<pre><code>def f(x):\n    <b>if</b> x:\n        <a href="/f">return</a> 1</code></pre>
+         <textarea aria-label="Note">one\n  two</textarea>`,
+      );
+    // A site that does not say what it sends.
+    case '/bare':
+      response.writeHead(200);
+      response.end(
+        url.searchParams.has('picture') ? Buffer.from([0x89, 0x50, 0, 0xff]) : 'only words',
+      );
+      return;
+    case '/bare-app':
+      return page('Bare', "<script>fetch('/bare'); fetch('/bare?picture')</script>");
+    case '/lines': {
+      const text = (url.searchParams.get('say') ?? '').replaceAll('<', '&lt;');
+      return page('Lines', `<h1>All of it</h1><pre>${text}</pre>`);
+    }
     case '/letter':
       return page(
         'Tea club',

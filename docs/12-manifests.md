@@ -22,11 +22,12 @@ export default site('linkedin.com', {
 });
 ```
 
-| Part                     | What it is for                                  | More                                |
-| ------------------------ | ----------------------------------------------- | ----------------------------------- |
-| `everywhere` and `pages` | Hides things. The agent can still use them      | [Hiding](#hiding)                   |
-| `shortcuts`              | Steps that someone worked out once, with a name | [Shortcuts](#shortcuts)             |
-| `get` in a shortcut      | Asks for the data of a site, without a page     | [Asking for data](#asking-for-data) |
+| Part                     | What it is for                                   | More                                    |
+| ------------------------ | ------------------------------------------------ | --------------------------------------- |
+| `everywhere` and `pages` | Hides things. The agent can still use them       | [Hiding](#hiding)                       |
+| `shortcuts`              | Steps that someone worked out once, with a name  | [Shortcuts](#shortcuts)                 |
+| `get` in a shortcut      | Asks for the data of a site, without a page      | [Asking for data](#asking-for-data)     |
+| `signIn` and `signUp`    | How this site lets people in, and makes accounts | [Signing in and up](#signing-in-and-up) |
 
 Agents write these files, and Matcha sees to it that they hold. They can be this short because Matcha knows the big words:
 what an image is, what an email looks like, how to find a button by its name, and when a page is done.
@@ -160,13 +161,14 @@ another way, as long as the button is still called "Send".
 
 **The best step is `go`.** Often one address does the work of a few clicks: a search, a filter, an empty form.
 
-| What happens                            | What Matcha does                                                        |
-| --------------------------------------- | ----------------------------------------------------------------------- |
-| A button is not there, or there are two | Stops there, says what is there, and which steps are not done           |
-| A step leads to another site            | Stops. A shortcut is for its own site only                              |
-| A blank is missing, or has another name | Does nothing, and shows how to write it                                 |
-| The site wants a login                  | Stops, and says so. `matcha sign-in` is not a step, and nor is a secret |
-| It is run twice                         | Does it twice. Two messages are what was asked for                      |
+| What happens                            | What Matcha does                                                          |
+| --------------------------------------- | ------------------------------------------------------------------------- |
+| A button is not there, or there are two | Stops there, says what is there, and which steps are not done             |
+| A step leads to another site            | Stops. A shortcut is for its own site only                                |
+| A blank is missing, or has another name | Does nothing, and shows how to write it                                   |
+| The site wants a login                  | Stops, and says so. Signing in has [steps of its own](#signing-in-and-up) |
+| A blank gets `[secret: github]`         | Puts it in, if that is a password field on its own site                   |
+| It is run twice                         | Does it twice. Two messages are what was asked for                        |
 
 ## Asking for data
 
@@ -237,6 +239,74 @@ Only the fields that the manifest names come back. The rest of the answer never 
 | `'..video.title'`      | The title of every `video`, however deep it is                |
 | `'["a.b"].name'`       | A part with a dot or a bracket in its name                    |
 
+## Signing in and up
+
+Every site does this in its own way: a password, a code by email, a passkey, or Google. A program that acts as if they were
+all the same gets it wrong somewhere, and that can cost an account. So it is written down for each site:
+
+```ts
+import { click, code, fill, go, maybe, my, password, see, site, via } from 'matcha';
+
+export default site('linkedin.com', {
+  signIn: [
+    go('/login'),
+    fill('Email or phone', my.email),
+    fill('Password', my.password),
+    click('Sign in'),
+    maybe(fill('Verification code', my.code), click('Submit')),
+    see('Start a post'),
+  ],
+  signUp: {
+    email: [
+      go('/signup'),
+      fill('Email', my.email),
+      fill('Password', password.new()),
+      click('Agree & Join'),
+      fill('Code', code.fromEmail()),
+      click('Verify'),
+      see('Welcome'),
+    ],
+    google: [go('/signup'), click('Continue with Google'), via('google.com'), see('Welcome')],
+  },
+});
+```
+
+```sh
+matcha sign-up jane linkedin.com --way email email=jane@example.com
+matcha sign-up jane t1 --code 402913          # what LinkedIn sent to that address
+matcha sign-in jane                           # from then on
+```
+
+**Three things, in three places:**
+
+| What            | Where it is               | Why there                                                  |
+| --------------- | ------------------------- | ---------------------------------------------------------- |
+| **How** it goes | The manifest of the site  | It is the same for everyone. It can be shared, and checked |
+| **Who** you are | The vault                 | It is a secret. A manifest never has one in it             |
+| **Which** way   | `--way`, when you sign up | It is your choice, and nobody else's                       |
+
+**`my` is the login that you name.** The same steps work for each of your accounts. The agent doesn't see what goes in, and
+nor does whoever wrote the manifest.
+
+### What Matcha does by itself, and what not
+
+| What happens                                     | What Matcha does                                                                    |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| Nobody wrote down how to sign **in**             | Does it where the page says plainly what goes where. Otherwise it fills in nothing  |
+| Nobody wrote down how to sign **up**             | Doesn't begin. That makes something new, in the name of a person                    |
+| There are several ways to sign in                | Takes the first one that the login has everything for. All lead to the same account |
+| There are several ways to sign up                | Asks which one. Each would make an account of its own                               |
+| The site sends a code in an email                | Stops there, and says the command to go on with                                     |
+| Google asks who it is, or what the site may know | Stops there. That is for the person to say                                          |
+| A step doesn't fit the page                      | Stops, and says what is there. It tries no other way after that                     |
+| The last step was not there                      | Says that nothing shows that it worked                                              |
+
+**First the vault, and then the site.** A new password or passkey is kept before the site gets it. The other way around, a
+computer that stops at the wrong moment would lock everyone out.
+
+**A manifest can't make this less safe.** The rules of the [vault](05-vault-and-hiding.md) still hold: a password goes only to
+its own site, and only in a field for passwords. So a manifest from a stranger can fail, and it can't take one along.
+
 ## It looks like code, and nobody runs it
 
 A manifest is read, line by line, by something that knows only these words. It can't loop, load anything or reach another
@@ -248,7 +318,9 @@ more than that. Still, read the steps first: they are taken as the person who is
 
 ## What it can't do
 
-- **A shortcut has no "if".** It is one way from start to end. For everything else there is an agent.
+- **A shortcut has no "if".** It is one way from start to end. For everything else there is an agent. There is only
+  `maybe(…)`, for something that shows up sometimes, like a box about news.
+- **It doesn't pick an account at Google**, or allow anything there. A person does that once, and then the browser knows.
 - **`get` only reads.** What a site changes with POST, a shortcut does on the page.
 - **A site can say no to a question**, and yes to a page. Then `go` and `see` do the job.
 - **Without a manifest, only keys are hidden.** Images show in screenshots, and emails and phone numbers in the text.

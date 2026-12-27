@@ -112,7 +112,7 @@ describe('matcha, from end to end', () => {
   afterAll(async () => {
     await run(['stop']);
     await Promise.all([site?.close(), browser?.close()]);
-    if (home) await rm(home, { recursive: true, force: true });
+    if (home) await rm(home, { recursive: true, force: true, maxRetries: 5 });
   });
 
   it('starts by itself, only once, even when many commands come at the same time', async () => {

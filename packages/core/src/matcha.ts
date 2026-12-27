@@ -48,7 +48,7 @@ import {
   type VaultDesk,
 } from './ports.ts';
 import { runShortcut } from './shortcuts.ts';
-import { type SigningIn, signIn, signUp } from './signing.ts';
+import { type SigningIn, signIn, signUp, usageOfWay } from './signing.ts';
 import { act, checkPlace, doSteps, seenAs } from './steps.ts';
 
 const IDLE_MS = 30 * 60_000;
@@ -730,20 +730,30 @@ export class Matcha {
     if (who.environments === 'all') await this.#mine(who.tenant, env, name);
   }
 
-  /** Whoever comes to a site hears which shortcuts it has. */
+  /** Whoever comes to a site hears which shortcuts it has, and how to make an account when they have none. */
   async #pointing<T extends { tab: string; url: string; notices: string[] }>(
     who: Principal,
     env: string,
     page: T,
   ): Promise<T> {
-    const all = who.may === 'act' ? await this.#manifests.shortcuts(who.tenant, page.url) : [];
+    if (who.may !== 'act') return page;
+    const { tenant } = who;
+    const notices = [...page.notices];
+    const all = await this.#manifests.shortcuts(tenant, page.url);
     const [first] = all;
-    if (!first) return page;
-    const names = all.slice(0, MOST_SHORTCUTS).map(({ name }) => name);
-    const more = all.length > names.length ? ` and ${all.length - names.length} more` : '';
-    const command = commandIn(env, `run ${page.tab} ${usageOf(first)}`);
-    const notice = `Shortcuts here: ${names.join(', ')}${more}. Like: matcha ${command}`;
-    return { ...page, notices: [...page.notices, notice] };
+    if (first) {
+      const names = all.slice(0, MOST_SHORTCUTS).map(({ name }) => name);
+      const more = all.length > names.length ? ` and ${all.length - names.length} more` : '';
+      const command = commandIn(env, `run ${page.tab} ${usageOf(first)}`);
+      notices.push(`Shortcuts here: ${names.join(', ')}${more}. Like: matcha ${command}`);
+    }
+    const [way, ...others] = (await this.#manifests.ways(tenant, page.url, 'signUp'))?.ways ?? [];
+    if (way && (await this.#loginsFor(tenant, env, page.url)).length === 0) {
+      const command = commandIn(env, `sign-up <new name> ${usageOfWay(page.tab, way)}`);
+      const more = others.map(({ name }) => `, or --way ${name}`).join('');
+      notices.push(`To make an account here: matcha ${command}${more}`);
+    }
+    return { ...page, notices };
   }
 
   async #act(
@@ -767,6 +777,14 @@ export class Matcha {
       this.#manifests.ways(tenant, address, what);
   }
 
+  /** The ones for this page that this environment may use. */
+  async #loginsFor(tenant: string, env: string, address: string): Promise<SecretInfo[]> {
+    const all = usableIn(await this.#place(tenant, env), await this.#parts.vault.list(tenant));
+    return all.filter(
+      ({ kind, sites }) => kind === 'login' && sites.some((site) => siteCovers(site, address)),
+    );
+  }
+
   /** The only one for this site, or the one that was used there. Nobody else may choose between them. */
   async #loginFor(
     tenant: string,
@@ -774,11 +792,7 @@ export class Matcha {
     site: string,
     runner: Runner,
   ): Promise<SecretInfo | undefined> {
-    const all = usableIn(await this.#place(tenant, env), await this.#parts.vault.list(tenant));
-    const fit = all.filter(
-      ({ kind, sites }) =>
-        kind === 'login' && sites.some((known) => siteCovers(known, originOf(site))),
-    );
+    const fit = await this.#loginsFor(tenant, env, originOf(site));
     if (fit.length < 2) return fit[0];
     const used = (await runner.sites()).find((one) => siteCovers(one.site, originOf(site)));
     return fit.find(({ name }) => name === used?.signed_in_with);

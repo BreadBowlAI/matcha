@@ -244,6 +244,8 @@ function waysToWrite(letter: string): string {
     letter === ' ' && '\\+',
     CURLED[letter],
     IN_CODE[letter] && escaped + IN_CODE[letter],
+    // A page can show many lines as one.
+    letter === '\n' && '\\s+',
   ];
   return `(?:${ways.filter(Boolean).join('|')})`;
 }

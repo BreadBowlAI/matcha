@@ -197,7 +197,7 @@ const printers: Printers = {
   read: ({ pages, notices, next: command }, { say }) => [
     ...news(notices),
     pageStarts,
-    ...pages.flatMap(({ asked, url, title, values, rows, lines, problems }) => {
+    ...pages.flatMap(({ asked, url, title, values, rows, lines, left_out, problems }) => {
       const unsaid = problems.filter(({ shown }) => !shown);
       return [
         `\n${[url, title].filter(Boolean).join('  ')}`,
@@ -205,6 +205,8 @@ const printers: Printers = {
         ...Object.entries(values).map(([name, value]) => `  ${name}: ${value}`),
         ...table(rows ?? []).map((row) => `  ${row}`),
         lines,
+        left_out !== undefined &&
+          `  --- ${left_out} more letters with your words. Use --max ${(lines?.length ?? 0) + left_out} ---`,
         ...unsaid.map(({ problem }) => `  ? ${problem}`),
       ];
     }),

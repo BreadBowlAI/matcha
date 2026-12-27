@@ -11,6 +11,7 @@ import {
   startOf,
   tidy,
   withExtras,
+  withLines,
 } from '../src/index.ts';
 
 const outline = `- generic [ref=e1]:
@@ -97,6 +98,19 @@ describe('tidy', () => {
       'textbox "Notes" [e2]: one: "two" A',
       'button "Go: now" [e3]',
     ]);
+  });
+
+  it('does not say a long title twice, and keeps what else is in the name', () => {
+    const title = 'The kettle whistles in C sharp';
+    const item = (name: string) => `- listitem "${name}" [ref=e1]:
+  - link "${title}" [ref=e2]:
+    - /url: /7
+  - button "Close it" [ref=e3]`;
+    const link = `link "${title}" [e2] -> /7 | button "Close it" [e3]`;
+    expect(tidy(item(`${title}. Cancelled.`), 'https://a.test/')).toEqual([
+      `listitem "…. Cancelled.": ${link}`,
+    ]);
+    expect(tidy(item(title), 'https://a.test/')).toEqual([`listitem: ${link}`]);
   });
 
   it('writes one thing on one line, with everything it says', () => {
@@ -338,6 +352,85 @@ describe('withExtras', () => {
     const same = { name: 'Resume', mark: 'takes a file' };
     expect(withExtras(form, 'button', [same, same], { isWhole: true })).toBe(form);
     expect(withExtras(form, 'button', [{ name: 'Letter', mark: 'takes a file' }])).toBe(form);
+  });
+});
+
+describe('withLines', () => {
+  const python = 'def f(x):\n    if x:\n        return "a: b"\n\n    return 2\n';
+  const page = `- heading "How to" [level=1] [ref=e2]
+- 'code [ref=e5]': "def f(x): if x: return \\"a: b\\" return 2"
+- paragraph [ref=e6]: Then f(1).`;
+
+  it('gives code its lines and its spaces back', () => {
+    expect(tidy(withLines(page, [{ text: python, isField: false }]))).toEqual([
+      ...['# How to', '```', 'def f(x):', '    if x:', '        return "a: b"', '', '    return 2'],
+      ...['```', 'Then f(1).'],
+    ]);
+  });
+
+  it('changes nothing that is not the same to the last sign', () => {
+    for (const text of ['def f(x):\n  if x: return 1', 'f\n1', '', ' \n ']) {
+      expect(withLines(page, [{ text, isField: false }])).toBe(page);
+    }
+    expect(withLines(page, [{ text: python, isField: true }])).toBe(page);
+    const link = '- link "a b" [ref=e1] [cursor=pointer]:\n  - /url: /a';
+    expect(withLines(link, [{ text: 'a\nb', isField: false }])).toBe(link);
+  });
+
+  it('keeps what can be pressed in it, and the order of two that say the same', () => {
+    const outline = `- list [ref=e1]:
+  - listitem [ref=e2]:
+    - text: "Run:"
+    - generic [ref=e3]: a b
+  - listitem [ref=e4]:
+    - generic [ref=e5]:
+      - generic [ref=e6]: const a =
+      - link "1" [ref=e7] [cursor=pointer]:
+        - /url: /a
+      - text: ;b
+  - listitem [ref=e8]: a b`;
+    const texts = ['a\nb', 'const a = 1;\n  b', 'a\n  b'];
+    expect(
+      tidy(
+        withLines(
+          outline,
+          texts.map((text) => ({ text, isField: false })),
+        ),
+      ),
+    ).toEqual([
+      ...['list', '  listitem', '    Run:', '    ```', '    a', '    b', '    ```'],
+      ...['  ```', '  const a = 1;', '    b', '  ```', '  link "1" [e7] -> /a'],
+      ...['  listitem', '    ```', '    a', '      b', '    ```'],
+    ]);
+  });
+
+  it('says where lines end in a field, and in the cells of a table', () => {
+    const outline = `- textbox "Note" [ref=e1]: a b
+- table [ref=e2]:
+  - row "1 a b" [ref=e3]:
+    - cell "1" [ref=e4]
+    - cell "a b" [ref=e5]`;
+    const texts = [
+      { text: 'a\n\n  b', isField: true },
+      { text: 'a\nb', isField: false },
+    ];
+    expect(tidy(withLines(outline, texts))).toEqual([
+      'textbox "Note" [e1]: a ⏎  ⏎   b',
+      ...['row', '  1', '  ```', '  a', '  b', '  ```'],
+    ]);
+  });
+
+  it('shows a file with only text as it is, and data as data', () => {
+    const file = '- generic [active] [ref=e1]: "User-agent: * Disallow: /a"';
+    const text = 'User-agent: *\n  Disallow: /a\n';
+    expect(tidy(withLines(file, [{ text, isField: false }]))).toEqual([
+      'User-agent: *',
+      '  Disallow: /a',
+    ]);
+    const data = `- generic [ref=e1]: "{ \\"a\\": \\"b c\\" }"`;
+    expect(tidy(withLines(data, [{ text: '{\n  "a": "b  c"\n}', isField: false }]))).toEqual([
+      '{"a":"b  c"}',
+    ]);
   });
 });
 

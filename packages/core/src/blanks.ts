@@ -37,8 +37,6 @@ import { sideBySide } from './side-by-side.ts';
 
 /** A page that did not move is not looked up again for this long. */
 const SAME_MS = 60 * 60_000;
-/** For each of many pages. */
-const SOME_LINES = 2000;
 /** How every answer starts that is only a guess. */
 const UNSURE = 'Not sure';
 /** Of a list that is only a guess. */
@@ -98,7 +96,7 @@ export class Blanks {
     this.#needs = needs;
   }
 
-  async at(who: Principal, { env, url, blanks, limit }: InputOf<'at'>) {
+  async at(who: Principal, { env, url, blanks, limit, max }: InputOf<'at'>) {
     const { wanted, given } = readWords(blanks);
     const target = parseAddress(finishAddress(url));
     if (!target?.host) throw new MatchaError('BAD_INPUT', `${url} is not an address.`);
@@ -146,16 +144,19 @@ export class Blanks {
     const { kind: _, ...output } = answer;
     const isNew = names.length === 0;
     if (isNew) output.notices.push('Matcha knows nothing on this page yet.');
+    if (limit && !output.rows) {
+      output.notices.push('--limit only counts for a list that Matcha has learned.');
+    }
     const teachable = output.problems.filter(({ teach }) => teach).map(({ name }) => name);
     if (isNew || output.problems.length > 0) {
-      output.look ??= start(await here.runner.open(answer.url), teachable);
+      output.look ??= start(await here.runner.open(answer.url), teachable, max);
     }
     const page = output.look?.page.toLowerCase() ?? '';
     for (const one of output.problems) {
       const isAnswer = one.teach && !Object.hasOwn(place.changes, one.name);
       if (isAnswer && page.includes(one.name.replaceAll('_', ' ').toLowerCase())) one.shown = true;
     }
-    if (output.look && isBotCheck(output.look.title)) {
+    if (output.look && isBotCheck(output.look.title, output.look.url)) {
       const problems = output.problems.slice(0, 1).map(({ name }) => ({ name, teach: false }));
       return {
         ...{
@@ -181,7 +182,7 @@ export class Blanks {
   }
 
   /** The same names on many pages, side by side. It changes nothing, and leaves no tabs behind. */
-  async read(who: Principal, { env, urls, names: said }: InputOf<'read'>) {
+  async read(who: Principal, { env, urls, names: said, max }: InputOf<'read'>) {
     const change = said.find((name) => name.includes('='));
     if (change) {
       throw new MatchaError('BAD_INPUT', `"read" changes nothing. For ${change}, name one page.`, {
@@ -236,12 +237,13 @@ export class Blanks {
           open.map((name) => name.replaceAll('_', ' ')),
         );
         if ((seen.status ?? 200) >= 400) throw new Refused(host, seen.status ?? 0);
-        if (isBotCheck(seen.title)) return { ...without(BOT_CHECK), title: seen.title };
+        if (isBotCheck(seen.title, seen.url)) return { ...without(BOT_CHECK), title: seen.title };
         const lines = linesWith(seen.lines, words).map(withoutRefs);
         const text = lines.join('\n');
+        const { text: shown, left_out } = cut(lines, max);
         return {
           ...page,
-          ...{ url: seen.url, title: seen.title, lines: cut(lines, SOME_LINES).text },
+          ...{ url: seen.url, title: seen.title, lines: shown, ...(left_out > 0 && { left_out }) },
           problems: open.map((name) => {
             const word = name.replaceAll('_', ' ');
             const unsure = answer.problems.find(
@@ -649,11 +651,11 @@ function unmoved(name: string, from: string, moves: Move[] | undefined): string 
 }
 
 /** The start of a page. Or its heading and the lines with these words, when there are any. */
-function start({ lines, notices, ...seen }: Look, words: string[] = []) {
+function start({ lines, notices, ...seen }: Look, words: string[] = [], max = START_OF_PAGE) {
   const isThere = (word: string) => lines.some((line) => line.toLowerCase().includes(word));
   const found = words.map((word) => word.replaceAll('_', ' ').toLowerCase()).filter(isThere);
   const shown = found.length > 0 ? linesWith(lines, found) : lines;
-  const { text } = cut(shown, START_OF_PAGE);
+  const { text } = cut(shown, max);
   return {
     ...seen,
     notices: found.length > 0 ? [...notices, LINES_ONLY] : notices,

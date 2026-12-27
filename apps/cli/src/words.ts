@@ -211,7 +211,8 @@ Matcha itself
   serve, key, password             Set up a server. See: matcha help serve
 
 Every command takes --json, for exact data, and --why "<reason>", for the log.
-Most take --env <name>, for another environment.`;
+Most take --env <name>, for another environment.
+After -- nothing is a flag: matcha type t1 e5 -- "--like this"`;
 }
 
 /** For tests: every command must be in the list above. */

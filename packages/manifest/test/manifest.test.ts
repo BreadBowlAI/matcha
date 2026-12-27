@@ -280,6 +280,128 @@ export default site('shop.example', {
   });
 });
 
+describe('signing up and signing in', () => {
+  const words =
+    'click, code, email, fill, get, go, maybe, my, passkey, password, press, see, site, via';
+  const code = (what: string) =>
+    `import { ${words} } from 'matcha';\nexport default site('shop.example', { ${what} });`;
+  const none = { site: 'shop.example', everywhere: [], pages: [], shortcuts: [] };
+
+  it('are steps too, with what only the login has', () => {
+    const manifest = readManifest(
+      code(`
+        signUp: [
+          go('/join'), fill('Full name', '{name}'), fill('Email', my.email),
+          fill('Password', password.new(16)), fill('Repeat it', my.password), click('Join'),
+          fill('Code', code.fromEmail()), click('Verify'), see('Hello'),
+        ],
+        signIn: {
+          // The quickest.
+          passkey: [go('/login'), click('Use a passkey', my.passkey)],
+          password: [
+            go('/login'), fill('User', my.username), fill('Password', my.password), press('Enter'),
+            maybe(fill('Code', my.code), click('Verify')), see('My orders'),
+          ],
+          google: [go('/login'), click('Google'), via('www.google.com')],
+        },`),
+    );
+    const signUp: Doing[] = [
+      { do: 'go', address: '/join' },
+      { do: 'set', name: 'Full name', value: '{name}' },
+      { do: 'own', name: 'Email', what: 'email' },
+      { do: 'own', name: 'Password', what: 'new password', length: 16 },
+      { do: 'own', name: 'Repeat it', what: 'password' },
+      { do: 'click', name: 'Join' },
+      { do: 'own', name: 'Code', what: 'code from email' },
+      { do: 'click', name: 'Verify' },
+      { do: 'see', text: 'Hello' },
+    ];
+    const login: Doing = { do: 'go', address: '/login' };
+    expect(manifest).toEqual({
+      ...none,
+      signUp: [{ name: '', steps: signUp }],
+      signIn: [
+        {
+          ...{ name: 'passkey', about: 'The quickest.' },
+          steps: [login, { do: 'click', name: 'Use a passkey', passkey: 'mine' }],
+        },
+        {
+          name: 'password',
+          steps: [
+            login,
+            { do: 'own', name: 'User', what: 'username' },
+            { do: 'own', name: 'Password', what: 'password' },
+            { do: 'key', key: 'Enter' },
+            {
+              do: 'maybe',
+              steps: [
+                { do: 'own', name: 'Code', what: 'code' },
+                { do: 'click', name: 'Verify' },
+              ],
+            },
+            { do: 'see', text: 'My orders' },
+          ],
+        },
+        {
+          name: 'google',
+          steps: [login, { do: 'click', name: 'Google' }, { do: 'via', site: 'google.com' }],
+        },
+      ],
+    });
+    const written = writeManifest(manifest);
+    const used = 'click, code, fill, go, maybe, my, password, press, see, site, via';
+    expect(written).toContain(`import { ${used} } from 'matcha';`);
+    expect(readManifest(written)).toEqual(manifest);
+    const touch = "signUp: { touch: [go('/join'), click('Make one', passkey.new())] }";
+    const withPasskey = readManifest(code(touch));
+    expect(writeManifest(withPasskey)).toContain("click('Make one', passkey.new())");
+    expect(readManifest(writeManifest(withPasskey))).toEqual(withPasskey);
+  });
+
+  it.each([
+    ['signIn: []', 'Write it like: signIn: [go('],
+    ["signUp: 'google'", 'Write it like: signUp: [go('],
+    ['signUp: { email: [] }', 'Give the steps of email in signUp in a list'],
+    ["signUp: { 'my email': [click('A')] }", '"my email" is not a name to type'],
+    ["signIn: [click('A'), 'B']", 'Number 2 in signIn is not a step'],
+    ["signIn: [go('https://evil.example/login')]", 'and that is not on shop.example'],
+    // Something of a login has one place to go.
+    ["signIn: [click('Go', my.password)]", "Write it like: fill('…', my.password)"],
+    ["signIn: [fill('Key', my.passkey)]", "Write it like: click('Use a passkey', my.passkey)"],
+    ['signIn: [see(my.email)]', "Write it like: see('Sent')"],
+    ["signUp: [fill('Password', password)]", 'Say password.new(), or my.password'],
+    ["signUp: [fill('Password', password.new)]", 'Write it with brackets: .new()'],
+    ["signUp: [fill('Password', password.make())]", 'no password.make(), only password.new()'],
+    ["signUp: [fill('Password', password.new(4))]", 'It takes 8 to 64'],
+    ["signUp: [fill('Code', code.fromEmail(6))]", 'Write it like: code.fromEmail().'],
+    ["signIn: [fill('Phone', my.phone)]", "A manifest can't do this"],
+    // Each has what the other must not.
+    ["signIn: [fill('Shop', '{shop}')]", "so {shop} can't be in there"],
+    ["signIn: [fill('Password', password.new())]", 'password.new() is for signUp'],
+    ["signIn: [click('Make one', passkey.new())]", 'passkey.new() is for signUp'],
+    ["signUp: [fill('Code', my.code)]", 'has no my.code yet'],
+    ["signUp: [fill('Password', my.password)]", 'Make the password first'],
+    ["signUp: [click('Use one', my.passkey)]", 'Use passkey.new()'],
+    ["signUp: [get('/me', { name: 'name' })]", 'only has steps on a page'],
+    [
+      "signIn: [fill('A', code.fromEmail()), fill('B', code.fromEmail())]",
+      'a code from an email only once',
+    ],
+    ["shortcuts: { a: [fill('Password', my.password)] }", 'That is for signIn and signUp.'],
+    ["shortcuts: { a: [click('Google'), via('google.com')] }", 'That is for signIn and signUp.'],
+    // Nobody could tell when to stop waiting.
+    ["signIn: [maybe(click('Later'))]", 'say what is there each time'],
+    ["signIn: [maybe(click('Later')), press('Enter')]", 'say what is there each time'],
+    ["signIn: [maybe(press('Enter')), see('Hello')]", 'Begin with what shows up sometimes'],
+    ["signIn: [maybe(go('/x')), see('Hello')]", 'Only click, fill, press and see go in there'],
+    ["signIn: [maybe(), see('Hello')]", 'Begin with what shows up sometimes'],
+    ["signIn: [go('/login'), via('google.com')]", 'right after the click that goes there'],
+    ["signIn: [click('Google'), via('com')]", 'only the end'],
+  ])('say what is wrong with %s', (what, problem) => {
+    expect(() => readManifest(code(what))).toThrow(problem);
+  });
+});
+
 describe('asking a site for its data', () => {
   const code = (steps: string) =>
     `import { click, cookie, get, go, see, site } from 'matcha';
@@ -454,7 +576,7 @@ it('gives an editor types that know what is right and what is wrong', async () =
     await writeFile(join(folder, 'good.ts'), linkedin);
     await writeFile(
       join(folder, 'bad.ts'),
-      `import { click, cookie, email, fill, get, go, image, press, site } from 'matcha';
+      `import { click, code, cookie, email, fill, get, go, image, maybe, my, passkey, password, press, see, site, via } from 'matcha';
 export const all = [
 ${wrong.map((code) => `  site('a.com', { everywhere: [${code}] }),`).join('\n')}
   site('a.com', { always: [] }),
@@ -467,7 +589,20 @@ ${wrong.map((code) => `  site('a.com', { everywhere: [${code}] }),`).join('\n')}
   site('a.com', { shortcuts: { buy: [get('a.json', { a: 'a' })] } }),
   site('a.com', { shortcuts: { buy: [get('/a.json', { a: 'a' }, { headers: { a: get } })] } }),
   site('a.com', { shortcuts: { buy: [get('{a}', { a: 'a[].b' }, { headers: { a: cookie('a'), b: 'c' } })] } }),
-  site('a.com', { shortcuts: { buy: [go('/cart'), fill('Name', '{name}'), press('Enter')] } }),
+  site('a.com', { signIn: [fill('Password', password)] }),
+  site('a.com', { signIn: [click('Go', my.password)] }),
+  site('a.com', { signIn: [fill('Key', my.passkey)] }),
+  site('a.com', { signIn: [maybe()] }),
+  site('a.com', { signIn: click('Go') }),
+  site('a.com', { shortcuts: { buy: [go('{next}'), fill('Name', '{name}'), press('Enter')] } }),
+  site('a.com', {
+    signUp: [fill('Password', password.new(16)), fill('Code', code.fromEmail()), see('Hello')],
+    signIn: {
+      touch: [click('Use a passkey', my.passkey)],
+      google: [click('Google'), via('google.com')],
+      both: [maybe(fill('Code', my.code), click('Go')), click('Make one', passkey.new())],
+    },
+  }),
 ];
 `,
     );
@@ -483,7 +618,11 @@ ${wrong.map((code) => `  site('a.com', { everywhere: [${code}] }),`).join('\n')}
       line,
     ]);
     expect(new Set(lines.map(String))).toEqual(
-      new Set([3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].map((line) => `bad,${line}`)),
+      new Set(
+        [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 19, 20, 21, 22].map(
+          (line) => `bad,${line}`,
+        ),
+      ),
     );
   } finally {
     await rm(folder, { recursive: true, force: true });

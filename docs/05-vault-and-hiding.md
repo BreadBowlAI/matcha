@@ -44,7 +44,8 @@ A field in a frame counts only if the frame **and** every page around it are on 
 ## Signing in
 
 `sign-in github t1` looks at what the page asks for, fills that in, and looks again, until the page stops
-asking.
+asking. It only does that where the page is plain about it. Does the [manifest](12-manifests.md#signing-in-and-up) of the
+site have steps for it? Then it takes those, and nothing else.
 
 ```
 passkey?  ──►  user name  ──►  password  ──►  code  ──►  signed in
@@ -52,13 +53,22 @@ passkey?  ──►  user name  ──►  password  ──►  code  ──► 
 
 - **Each proof is tried once.** Sites lock accounts after a few wrong passwords. If the page asks again,
   the field is emptied and the agent hears why.
-- **It doesn't claim too much.** A page that stops asking, but says "Login failed", is not a yes.
+- **It fills in only what has a clear name.** A field called "Member" could be anything. Then nothing goes in, and the
+  agent hears which fields there are. It finds out how, and writes it down for the next time.
+- **It presses only what is clear.** Two buttons that could both go on? The agent picks.
+- **It doesn't claim too much.** A page that stops asking, but says "Login failed", is not a yes. Nor is one where nothing
+  shows it. Signed in means: there is a way to sign out, or the user name is there, or it is another page without a
+  "Sign in" on it.
 - **A code is made at the last moment**, and never used twice. If one is about to run out, Matcha waits
   for the next.
 - **A passkey answers only when the agent says so.** A page can ask for one at any time. Then nothing
   happens: it is a passkey device that nobody touches, until `sign-in` or `click --passkey` does.
 
-A one-command read or change that finds itself signed out signs in again, once, by itself.
+A one-command read or change that finds itself signed out signs in again, once, by itself. With several logins for that
+site it takes the one that was used there last, and never just any.
+
+**Making an account** works the other way around: Matcha doesn't begin without steps in the manifest. It makes the password
+and puts it in the vault first, and only then goes to the site. If something goes wrong on the way, the way in is not lost.
 
 ## One place, many environments
 

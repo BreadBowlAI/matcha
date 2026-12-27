@@ -77,6 +77,22 @@ describe('reading blanks', () => {
     expect(look?.left_out).toBeGreaterThan(0);
   });
 
+  it('says how much did not fit, and gives more when asked', async () => {
+    const { matcha, browsers } = setup([], {}, map);
+    const long = `Likes: ${'many '.repeat(100)}`;
+    await matcha.call(agent, 'look', { env: 'work', tab: 't1' });
+    const page = { url: `https://${url}`, title: 'Tea', lines: ['# Tea', long] };
+    browsers[0]?.glance.mockResolvedValue(page as never);
+    const read = async (more = {}) =>
+      (await matcha.call(agent, 'read', { env: 'work', urls: [url], names: ['likes'], ...more }))
+        .pages[0];
+    expect(await read({ max: 200 })).toMatchObject({ lines: '# Tea', left_out: long.length + 1 });
+    expect((await read())?.left_out).toBeUndefined();
+    const one = await matcha.call(agent, 'at', { ...at(['Line 7']), max: 200, limit: 3 });
+    expect(one.look?.page.length).toBeLessThanOrEqual(200);
+    expect(one.notices).toEqual([expect.stringContaining('--limit only counts for a list')]);
+  });
+
   it('reads many pages at once, and shows lines for what it has not learned', async () => {
     const { matcha, browsers, log } = setup([found({ title: 'Sencha' })], {}, map);
     const { pages, next } = await matcha.call(agent, 'read', {
@@ -177,6 +193,14 @@ describe('reading blanks', () => {
     ['Verify your new address', false],
   ])('knows a check for robots by its title: %s', (title, isCheck) => {
     expect(isBotCheck(title)).toBe(isCheck);
+  });
+
+  it('knows the one of Google by its address', () => {
+    const is = (address: string) => isBotCheck('https://www.youtube.com/results?q=tea', address);
+    expect(is('https://www.google.com/sorry/index?continue=https://www.youtube.com/')).toBe(true);
+    expect(is('https://www.google.co.uk/sorry/index?continue=x')).toBe(true);
+    expect(is('https://www.youtube.com/results?q=tea')).toBe(false);
+    expect(is('https://evilgoogle.com/sorry/index')).toBe(false);
   });
 
   it('does not take a check for robots for the page', async () => {

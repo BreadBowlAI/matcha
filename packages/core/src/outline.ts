@@ -10,7 +10,11 @@ export interface Node {
   children: Node[];
 }
 
-const LINE = /^(\/?[\w-]+)( "(?:[^"\\]|\\.)*"| \/.*?\/)?((?: \[[^\]]*\])*)(?::(?: (.*))?)?$/;
+const LINE = /^(\/?[\w-]+)( "(?:[^"\\]|\\.)*"| \/.*?\/)?((?: \[[^\]]*\])*)(?::(?: (.*))?)?$/s;
+
+/** Where a line ends in code or in a letter. An outline has one line for each thing, so it needs its own sign. */
+export const BREAK = '\u2028';
+const inWords = (text: string) => text.replaceAll(/\s*\u2028\s*/g, ' ');
 
 /** Marks that only stand between other things, like "|", and icons that only a font can draw. */
 const SEPARATOR = /^[\s"'|·•,.:;/()\u2013\u2014\p{Co}-]*$/u;
@@ -46,9 +50,13 @@ export function tidy(
     if (lines) return lines;
   }
   const box = first && takeOut(roots, first);
-  return (box ? [box, ...roots] : roots)
-    .flatMap((node) => shrink(node, address))
-    .flatMap((node) => print(node, 0));
+  const all = (box ? [box, ...roots] : roots).flatMap((node) => shrink(node, address));
+  // A file with only text in it.
+  const [text] = all;
+  if (all.length === 1 && text?.role === 'text' && text.text.includes(BREAK)) {
+    return text.text.split(BREAK);
+  }
+  return all.flatMap((node) => print(node, 0));
 }
 
 function takeOut(nodes: Node[], ref: string): Node | undefined {
@@ -68,7 +76,7 @@ const BOX = /^\s*- '?(?:alert)?dialog(?: "(?:[^"\\]|\\.)*")?(?: \[[^\]]*\])*? \[
 /** Some addresses give data and no page. */
 export function dataIn([only, ...others]: Node[]): string | undefined {
   if (!only || others.length > 0 || only.children.length > 0) return undefined;
-  const text = unquote(only.text);
+  const text = unquote(only.text).replaceAll(BREAK, '\n');
   return /^\s*[{[]/.test(text) ? text : undefined;
 }
 
@@ -165,7 +173,7 @@ export function wordsIn(node: Node): string {
   if (known !== undefined) return known;
   const inside = node.children.filter(({ role }) => !role.startsWith('/')).map(wordsIn);
   let words = '';
-  for (const part of [nameOf(node) || node.text, ...inside]) {
+  for (const part of [nameOf(node) || inWords(node.text), ...inside]) {
     const isSign = SEPARATOR.test(part) && !/^[,.:;]$/.test(part);
     if (part && !isSign) words += (words && !isTight(words, part) ? ' ' : '') + part;
   }
@@ -192,12 +200,14 @@ function shrink(node: Node, address: string | undefined): Node[] {
   const isUsed = isClickable(node);
   const isBox = boxes.has(node.role);
   const isGroup = groups.has(node.role);
-  const inside = joined(node.children)
+  const all = joined(node.children)
     .filter((child) => child.role !== '/url')
     // A frame is another page, with an address we don't know here.
-    .flatMap((child) => shrink(child, node.role === 'iframe' ? undefined : address))
-    // A link called "Home" doesn't need the word "Home" inside it as well.
-    .filter((child) => !(node.name && isSaid(child, nameOf(node))));
+    .flatMap((child) => shrink(child, node.role === 'iframe' ? undefined : address));
+  const hasLines = all.some(({ text }) => text.includes(BREAK));
+  // A link called "Home" doesn't need the word "Home" inside it as well.
+  const isTwice = (child: Node) => node.name !== '' && !hasLines && isSaid(child, nameOf(node));
+  const inside = all.filter((child) => !isTwice(child));
   const isWhole = isUsed && !fields.has(node.role) && !inside.some(hasUse);
   const words = isWhole ? wordsIn({ ...node, name: '', children: inside }) : '';
   const isShort = isWhole && words.length <= LONGEST_NAME;
@@ -214,7 +224,9 @@ function shrink(node: Node, address: string | undefined): Node[] {
       ? quoted(words)
       : (isBox || isGroup || cells.has(node.role)) && isRepeated(node.name, children)
         ? ''
-        : node.name,
+        : isGroup
+          ? withoutTitle(node.name, children)
+          : node.name,
     text:
       isNamed || (isBox && SEPARATOR.test(node.text)) ? '' : isShort ? wordsOnly(words) : node.text,
     marks: marksOf(node, to),
@@ -330,7 +342,7 @@ const lined = new Set([
 
 /** A whole thing on one line: a search result, a question with its answers, a menu. */
 function inOneLine(node: Node): Node {
-  if (!lined.has(node.role) || node.children.length === 0) return node;
+  if (!lined.has(node.role) || node.children.length === 0 || node.text.includes(BREAK)) return node;
   const most = flowing.has(node.role)
     ? LONGEST_TEXT
     : node.role === 'list'
@@ -345,6 +357,8 @@ function inOneLine(node: Node): Node {
 function lineIn(node: Node, between: string): string | undefined {
   const parts = [node.text];
   for (const child of node.children) {
+    // The lines of code stay lines.
+    if (child.text.includes(BREAK) && !fields.has(child.role)) return undefined;
     const isLeaf = child.children.length === 0;
     if (!isLeaf && !lined.has(child.role)) return undefined;
     // What is on one line already says what it is. In another line, that is one word too many.
@@ -395,6 +409,7 @@ function rowOf({ role, marks, children }: Node, address: string | undefined): No
   if (role !== 'row' || children.length < 2) return undefined;
   if (!children.every((cell) => cells.has(cell.role))) return undefined;
   const parts = children.map((cell) => {
+    if (cell.text.includes(BREAK)) return undefined;
     const isText = cell.children.length === 0 && !isClickable(cell);
     const text = isText
       ? nameOf(cell) || cell.text
@@ -440,6 +455,18 @@ function joined(children: Node[]): Node[] {
   return all;
 }
 
+const LONG_TITLE = 20;
+/** "Door squeaks. More below." is "…. More below.", when the title is a link right inside it. */
+function withoutTitle(name: string, children: Node[]): string {
+  const title = children.find(
+    (one) =>
+      one.role === 'link' &&
+      nameOf(one).length >= LONG_TITLE &&
+      name.includes(unquote(one.name.trim())),
+  );
+  return title ? name.replace(unquote(title.name.trim()), () => '…') : name;
+}
+
 function isRepeated(name: string, children: Node[]): boolean {
   const inside = children.flatMap((child) => print(child, 0)).join('\n');
   return (
@@ -461,8 +488,20 @@ function lineFor({ role, name, marks, text: all }: Node): string {
 }
 
 function print(node: Node, depth: number): string[] {
-  const inside = node.children.flatMap((child) => print(child, depth + 1));
-  return [`${'  '.repeat(depth)}${lineFor(node)}`, ...inside];
+  const { role, name, marks, text } = node;
+  const space = '  '.repeat(depth);
+  if (!text.includes(BREAK) || fields.has(role)) {
+    const inside = node.children.flatMap((child) => print(child, depth + 1));
+    // What someone wrote in a field, and where its lines end.
+    return [space + lineFor(node).replaceAll(BREAK, ' ⏎ '), ...inside];
+  }
+  const isBare = plainRoles.has(role) && !name && withoutRefs(marks) === '';
+  const start = isBare ? space : `${space}  `;
+  return [
+    ...(isBare ? [] : [space + lineFor({ ...node, text: '' })]),
+    ...['```', ...text.split(BREAK), '```'].map((line) => (start + line).trimEnd()),
+    ...node.children.flatMap((child) => print(child, isBare ? depth : depth + 1)),
+  ];
 }
 
 function shorten(link: string, address: string | undefined): string {
@@ -521,6 +560,93 @@ export function withExtras(
 const lettersOf = (text: string) => text.toLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, '');
 
 const depthOf = (line: string) => line.length - line.trimStart().length;
+
+/** A text on a page where the line breaks and the spaces mean something, like code. */
+export interface Lines {
+  text: string;
+  /** What someone wrote in a field. */
+  isField: boolean;
+}
+
+interface Place {
+  node: Node;
+  /** Its own line, and the first one after all that is in it. */
+  at: number;
+  end: number;
+  depth: number;
+  inside: Place[];
+  /** All that it says, without spaces. */
+  letters: string;
+}
+const withoutSpaces = (text: string) => seen(text).replaceAll(/\s+/g, '');
+
+/**
+ * Puts the line breaks and the spaces back that an outline leaves out. In Python, a text without them says
+ * something else. Only where every sign is the same, so nothing can end up in the wrong place.
+ */
+export function withLines(outline: string, texts: Lines[]): string {
+  if (texts.length === 0) return outline;
+  const lines = outline.split('\n');
+  const all = placesIn(lines);
+  const gone = new Set<number>();
+  let from = 0;
+  for (const { text, isField } of texts) {
+    const letters = withoutSpaces(text);
+    const fits = ({ role }: Node) => (isField ? role === 'textbox' : !actionable.has(role));
+    const isIt = (one: Place) => one.letters === letters && fits(one.node);
+    let place = letters ? all.find((one, nth) => nth >= from && isIt(one)) : undefined;
+    if (!place) continue;
+    // The smallest box that has all of it.
+    for (let next: Place | undefined = place; next; next = next.inside.find(isIt)) place = next;
+    from = all.indexOf(place) + 1;
+    const { role, name, marks } = place.node;
+    const own = isField ? name : '';
+    const start = `${' '.repeat(place.depth)}- ${role}${own}${marks}: `;
+    lines[place.at] = start + linesFrom(text).join(BREAK);
+    // What can be pressed in there stays.
+    const kept = place.inside.flatMap((one) => usedIn(one));
+    for (let at = place.at + 1; at < place.end; at++) {
+      if (!kept.some((one) => at >= one.at && at < one.end)) gone.add(at);
+    }
+  }
+  return lines.filter((_, at) => !gone.has(at)).join('\n');
+}
+
+const linesFrom = (text: string) =>
+  seen(text)
+    .replace(/^(?:[^\S\n]*\n)+/, '')
+    .trimEnd()
+    .split(/\r?\n/)
+    .map((line) => line.trimEnd());
+
+const usedIn = (place: Place): Place[] =>
+  actionable.has(place.node.role) ? [place] : place.inside.flatMap(usedIn);
+
+function placesIn(lines: string[]): Place[] {
+  const all: Place[] = [];
+  const open: Place[] = [];
+  for (const [at, line] of lines.entries()) {
+    if (line.trim() === '') continue;
+    const depth = depthOf(line);
+    for (let last = open.at(-1); last && last.depth >= depth; last = open.at(-1)) {
+      last.end = at;
+      open.pop();
+    }
+    const node = readLine(line.trim().replace(/^- /, ''));
+    const place = { node, at, end: lines.length, depth, inside: [], letters: '' };
+    open.at(-1)?.inside.push(place);
+    open.push(place);
+    all.push(place);
+  }
+  // From the end, so what is inside comes first.
+  for (const place of all.toReversed()) {
+    const { node, inside } = place;
+    if (node.role.startsWith('/')) continue;
+    const letters = withoutSpaces(node.text) + inside.map((one) => one.letters).join('');
+    place.letters = letters || withoutSpaces(nameOf(node));
+  }
+  return all;
+}
 
 /** Things that belong together: one row, one search result, one question of a form. */
 const TOGETHER = /^\s*(row|listitem|article|group|paragraph|figure)\b/;

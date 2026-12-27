@@ -61,7 +61,7 @@ describe('accounts', () => {
   afterAll(async () => {
     await run(['stop']);
     await Promise.all([site?.close(), ids?.close()]);
-    if (home) await rm(home, { recursive: true, force: true });
+    if (home) await rm(home, { recursive: true, force: true, maxRetries: 5 });
   });
 
   it('does not guess how to make one', async () => {

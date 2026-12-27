@@ -167,7 +167,7 @@ declare module 'matcha' {
   export const passkey: { 'new'(): Passkey };
 
   /** Go to a page of this site: go('/in/{person}'). */
-  export function go(address: \`/\${string}\` | \`https://\${string}\`): Step;
+  export function go(address: \`/\${string}\` | \`https://\${string}\` | \`{\${string}\`): Step;
   /** Press something: click('Send'). click('Tea pot > Add to cart') is the one near those words. */
   export function click(name: string, passkey?: Passkey): Step;
   /** Fill in a field, pick from a list, or turn a switch 'on' or 'off': fill('Country', '{country}'). */
