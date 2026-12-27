@@ -515,11 +515,12 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
 
       it('loads a tab from before a restart only when someone needs it', async ({ start }) => {
         const first = await start('asleep');
-        const { tab } = await first.open(`${site.origin}/list`);
+        // Others open the list too, at the same time.
+        const { tab } = await first.open(`${site.origin}/list?asleep`);
         const other = (await first.open(`${site.origin}/later`)).tab;
         await first.stop();
 
-        const visits = () => site.seen.filter((one) => one === 'GET /list').length;
+        const visits = () => site.seen.filter((one) => one === 'GET /list?asleep').length;
         const before = visits();
         const second = await start('asleep');
         expect(await second.tabs()).toMatchObject([{ tab, title: 'List' }, { tab: other }]);
