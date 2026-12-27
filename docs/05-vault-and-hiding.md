@@ -82,6 +82,20 @@ changed in one place, and throwing an environment away never throws a secret awa
 
 Otherwise a page could talk the agent into moving a password to a new site.
 
+## Tags
+
+A tag says what a secret is for, like a project. One secret can have many:
+
+| Secret     | Tags          | Because                                       |
+| ---------- | ------------- | --------------------------------------------- |
+| `aws`      | `acme` `shop` | You sign in with it for both projects         |
+| `acme-key` | `acme`        | A key is only for the project it was made for |
+
+- **Tags only sort.** Who may use a secret is still up to its environments, and to "only me".
+- **A new key doesn't get the tags of the login it was made with.** The agent says what it is for, and else Matcha
+  shows which tags there are.
+- The person can look at one tag, and [export](07-when-a-person-helps.md#the-vault-page) only that.
+
 ## Keys for programs
 
 An agent that builds something needs keys in programs, not only in a browser. The usual way is a `.env`

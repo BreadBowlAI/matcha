@@ -243,7 +243,14 @@ interface Needs extends Knows {
 export async function signUp(
   runner: Runner,
   needs: Needs,
-  { secret: name, tab, blanks, way: asked, code, ...how }: Omit<InputOf<'sign-up'>, 'env' | 'why'>,
+  {
+    secret: name,
+    tab,
+    blanks,
+    way: asked,
+    code,
+    ...how
+  }: Omit<InputOf<'sign-up'>, 'env' | 'why' | 'tag'>,
 ): Promise<OutputOf<'sign-up'>> {
   checkPlace(tab);
   const url = isTab(tab) ? await addressOf(runner, tab) : finishAddress(tab);

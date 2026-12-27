@@ -4,8 +4,11 @@ import { join } from 'node:path';
 import type { ItemDraft, Secret } from '@matcha/core';
 import { vaultContract, vaultStoreContract } from '@matcha/testkit';
 import { afterAll, describe, expect, it } from 'vitest';
+import { readHead } from '../src/format.ts';
 import { codeHolder, isCode } from '../src/holders.ts';
 import { newCode, SealedVault, SqliteStore } from '../src/index.ts';
+import { OpenVault } from '../src/open-vault.ts';
+import example from './example-1.json' with { type: 'json' };
 
 const folders: string[] = [];
 afterAll(() => Promise.all(folders.map((folder) => rm(folder, { recursive: true, force: true }))));
@@ -103,6 +106,26 @@ describe('the vault on this machine', () => {
     expect(await vaultAt(path, code).granted('local', { id: 'work' })).toEqual([github]);
     const desk = await moved.open('local', { password: 'another password' });
     expect(await desk?.items()).toHaveLength(2);
+  });
+
+  it('takes a vault from before along to the newest format, once something changes in it', async () => {
+    const path = await newPath();
+    const store = new SqliteStore(path);
+    const { vault, head, box } = example;
+    const [older, key] = [readHead(head), Uint8Array.from(Buffer.from(example.key, 'hex'))];
+    await store.write(vault, { after: 0, head: older });
+    for (let after = 1; after < box.revision - 1; after++) await store.write(vault, { after });
+    await store.write(vault, { after: box.revision - 1, boxes: [box] });
+
+    const open = new OpenVault(store, vault, key, older);
+    await open.refresh();
+    expect(open.items).toEqual([example.item]);
+    expect((await store.read(vault))?.head).toEqual(older);
+    await open.change((items) => ({ put: items.map((item) => ({ ...item, tags: ['tea'] })) }));
+    expect((await store.read(vault))?.head).toEqual({ ...older, format: 2 });
+    const again = new OpenVault(store, vault, key, older);
+    await again.refresh();
+    expect(again.items).toEqual([{ ...example.item, tags: ['tea'] }]);
   });
 
   it('is one vault for two programs that write at the same moment', async () => {

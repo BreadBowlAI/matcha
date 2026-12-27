@@ -10,6 +10,7 @@ const body = `
   <p class="note" id="vault-open">An agent may use some of your only-me secrets right now. They lock by themselves after 30 quiet minutes, or when you press Lock.</p>
   <label for="find">Search</label>
   <input id="find" type="search" autocomplete="off">
+  <div class="pills" id="tags" role="group" aria-label="Tags"></div>
   <ul id="list"></ul>
   <p class="soft" id="vault-none"></p>
   <p class="stop" role="alert"></p>
@@ -43,6 +44,11 @@ const body = `
         <p class="soft" id="item-seed-say">Only if this login asks for a code from an app. The site shows this key when you add an app, under "can't scan the QR code?".</p></div>
     </div>
     <p class="soft" id="item-passkeys"></p>
+    <fieldset><legend>Tags</legend>
+      <div class="picks" id="item-tags"></div>
+      <input id="item-new-tags" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="New tags" aria-describedby="item-tags-say">
+      <p class="soft" id="item-tags-say">For sorting, like by project. One login can have many. Type new ones here, with a comma between them.</p>
+    </fieldset>
     <label for="item-note">Note. Only you see it</label>
     <textarea id="item-note" rows="2"></textarea>
     <fieldset><legend>When may agents use it?</legend>
@@ -74,9 +80,15 @@ const body = `
 
 <main id="export" hidden>
   <h1>Export logins</h1>
-  <p>This saves everything in your vault as a <strong>CSV</strong> file. Browsers and other password managers can import that.</p>
-  <p class="note"><strong>Nothing in that file is locked.</strong> Whoever opens it can read all your passwords, and so can an agent on this computer. Import it in the other place, and then delete it.</p>
+  <p>This saves your logins as a <strong>CSV</strong> file. Browsers and other password managers can import that.</p>
+  <p class="note"><strong>Nothing in that file is locked.</strong> Whoever opens it can read the passwords in it, and so can an agent on this computer. Import it in the other place, and then delete it.</p>
   <form id="export-form">
+    <fieldset id="export-what"><legend>What goes in the file?</legend>
+      <label class="pick"><input type="radio" name="export" value="all"><span>Everything</span></label>
+      <label class="pick"><input type="radio" name="export" value="tags"><span>Only what has one of these tags</span></label>
+      <div class="picks" id="export-tags"></div>
+    </fieldset>
+    <p class="soft" id="export-names"></p>
     <label for="export-password">Your password again</label>
     <input id="export-password" type="password" autocomplete="off" required>
     <p class="stop" role="alert"></p>
@@ -120,6 +132,9 @@ const TITLE = 'Your vault';
 /** Someone who walked away should not leave their vault open. */
 const AWAY_MS = 15 * 60 * 1000;
 let all = [], environments = [], item;
+/** The tag to show, or this for what has none. */
+const NONE = '-';
+let only = '';
 
 const broken = (error) => { $('end-title').textContent = error.message; show('end'); };
 let away;
@@ -132,20 +147,49 @@ async function opened() {
   ({ items: all, environments } = now);
   all.sort((a, b) => a.name.localeCompare(b.name));
   $('vault-open').hidden = !now.open;
+  showTags();
   list();
   show('vault');
 }
 
+const allTags = () => [...new Set(all.flatMap(({ tags = [] }) => tags))].sort();
+function showTags() {
+  const tags = allTags();
+  if (!tags.includes(only) && !(only === NONE && tags.length > 0)) only = '';
+  const choices = [['', 'All'], ...tags.map((tag) => [tag, tag])];
+  if (all.some(({ tags }) => !tags)) choices.push([NONE, 'No tag']);
+  $('tags').hidden = tags.length === 0;
+  $('tags').replaceChildren(...choices.map(([value, text]) => {
+    const button = made('button', text, { type: 'button', ariaPressed: String(value === only) });
+    button.onclick = () => {
+      only = value;
+      for (const one of $('tags').children) one.ariaPressed = String(one === button);
+      list();
+    };
+    return button;
+  }));
+}
+/** A box to tick for each tag there is. */
+const tagBoxes = (name, ticked) => allTags().map((tag) => {
+  const line = made('label', undefined, { className: 'pick' });
+  line.append(made('input', undefined, { type: 'checkbox', name, value: tag, checked: ticked.includes(tag) }), made('span', tag));
+  return line;
+});
+const ticked = (name) => [...document.getElementsByName(name)].filter((box) => box.checked).map((box) => box.value);
+const picksOnly = () => (only && only !== NONE ? [only] : []);
+
 function list() {
   const words = $('find').value.toLowerCase().split(/\\s+/).filter(Boolean);
-  const found = all.filter(({ name, username = '', sites }) => {
-    const text = [name, username, ...sites].join(' ').toLowerCase();
+  const found = all.filter(({ name, username = '', sites, tags = [] }) => {
+    if (only === NONE ? tags.length > 0 : only && !tags.includes(only)) return false;
+    const text = [name, username, ...sites, ...tags].join(' ').toLowerCase();
     return words.every((word) => text.includes(word));
   });
-  $('list').replaceChildren(...found.map(({ id, name, username, sites, only_me }) => {
+  $('list').replaceChildren(...found.map(({ id, name, username, sites, only_me, tags = [] }) => {
     const button = made('button', undefined, { type: 'button' });
     const what = made('span', name);
     what.append(made('span', [username, sites.join(', ')].filter(Boolean).join('  ·  '), { className: 'soft' }));
+    if (tags.length > 0) what.append(made('span', tags.map((tag) => '#' + tag).join('  '), { className: 'soft' }));
     button.append(what);
     if (only_me) button.append(made('span', 'Only me', { className: 'badge' }));
     button.onclick = () => look(id).catch((error) => say(error.message));
@@ -182,6 +226,7 @@ function edit(given) {
   $('item-seed-part').hidden = Boolean(item?.code);
   $('item-code').value = item?.code ?? '';
   $('item-passkeys').textContent = item?.passkeys ? 'It also has a passkey. That stays in Matcha.' : '';
+  $('item-tags').replaceChildren(...tagBoxes('tag', item ? item.tags ?? [] : picksOnly()));
   $('item-note').value = item?.note ?? '';
   pick('who', item?.only_me ? 'only-me' : 'agents');
   $('item-env-list').replaceChildren(...environments.map(({ env, only_me }) => {
@@ -246,9 +291,10 @@ sent($('item-form'), async () => {
     username: (kind === 'login' && $('item-user').value.trim()) || undefined,
     value: $('item-value').value || undefined,
     note: $('item-note').value.trim() || undefined,
+    tags: [...ticked('tag'), ...$('item-new-tags').value.split(',')],
     code: (kind === 'login' && $('item-seed').value.trim()) || undefined,
     no_code: $('item-no-code').checked || undefined,
-    environments: only_me ? item?.environments ?? [] : [...document.getElementsByName('env')].filter((box) => box.checked).map((box) => box.value),
+    environments: only_me ? item?.environments ?? [] : ticked('env'),
   });
   await opened();
 });
@@ -271,13 +317,25 @@ sent($('import-form'), async () => {
   $('import-form').reset();
   moved('Imported', now, 'Now delete that file. Anyone who finds it can read all your passwords.');
 });
+/** Says what is about to go in the file. One login can be for many projects, so that may surprise. */
+function fitExport() {
+  const tags = picked('export') === 'tags' ? ticked('export-tag') : undefined;
+  const names = all.filter((one) => one.has.some((what) => what !== 'passkey') && (!tags || one.tags?.some((tag) => tags.includes(tag)))).map(({ name }) => name);
+  $('export-tags').hidden = !tags;
+  $('export-names').textContent = tags?.length === 0 ? 'Pick one or more.' : (names.length === 1 ? '1 login' : names.length + ' logins') + (tags && names.length > 0 ? ': ' + names.join(', ') : '');
+  return tags;
+}
+$('export-what').addEventListener('change', fitExport);
 sent($('export-form'), async () => {
-  const now = await data('export', { password: $('export-password').value });
+  const tags = fitExport();
+  if (tags?.length === 0) throw new Error('Pick a tag first, or take everything.');
+  const now = await data('export', { password: $('export-password').value, tags });
   $('export-form').reset();
+  const file = 'matcha-' + (tags ? tags.join('-').slice(0, 60) : 'logins') + '.csv';
   const href = URL.createObjectURL(new Blob([now.text], { type: 'text/csv' }));
-  made('a', undefined, { href, download: 'matcha-logins.csv' }).click();
+  made('a', undefined, { href, download: file }).click();
   setTimeout(() => URL.revokeObjectURL(href), 60_000);
-  moved('Exported', now, 'The file is matcha-logins.csv, where your browser saves things. Import it in the other place, and then delete it.');
+  moved('Exported', now, 'The file is ' + file + ', where your browser saves things. Import it in the other place, and then delete it.');
 });
 sent($('password-form'), async () => {
   const password = $('password-new').value;
@@ -294,7 +352,15 @@ sent($('renew-form'), async () => {
 
 $('vault-add').onclick = () => edit(undefined);
 $('vault-import').onclick = () => { say(''); show('import'); };
-$('vault-export').onclick = () => { say(''); show('export'); $('export-password').focus(); };
+$('vault-export').onclick = () => {
+  say('');
+  $('export-tags').replaceChildren(...tagBoxes('export-tag', picksOnly()));
+  $('export-what').hidden = allTags().length === 0;
+  pick('export', picksOnly().length > 0 ? 'tags' : 'all');
+  fitExport();
+  show('export');
+  $('export-password').focus();
+};
 $('vault-settings').onclick = () => { say(''); show('settings'); };
 $('vault-lock').onclick = async () => {
   try { await call('lock'); forget(); await gate(); } catch (error) { say(error.message); }

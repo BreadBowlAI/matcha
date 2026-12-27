@@ -1,0 +1,62 @@
+{
+  "about": "Like the first example, with tags. Never change it: add another.",
+  "vault": "example-vault",
+  "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "password": "Pässword ½ long",
+  "code": "ABCD-EFGH-IJKL-MNOP-QRST-UVWX-YZ23-4567",
+  "head": {
+    "format": 2,
+    "key": "example-key",
+    "locks": [
+      {
+        "holder": "person",
+        "hint": "ZUSDr1Z0ciK8qaI9V6v/eQ==",
+        "sealed": "PdhjIiA9tksKXqwAl3t2EuAGLwP6rldQjybxmvlaMfDR5j3zIdJvWbvb94l7Fgq42ZsdZVxCEXCWOymY"
+      },
+      {
+        "holder": "paper",
+        "sealed": "5rOX+W/51/G38gWk7BCyBwd2LzSlvUJj33gbS6qxHz+j7FDHlOa/yumD9L13RJMMVYur06ELmDQe/0HB"
+      }
+    ]
+  },
+  "box": {
+    "id": "example",
+    "revision": 7,
+    "sealed": "iP8SQxBUeZDDonrGeurEZETX0Sq3MaHbY0M5htX7fP6tpxuZhYH2nlRxBibwX5yTZkUWkNxJ2Fr+wFT7d361lYNZefMkAPVgeMLDw7IFpa7outoX/0CsK5128CLyJGG4PtlfDv5qKfR8qKHEp1Z/YmAAsOnRWK83tXZn8fxk3AxEwELiRyXQZ02UkqprMdi46mCtK/6p5pCIEuZHK0inGY6Yu1cbIk3nwnxVZjji3I05IhdKB7iYWK29dVmuSZfqz7P+9DnAfrPG+M8X1erblohmvP9IaolXyDHdRviz4S1Y/3ZaS75iLGkGZGF6R07NBauQ0ZfnJycI1wdba7ESUcsNKNR/Et3+yhRrhzApEGWcV6xxw+mdfl93q7RY7iadWyhpHVK85Pah8byIIfTWopMhPuj8PoIkyn5X4IOR9pes6Hl264GuzljnpU8MR/Y99O3aIznSZkSB91kZfWeuX55lhaTlZ3DoVivo4RYeP3aCFvSJwy9Lo93pbEtp/Sw8+Qb7fFSnnIlLvhDpBHgdOUVaVIY0XwRKGtgEf05m2+M0vv8zJBZLQrMsP8DS6uE3j87okdF4bYa32JaCYWYW+EhGxwVgeU/ATSFYJPHTji4Pi1RA90F0c+wTM0BxFMqsIwUS77OAEVZMfkgHbcd1RAmwgTvwyfvdFRz4Dnz5lnHSF2jxMlJoZAUhCZQ4TJVpcr040g8/0MqHvW8T/b8n4pTdvo8sT8EVOAgyD+bwu2+oaThj8Ta7IcPFueTzuhkh9kAEbtH3Yeu8npL55ZwALJanaTMJjlfHVPip1a3rjnLyBRcfRAqrB6FtBdMc1SUY5MWv6JDDwDjT4F2n2822nkyZUkFsCHz2kcPIEQ7DucITfcSlw/ijq/6/U86/jgdtj+P9cwIxfoBCKHjNpWvvQzBVMsEQ/EAk6Z2P/SUV8zgIW6eh95opwUZgYLSM/C5j58dpxO9nPHpCizTY2FkOiUq0iAKdOpidB44z43UETUwqoo3fq9HaEFUk+5+Ij1wwnDHmUuZ2qOugI/9YP0wmgY7QZHRwgy0JAfp3PA=="
+  },
+  "item": {
+    "id": "example",
+    "name": "aws",
+    "kind": "login",
+    "sites": ["aws.amazon.com"],
+    "username": "sam",
+    "value": "correct horse battery",
+    "code": {
+      "secret": "JBSWY3DPEHPK3PXP",
+      "digits": 6,
+      "period": 30,
+      "algorithm": "SHA-1"
+    },
+    "passkeys": [
+      {
+        "id": "aWQ=",
+        "site": "github.com",
+        "key": "a2V5",
+        "user": "dXNlcg==",
+        "count": 1
+      }
+    ],
+    "page": "https://github.com/login",
+    "environments": ["main"],
+    "note": "Zoë’s account",
+    "past": [
+      {
+        "value": "an older one",
+        "until": "2026-12-01T09:00:00.000Z"
+      }
+    ],
+    "made_at": "2026-11-01T09:00:00.000Z",
+    "changed_at": "2026-12-01T09:00:00.000Z",
+    "tags": ["client-a", "茶"]
+  }
+}

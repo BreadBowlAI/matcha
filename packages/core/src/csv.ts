@@ -1,4 +1,11 @@
-import { checkSites, MatchaError, originOf, siteOf, type VaultItem } from '@matcha/protocol';
+import {
+  checkSites,
+  MatchaError,
+  originOf,
+  siteOf,
+  tagName,
+  type VaultItem,
+} from '@matcha/protocol';
 import { readSeed, writeSeed } from './codes.ts';
 import { SHORTEST_SECRET } from './hide.ts';
 import type { DeskItem, ItemDraft } from './ports.ts';
@@ -13,6 +20,8 @@ const COLUMNS = {
   value: ['password', 'login_password'],
   code: ['otpauth', 'login_totp', 'one-time password', 'totp', 'otpurl', 'otpsecret', 'otp'],
   note: ['note', 'notes', 'comments', 'extra'],
+  tags: ['tags', 'folder', 'grouping'],
+  type: ['type'],
 } as const;
 
 export interface BroughtIn {
@@ -26,24 +35,48 @@ export interface BroughtIn {
  * unlike Chrome's own they have a place for one-time codes.
  */
 const TITLES = ['Title', 'URL', 'Username', 'Password', 'Notes', 'OTPAuth'];
+/** 1Password has tags too. Apple does not, so this comes last, and only when there is something in it. */
+const TAGS = 'Tags';
+/** Nobody else tells keys from logins. */
+const TYPE = 'Type';
+const KEY = 'key';
 
-/** Writes a CSV file that other password managers can read, and this one too. */
+/**
+ * Writes a CSV file that other password managers can read, and this one too. With `only`, it is for
+ * some projects, so it doesn't say which others the same login is for.
+ */
 export function writeExport(
-  items: Pick<VaultItem, 'name' | 'sites' | 'username' | 'value' | 'code' | 'note' | 'passkeys'>[],
+  items: Pick<
+    VaultItem,
+    'name' | 'kind' | 'sites' | 'username' | 'value' | 'code' | 'note' | 'passkeys' | 'tags'
+  >[],
+  only?: string[],
 ) {
   const left_out: BroughtIn['left_out'] = [];
-  const rows: string[][] = [];
+  const rows: { cells: string[]; tags: string; type: string }[] = [];
   let count = 0;
   for (const item of items) {
     const { name, sites, username = '', value = '', code, note = '', passkeys = [] } = item;
+    const tags = (item.tags ?? []).filter((tag) => !only || only.includes(tag));
+    if (only && tags.length === 0) continue;
     if (passkeys.length > 0) left_out.push({ name, why: "A CSV file can't hold its passkey." });
     if (!value && !code) continue;
     count++;
     const seed = code ? writeSeed(code, name, username) : '';
     // The others have one website for each login.
-    for (const one of sites) rows.push([name, `${originOf(one)}/`, username, value, note, seed]);
+    for (const one of sites) {
+      rows.push({
+        cells: [name, `${originOf(one)}/`, username, value, note, seed],
+        tags: tags.join(';'),
+        type: item.kind === 'api_key' ? KEY : 'login',
+      });
+    }
   }
-  const lines = [TITLES, ...rows].map((cells) => cells.map(inCell).join(','));
+  const hasTags = rows.some(({ tags }) => tags);
+  const hasKeys = rows.some(({ type }) => type === KEY);
+  const lines = [{ cells: TITLES, tags: TAGS, type: TYPE }, ...rows].map(({ cells, tags, type }) =>
+    [...cells, ...(hasTags ? [tags] : []), ...(hasKeys ? [type] : [])].map(inCell).join(','),
+  );
   return { text: `${lines.join('\r\n')}\r\n`, count, left_out };
 }
 
@@ -53,7 +86,7 @@ const inCell = (text: string) =>
 /** Reads the CSV file that another password manager exports. */
 export function readExport(
   text: string,
-  known: Pick<DeskItem, 'name' | 'sites' | 'username'>[],
+  known: Pick<DeskItem, 'name' | 'kind' | 'sites' | 'username'>[],
   where: Pick<ItemDraft, 'only_me' | 'environments'>,
 ): BroughtIn {
   const [first = [], ...rows] = readCsv(text);
@@ -97,9 +130,11 @@ export function readExport(
       continue;
     }
     const username = read('username');
-    const account = accountsOf({ sites, username });
+    const kind = read('type') === KEY ? 'api_key' : 'login';
+    const called = nameFor(read('name') ?? sites[0] ?? '');
+    const account = accountsOf({ name: called, kind, sites, username });
     if (account.some((one) => accounts.has(one))) {
-      skip('You have a login for this account already.');
+      skip(`You have ${kind === 'login' ? 'a login for this account' : 'this key'} already.`);
       continue;
     }
     for (const one of account) accounts.add(one);
@@ -110,16 +145,38 @@ export function readExport(
     } catch (error) {
       skip(`It came along, but not its one-time code. ${(error as Error).message}`);
     }
-    const name = nameFor(read('name') ?? sites[0] ?? '', names);
+    const name = nameFor(called, names);
     names.add(name);
     const note = read('note');
-    drafts.push({ ...where, name, kind: 'login', sites, username, value, code, note });
+    const tags = tagsFrom((read('tags') ?? '').split(/[;,]/));
+    drafts.push({
+      ...{ ...where, name, kind, sites, username, value, code, note },
+      ...(tags.length > 0 && { tags }),
+    });
   }
   return { drafts, left_out };
 }
 
-const accountsOf = ({ sites, username }: Pick<DeskItem, 'sites' | 'username'>) =>
-  sites.map((site) => JSON.stringify([siteOf(site), username?.toLowerCase() ?? '']));
+/** A login is one account on a site. Of keys there can be many for one account, so those go by name. */
+function accountsOf(item: Pick<DeskItem, 'name' | 'kind' | 'sites' | 'username'>): string[] {
+  const { name, kind, sites, username = '' } = item;
+  const which = kind === 'login' ? [username.toLowerCase()] : [KEY, name];
+  return sites.map((site) => JSON.stringify([siteOf(site), ...which]));
+}
+
+/** "Client A" becomes client-a. Without what has no letters in it. */
+export const tagsFrom = (words: string[]): string[] =>
+  words
+    .map((word) =>
+      word
+        .normalize()
+        .toLowerCase()
+        .replaceAll(/[^\p{L}\p{M}\p{N}]+/gu, '-')
+        .replaceAll(/^[-\p{M}]+/gu, '')
+        .slice(0, 50)
+        .replace(/-+$/, ''),
+    )
+    .filter((tag) => tagName.safeParse(tag).success);
 
 /** Sites move sign-in pages around, so a login works on the whole site, like it did before. */
 function sitesIn(text: string): string[] {
@@ -139,7 +196,7 @@ function sitesIn(text: string): string[] {
 }
 
 /** "GitHub (work)" becomes github-work, and a second one github-work-2. */
-export function nameFor(title: string, taken: Set<string>): string {
+export function nameFor(title: string, taken = new Set<string>()): string {
   const plain = title
     .normalize('NFKD')
     .toLowerCase()

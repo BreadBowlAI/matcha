@@ -75,7 +75,7 @@ export interface EnvironmentStore {
 }
 
 /** What an agent may know: everything but the values. */
-export const secretInfo = ({ name, kind, sites, username, ...held }: Secret): SecretInfo => ({
+export const secretInfo = ({ name, kind, sites, username, tags, ...held }: Secret): SecretInfo => ({
   name,
   kind,
   sites,
@@ -85,6 +85,7 @@ export const secretInfo = ({ name, kind, sites, username, ...held }: Secret): Se
     ...(held.code ? ['code' as const] : []),
     ...(held.passkeys?.length ? ['passkey' as const] : []),
   ],
+  ...(tags?.length && { tags }),
 });
 
 /** A secret in the vault, safe to show. */
@@ -119,6 +120,14 @@ export interface Vault {
    * only-me secret is shared by its person, with `unlock`.
    */
   share(tenant: string, name: string, environment: string): Promise<void>;
+  /** Puts a tag on some of those that `environment` may use, or takes it off. */
+  tag(
+    tenant: string,
+    environment: Place,
+    names: string[],
+    tag: string,
+    isOn: boolean,
+  ): Promise<void>;
   /** For an environment that is thrown away. Its secrets stay. */
   leave(tenant: string, environment: string): Promise<void>;
   /** May agents use the only-me vault now? `none` when it is empty or not there yet. */
@@ -169,7 +178,8 @@ export interface OpenDesk {
 export type DeskItem = Kept & { id: string };
 
 /** What a person fills in. What they can't see, like passkeys, stays as it is. */
-export interface ItemDraft extends Pick<Secret, 'name' | 'kind' | 'sites' | 'username' | 'value'> {
+export interface ItemDraft
+  extends Pick<Secret, 'name' | 'kind' | 'sites' | 'username' | 'value' | 'tags'> {
   id?: string | undefined;
   only_me: boolean;
   environments: string[];
@@ -478,7 +488,12 @@ export interface Runner {
   save(
     tab: string | undefined,
     ref: string,
-    as: { name: string; as: 'key' | 'password' | 'code'; username?: string | undefined },
+    as: {
+      name: string;
+      as: 'key' | 'password' | 'code';
+      username?: string | undefined;
+      tags?: string[] | undefined;
+    },
   ): Promise<SecretInfo & { letters: number }>;
   /**
    * What was hidden only for looking random, by number. From then on it may show. Never one that is

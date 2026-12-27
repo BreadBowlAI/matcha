@@ -375,18 +375,29 @@ export class Matcha {
       return { ...done, what: done.site };
     },
 
-    secrets: async (who, { env }) => {
+    secrets: async (who, { env, tag }) => {
       const { vault } = this.#parts;
       const all = await vault.list(who.tenant);
+      const has = ({ tags = [] }: SecretInfo) => !tag || tags.includes(tag);
       const place = await this.#place(who.tenant, env);
       const isOnlyMe = place.only_me === true;
       const mayShare = (item: Kept) => who.environments === 'all' && !item.only_me && !isOnlyMe;
       const isThere = async () => (await vault.onlyMe(who.tenant)) !== 'none';
+      const [here, others] = [
+        usableIn(place, all),
+        all.filter((item) => mayShare(item) && !item.environments.includes(env)),
+      ];
+      if (tag && ![...here, ...others].some(has)) {
+        const known = tagsOf([...here, ...others]).join(', ');
+        throw new MatchaError(
+          'NOT_FOUND',
+          `No secret here has the tag ${tag}. ${known ? `There is: ${known}.` : 'None has a tag.'}`,
+          { next: 'secrets' },
+        );
+      }
       return {
-        secrets: usableIn(place, all),
-        elsewhere: all
-          .filter((item) => mayShare(item) && !item.environments.includes(env))
-          .map(({ name, sites }) => ({ name, sites })),
+        secrets: here.filter(has),
+        elsewhere: others.filter(has).map(({ name, sites }) => ({ name, sites })),
         only_me: isOnlyMe ? ('here' as const) : (await isThere()) ? 'elsewhere' : 'none',
       };
     },
@@ -397,14 +408,14 @@ export class Matcha {
       const { next, unsure: _, ...done } = await this.#signIn(who.tenant, env, runner, how);
       return start({ ...done, ...(next && { next: commandIn(env, next) }) });
     },
-    'sign-up': async (who, { env, ...input }) => {
+    'sign-up': async (who, { env, tag: tags, ...input }) => {
       const { tenant } = who;
       const { secret: name } = input;
       const known = () => this.#mine(tenant, env, name);
       const keep: Parameters<typeof signUp>[1]['keep'] = async ({ password, ...login }) => {
         const value = password && strongPassword(password.length ?? PASSWORD_LETTERS);
         const place = await this.#exists(tenant, env);
-        await this.#parts.vault.put(tenant, place, { name, kind: 'login', ...login, value });
+        await this.#parts.vault.put(tenant, place, { name, kind: 'login', ...login, value, tags });
       };
       const needs = { waysTo: this.#waysTo(tenant), known, keep };
       return signUp(await this.#runner(tenant, env), needs, input);
@@ -414,15 +425,31 @@ export class Matcha {
       const runner = await this.#runner(who.tenant, env);
       return changed(await runner.fill(tab, ref, secret, { user, code, enter }));
     },
-    'secret.new': async (who, { env, name, site, username, length }) => {
+    'secret.new': async (who, { env, name, site, username, length, tag: tags }) => {
       const sites = checkSites(site);
       const value = strongPassword(length);
-      const secret = { name, kind: 'login' as const, sites, value, username };
+      const secret = { name, kind: 'login' as const, sites, value, username, tags };
       await this.#parts.vault.put(who.tenant, await this.#exists(who.tenant, env), secret);
-      return secretInfo(secret);
+      return this.#sorted(who.tenant, env, secretInfo(secret));
     },
-    'secret.save': async (who, { env, tab, ref, name, as, username }) =>
-      (await this.#runner(who.tenant, env)).save(tab, ref, { name, as, username }),
+    'secret.save': async (who, { env, tab, ref, name, as, username, tag: tags }) => {
+      const runner = await this.#runner(who.tenant, env);
+      const saved = await runner.save(tab, ref, { name, as, username, tags });
+      return this.#sorted(who.tenant, env, saved);
+    },
+    'secret.tag': async (who, { env, tag, secrets: names, remove }) => {
+      const { vault } = this.#parts;
+      for (const name of names) {
+        if (!(await this.#mine(who.tenant, env, name))) throw noSecret(name);
+      }
+      const place = await this.#exists(who.tenant, env);
+      await vault.tag(who.tenant, place, names, tag, !remove);
+      const now = usableIn(place, await vault.list(who.tenant));
+      return {
+        secrets: now.filter(({ name }) => names.includes(name)),
+        what: `${tag} ${names.join(' ')}`,
+      };
+    },
     show: async (who, { env, numbers }) => {
       const shown = await (await this.#runner(who.tenant, env)).show(numbers);
       return { shown, what: numbers.join(', ') };
@@ -453,7 +480,7 @@ export class Matcha {
       return { ...pass, what: program };
     },
 
-    ask: async (who, { env, kind, about, tab, name, site, username, as }) => {
+    ask: async (who, { env, kind, about, tab, name, site, username, as, tag: tags }) => {
       const wanted = { tenant: who.tenant, agent: who.agent, env, kind, about };
       const known = name ? await this.#mine(who.tenant, env, name) : undefined;
       if (kind === 'unlock' && !(await this.#exists(who.tenant, env)).only_me) {
@@ -482,7 +509,7 @@ export class Matcha {
       const isNew = kind === 'secret' && name;
       const kindOfSecret = as ? KINDS[as] : (known?.kind ?? KINDS.login);
       const secret = isNew
-        ? { name, kind: kindOfSecret, sites: checkSites(site), username }
+        ? { name, kind: kindOfSecret, sites: checkSites(site), username, tags }
         : known && { ...known, sites: kind === 'yes' ? checkSites(site) : known.sites };
       let id = '';
       const link = await this.#linkFor(who, () => {
@@ -585,11 +612,7 @@ export class Matcha {
     for (const name of secret) {
       const found = all.find((item) => item.name === name);
       if (found?.only_me) throw notShared(found, { id: env, only_me });
-      if (!found) {
-        throw new MatchaError('NOT_FOUND', `There is no secret called ${name}.`, {
-          next: 'secrets',
-        });
-      }
+      if (!found) throw noSecret(name);
     }
     const isWanted = (item: SecretInfo) =>
       !sites || item.sites.some((one) => sites.some((other) => sameSite(one, other)));
@@ -673,6 +696,14 @@ export class Matcha {
     const place = await this.#place(tenant, env);
     if (isFor(place, found)) return usableIn(place, [found])[0];
     throw notShared(found, place);
+  }
+
+  /** What was just saved. Without a tag, it says which ones there are, and picks none by itself. */
+  async #sorted<T extends SecretInfo>(tenant: string, env: string, saved: T) {
+    if (saved.tags) return saved;
+    const all = usableIn(await this.#place(tenant, env), await this.#parts.vault.list(tenant));
+    const other_tags = tagsOf(all);
+    return { ...saved, ...(other_tags.length > 0 && { other_tags }) };
   }
 
   /** Also for one that is not there yet. */
@@ -980,6 +1011,11 @@ const usableIn = (place: Place, all: Kept[]) =>
   all
     .filter((item) => isFor(place, item))
     .map(({ environments: _, only_me: __, ...info }): SecretInfo => info);
+
+const tagsOf = (all: SecretInfo[]) => [...new Set(all.flatMap(({ tags = [] }) => tags))].sort();
+
+const noSecret = (name: string) =>
+  new MatchaError('NOT_FOUND', `There is no secret called ${name}.`, { next: 'secrets' });
 
 /** Why an environment can't use a secret, and how to change that. */
 function notShared({ name, only_me }: Kept, env: Place) {

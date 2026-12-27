@@ -1,5 +1,11 @@
 import type { VaultStore } from '@matcha/core';
-import { type Lock, MatchaError, type VaultHead, type VaultItem } from '@matcha/protocol';
+import {
+  type Lock,
+  MatchaError,
+  VAULT_FORMAT,
+  type VaultHead,
+  type VaultItem,
+} from '@matcha/protocol';
 import { newId, newVaultKey, openItem, readHead, sealItem } from './format.ts';
 
 /** For when only the head is needed: no box is this new. */
@@ -53,7 +59,8 @@ export class OpenVault {
   /** `work` runs again when someone else wrote first, so nobody's change gets lost. */
   async change(work: (items: VaultItem[]) => Change): Promise<void> {
     for (;;) {
-      if (!(await this.refresh())) throw lockedAgain();
+      const now = await this.#read();
+      if (!now) throw lockedAgain();
       const { put = [], gone = [] } = work(this.items);
       if (put.length + gone.length === 0) return;
       const after = this.#revision;
@@ -62,7 +69,9 @@ export class OpenVault {
         return { id, sealed };
       });
       const all = [...boxes, ...gone.map((id) => ({ id }))];
-      if (await this.#store.write(this.id, { after, boxes: all })) return;
+      // What is new in an item is only for those who know this format.
+      const head = now.format < VAULT_FORMAT ? newest(now) : undefined;
+      if (await this.#store.write(this.id, { after, ...(head && { head }), boxes: all })) return;
     }
   }
 
@@ -73,7 +82,7 @@ export class OpenVault {
       if (!head) throw lockedAgain();
       const after = this.#revision;
       const locks = await work(head.locks);
-      if (await this.#store.write(this.id, { after, head: { ...head, locks } })) return;
+      if (await this.#store.write(this.id, { after, head: newest({ ...head, locks }) })) return;
     }
   }
 
@@ -114,9 +123,11 @@ export class OpenVault {
 
 async function newHead(locksFor: (key: Uint8Array) => Promise<Lock[]>) {
   const key = newVaultKey();
-  const head: VaultHead = { format: 1, key: newId(), locks: await locksFor(key) };
+  const head = newest({ key: newId(), locks: await locksFor(key) });
   return { key, head };
 }
+
+const newest = (head: Omit<VaultHead, 'format'>): VaultHead => ({ ...head, format: VAULT_FORMAT });
 
 export const lockedAgain = () =>
   new MatchaError('LOCKED', 'The vault is locked again. Give your password once more.');

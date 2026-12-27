@@ -360,6 +360,41 @@ export function vaultContract(name: string, make: () => Promise<Vault & VaultDes
       await expect(desk.save([changed])).rejects.toMatchObject({ code: 'NOT_FOUND' });
     });
 
+    it('sorts with tags, and one secret can have many', async () => {
+      const vault = await make();
+      const aws = { ...github, name: 'aws', tags: ['shop', 'acme', 'shop'] };
+      await vault.put('local', work, aws);
+      await vault.put('local', work, github);
+      await vault.put('local', home, { ...github, name: 'elsewhere' });
+      const desk = await opened(vault);
+      await desk.save([{ ...draft, tags: ['acme'] }]);
+      const tags = async () =>
+        Object.fromEntries((await desk.items()).map((item) => [item.name, item.tags]));
+      const before = { aws: ['acme', 'shop'], github: undefined, elsewhere: undefined };
+      expect(await tags()).toEqual({ ...before, 'my-bank': ['acme'] });
+      expect((await vault.granted('local', work))[0]?.tags).toEqual(['acme', 'shop']);
+
+      // Only what this environment may use.
+      const all = ['aws', 'github', 'elsewhere', 'my-bank'];
+      await vault.tag('local', work, all, 'tea', true);
+      const more = { aws: ['acme', 'shop', 'tea'], github: ['tea'], elsewhere: undefined };
+      expect(await tags()).toEqual({ ...more, 'my-bank': ['acme'] });
+      await vault.tag('local', work, all, 'tea', false);
+      expect(await tags()).toEqual({ ...before, 'my-bank': ['acme'] });
+
+      // An agent that adds to a login takes none away. A person says how it is.
+      await vault.put('local', work, { ...github, value: undefined, code, tags: ['tea'] });
+      await vault.put('local', work, { ...aws, value: undefined, code, tags: ['tea'] });
+      expect(await tags()).toMatchObject({ aws: ['acme', 'shop', 'tea'], github: ['tea'] });
+      const { name: _, ...same } = { ...github, only_me: false, environments: ['work'] };
+      await desk.save([{ ...same, id: await idOf(desk, 'aws'), name: 'aws', tags: ['shop'] }]);
+      await desk.save([{ ...same, id: await idOf(desk, 'github'), name: 'github', tags: [] }]);
+      expect(await tags()).toMatchObject({ aws: ['shop'], github: undefined });
+      await expect(desk.save([{ ...draft, name: 'b', tags: ['Not One'] }])).rejects.toMatchObject({
+        code: 'BAD_INPUT',
+      });
+    });
+
     it('takes all of many, or none', async () => {
       const vault = await make();
       const desk = await opened(vault);

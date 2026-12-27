@@ -103,6 +103,7 @@ The rest is for whoever builds it. The types are in `packages/protocol/src/vault
 | `name`, `kind`, `sites`                         | As in [vault and hiding](05-vault-and-hiding.md). A kind is `login` or `api_key` |
 | `username`, `value`, `code`, `passkeys`, `page` | The ways to prove it is you                                                      |
 | `environments`                                  | Which ones may use it                                                            |
+| `tags`                                          | What it is for, like a project. They only sort. Since format 2                   |
 | `past`                                          | Values from before, newest first, 10 at most                                     |
 | `note`                                          | For the person only                                                              |
 | `made_at`, `changed_at`                         | Times, in UTC                                                                    |
@@ -125,7 +126,7 @@ The extra data ties a box to its place. A database can't pass off one item as an
 
 ## Head
 
-`{ format: 1, key, locks: [{ holder, hint?, sealed }] }`
+`{ format: 2, key, locks: [{ holder, hint?, sealed }] }`
 
 - `key` is a random **name** for the vault key, not the key. New keys bring a new name. So everyone who still has the
   old key sees at once that it is no use any more.
@@ -199,6 +200,12 @@ People's vaults must open forever.
 
 - **Anything new is a new format number**, even one more field. A Matcha that finds a newer number says so and stops. So
   it can never drop a field it doesn't know.
-- **A new Matcha reads every older format,** and writes the newest.
-- **`packages/vault/test/example-1.json` never changes.** It is a small vault that has to keep opening. A new format
-  brings an example of its own.
+- **A new Matcha reads every older format,** and writes the newest. A vault goes along the first time that something in it
+  changes. After that, an older Matcha can't open it any more.
+- **The examples in `packages/vault/test` never change.** Each is a small vault that has to keep opening. A new format
+  brings one of its own.
+
+| Format | New in it       |
+| ------ | --------------- |
+| 1      | Everything else |
+| 2      | `tags`          |

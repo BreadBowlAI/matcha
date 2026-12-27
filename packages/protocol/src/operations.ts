@@ -31,6 +31,21 @@ export const secretName = z
   .regex(/^[a-z0-9][a-z0-9-]{0,62}$/, 'Use small letters, numbers and dashes.');
 const username = z.string().optional().describe('The user name or email, if you know it');
 
+/** Letters of any language, so that nobody's tags turn into nothing. */
+export const tagName = z
+  .string()
+  .max(50)
+  .regex(
+    /^(?!.*\p{Lu})[\p{L}\p{N}][\p{L}\p{M}\p{N}-]*$/u,
+    'Use small letters, numbers and dashes for a tag.',
+  );
+export const MOST_TAGS = 50;
+const tags = z
+  .array(tagName)
+  .max(MOST_TAGS)
+  .default([])
+  .describe('What it is for, like a project. Only for sorting. Can repeat');
+
 /**
  * Keys an agent may press. No Control, Alt or Command: copy and paste would let a secret
  * leave the site it belongs to.
@@ -151,6 +166,14 @@ const secretInfo = z.object({
   has: z
     .array(z.enum(['password', 'code', 'passkey', 'key']))
     .describe('What is saved. A code is one that changes every 30 seconds'),
+  tags: z.array(z.string()).optional().describe('What it is for, like a project'),
+});
+/** One that was just saved. */
+const savedSecret = secretInfo.extend({
+  other_tags: z
+    .array(z.string())
+    .optional()
+    .describe('It has no tag, and others here have these. Which one fits is for you to say'),
 });
 /** A secret of yours that this environment can't use yet. */
 const elsewhere = z.object({ name: z.string(), sites: z.array(z.string()) });
@@ -810,7 +833,7 @@ export const operations = {
     usage: 'secrets',
     about: 'The secrets you can use. Names only: nobody can show you a value.',
     kind: 'read',
-    input: z.object({ env }),
+    input: z.object({ env, tag: tagName.optional().describe('Only those with this tag') }),
     output: z.object({
       secrets: z.array(secretInfo),
       elsewhere: z.array(elsewhere).describe('Yours too, but not shared with this environment'),
@@ -864,6 +887,7 @@ export const operations = {
       blanks: z.array(z.string()).default([]).describe('Who it is for, like email=ada@example.com'),
       way,
       code,
+      tag: tags,
       seconds: stepSeconds,
       max: mostOfEach,
     }),
@@ -896,8 +920,9 @@ export const operations = {
       site: usableSites.min(1),
       username,
       length: z.number().int().min(12).max(64).default(24).describe('How many letters'),
+      tag: tags,
     }),
-    output: secretInfo,
+    output: savedSecret,
   }),
   'secret.save': operation({
     usage: 'secret save [<tab>] <ref> <name>',
@@ -916,8 +941,9 @@ export const operations = {
         .default('key')
         .describe('key, password, or code: the setup key an authenticator app would ask for'),
       username,
+      tag: tags,
     }),
-    output: secretInfo.extend({ letters: z.number().describe('How long the saved value is') }),
+    output: savedSecret.extend({ letters: z.number().describe('How long the saved value is') }),
   }),
   show: operation({
     usage: 'show <numbers>',
@@ -941,6 +967,19 @@ export const operations = {
     kind: 'write',
     input: z.object({ env, name: z.string().describe("The secret's name") }),
     output: secretInfo,
+  }),
+  'secret.tag': operation({
+    usage: 'secret tag <tag> <secrets>...',
+    about:
+      'Put a tag on secrets, like the project they are for. One can have many. Tags only sort: they change nothing about who may use it.',
+    kind: 'write',
+    input: z.object({
+      env,
+      tag: tagName.describe('Like acme. A new one is made'),
+      secrets: z.array(secret('Their names')).min(1).describe('Their names'),
+      remove: z.boolean().default(false).describe('Take the tag off'),
+    }),
+    output: z.object({ secrets: z.array(secretInfo) }),
   }),
   request: operation({
     usage: 'request <url>',
@@ -1022,6 +1061,7 @@ export const operations = {
         .describe(
           'For secret: a login is for signing in, a key is for an API [login, or what it was]',
         ),
+      tag: tags,
     }),
     output: z.object({ ask: z.string(), link: z.string() }),
   }),

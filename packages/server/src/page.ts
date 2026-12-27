@@ -84,14 +84,16 @@ button:disabled { opacity: .5; cursor: default; }
 .wide .top > div:first-child { flex-basis: 20rem; }
 .top .row { margin: 0; }
 #tabs { display: flex; gap: .4rem; overflow-x: auto; padding: 3px 3px .6rem; }
-#tabs button { font-size: .95rem; font-weight: 400; padding: .3rem .7rem; max-width: 16rem; overflow: hidden; text-overflow: ellipsis; }
-#tabs button[aria-pressed=true] { border-color: var(--leaf); font-weight: 600; }
+#tabs button, .pills button { font-size: .95rem; font-weight: 400; padding: .3rem .7rem; max-width: 16rem; overflow: hidden; text-overflow: ellipsis; }
+#tabs button[aria-pressed=true], .pills button[aria-pressed=true] { border-color: var(--leaf); font-weight: 600; }
 #address { font: .9rem ui-monospace, monospace; color: var(--soft); overflow-wrap: anywhere; margin-bottom: .4rem; }
 #screen { display: block; width: 100%; height: auto; border: 1.5px solid var(--line); border-radius: 8px; background: #fff; cursor: default; touch-action: manipulation; min-height: 8rem; }
 .row > .grow { flex: 1 1 14rem; }
 .code { font: 600 1.35rem/1.7 ui-monospace, monospace; width: calc(20ch + 2rem + 4px); max-width: 100%; overflow-wrap: anywhere; background: var(--card); border: 1.5px solid var(--line); border-radius: 8px; padding: .75rem 1rem; user-select: all; }
 fieldset { border: 0; padding: 0; margin: 1rem 0 0; }
 legend { font-weight: 600; padding: 0; margin-bottom: .35rem; }
+.pills { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .75rem; }
+.picks { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin-bottom: .35rem; }
 .pick { display: flex; gap: .6rem; align-items: baseline; font-weight: 400; margin: .3rem 0; }
 .pick input { width: auto; flex: none; transform: translateY(.1em); }
 .pick span { min-width: 0; overflow-wrap: anywhere; }

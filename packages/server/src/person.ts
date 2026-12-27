@@ -38,8 +38,10 @@ const typed = given.extend({
   no_code: z.boolean().optional(),
   only_me: z.boolean(),
   environments: z.array(z.string()),
+  tags: z.array(z.string()).max(50).optional(),
 });
 const file = z.object({ text: z.string(), only_me: z.boolean() });
+const which = z.object({ password, tags: z.array(z.string()).optional() });
 const finish = z.object({ state: z.enum(['done', 'no']), note: z.string().max(1000).optional() });
 
 type Read = <T>(schema: z.ZodType<T>) => Promise<T>;
@@ -102,8 +104,10 @@ export function personRoutes(door: PersonDoor, owner: string) {
           const { text, only_me } = await read(file);
           return answer(door.importLogins(pass, text, only_me));
         }
-        case 'export':
-          return answer(door.exportLogins(pass, (await read(z.object({ password }))).password));
+        case 'export': {
+          const { password: given, tags } = await read(which);
+          return answer(door.exportLogins(pass, given, tags));
+        }
         case 'lock':
           return answer(door.lock(pass));
       }

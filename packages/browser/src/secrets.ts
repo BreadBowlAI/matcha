@@ -87,6 +87,7 @@ interface As {
   name: string;
   as: 'key' | 'password' | 'code';
   username?: string | undefined;
+  tags?: string[] | undefined;
 }
 
 /** Everything that touches a secret's value: what may never show, and where each one may go. */
@@ -433,7 +434,7 @@ export class Secrets {
     ref: string,
     how: As,
   ): Promise<SecretInfo & { letters: number }> {
-    const { name, as, username } = how;
+    const { name, as, username, tags } = how;
     const { value, from } = isHidden(ref) ? this.#numbered(ref) : await shownAt(tab, ref);
     const host = URL.parse(from[0] ?? '')?.host ?? '';
     if (from.length === 0) {
@@ -461,6 +462,7 @@ export class Secrets {
       sites: [as === 'key' ? siteOf(host) : host],
       ...(username && { username }),
       ...(as === 'code' ? { code: readSeed(value) } : { value }),
+      ...(tags && { tags }),
     });
     // From now on the vault knows it, so it is hidden by name.
     this.unnamed.forget(value);

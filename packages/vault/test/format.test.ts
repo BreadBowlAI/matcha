@@ -2,18 +2,19 @@ import { type VaultItem, vaultItem } from '@matcha/protocol';
 import { describe, expect, it } from 'vitest';
 import { makeLock, newVaultKey, openItem, openLock, readHead, sealItem } from '../src/format.ts';
 import { codeHolder, newCode, passwordHolder } from '../src/holders.ts';
-import example from './example-1.json' with { type: 'json' };
+import first from './example-1.json' with { type: 'json' };
+import example from './example-2.json' with { type: 'json' };
 
 const { vault, code, password } = example;
 const key = Uint8Array.from(Buffer.from(example.key, 'hex'));
 const item: VaultItem = vaultItem.parse(example.item);
 const head = readHead(example.head);
 
-describe('format 1', () => {
-  it('opens forever', async () => {
-    expect(openItem(key, vault, example.box)).toEqual(example.item);
+describe('the format', () => {
+  it.each([first, example])('opens forever: $head.format', async (one) => {
+    expect(openItem(key, vault, one.box)).toEqual(one.item);
     for (const holder of [passwordHolder('person', password, code), codeHolder('paper', code)]) {
-      const opened = await openLock(head, vault, holder);
+      const opened = await openLock(readHead(one.head), vault, holder);
       expect(opened && Uint8Array.from(opened), holder.name).toEqual(key);
     }
   });
@@ -80,7 +81,7 @@ describe('format 1', () => {
   });
 
   it('refuses what it does not know, and loses nothing silently', () => {
-    expect(() => readHead({ format: 2, anything: 'new' })).toThrow(/newer Matcha/);
+    expect(() => readHead({ format: 3, anything: 'new' })).toThrow(/newer Matcha/);
     const [one] = head.locks;
     for (const wrong of [
       undefined,

@@ -1,7 +1,7 @@
 import { MAIN, MatchaError, key as pressable, staysOn, type TabInfo } from '@matcha/protocol';
 import { type Ask, type Asks, infoOf, randomId } from './asks.ts';
 import { codeAt, readSeed } from './codes.ts';
-import { readExport, writeExport } from './csv.ts';
+import { readExport, tagsFrom, writeExport } from './csv.ts';
 import type {
   DeskItem,
   Environment,
@@ -178,13 +178,14 @@ export class PersonDoor {
     return this.#show(tenant, desk, id);
   }
 
-  async save(pass: string, { code, no_code, ...typed }: Typed): Promise<void> {
+  async save(pass: string, { code, no_code, tags, ...typed }: Typed): Promise<void> {
     const { tenant, desk } = this.#visit(pass);
     const all = await this.#options.environments(tenant);
     const fits = (env: string) =>
       !typed.only_me || all.some(({ id, only_me }) => id === env && only_me);
     const draft: ItemDraft = {
       ...typed,
+      tags: tagsFrom(tags ?? []),
       // Moved to only-me, it leaves the environments that are always open.
       environments: typed.environments.filter(fits),
       code: no_code ? 'none' : code ? readSeed(code) : undefined,
@@ -212,15 +213,21 @@ export class PersonDoor {
   }
 
   /**
-   * Everything, for another password manager. It takes the password once more, because the page may be
-   * open on a computer that someone walked away from.
+   * For another password manager: everything, or what has one of these tags. It takes the password once
+   * more, because the page may be open on a computer that someone walked away from.
    */
-  async exportLogins(pass: string, password: string) {
+  async exportLogins(pass: string, password: string, tags?: string[]) {
     const { tenant } = this.#visit(pass);
     const open = await this.#guarded(tenant, () => this.#options.desk.open(tenant, { password }));
     if (!open) throw new MatchaError('NOT_ALLOWED', 'That is not the password.');
     const all = await Promise.all((await open.items()).map(({ id }) => open.item(id)));
-    const made = writeExport(all.filter((item) => item !== undefined));
+    const made = writeExport(
+      all.filter((item) => item !== undefined),
+      tags,
+    );
+    if (made.count === 0) {
+      throw new MatchaError('BAD_INPUT', 'There is nothing here that can go in a file.');
+    }
     await this.#options.log(tenant, 'exported secrets', `${made.count}`);
     return made;
   }

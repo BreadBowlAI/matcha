@@ -647,6 +647,17 @@ matcha secret save h1 stripe
 
 Several at once? Each has a number of its own.
 
+**Do your secrets have tags?** Those say what each one is for, like a project, and one can have many:
+
+```sh
+matcha secret save h1 acme-key --tag acme
+matcha secret tag acme aws stripe             # on ones that are there. --remove takes it off
+matcha secrets --tag acme
+```
+
+A key is for the project you made it for, also when the login you made it with is for many. Not sure which
+one? Leave it off, or ask.
+
 **Only an order number, a commit or a checksum?** Those can look like a key too. When you need it, and
 the page makes clear that it is no secret:
 

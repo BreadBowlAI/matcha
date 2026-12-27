@@ -36,6 +36,7 @@ describe('who may do what', () => {
       ['learn', { tab: 't1', blanks: ['a=b'] }],
       ['sign-in', { secret: 's' }],
       ['secret.share', { name: 's' }],
+      ['secret.tag', { tag: 'tea', secrets: ['s'] }],
       ['request', { url: 'https://api.example.com' }],
       ['exec', { program: 'node' }],
       ['env.new', { env: 'x' }],
@@ -46,7 +47,7 @@ describe('who may do what', () => {
       await expect(matcha.call(reader, name as string, input), name).rejects.toThrow(/only read/);
     }
     const writes = Object.values(operations).filter(({ kind }) => kind === 'write');
-    expect(writes).toHaveLength(22);
+    expect(writes).toHaveLength(23);
     // Taking what is there already presses nothing.
     await matcha.call(reader, 'download', { tab: 't1' });
     await matcha.call(reader, 'screenshot', { tab: 't1' });
@@ -230,6 +231,31 @@ describe('sharing secrets', () => {
     const after = await matcha.call(owner, 'secrets', { env: 'work' });
     expect(after).toMatchObject({ secrets: [{ name: 'github' }], elsewhere: [] });
     expect(JSON.stringify(after)).not.toContain('home');
+  });
+
+  it('sorts secrets with tags, and asks which one a new secret needs', async () => {
+    const { matcha } = setup();
+    const make = (name: string, more: { tag?: string[] } = {}) =>
+      matcha.call(agent, 'secret.new', { ...github, name, ...more });
+    // Nobody uses tags yet, so there is nothing to say about them.
+    expect(await make('mail')).not.toHaveProperty('other_tags');
+    expect(await make('aws', { tag: ['shop', 'acme'] })).toMatchObject({ tags: ['shop', 'acme'] });
+    expect(await make('key')).toMatchObject({ other_tags: ['acme', 'shop'] });
+    const put = { tag: 'acme', secrets: ['key', '[secret: mail]'] };
+    expect(await matcha.call(agent, 'secret.tag', put)).toMatchObject({
+      secrets: [{ name: 'mail', tags: ['acme'] }, { name: 'key' }],
+    });
+    const tagged = async (tag: string) =>
+      (await matcha.call(agent, 'secrets', { tag })).secrets.map(({ name }) => name);
+    expect(await tagged('acme')).toEqual(['mail', 'aws', 'key']);
+    await matcha.call(agent, 'secret.tag', { ...put, remove: true });
+    expect(await tagged('acme')).toEqual(['aws']);
+
+    // All of them, or none.
+    const wrong = matcha.call(agent, 'secret.tag', { tag: 'tea', secrets: ['key', 'gone'] });
+    await expect(wrong).rejects.toMatchObject({ code: 'NOT_FOUND', next: 'secrets' });
+    await expect(tagged('tea')).rejects.toThrow('has the tag tea. There is: acme, shop.');
+    await expect(make('other', { tag: ['Client A'] })).rejects.toThrow(/small letters/);
   });
 
   it('does not let a name from another environment be used by mistake', async () => {

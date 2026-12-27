@@ -70,14 +70,15 @@ would notice, because their own would not work. To rule it out, type `matcha pas
 
 `matcha vault` gives a link to the person's own password manager:
 
-| They can                           | Good to know                                                                                 |
-| ---------------------------------- | -------------------------------------------------------------------------------------------- |
-| Search, look, copy, change, delete | Each look is a line in the log. Old passwords are kept, 10 at most                           |
-| Say who may use each one           | Agents at any time, or **only me**                                                           |
-| Import logins                      | A CSV file from a browser or another password manager. They start as **only me**             |
-| Export logins                      | A CSV file that those can read, with everything but passkeys. It asks for the password again |
-| Lock                               | Stops every browser that uses only-me secrets, at once                                       |
-| Change the password                | Or make a new recovery code, which gives everything new keys                                 |
+| They can                           | Good to know                                                                                                    |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Search, look, copy, change, delete | Each look is a line in the log. Old passwords are kept, 10 at most                                              |
+| Say who may use each one           | Agents at any time, or **only me**                                                                              |
+| Sort with tags                     | Like by project. One login can have many                                                                        |
+| Import logins                      | A CSV file from a browser or another password manager. They start as **only me**                                |
+| Export logins                      | A CSV file that those can read: everything, or only some tags. Without passkeys. It asks for the password again |
+| Lock                               | Stops every browser that uses only-me secrets, at once                                                          |
+| Change the password                | Or make a new recovery code, which gives everything new keys                                                    |
 
 ## Who goes first?
 

@@ -8,20 +8,20 @@ about why they are the way they are.
 
 ## The whole list
 
-| For                                 | Commands                                            |
-| ----------------------------------- | --------------------------------------------------- |
-| Know where you are                  | `status` `log`                                      |
-| In one command                      | `<url> <blanks>` `read` `learn` `map` `all`         |
-| Tabs                                | `open` `go` `back` `close`                          |
-| See                                 | `look` `screenshot` `wait` `network` `html`         |
-| Do                                  | `do` `run` `click` `type` `choose` `press` `scroll` |
-| Files                               | `download` `upload`                                 |
-| Sign in, and make accounts          | `sign-in` `sign-up` `secrets` `fill`                |
-| Keep secrets                        | `secret new` `secret save` `secret share` `show`    |
-| Use keys                            | `request` `exec`                                    |
-| Hide on a site, and write shortcuts | `censor` `manifest` `manifest set`                  |
-| Need a person                       | `ask` `answer` `vault`                              |
-| Environments                        | `env new` `env show` `env close` `env delete`       |
+| For                                 | Commands                                                      |
+| ----------------------------------- | ------------------------------------------------------------- |
+| Know where you are                  | `status` `log`                                                |
+| In one command                      | `<url> <blanks>` `read` `learn` `map` `all`                   |
+| Tabs                                | `open` `go` `back` `close`                                    |
+| See                                 | `look` `screenshot` `wait` `network` `html`                   |
+| Do                                  | `do` `run` `click` `type` `choose` `press` `scroll`           |
+| Files                               | `download` `upload`                                           |
+| Sign in, and make accounts          | `sign-in` `sign-up` `secrets` `fill`                          |
+| Keep secrets                        | `secret new` `secret save` `secret share` `secret tag` `show` |
+| Use keys                            | `request` `exec`                                              |
+| Hide on a site, and write shortcuts | `censor` `manifest` `manifest set`                            |
+| Need a person                       | `ask` `answer` `vault`                                        |
+| Environments                        | `env new` `env show` `env close` `env delete`                 |
 
 ## What makes a command good for an agent
 

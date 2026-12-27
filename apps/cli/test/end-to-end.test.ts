@@ -440,7 +440,9 @@ describe('matcha, from end to end', () => {
     await list.getByRole('button', { name: 'my-bank' }).click();
     expect(await now.getByLabel('Password', { exact: true }).inputValue()).toBe(bankPassword);
     await now.getByLabel('Password', { exact: true }).fill(password);
+    await now.getByLabel('New tags').fill('Client A, shop');
     await now.getByRole('button', { name: 'Save' }).click();
+    await list.getByText('#client-a  #shop').waitFor();
     await list.getByRole('button', { name: 'my-bank' }).click();
     await now.getByText('What it was before').click();
     expect(await now.getByLabel(/^Until/).inputValue()).toBe(bankPassword);
@@ -467,9 +469,35 @@ describe('matcha, from end to end', () => {
     const saved = await saving;
     expect(saved.suggestedFilename()).toBe('matcha-logins.csv');
     const rows = await readFile(await saved.path(), 'utf8');
-    expect(rows).toMatch(/^Title,URL,Username,Password,Notes,OTPAuth\r\n/);
-    expect(rows).toContain(`mail,https://mail.test/,jo,${bankPassword},,`);
+    expect(rows).toMatch(/^Title,URL,Username,Password,Notes,OTPAuth,Tags,Type\r\n/);
+    expect(rows).toContain(`mail,https://mail.test/,jo,${bankPassword},,,,login`);
     await now.getByRole('heading', { name: 'Exported 4 logins' }).waitFor();
+    await now.getByRole('button', { name: 'Done' }).click();
+
+    // One project, with what the agent put in it.
+    expect(await matcha('secret', 'tag', 'shop', 'site')).toMatch(/^site .*tags: shop$/);
+    await page.reload();
+    const tags = now.getByRole('group', { name: 'Tags' }).getByRole('button');
+    expect(await tags.allInnerTexts()).toEqual(['All', 'client-a', 'shop', 'No tag']);
+    await tags.getByText('No tag').click();
+    await expect.poll(() => list.getByRole('button').allInnerTexts()).toHaveLength(2);
+    await tags.getByText('client-a').click();
+    await expect.poll(() => list.getByRole('button').allInnerTexts()).toHaveLength(1);
+    await now.getByRole('button', { name: 'Export' }).click();
+    await now.getByText('1 login: my-bank').waitFor();
+    await now.getByLabel('client-a').uncheck();
+    await now.getByText('Pick one or more.').waitFor();
+    await now.getByLabel('shop').check();
+    await now.getByText('2 logins: my-bank, site').waitFor();
+    await now.getByLabel('Your password again').fill(theirs);
+    const project = page.waitForEvent('download');
+    await now.getByRole('button', { name: 'Save the file' }).click();
+    expect((await project).suggestedFilename()).toBe('matcha-shop.csv');
+    const some = await readFile(await (await project).path(), 'utf8');
+    expect(some.split('\r\n')).toHaveLength(4);
+    expect(some).toMatch(/^my-bank,.*,shop$/m);
+    expect(some).not.toContain('client-a');
+    await now.getByRole('heading', { name: 'Exported 2 logins' }).waitFor();
     await now.getByRole('button', { name: 'Done' }).click();
 
     // The agent hears that there is more, and not what.

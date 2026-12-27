@@ -322,6 +322,17 @@ describe('their vault', () => {
     expect(log.at(-1)).toMatchObject({ call: 'exported secrets', target: '2' });
     expect(JSON.stringify(log)).not.toMatch(/my-bank|only for me|for agents/);
 
+    // Only one project of it. A file with nothing in it would look like it worked.
+    await person.save(pass, {
+      ...login,
+      id: 'a',
+      name: 'github',
+      only_me: false,
+      tags: ['Client A'],
+    });
+    expect(await person.exportLogins(pass, password, ['client-a'])).toMatchObject({ count: 1 });
+    await expect(person.exportLogins(pass, password, ['tea'])).rejects.toThrow(/nothing here/);
+
     for (let guess = 0; guess < 5; guess++) {
       await expect(person.exportLogins(pass, `guess ${guess}`)).rejects.toThrow(/not the password/);
     }

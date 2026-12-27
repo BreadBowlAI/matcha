@@ -19,10 +19,12 @@ export function putIn(
   const isSame = old && old.kind === secret.kind && staysOn(old.sites, sites);
   const kept = isSame ? old : undefined;
   const passkeys = merge(kept?.passkeys, secret.passkeys);
+  const tags = [...(old?.tags ?? []), ...(secret.tags ?? [])];
   return finish(old, {
     ...kept,
     ...given({ ...secret, sites: old && !replace ? old.sites : sites }),
     ...(passkeys.length > 0 && { passkeys }),
+    tags,
     environments: old?.environments ?? [environment.id],
   });
 }
@@ -43,6 +45,7 @@ export function finish(
   const parsed = vaultItem.safeParse(
     given({
       ...item,
+      tags: tidyTags(item.tags),
       id: old?.id ?? newId(),
       past: [...before, ...(old?.past ?? [])].slice(0, MOST_PAST),
       made_at: old?.made_at ?? now,
@@ -79,6 +82,11 @@ function merge(old: Passkey[] = [], more: Passkey[] = []): Passkey[] {
     all.set(passkey.id, { ...(known ?? passkey), count });
   }
   return [...all.values()];
+}
+
+/** Each one once, in the order of the alphabet. */
+export function tidyTags(tags: string[] = []): string[] | undefined {
+  return tags.length > 0 ? [...new Set(tags)].sort() : undefined;
 }
 
 /** Without what was left open, so it can't wipe out what is there. */

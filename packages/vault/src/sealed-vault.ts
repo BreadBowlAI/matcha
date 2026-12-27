@@ -15,7 +15,7 @@ import { checkSites, type Lock, MatchaError, secret, type VaultItem } from '@mat
 import { makeLock, openLock, readHead } from './format.ts';
 import { codeHolder, newCode, passwordHolder } from './holders.ts';
 import { HEAD_ONLY, lockedAgain, OpenVault } from './open-vault.ts';
-import { finish, putIn } from './put.ts';
+import { finish, putIn, tidyTags } from './put.ts';
 
 const SHORTEST_PASSWORD = 10;
 const PERSON = 'person';
@@ -86,6 +86,23 @@ export class SealedVault implements Vault, VaultDesk {
       const environments = [...new Set([...found.environments, environment])];
       return { put: [{ ...found, environments }] };
     });
+  }
+
+  async tag(tenant: string, place: Place, names: string[], tag: string, isOn: boolean) {
+    const { agents, onlyMe } = await this.#now(tenant);
+    for (const vault of place.only_me ? [agents, onlyMe] : [agents]) {
+      await vault?.change((items) => ({
+        put: items
+          .filter(
+            ({ name, environments }) => names.includes(name) && environments.includes(place.id),
+          )
+          .filter(({ tags = [] }) => tags.includes(tag) !== isOn)
+          .map(({ tags = [], ...item }) => {
+            const left = tidyTags(isOn ? [...tags, tag] : tags.filter((one) => one !== tag));
+            return { ...item, ...(left && { tags: left }) };
+          }),
+      }));
+    }
   }
 
   /** What is locked now keeps the name. Its person sees that when they unlock it again. */

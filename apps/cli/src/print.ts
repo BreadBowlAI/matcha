@@ -362,19 +362,22 @@ const printers: Printers = {
     ...walked(output, here),
   ],
   fill: changed,
-  'secret.new': ({ name, sites }) => [
+  'secret.new': ({ name, sites, ...sorted }, { say }) => [
     `Made ${name}, for ${sites.join(', ')}.`,
     `To put it in a field: matcha do <tab> "Password=[secret: ${name}]"`,
+    tagLine(name, sorted, say),
   ],
-  'secret.save': ({ name, sites, letters, has }) => [
+  'secret.save': ({ name, sites, letters, has, ...sorted }, { say }) => [
     `Saved in ${name}: ${letters} letters, for ${sites.join(', ')}. It is hidden from now on.`,
     has.includes('code') &&
       'It makes the codes now. Put one in with: fill <tab> <ref> <name> --code',
     has.includes('key') &&
       `Write [secret: ${name}] where the key goes: in a header of "request", or in the .env file of a program you start with "exec".`,
+    tagLine(name, sorted, say),
   ],
   show: ({ shown }) => shown.map(({ number, value }) => `${number}  ${value}`),
   'secret.share': (secret) => ['This environment can use it now.', secretLine(secret)],
+  'secret.tag': ({ secrets }) => secrets.map(secretLine),
   request: ({ status, type, headers, body, left_out, used }) => [
     `${status}  ${type}`,
     used.length > 0 && `Used ${listed(used)}.`,
@@ -479,15 +482,27 @@ export const commandLines = (
     ...about.split('\n').flatMap((line) => (line ? [`    ${line}`] : [])),
   ]);
 
-const secretLine = ({ name, kind, sites, username, has }: SecretInfo) =>
+const secretLine = ({ name, kind, sites, username, has, tags }: SecretInfo) =>
   [
     name,
     kind === 'login' ? `login with ${listed(has) || 'nothing yet'}` : 'key',
     `for ${sites.join(', ')}`,
     username && `user name: ${username}`,
+    tags && `tags: ${tags.join(', ')}`,
   ]
     .filter(Boolean)
     .join('  ');
+
+/** Matcha doesn't know what a new key is for. Whoever made it does. */
+const tagLine = (
+  name: string,
+  { tags, other_tags }: { tags?: string[] | undefined; other_tags?: string[] | undefined },
+  say: Here['say'],
+) =>
+  tags
+    ? `Tags: ${tags.join(', ')}.`
+    : other_tags &&
+      `It has no tag. Is it for one of these? ${other_tags.join(', ')}. Then: ${say(`secret tag <tag> ${name}`)}`;
 
 const envLines = ({ sites, secrets, locale, timezone, notices }: EnvInfo) => [
   ...news(notices),

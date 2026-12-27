@@ -1,11 +1,11 @@
 import { z } from 'zod';
-import { environmentId, secretName } from './operations.ts';
+import { environmentId, MOST_TAGS, secretName, tagName } from './operations.ts';
 
 /**
  * How a vault is written down, on one machine and in the cloud.
  * What people save with this must open forever. Read docs/11-vault-protocol.md before you change it.
  */
-export const VAULT_FORMAT = 1;
+export const VAULT_FORMAT = 2;
 
 /** Ids are part of what is sealed, so they hold nothing that could be read in two ways. */
 export const vaultId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
@@ -48,6 +48,8 @@ export const secret = z.strictObject({
   passkeys: z.array(passkey).optional(),
   /** The sign-in page that worked last time. */
   page: z.string().optional(),
+  /** What it is for, like a project. Who may use it is something else: `environments`. Since format 2. */
+  tags: z.array(tagName).max(MOST_TAGS).optional(),
 });
 export type Secret = z.output<typeof secret>;
 
@@ -88,7 +90,7 @@ export type Lock = z.output<typeof lock>;
 
 /** What has to be readable before a vault is open. */
 export const vaultHead = z.strictObject({
-  format: z.literal(VAULT_FORMAT),
+  format: z.literal([1, VAULT_FORMAT]),
   /** Which vault key this is. A new key gets a new name. */
   key: vaultId,
   /** One for each holder. */

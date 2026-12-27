@@ -62,6 +62,19 @@ lines",jbsw y3dp ehpk 3pxp`,
     ]);
   });
 
+  it('makes tags of what others call folders', () => {
+    const { drafts } = read(
+      `folder,type,name,login_uri,login_username,login_password
+Client A,login,one,https://one.test,sam,my long password
+Work/Größe,login,two,https://two.test,sam,my long password
+"茶; shop,",login,three,https://three.test,sam,my long password
+ / ,login,four,https://four.test,sam,my long password`,
+    );
+    expect(drafts.map(({ tags }) => tags)).toEqual([
+      ...[['client-a'], ['work-größe'], ['茶', 'shop'], undefined],
+    ]);
+  });
+
   it('says what stays behind, and never makes two of one', () => {
     const { drafts, left_out } = read(
       `name,url,username,password,totp
@@ -75,7 +88,7 @@ wifi,,,my long password,
 old,https://old.test,sam,my long password,steam://ABC
 known,https://known.test,sam,my long password,
 `,
-      [{ name: 'mail', sites: ['login.known.test'], username: 'sam' }],
+      [{ name: 'mail', kind: 'login', sites: ['login.known.test'], username: 'sam' }],
     );
     expect(drafts.map(({ name, username }) => `${name} ${username}`)).toEqual([
       ...['mail-2 sam', 'mail-3 jo', 'old sam'],
@@ -102,7 +115,8 @@ known,https://known.test,sam,my long password,
 describe('exporting logins', () => {
   const seed = { secret: 'JBSWY3DPEHPK3PXP', digits: 8, period: 60, algorithm: 'SHA-256' } as const;
   const passkey = { id: '1', site: 'shop.test', key: 'k', user: 'u', count: 1 };
-  const simple = { name: 'github', sites: ['github.com'], username: 'sam', value: 'my password' };
+  const login = { kind: 'login' as const, sites: ['github.com'], username: 'sam' };
+  const simple = { ...login, name: 'github', value: 'my password' };
 
   it('writes what Apple, Chrome, Firefox and Bitwarden read', () => {
     expect(writeExport([simple, { ...simple, name: 'key', username: undefined }])).toEqual({
@@ -124,7 +138,7 @@ describe('exporting logins', () => {
         value: '=1+"1"',
       },
       { ...simple, name: 'tea', sites: ['tea.test'], username: undefined, value: "密码 💚 'x'" },
-    ].map((one) => ({ ...where, kind: 'login', note: undefined, code: undefined, ...one }));
+    ].map((one) => ({ ...where, note: undefined, code: undefined, ...one }));
     expect(read(writeExport(drafts.map((one) => ({ ...one, code: seedOf(one) }))).text)).toEqual({
       drafts,
       left_out: [],
@@ -135,8 +149,8 @@ describe('exporting logins', () => {
     const { text, count, left_out } = writeExport([
       { ...simple, sites: ['github.com', 'localhost:8080'] },
       { ...simple, name: 'both', passkeys: [passkey] },
-      { name: 'only-passkey', sites: ['shop.test'], passkeys: [passkey] },
-      { name: 'only-code', sites: ['code.test'], code: seed },
+      { ...login, name: 'only-passkey', passkeys: [passkey] },
+      { ...login, name: 'only-code', sites: ['code.test'], code: seed },
     ]);
     expect(
       text
@@ -153,5 +167,56 @@ describe('exporting logins', () => {
     ]);
     expect(count).toBe(3);
     expect(left_out.map(({ name }) => name)).toEqual(['both', 'only-passkey']);
+  });
+
+  const aws = { ...simple, name: 'aws', sites: ['aws.amazon.com'], tags: ['acme', 'shop'] };
+  const key = {
+    name: 'acme-key',
+    kind: 'api_key',
+    sites: ['amazonaws.com'],
+    tags: ['acme'],
+  } as const;
+  const keys = [
+    { ...aws },
+    { ...key, sites: [...key.sites], tags: [...key.tags], value: 'the key of acme' },
+    { ...key, name: 'shop-key', sites: [...key.sites], tags: ['shop'], value: 'the key of shop' },
+    simple,
+  ];
+
+  it('brings many keys of one account back, with their tags', () => {
+    const { text, count } = writeExport(keys);
+    expect(text.split('\r\n').slice(0, 3)).toEqual([
+      'Title,URL,Username,Password,Notes,OTPAuth,Tags,Type',
+      'aws,https://aws.amazon.com/,sam,my password,,,acme;shop,login',
+      'acme-key,https://amazonaws.com/,,the key of acme,,,acme,key',
+    ]);
+    expect(count).toBe(4);
+    const { drafts, left_out } = read(text);
+    expect(left_out).toEqual([]);
+    expect(drafts).toMatchObject([
+      { ...aws, sites: ['amazon.com'] },
+      ...keys.slice(1).map(({ name, kind, value }) => ({ name, kind, value })),
+    ]);
+    expect(drafts.map(({ tags }) => tags)).toEqual([
+      ...[['acme', 'shop'], ['acme'], ['shop'], undefined],
+    ]);
+    // The same file once more brings nothing.
+    const known = drafts.map(({ name, kind, sites, username }) => ({
+      name,
+      kind,
+      sites,
+      username,
+    }));
+    expect(read(text, known).drafts).toEqual([]);
+    expect(read(text, known).left_out[1]?.why).toBe('You have this key already.');
+  });
+
+  it('writes one project, and does not name the others', () => {
+    const { text, count } = writeExport(keys, ['acme']);
+    expect(count).toBe(2);
+    expect(text).toContain('aws,https://aws.amazon.com/,sam,my password,,,acme,login');
+    expect(text).not.toMatch(/shop|github/);
+    expect(writeExport(keys, ['acme', 'shop']).count).toBe(3);
+    expect(writeExport(keys, []).count).toBe(0);
   });
 });

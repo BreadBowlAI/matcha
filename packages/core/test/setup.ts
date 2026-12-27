@@ -110,6 +110,12 @@ function fakeVault() {
       await desk.put(place, secret);
     },
     share: async (_tenant, name, env) => void named(name)?.environments.push(env),
+    tag: async (_tenant, _place, names, tag, isOn) => {
+      for (const item of secrets.filter(({ name }) => names.includes(name))) {
+        const others = (item.tags ?? []).filter((one) => one !== tag);
+        item.tags = isOn ? [...others, tag] : others;
+      }
+    },
     leave: async (_tenant, env) => {
       const here = forAgents();
       for (const item of here) item.environments = item.environments.filter((id) => id !== env);
