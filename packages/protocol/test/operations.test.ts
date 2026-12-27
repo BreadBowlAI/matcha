@@ -15,7 +15,16 @@ it.each([
   ['main', 'open shop.com/tea?a=1&b=2', "open 'shop.com/tea?a=1&b=2'"],
   ['job', 'download https://a.com/x?y', "download 'https://a.com/x?y' --env job"],
   ['main', "open 'shop.com/tea?a=1'", "open 'shop.com/tea?a=1'"],
-  ['main', 'learn t1 price="$20.50" size=<size>', 'learn t1 price="$20.50" size=<size>'],
+  // And a site picks its own addresses, so none of them may run anything.
+  ['main', 'go t1 https://a.com/b=$(id)', "go t1 'https://a.com/b=$(id)'"],
+  ['main', "go t1 https://a.com/$(id)'", "go t1 'https://a.com/$(id)'\\'''"],
+  ['main', 'go t1 https://a.com/b|sh', "go t1 'https://a.com/b|sh'"],
+  ['main', 'open $(id).a.com/b', "open '$(id).a.com/b'"],
+  ['main', 'open a.com/b/`id`', "open 'a.com/b/`id`'"],
+  ['main', 'open https://a.com/b-c_d/e.html', 'open https://a.com/b-c_d/e.html'],
+  // In double quotes a terminal makes "0.50" of this.
+  ['main', 'learn t1 price="$20.50" size=<size>', "learn t1 price='$20.50' size=<size>"],
+  ['main', 'ask yes "why $(id).a.com needs it"', "ask yes 'why $(id).a.com needs it'"],
   ['main', 'ask yes "Is a.com/b?c=1 fine"', 'ask yes "Is a.com/b?c=1 fine"'],
 ])('in %s, "%s" is suggested as "%s"', (env, command, suggested) => {
   expect(commandIn(env, command)).toBe(suggested);

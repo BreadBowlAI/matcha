@@ -7,6 +7,7 @@ import {
   type OutputOf,
   type SecretInfo,
   type TabInfo,
+  typed,
 } from '@matcha/protocol';
 import type { Saved } from './files.ts';
 
@@ -91,7 +92,7 @@ const sampleOf = (data: NonNullable<OutputOf<'keep'>['data']>): Lines =>
 function alsoLines(also: OutputOf<'keep'>['also']): Lines {
   if (!also) return [];
   const { blanks, data = [], problem, notices = [] } = also;
-  const others = Object.entries(blanks).map(([name, value]) => `${name}=${quoted(value)}`);
+  const others = Object.entries(blanks).map(([name, value]) => `${name}=${typed(value)}`);
   if (problem) {
     return [
       `! For ${others.join(' ')} it did not work: ${problem} Is that another one of the same kind? Then look at the steps again.`,
@@ -279,14 +280,14 @@ const printers: Printers = {
     ...learned.map(({ name, pages, is }) =>
       [
         `Learned ${name}`,
-        is !== undefined && `, which is ${quoted(is)} here`,
+        is !== undefined && `, which is ${typed(is)} here`,
         pages > 1 && `, from ${pages} pages`,
         `. Now it can be read on ${page.includes('{') ? 'every ' : ''}${page}`,
       ]
         .filter(Boolean)
         .join(''),
     ),
-    ...moves.map(({ name, to }) => `And how to change it: ${name}=${quoted(to)}`),
+    ...moves.map(({ name, to }) => `And how to change it: ${name}=${typed(to)}`),
     learned.length > 0 &&
       !page.includes('{') &&
       'Do the same on a second page like this one, and it works on all of them.',
@@ -307,7 +308,7 @@ const printers: Printers = {
           can_be === 'any' && `change it: ${name}=…`,
           Array.isArray(can_be) &&
             can_be.length > 0 &&
-            `change it: ${can_be.map((to) => `${name}=${quoted(to)}`).join(', ')}`,
+            `change it: ${can_be.map((to) => `${name}=${typed(to)}`).join(', ')}`,
           !sure && 'seen on one page only',
         ]
           .filter(Boolean)
@@ -549,7 +550,7 @@ function walked(
   return [
     did.length > 0 && `Did: ${did.join(', ')}.`,
     ...problems.map(({ problem }) => `? ${problem}`),
-    not_done.length > 0 && `Not done: ${not_done.map(quoted).join(' ')}`,
+    not_done.length > 0 && `Not done: ${not_done.map(typed).join(' ')}`,
     command && next(here.say(command)),
     ...seen.flatMap((lines) => [pageStarts, lines, '---']),
     ...changed(rest, here),
@@ -575,9 +576,6 @@ function changed(
     !now && gone.length === 0 && tab.url !== '' && nothing,
   ];
 }
-
-/** For the command line: only what needs quotes gets them. */
-const quoted = (text: string) => (/^[\w.-]+$/.test(text) ? text : JSON.stringify(text));
 
 const isSamePlace = (asked: string, url: string) =>
   url.replace(/^\w+:\/\//, '').replace(/\/$/, '') ===

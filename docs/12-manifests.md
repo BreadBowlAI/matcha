@@ -232,7 +232,21 @@ version: 16.0.0
 | A project and a person, in one answer      | Gives [a list of each kind](#a-list-of-each-kind)                              |
 | A few places say the same                  | Takes the one that is called the same. Data comes before what is only written  |
 | Something in a page that is made of blocks | Goes by a name that nothing else there has, and not by the number of the block |
+| One thing in a list of other things        | Keeps nothing, and says what is beside it. See below                           |
 | Something that is nowhere                  | Keeps nothing. It names what is missing, and who has the rest                  |
+
+**A list needs a reason.** A page about a package says "Apache-2.0" in a list, beside fourteen names of other packages. Then
+giving all of them as `license` would be wrong, and giving "the ninth one" would be wrong on the next page. So Matcha takes a
+list only when something says that all of it is what was asked for:
+
+| It is taken when                                   | Like                                             |
+| -------------------------------------------------- | ------------------------------------------------ |
+| Someone searched for it                            | `keep t1 find words=tea --want name="Green tea"` |
+| Two things were asked for, and they are in one row | `--want title=Portal --want released=2007`       |
+| The page calls it that                             | `keywords`, in a list that is called "Keywords"  |
+| It is the only one                                 | One license, in a list of one                    |
+
+If not, it keeps nothing, and says what the other things in that list are.
 
 **It asks for as little as it can.** Pages send a lot along that nobody needs, and some of that is only good for today. So the
 first try is without any of it. Only what the site really wants to see stays in the steps.

@@ -16,7 +16,13 @@ import {
   wantedIn,
   withAlong,
 } from '@matcha/manifest';
-import { finishAddress, type InputOf, MatchaError, type OutputOf } from '@matcha/protocol';
+import {
+  finishAddress,
+  type InputOf,
+  inQuotes,
+  MatchaError,
+  type OutputOf,
+} from '@matcha/protocol';
 import { namesIn } from './hide.ts';
 import { checkNamed, isTab, noTab } from './names.ts';
 import { NO_CHANGE } from './outline.ts';
@@ -115,10 +121,7 @@ export function readBlanks(words: string[]): Record<string, string> {
   const given = words.map((word): [string, string] => {
     const at = word.indexOf('=');
     if (at > 0) return [word.slice(0, at).trim(), word.slice(at + 1)];
-    throw new MatchaError(
-      'BAD_INPUT',
-      `Say what "${word}" is for, like text=${JSON.stringify(word)}.`,
-    );
+    throw new MatchaError('BAD_INPUT', `Say what "${word}" is for, like text=${inQuotes(word)}.`);
   });
   checkNamed(...given.map(([, value]) => value));
   return Object.fromEntries(given);

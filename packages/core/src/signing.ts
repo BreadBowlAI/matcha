@@ -2,6 +2,7 @@ import { blanksOf, type Doing, filled, type Own, type Shortcut } from '@matcha/m
 import {
   finishAddress,
   type InputOf,
+  inQuotes,
   MatchaError,
   type OutputOf,
   originOf,
@@ -297,7 +298,7 @@ export async function signUp(
 const again = (names: string[], given: Record<string, string>) =>
   names
     .filter((name) => Object.hasOwn(given, name))
-    .map((name) => `${name}=${JSON.stringify(given[name])}`);
+    .map((name) => `${name}=${inQuotes(given[name] ?? '')}`);
 const isWho = (name: string) => name === 'email' || name === 'username';
 /** What the login knows about its owner need not be said again. */
 const whoIs = (username: string | undefined, wanted: string[]): Record<string, string> =>

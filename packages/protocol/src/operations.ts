@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { requoted, typedAddress } from './typed.ts';
 
 /** Environment names are also ids, so they stay short and simple. */
 export const environmentId = z
@@ -726,7 +727,7 @@ export const operations = {
         .array(z.string())
         .min(1)
         .describe(
-          'A name and what it is here, like price="$20". Two values for one name make it a list. price=@e3 points at something, and price= forgets it',
+          "A name and what it is here, like price='$20'. Two values for one name make it a list. price=@e3 points at something, and price= forgets it",
         ),
     }),
     output: z.object({
@@ -1152,11 +1153,17 @@ export const isOperation = (name: string): name is OperationName => Object.hasOw
 /** An address can be typed without a command in front: matcha example.com/tea price */
 export const isAddress = (word: string) => /[.:/]/.test(word) && !word.startsWith('-');
 
-/** Something like & in an address would mean something to whoever types it without quotes. */
+const LINK = /^(?:[a-z][\w+.-]*:\/\/|[\w-]+(?:\.[\w-]+)+(?:[:/]|$))/i;
+
+/**
+ * Something like & in an address would mean something to a shell, and so would $(…). A site picks its own
+ * addresses, so without quotes it could run what it likes.
+ */
 const quoted = (command: string) =>
-  command.replace(/"[^"]*"|\S+/g, (word) =>
-    isAddress(word) && /^[^"'=]+[&?#;()*$!][^"']*$/.test(word) ? `'${word}'` : word,
-  );
+  command.replace(/"[^"]*"|(?<!\S)'[^']*'|\S+/g, (word) => {
+    const isOdd = isAddress(word) && /^[^"'=]+[&?#;()*$!`|][^"]*$/.test(word);
+    return LINK.test(word) || isOdd ? typedAddress(word) : requoted(word);
+  });
 
 /** A command to suggest to someone who works in `env`. Without the name it would go to `main`. */
 export function commandIn(env: string, command: string): string {

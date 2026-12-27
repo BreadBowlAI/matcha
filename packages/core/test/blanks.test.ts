@@ -191,6 +191,7 @@ describe('reading blanks', () => {
     ['Just a moment...', true],
     ["Making sure you're not a bot!", true],
     ['Oh noes!', true],
+    ['Vercel Security Checkpoint', true],
     ['Oh noes! We lost the bakery', false],
     ['Verify your email', false],
     ['Verify your new address', false],

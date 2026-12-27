@@ -16,7 +16,7 @@ curl -fsSL https://github.com/BreadBowlAI/matcha/releases/latest/download/instal
 2. Try one command first: `matcha <url> title price` reads things by name, and `matcha <url> status=closed`
    changes one. `matcha map <site>` shows what it knows.
 3. Otherwise: `matcha open <url>` shows the page, and `matcha click t1 e3` uses a ref from it. Then
-   `matcha learn t1 price="$20"`, and next time it is one command.
+   `matcha learn t1 price='$20'`, and next time it is one command.
 
 Things to remember:
 

@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 // Some functions in this file run inside the page.
 import { type Extra, isRef, pickFrom } from '@matcha/core';
-import { MatchaError } from '@matcha/protocol';
+import { inQuotes, MatchaError } from '@matcha/protocol';
 import type { ElementHandle, Frame, JSHandle, Page } from 'playwright-core';
 import { ACT_MS } from './hands.ts';
 import { FRAME_MS, framesOf, soon } from './loading.ts';
@@ -89,7 +89,7 @@ async function fieldCalled(tab: Tab, name: string, { press, hide }: Ways) {
     return (await fieldAt(tab, thing.ref)) ?? (await askedBy(tab, thing.ref, press));
   }
   const places = [...new Set(value.flatMap(([first]) => first ?? []))].slice(0, MOST_NAMED);
-  const listed = places.map((one) => JSON.stringify(one)).join(', ');
+  const listed = places.map(inQuotes).join(', ');
   const which = listed ? `These take files: ${listed}.` : 'No field here says that it takes files.';
   throw new MatchaError(
     'NOT_FOUND',

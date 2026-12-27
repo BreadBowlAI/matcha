@@ -1,6 +1,7 @@
 import {
   type FromPage,
   type InputOf,
+  inQuotes,
   MatchaError,
   MOST_BYTES,
   type OutputOf,
@@ -47,7 +48,7 @@ export async function downloadAll(
     const time = end - Date.now();
     if (wanted !== undefined && time < LEAST_MS) {
       problems.push({ name: wanted, problem: 'No time was left for this one.' });
-      help ??= `download ${tab} ${isRef(wanted) ? wanted : JSON.stringify(wanted)}`;
+      help ??= `download ${tab} ${isRef(wanted) ? wanted : inQuotes(wanted)}`;
       continue;
     }
     try {

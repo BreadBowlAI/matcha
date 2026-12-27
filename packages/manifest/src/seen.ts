@@ -1,9 +1,10 @@
 import { onlyOnes, shorter } from './data.ts';
-import { allAt, isCss, isGroup, isNote, type Path, pick, plain, textOf } from './fields.ts';
+import { allAt, isCss, isGroup, isNote, type Path, pick, plain, short, textOf } from './fields.ts';
 import {
   AS_WORDS,
   type Beside,
   bare,
+  type Doubt,
   isAlways,
   isRough,
   isWritten,
@@ -30,6 +31,19 @@ interface Place {
   many: number[];
   /** It says that, and nothing else. */
   isAll: boolean;
+}
+
+/** A menu says "flex" on the page about grid too, so there it is not the name of what the page is about. */
+function isInMenu(path: Path, text: string, { asked, other }: Beside): boolean {
+  return without(asked)(text) !== text && plain(textAt(other, path) ?? '') === text;
+}
+
+/** A place that is called like what was asked for: only the page about flex has a "#flex". */
+function isItsAlone(path: Path, { asked = [], other }: Beside): boolean {
+  const names = path.filter(isCss).flatMap((css) => css.match(/#[\w-]+|=[^\]]+(?=\])/g) ?? []);
+  const words = names.flatMap((name) => name.toLowerCase().split(/[^\p{L}\p{N}]+/u));
+  const isNamed = asked.some((one) => words.includes(one.toLowerCase()));
+  return isNamed && textAt(other, path) === undefined;
 }
 
 const LONG = 40;
@@ -63,6 +77,7 @@ function placesIn(
   const found = new Map<string, Place[]>(Object.keys(seen).map((name) => [name, []]));
   const sayers = Object.entries(seen).map(([name, text]) => ({ name, says: sayer(page, text) }));
   const add = (path: Path, many: number[], text: string) => {
+    if (isItsAlone(path, beside) || isInMenu(path, text, beside)) return;
     for (const { name, says } of sayers) {
       const how = says(text);
       if (how) found.get(name)?.push({ path, many, isAll: how === 'all' });
@@ -205,6 +220,39 @@ function rowsLike(data: unknown, { path, its }: Element, seen: Seen, page: PageW
   return { way: [...way, true], rows, fields, worth };
 }
 
+/**
+ * One link of many can say "MIT", and that does not make the others a license. So something has to say what
+ * the list is: its name, or something else that someone saw in the same row. After a search it is the answer.
+ */
+function isKnownList({ way, rows, fields }: Rows, { isSearch }: Beside): boolean {
+  if (isSearch || fields.size > 1) return true;
+  return [...fields].every(([name, path]) => {
+    const isOnly = saidIn(rows, path).length < 2 && !rows.some((row) => isNthOf(row, path));
+    return isOnly || (name.length > 2 && [way, path].some((one) => isCalled(one, name)));
+  });
+}
+
+/** Is it one by its number, like the third link? On another page the third one is something else. */
+const isNthOf = (data: unknown, path: Path): boolean =>
+  path.some((part, at) => {
+    const lists = typeof part === 'number' ? allAt(data, path.slice(0, at)) : [];
+    return lists.some((list) => Array.isArray(list) && list.length > 1);
+  });
+
+const saidIn = (rows: unknown[], path: Path) =>
+  rows.map((row) => plain(textAt(row, path) ?? '')).filter(Boolean);
+
+const MOST_TOLD = 3;
+function doubtsAbout({ way, rows, fields }: Rows, seen: Seen, page: PageWords): Doubt[] {
+  return [...fields].map(([name, inRow]) => {
+    const says = sayer(page, seen[name] ?? '');
+    const all = saidIn(rows, inRow);
+    const others = [...new Set(all.filter((text) => !says(text)))].slice(0, MOST_TOLD);
+    const path = [...way, ...inRow];
+    return { name, path, count: all.length, others: others.map((text) => short(text, LONG)) };
+  });
+}
+
 /** Someone saw all of that on one thing, so one row has to say it all. */
 function isTogether(data: unknown, { way, fields }: Rows, seen: Seen, page: PageWords): boolean {
   const all = [...fields].map(([name, path]): [string, Path] => [name, [...way, ...path]]);
@@ -253,7 +301,7 @@ export function seenIn(
       if (places.length > 0) continue;
       const only = (found.get(name) ?? []).flatMap(({ path, isAll }): Place[] => {
         const way = onlyOne(path);
-        return way ? [{ path: way, many: [], isAll }] : [];
+        return way && !isNthOf(data, way) ? [{ path: way, many: [], isAll }] : [];
       });
       alone.set(name, only);
     }
@@ -275,11 +323,16 @@ export function seenIn(
     (one) => inRows.every((name) => one.its.has(name)) && listOf(one) !== undefined,
   );
   const most = Math.max(0, ...elements.map(({ its }) => its.size));
+  const isNth = ({ path }: Place) => textOf(path).includes(':nth-child(');
+  // The sixth thing that a search found is another one next time.
+  const isOneOfThose =
+    beside.isSearch && names.length === 1 && most > 0 && [...alone.values()].flat().every(isNth);
   // What is said in one place is about one thing.
   const isFacts =
     inRows.length === 0 &&
+    !isOneOfThose &&
     (beside.isOne || names.length === 1 || together.length >= most || most < 2);
-  const [list] = isFacts
+  const fitting = isFacts
     ? []
     : elements
         .filter(({ its }) => its.size === most)
@@ -287,6 +340,7 @@ export function seenIn(
         .filter((one) => one !== undefined)
         .filter(({ way, rows }) => !isAlways({ path: way, rows }, beside))
         .toSorted((a, b) => b.worth - a.worth);
+  const list = fitting.find((one) => isKnownList(one, beside));
 
   const fields: Record<string, Path> = {};
   const way = list && shortWay(data, list.way);
@@ -301,8 +355,16 @@ export function seenIn(
       if (best) fields[name] = shorter(data, best.path);
     }
   }
+  const isMissing = (name: string) => !fields[name] && !each?.has(name);
+  const missing = Object.keys(seen).filter(isMissing);
+  const doubts = (list ? [] : fitting)
+    .flatMap((one) => doubtsAbout(one, seen, page))
+    .filter(({ name }) => isMissing(name))
+    .toSorted((a, b) => b.count - a.count);
   const paths = Object.values(fields);
-  if (paths.length === 0) return undefined;
+  if (paths.length === 0) {
+    return doubts.length > 0 ? { fields, score: 0, others: [], missing, doubts } : undefined;
+  }
   if (!list && beside.other !== undefined) {
     const [now, then] = [without(beside.asked), without(beside.instead)];
     const isSame = (path: Path) =>
@@ -327,7 +389,7 @@ export function seenIn(
     fields,
     score: paths.some(isWritten) ? known * AS_WORDS : known,
     others: others.slice(0, MOST_OTHERS),
-    missing: Object.keys(seen).filter((name) => !fields[name] && !each?.has(name)),
+    ...{ missing, doubts },
   };
 }
 

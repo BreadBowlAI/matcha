@@ -12,7 +12,7 @@ import {
 import { type Seen, seenIn } from './seen.ts';
 import { type Asking, isNumber, type Leaf, type Sending, type Sent, withAlong } from './sending.ts';
 import { filled } from './shortcuts.ts';
-import { type Beside, type ShownParts, shownIn } from './shown.ts';
+import { type Beside, type Doubt, type ShownParts, shownIn } from './shown.ts';
 import type { PageWords } from './words.ts';
 
 /** Something that a page asked or sent, as the step that does the same, and what came back. */
@@ -450,6 +450,21 @@ function isAboutOne({ url }: PageWords, asked: string[]): boolean {
   return parts.length > 1 && !SEARCH.test(before) && isAsked(decoded(last));
 }
 
+/** Is it a part of the address, like in /gems/rails/versions? Then the page is about that one too. */
+const isNamedIn = ({ url }: PageWords, asked: string[]): boolean =>
+  (URL.parse(url ?? '')?.pathname ?? '')
+    .split('/')
+    .some(
+      (part, at, all) =>
+        !SEARCH.test(all[at - 1] ?? '') && asked.some((one) => small(decoded(part)) === small(one)),
+    );
+
+/** Why a value that is one of many is not taken, and what to do about it. */
+function whyNotTaken({ name, path, count, others }: Doubt, value = ''): string {
+  const some = others.map((one) => JSON.stringify(one)).join(', ');
+  return `${name}=${JSON.stringify(value)} is only there as one of ${count} things in a list${some && `, beside ${some}`}. Nothing says that they all are a ${name}, so nothing was kept. Do you want that whole list? Then say something else too that is in the same row, or put it in the manifest yourself: ${name}: '${textOf(path)}'. If not, leave ${name} out.`;
+}
+
 /**
  * Works out how to get from what someone typed to what a page shows, or to what they changed there: which
  * of all that the page asked and sent was it, where in that are the values, and which parts of the answer
@@ -471,9 +486,10 @@ export async function waysFrom(
   const asked = Object.values(values);
   const given = values;
   const isOne = isAboutOne(page, asked);
+  const isSearch = names.length > 0 && !isOne && !isNamedIn(page, asked);
   const isSeen = Object.keys(seen).length > 0;
   const look = (data: unknown, beside: Beside = {}) => {
-    const more = { asked, isOne, ...beside };
+    const more = { asked, isOne, isSearch, ...beside };
     return isSeen ? seenIn(data, page, seen, more) : shownIn(data, page, more);
   };
   const [ways, unclear]: [(WayFound & { rank: number })[], Set<string>] = [[], new Set()];
@@ -614,6 +630,10 @@ export async function waysFrom(
       taken.push({ ...best, shown: { ...best.shown, fields } });
       for (const name of names) left.delete(name);
     }
+    const doubts = parts.flatMap(({ shown }) => shown.doubts ?? []);
+    const doubted = doubts.filter(({ name }) => left.delete(name));
+    for (const doubt of doubted) unclear.add(whyNotTaken(doubt, seen[doubt.name]));
+    if (left.size === 0 && doubted.length > 0) return;
     const wanted = [...left].map((name) => `${name}=${JSON.stringify(seen[name])}`).join(' and ');
     if (left.size > 0) {
       const others = taken.map(({ one, shown }) => {

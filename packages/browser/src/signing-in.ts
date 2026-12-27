@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Secret, SignedIn } from '@matcha/core';
+import { inQuotes } from '@matcha/protocol';
 import type { Locator, Page } from 'playwright-core';
 import { type AskedField, findAsked, saysNo, showsIn, type Unclear, waitsFor } from './fields.ts';
 import { click, pressEnter } from './hands.ts';
@@ -220,7 +221,7 @@ export function explain(
   }
   const look = `look ${tab} --actions`;
   if (stopped.why === 'unclear') {
-    const fields = stopped.fields.map((one) => JSON.stringify(one)).join(', ');
+    const fields = stopped.fields.map(inQuotes).join(', ');
     return {
       problem: `This page asks for ${fields}, and it does not say plainly what goes where. So nothing was filled in there. Do it yourself, field by field.${WRITE}`,
       next: look,

@@ -2,7 +2,7 @@
 
 # Matcha
 
-**A web browser that agents drive with commands.** It runs on your own machine or server, and
+**A web browser that agents drive with commands.** It runs on your own machine, and
 keeps your logins there too.
 
 > **Early.** It works, but nobody from outside has reviewed its security yet. Don't give it your most important
@@ -120,42 +120,23 @@ That is all. The [guide](apps/cli/guide.md) is built in, so it always matches th
 search, change and delete, and bring in the logins you have in your browser or another password manager.
 [More about it](docs/07-when-a-person-helps.md#the-vault-page).
 
-## On a server
-
-Run Matcha there, and let agents reach it from elsewhere.
-
-```sh
-# On the server
-matcha password                                         # yours, for the vault. Agents never need it
-matcha serve --address https://matcha.example.com
-matcha key new my-agent                                 # prints a key
-```
-
-```sh
-export MATCHA_URL=https://matcha.example.com MATCHA_KEY=…   # where the agent is
-matcha status
-```
-
-Matcha only listens on its own machine. Put Tailscale, or a web server with https, in front of it.
-
-An agent with no command line can use MCP at `/mcp`, with the same key and the same commands.
-
 ## Settings
 
-| Variable                         | What it does                                            |
-| -------------------------------- | ------------------------------------------------------- |
-| `MATCHA_URL`, `MATCHA_KEY`       | Use a Matcha on a server                                |
-| `MATCHA_ENV`                     | The environment to use when a command doesn't say       |
-| `MATCHA_HOME`                    | Where everything is kept. Normally `~/.matcha`          |
-| `MATCHA_ADDRESS`                 | How people reach this Matcha. Same as `serve --address` |
-| `MATCHA_VAULT_KEY`               | The code in `vault.key`, kept somewhere else            |
-| `MATCHA_CHROMIUM`                | Use this Chromium, not the downloaded one               |
-| `MATCHA_ALLOW_PRIVATE_NETWORK=1` | Lets agents open `localhost` and private addresses      |
-| `MATCHA_UNSAFE_NO_SANDBOX=1`     | For testing only. See [security](docs/08-security.md)   |
+| Variable                         | What it does                                          |
+| -------------------------------- | ----------------------------------------------------- |
+| `MATCHA_ENV`                     | The environment to use when a command doesn't say     |
+| `MATCHA_HOME`                    | Where everything is kept. Normally `~/.matcha`        |
+| `MATCHA_VAULT_KEY`               | The code in `vault.key`, kept somewhere else          |
+| `MATCHA_CHROMIUM`                | Use this Chromium, not the downloaded one             |
+| `MATCHA_ALLOW_PRIVATE_NETWORK=1` | Lets agents open `localhost` and private addresses    |
+| `MATCHA_UNSAFE_NO_SANDBOX=1`     | For testing only. See [security](docs/08-security.md) |
 
-The last five are for Matcha itself. Set them before it starts, or run `matcha stop` first.
+The last four are for Matcha itself. Set them before it starts, or run `matcha stop` first.
 
 After an update, run `matcha stop` once. The next command starts the new Matcha.
+
+There is nothing to start or to set up: Matcha starts by itself, and only this computer can reach it. Are your agents on
+another machine? Then see [Matcha on a server](docs/13-on-a-server.md).
 
 ## Work on Matcha
 
@@ -177,6 +158,8 @@ Then see [contributing](CONTRIBUTING.md).
 | [9. Building on Matcha](docs/09-building-on-matcha.md)   | Swapping parts without forking              |
 | [10. Roadmap](docs/10-roadmap.md)                        | What is built, what is next                 |
 | [11. Vault protocol](docs/11-vault-protocol.md)          | The password manager, here and in the cloud |
+| [12. Manifests](docs/12-manifests.md)                    | What agents may see, and shortcuts          |
+| [13. On a server](docs/13-on-a-server.md)                | Only when agents are on another machine     |
 | [Decisions](docs/decisions.md)                           | Every big choice, and why                   |
 
 ## Licence

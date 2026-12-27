@@ -21,15 +21,17 @@ import {
   withPage,
 } from '@matcha/blanks';
 import {
+  commandIn,
   finishAddress,
   type InputOf,
+  inQuotes,
   MatchaError,
   type OutputOf,
   originOf,
   parseAddress,
   type SecretInfo,
 } from '@matcha/protocol';
-import { BOT_CHECK, isBotCheck } from './bots.ts';
+import { askAtCheck, BOT_CHECK, isBotCheck } from './bots.ts';
 import { noTab } from './names.ts';
 import { cut, linesWith, mentions, START_OF_PAGE, withoutRefs } from './outline.ts';
 import type { Found, Look, Moved, Principal, Runner, SiteMaps } from './ports.ts';
@@ -166,7 +168,7 @@ export class Blanks {
           what: names.join(', '),
         },
         problems: problems.map((one) => ({ ...one, problem: BOT_CHECK })),
-        next: `ask help "Show ${here.host} that you are a person" --tab ${output.look.tab}`,
+        next: askAtCheck(output.look.url, output.look.tab),
       };
     }
     const words = (isNew ? ['title'] : teachable)
@@ -237,7 +239,10 @@ export class Blanks {
           open.map((name) => name.replaceAll('_', ' ')),
         );
         if ((seen.status ?? 200) >= 400) throw new Refused(host, seen.status ?? 0);
-        if (isBotCheck(seen.title, seen.url)) return { ...without(BOT_CHECK), title: seen.title };
+        if (isBotCheck(seen.title, seen.url)) {
+          const open = `matcha ${commandIn(env, `open ${href}`)}`;
+          return { ...without(`${BOT_CHECK} A person can, in a tab: ${open}`), title: seen.title };
+        }
         const lines = linesWith(seen.lines, words).map(withoutRefs);
         const text = lines.join('\n');
         const { text: shown, left_out } = cut(lines, max);
@@ -517,7 +522,7 @@ export class Blanks {
       return [
         ...seen.moves.map(
           ({ name, to }) =>
-            `Matcha saw how you changed ${name}. Next time, in one command: matcha ${page} ${name}=${JSON.stringify(to)}`,
+            `Matcha saw how you changed ${name}. Next time, in one command: matcha ${page} ${name}=${inQuotes(to)}`,
         ),
         ...seen.unclear.map(
           (name) =>
@@ -613,7 +618,7 @@ const problemsWith = ({ missing }: Found): At['problems'] =>
     ...{ name, teach: true },
     problem:
       guesses.length > 0
-        ? `${UNSURE} about ${name}. It could be ${guesses.map((one) => JSON.stringify(one)).join(' or ')}.`
+        ? `${UNSURE} about ${name}. It could be ${guesses.map(inQuotes).join(' or ')}.`
         : `This page does not seem to have ${name}.`,
   }));
 
@@ -625,7 +630,7 @@ function guessed(like: string, { values, rows }: Found): At['problems'] {
   });
   const all = [...Object.entries(values).map(([name, one]) => [name, [one], 1] as const), ...lists];
   return all.map(([name, some, count]) => {
-    const listed = some.map((one) => JSON.stringify(one)).join(', ');
+    const listed = some.map(inQuotes).join(', ');
     const more = count > some.length ? `, and ${count - some.length} more` : '';
     const problem = `${UNSURE}: ${name} could be ${listed}${more}. Nobody taught this page, and it was read like ${like}. Look if it is right, and teach it.`;
     return { name, problem, teach: true };

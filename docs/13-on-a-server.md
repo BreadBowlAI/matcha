@@ -1,0 +1,48 @@
+# 13. Matcha on a server
+
+**Most people don't need this page.** On your own computer Matcha starts by itself with the first command. Only that computer
+can reach it, and there is nothing to set up.
+
+You need this when your agents are on **another machine** than the browser.
+
+## Set it up
+
+```sh
+# On the server
+matcha password                                      # yours, for the vault. Agents never need it
+matcha serve --address https://matcha.example.com    # runs until you stop it
+matcha key new my-agent                              # prints a key
+```
+
+```sh
+# Where the agent is
+export MATCHA_URL=https://matcha.example.com MATCHA_KEY=…
+matcha status
+```
+
+From here on the agent uses the same commands. Give each agent its own key. `--read-only` makes one that can only look, and
+`--env <name>` one that has only that environment.
+
+## How others reach it
+
+Matcha only listens on its own machine, so nobody else can reach it until you make a way.
+
+| Way                                              | Good for                                    |
+| ------------------------------------------------ | ------------------------------------------- |
+| [Tailscale](https://tailscale.com/kb/1312/serve) | You and your own devices. Nothing is public |
+| A web server with https, in front of Matcha      | An address that agents reach from anywhere  |
+
+`--address` is the address that they use. The links that a person gets begin with it, so they open on a phone too.
+
+## Agents without a command line
+
+They can use MCP at `/mcp`, with the same key and the same commands.
+
+## Settings
+
+| Variable                   | What it does                                            |
+| -------------------------- | ------------------------------------------------------- |
+| `MATCHA_URL`, `MATCHA_KEY` | Where the agent is: which Matcha to use, and its key    |
+| `MATCHA_ADDRESS`           | On the server: how people reach it. Same as `--address` |
+
+`matcha help serve` has every flag.

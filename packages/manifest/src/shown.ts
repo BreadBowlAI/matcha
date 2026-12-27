@@ -12,6 +12,17 @@ export interface ShownParts {
   others: string[];
   /** What someone saw on the page, and is not in here. */
   missing?: string[];
+  /** What is in here, but only as one of many, and nothing says that the others are that too. */
+  doubts?: Doubt[];
+}
+
+export interface Doubt {
+  name: string;
+  /** To all of that list. */
+  path: Path;
+  count: number;
+  /** A few of the others in it. */
+  others: string[];
 }
 
 export interface Beside {
@@ -23,6 +34,8 @@ export interface Beside {
   instead?: string[];
   /** The page is about one thing, and not a list of what someone was looking for. */
   isOne?: boolean;
+  /** Someone was looking for something, so a list of that is the answer. */
+  isSearch?: boolean;
   /** The other question was about another one of the same kind, and not about something that nobody has. */
   isLike?: boolean;
 }

@@ -1,5 +1,5 @@
 import { sideBySide } from '@matcha/core';
-import { isAddress, type OperationName, operations } from '@matcha/protocol';
+import { isAddress, type OperationName, operations, typed } from '@matcha/protocol';
 import type { Said } from './run.ts';
 import { UsageError } from './words.ts';
 
@@ -59,11 +59,6 @@ const isAct = ([first = '']: string[]) =>
   !(first in operations && operations[first as OperationName].kind === 'read');
 
 const TAB = /^t\d+$/;
-/** The way that someone can type it again. */
-const typed = (word: string) => {
-  if (/^[\w@%+=:,./?&~-]+$/.test(word)) return word;
-  return /["\\$`]/.test(word) ? `'${word.replaceAll("'", "'\\''")}'` : `"${word}"`;
-};
 const shown = (words: string[]) => words.map(typed).join(' ');
 /** Enough of a line to know it by. */
 const LONGEST_LINE = 80;

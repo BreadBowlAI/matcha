@@ -151,6 +151,78 @@ describe('where some data says what someone saw', () => {
     expect(shown?.fields).toEqual({ needs: 'tea.needs[]' });
   });
 
+  it('does not take one link of many for a list of what it says', () => {
+    const link = (text: string, sold?: string) => ({
+      '(> a)': [{ '@text': text }],
+      ...(sold && { '(b)': [{ '@text': sold }] }),
+    });
+    const links = ['Our website', 'Fair Trade', 'Ask us', 'Ask us'].map((text) => link(text));
+    const data = { '(ul.links > li)': [...links, {}] };
+    const seen = { label: 'Fair Trade' };
+    for (const isOne of [true, false]) {
+      expect(see(data, seen, { isOne })).toMatchObject({
+        ...{ fields: {}, missing: ['label'] },
+        doubts: [
+          {
+            ...{ name: 'label', count: 4, others: ['Our website', 'Ask us'] },
+            path: ['(ul.links > li)', true, '(> a)', 0, '@text'],
+          },
+        ],
+      });
+    }
+    // What is sure is still there.
+    const more = see({ ...data, tea: 'Sencha' }, { ...seen, tea: 'Sencha' }, { isOne: true });
+    expect(more).toMatchObject({ fields: { tea: 'tea' }, missing: ['label'] });
+    expect(more?.doubts).toHaveLength(1);
+
+    const all = { label: '(ul.links > li)[](> a)' };
+    // It is the answer to a search, or the list is called that, or no other one says anything.
+    expect(see(data, seen, { isSearch: true })?.fields).toEqual(all);
+    expect(see({ '(ul.labels > li)': links }, seen, { isOne: true })?.fields).toEqual({
+      label: '(ul.labels > li)[](> a)',
+    });
+    expect(see({ '(ul.links > li)': [{}, links[1]] }, seen, { isOne: true })?.fields).toEqual(all);
+    // Or two things that someone saw are in the same row.
+    const sold = [link('Our website', '3'), link('Fair Trade', '1204')];
+    const both = see({ '(ul.links > li)': sold }, { ...seen, sold: '1204' }, { isOne: true });
+    expect(both?.fields).toEqual({ ...all, sold: '(ul.links > li)[](b)' });
+  });
+
+  it('does not take the third one of some links, because that is another one next time', () => {
+    const texts = (all: string[]) => all.map((text) => ({ '@text': text }));
+    const parts = [{ '(h2)': texts(['About']) }, { '(li > a)': texts(['Us', 'You', 'Fair']) }];
+    const shown = see({ '(div.part)': parts }, { label: 'Fair' }, { isOne: true });
+    expect(shown).toMatchObject({ fields: {}, missing: ['label'] });
+    // After a search, a place by its number is one of what it found.
+    const found = ['Gyokuro', 'Sencha', 'Hojicha'].map((name) => ({ '(h2)': texts([name]) }));
+    const data = { '(a:nth-child(2) > h2)': texts(['Sencha']), '(main > a)': found };
+    expect(see(data, { tea: 'Sencha' }, { isSearch: true })?.fields).toEqual({
+      tea: '(main > a)[](h2)',
+    });
+  });
+
+  it('does not take a place that only this one has, or that says the same for another one', () => {
+    const text = (it: string) => [{ '@text': it }];
+    const now = {
+      '(#sencha)': text('Sencha ='),
+      '(nav > a)': text('Sencha'),
+      '(h1)': text('Sencha'),
+    };
+    const other = { '(nav > a)': text('Sencha'), '(h1)': text('Gyokuro') };
+    const beside = { asked: ['sencha'], isOne: true, isLike: true, other, instead: ['gyokuro'] };
+    const priced = (data: object, price: string) => ({ ...data, '(p.price)': text(price) });
+    const shown = see(
+      priced(now, '9'),
+      { name: 'Sencha', price: '9' },
+      {
+        ...{ ...beside, other: priced(other, '24') },
+      },
+    );
+    expect(shown?.fields).toEqual({ name: '(h1)', price: '(p.price)' });
+    const { '(h1)': _, ...rest } = now;
+    expect(see(rest, { name: 'Sencha' }, beside)).toBeUndefined();
+  });
+
   it('says what is not there', () => {
     expect(see({ teas }, { name: 'Sencha', cup: 'A small one' })?.missing).toEqual(['cup']);
     expect(see({ teas }, { cup: 'A small one' })).toBeUndefined();

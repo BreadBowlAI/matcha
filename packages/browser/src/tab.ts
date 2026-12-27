@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
+  askAtCheck,
   BOT_CHECK,
   BREAK,
   boxesIn,
@@ -368,11 +369,16 @@ export class Tab {
       lines: this.#secrets.quiet(lines),
       hidden: [],
       notices: [
-        ...(isBotCheck(await page.title().catch(() => ''), page.url()) ? [BOT_CHECK] : []),
+        ...(isBotCheck(await page.title().catch(() => ''), page.url()) ? [this.#atCheck()] : []),
         ...(await this.#saysMore()),
         ...this.news(),
       ],
     };
+  }
+
+  #atCheck(): string {
+    const ask = commandIn(this.#name, askAtCheck(this.page.url(), this.id));
+    return `${BOT_CHECK} Use another site, or let a person do it here: matcha ${ask}`;
   }
 
   /** What nobody could know from the text: that this is a file, or that there is a chart. */

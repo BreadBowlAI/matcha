@@ -210,7 +210,6 @@ Matcha itself
   help <command>                   Every flag of one command.
   check                            Try out the browser, and say what to do when it does not work.
   stop                             Save everything and stop Matcha.
-  serve, key, password             Set up a server. See: matcha help serve
 
 Every command takes --json, for exact data, and --why "<reason>", for the log.
 Most take --env <name>, for another environment.

@@ -10,7 +10,7 @@ import {
   type Scope,
   type Target,
 } from '@matcha/core';
-import { type Action, commandIn, MatchaError, type TabInfo } from '@matcha/protocol';
+import { type Action, commandIn, inQuotes, MatchaError, type TabInfo } from '@matcha/protocol';
 import type { Locator, Page } from 'playwright-core';
 import { type Cover, coverOf, pressBeside, spotOn } from './cover.ts';
 import { ACT_MS, click, hearKey, press, pressEnter } from './hands.ts';
@@ -376,7 +376,7 @@ export class Acting {
     const { secrets } = this.#options;
     const text = secrets.quiet(hide(says, await secrets.toHide()).value);
     const start = text.length > LONGEST ? `${text.slice(0, LONGEST).trimEnd()}…` : text;
-    const listed = buttons.map((one) => JSON.stringify(one)).join(', ');
+    const listed = buttons.map(inQuotes).join(', ');
     const next = listed ? `Press one of these first: ${listed}.` : 'Try again in a moment.';
     return new MatchaError(
       'BAD_INPUT',
@@ -388,7 +388,7 @@ export class Acting {
     const { secrets } = this.#options;
     const listed = hide(names, await secrets.toHide()).value.map((one) => {
       const text = secrets.quiet(one);
-      return JSON.stringify(text.length > LONGEST ? `${text.slice(0, LONGEST).trimEnd()}…` : text);
+      return inQuotes(text.length > LONGEST ? `${text.slice(0, LONGEST).trimEnd()}…` : text);
     });
     return new MatchaError(
       'BAD_INPUT',
@@ -452,7 +452,7 @@ function listAt(element: Element): string[] | Opens | undefined {
 /** Says what a list has, when that is not what someone asked for. */
 function notInList(wanted: string, all: string[]): MatchaError {
   const close = all.filter((one) => one.toLowerCase().includes(wanted.toLowerCase()));
-  const some = (close.length > 0 ? close : all).map((one) => JSON.stringify(one));
+  const some = (close.length > 0 ? close : all).map(inQuotes);
   let count = 0;
   for (let letters = 0; count < some.length && letters < MOST_LISTED; count++) {
     letters += some[count]?.length ?? 0;

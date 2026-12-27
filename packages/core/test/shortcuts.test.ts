@@ -189,8 +189,10 @@ describe('running a shortcut', () => {
     const { browser, run, acts } = await start();
     const page = await browser.look();
     browser.go.mockResolvedValue({ ...page, notices: [BOT_CHECK] });
-    const { problems } = await run('t1', 'message', 'text=Hi');
+    const { problems, next } = await run('t1', 'message', 'text=Hi');
     expect(problems[0]?.problem).toBe(BOT_CHECK);
+    // Not only that a person can do it, but also how.
+    expect(next).toBe('ask help "Show www.example.com that you are a person" --tab t1');
     expect(acts()).toEqual([]);
   });
 
@@ -485,7 +487,7 @@ describe('a shortcut that asks for data', () => {
         address.includes('/find') ? list(rows) : answer(more),
       );
       const { problems, data } = await run('example.com', 'shops', 'words=tea');
-      expect(problems).toMatchObject([{ problem }]);
+      expect(problems).toMatchObject([{ problem: expect.stringContaining(problem) }]);
       expect(browser.get.mock.calls.length).toBe(7);
       // What it found before that is still there.
       expect(data?.[0]?.rows).toHaveLength(20);

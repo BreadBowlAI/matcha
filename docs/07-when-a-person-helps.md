@@ -8,7 +8,7 @@ People almost never touch Matcha. This page is about the other times.
 | ---------------------------------------------------------------- | ----------------------------------------------- |
 | `ask help "Type the code we texted" --tab t1`                    | The live tab, to click and type in              |
 | `ask secret "Your GitHub login" --name github --site github.com` | A few fields. What they type goes to the vault  |
-| `ask yes "Buy the $20 ticket?"`                                  | Yes or no, and room for a note                  |
+| `ask yes 'Buy the $20 ticket?'`                                  | Yes or no, and room for a note                  |
 | `ask show "The password you wanted" --name shop`                 | Their own secret, to copy or delete             |
 | `ask unlock "Read your last bill" --env bank`                    | Their only-me secrets, to pick what may be used |
 
@@ -23,6 +23,17 @@ to the new site, and the page warns the person.
 
 **With a setup key, one ask lasts for ever.** The page has a field for the key behind one-time codes. Once that is
 filled in, the agent signs in to a two-step login alone, a month later, at night.
+
+**At a check for robots, Matcha says which one.** It doesn't try to get past it. The answer has the whole command, and the
+agent only has to send the link:
+
+```
+$ matcha open "https://shop.example.com/search?q=tea"
+! This is a check for robots, and not the page. Matcha does not try to get past it. Use another site, or let a person do it
+here: matcha ask help "Show shop.example.com that you are a person" --tab t1
+```
+
+It is the same tab afterwards, so the site lets the agent carry on there. Some sites ask again on the next page.
 
 ## How it goes
 
@@ -45,7 +56,8 @@ The person's page shows the **real** tab, secrets included. And the agent has th
 it. So the link alone opens nothing. It takes the person's password, and that opens their vault as well.
 
 - **The first time, they pick it.** Whoever does that owns the vault, so only a link that was made on Matcha's own machine
-  can do it. On a server, type `matcha password` there first. Then they see a **recovery code**, once, to write on paper.
+  can do it. [On a server](13-on-a-server.md), type `matcha password` there first. Then they see a **recovery code**, once,
+  to write on paper.
 - **Given once, it lasts.** Every link opens without asking, until they do nothing for 15 minutes.
 - **Five wrong tries** lock it for five minutes.
 - **Forgot it?** The recovery code gets them back in, also on a new machine. Without that paper, their only-me secrets

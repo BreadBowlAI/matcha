@@ -12,12 +12,13 @@ import {
   type Action,
   type ForPage,
   type InputOf,
+  inQuotes,
   key,
   MatchaError,
   type OutputOf,
   parseAddress,
 } from '@matcha/protocol';
-import { BOT_CHECK, isBotCheck } from './bots.ts';
+import { askAtCheck, BOT_CHECK, isBotCheck, sayable, saysBotCheck } from './bots.ts';
 import { namesIn } from './hide.ts';
 import { checkNamed, isRef, isTab, type Use } from './names.ts';
 import {
@@ -182,7 +183,7 @@ function notFound(name: string, use: Use, found: Exclude<Target, { ref: string }
   }
   if (found.elsewhere) {
     return new Stuck(
-      `Nothing called "${name}" is here. There is only ${JSON.stringify(found.elsewhere)}, and that is another one.`,
+      `Nothing called "${name}" is here. There is only ${inQuotes(found.elsewhere)}, and that is another one.`,
     );
   }
   if (found.words) {
@@ -202,7 +203,7 @@ function notFound(name: string, use: Use, found: Exclude<Target, { ref: string }
 const listed = (all: string[]) =>
   all
     .slice(0, MOST_CHOICES)
-    .map((one) => JSON.stringify(one))
+    .map((one) => inQuotes(one))
     .join(', ') + (all.length > MOST_CHOICES ? ', and more' : '');
 
 /** What someone could have meant. */
@@ -252,7 +253,7 @@ async function holderOf(
     if (!('ref' in opens)) throw notFound(name, 'set', found);
     const close = 'close' in found && found.close.length > 0;
     throw new Stuck(
-      `"${name}" is something to press, not a field. ${close ? `These fields come close: ${listed(found.close)}. ` : ''}If it opens a list, take two steps: ${JSON.stringify(name)} ${JSON.stringify(value)}.`,
+      `"${name}" is something to press, not a field. ${close ? `These fields come close: ${listed(found.close)}. ` : ''}If it opens a list, take two steps: ${inQuotes(name)} ${inQuotes(value)}.`,
     );
   }
 }
@@ -264,7 +265,7 @@ async function sayingName<T>(name: string, ref: string, work: () => Promise<T>):
   } catch (error) {
     if (!(error instanceof MatchaError) || isRef(name)) throw error;
     const { code, next, cause } = error;
-    const message = error.message.replaceAll(new RegExp(`\\b${ref}\\b`, 'g'), JSON.stringify(name));
+    const message = error.message.replaceAll(new RegExp(`\\b${ref}\\b`, 'g'), () => inQuotes(name));
     throw new MatchaError(code, message, { next, cause });
   }
 }
@@ -437,8 +438,12 @@ class Walk {
     if (!isTab(address)) this.own.add(look.tab);
     this.url = look.url;
     this.#new = look.lines;
-    this.notices.push(...look.notices);
-    if (look.notices.includes(BOT_CHECK)) throw new Stuck(BOT_CHECK);
+    this.#hear(look.notices);
+  }
+
+  #hear(notices: string[]): void {
+    this.notices.push(...notices);
+    if (saysBotCheck(notices)) throw new Stuck(BOT_CHECK, askAtCheck(this.url, this.tab));
   }
 
   /** Asks for data that a later step wants. It changes nothing, so it need not wait for its turn. */
@@ -498,8 +503,7 @@ class Walk {
     this.#old.clear();
     this.#new = lines;
     this.url = url;
-    this.notices.push(...notices);
-    if (notices.includes(BOT_CHECK)) throw new Stuck(BOT_CHECK);
+    this.#hear(notices);
   }
 
   async #get(step: Asking): Promise<undefined> {
@@ -686,7 +690,7 @@ class Walk {
       }
       throw new Stuck(
         `${host} wants something first. Look at it. What it may share about someone, and which account to use, is for that person to say.`,
-        `ask help "Go on at ${host}" --tab ${here.tab}`,
+        `ask help "Go on at ${sayable(here.url)}" --tab ${here.tab}`,
       );
     }
   }
@@ -762,6 +766,12 @@ export async function doSteps(
 const whyNothing = (missing: DataAnswer['missing']) =>
   [...new Set(Object.values(missing))].join(' ');
 
+/** There is no tab yet that a person could do it in. */
+const atCheck = (url: string) =>
+  new MatchaError('NOT_ALLOWED', `${BOT_CHECK} Open it, and a person can.`, {
+    next: `open ${url}`,
+  });
+
 /** Why this is not what was asked for. */
 function checkAnswer(
   { url, status, instead, missing }: DataAnswer,
@@ -769,7 +779,7 @@ function checkAnswer(
 ): void {
   const { host } = new URL(url);
   const said = instead ? ` It says: ${instead}` : '';
-  if (isBotCheck(instead ?? '', url)) throw new MatchaError('NOT_ALLOWED', BOT_CHECK);
+  if (isBotCheck(instead ?? '', url)) throw atCheck(url);
   if (status === 401) {
     const problem = `${host} wants a login for this.${said}`;
     throw new MatchaError('LOGIN_EXPIRED', problem, { next: 'secrets' });
@@ -800,7 +810,7 @@ function checkSent(answer: SendAnswer, fields: Sending['fields']): void {
   const said = instead ? ` It says: ${instead}` : '';
   // More comes after it.
   const before = said && /\w$/.test(said) ? `${said}.` : said;
-  if (isBotCheck(instead ?? '', url)) throw new MatchaError('NOT_ALLOWED', BOT_CHECK);
+  if (isBotCheck(instead ?? '', url)) throw atCheck(new URL(url).origin);
   if (unsure) throw new Unsure(`${unsure} It may have worked.`);
   if (status >= 500) {
     const problem = `${host} answered ${status}, so something went wrong there.${before}`;
@@ -915,8 +925,10 @@ export async function take<S extends Step>(
   const isShown = (part: string) => part.split('\n').every((line) => shown.has(line.trim()));
   return {
     ...info,
-    notices: [...new Set([...walk.notices, ...info.notices])],
     // Not twice.
+    notices: [...new Set([...walk.notices, ...info.notices])].filter(
+      (notice) => problem?.problem !== BOT_CHECK || !saysBotCheck([notice]),
+    ),
     seen: walk.seen.filter((part) => !isShown(part)),
     ...(isNew ? { page: page.text, left_out: page.left_out, ...NO_CHANGE } : part),
     ...ended,

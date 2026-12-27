@@ -283,9 +283,14 @@ describe('doing steps', () => {
   it('stops at once at a check for robots', async () => {
     const { runner, at, done } = page({ Buy: button('e1') });
     const look = await runner.open();
-    runner.open.mockResolvedValueOnce({ ...look, notices: [BOT_CHECK] as never[] });
+    const notices = [`${BOT_CHECK} A person can: matcha ask help`, 'Another one'] as never[];
+    runner.open.mockResolvedValueOnce({ ...look, notices });
     expect(await at('shop.example.com', 'Buy')).toMatchObject({
       ...{ did: [], problems: [{ name: 'Buy', problem: BOT_CHECK }], not_done: ['Buy'] },
+      ...{
+        notices: ['Another one'],
+        next: expect.stringMatching(/^ask help "Show .+ --tab t\d+$/),
+      },
     });
     expect(done).toEqual([]);
   });

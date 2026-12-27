@@ -134,7 +134,8 @@ export default site('example.com', { everywhere: [email.hide()] });
 
   it('stops at a check for robots', async () => {
     const { keep, browser } = await start({ ways: [way(search)], notices: [BOT_CHECK] });
-    const refused = { code: 'NOT_ALLOWED', message: BOT_CHECK };
+    const next = 'ask help "Show example.com that you are a person" --tab t1';
+    const refused = { code: 'NOT_ALLOWED', message: BOT_CHECK, next };
     await expect(keep('find', ['words=tea'])).rejects.toMatchObject(refused);
     expect(browser.get).not.toHaveBeenCalled();
   });

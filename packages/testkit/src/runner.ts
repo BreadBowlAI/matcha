@@ -203,6 +203,14 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         expect((await runner.act(tab, click(hi))).added.join()).toContain('Heard you');
       });
 
+      it('says how a person can do a check for robots, in the same tab', async ({ start }) => {
+        const runner = await start('checked');
+        const { tab, notices } = await runner.open(`${site.origin}/data/robots`);
+        const ask = `ask help "Show ${site.host} that you are a person" --tab ${tab} --env checked`;
+        expect(notices).toEqual([expect.stringContaining(`This is a check for robots`)]);
+        expect(notices[0]).toMatch(new RegExp(`matcha ${ask}$`));
+      });
+
       it('says no to cookies when their box is in the way, and never yes', async ({ runner }) => {
         const go = async (query: string) => {
           const { tab, ref } = await visit(runner, `${site.origin}/covered?${query}`);
