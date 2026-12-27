@@ -233,6 +233,49 @@ async function respond(
            .then((r) => { if (r.url.endsWith('/account')) location = '/account'; else say.textContent = 'Wrong'; })">
            Log in</button><p id="say"></p>`,
       );
+    // One form with what nobody can know from outside, and three that look like signing in.
+    case '/enter-odd':
+      return page(
+        'Sign in',
+        `<form method="post" action="/login"><input name="org" aria-label="Company ID">
+         <input name="user" aria-label="User name">
+         <input name="password" type="password" aria-label="Password"><button>Log in</button></form>`,
+      );
+    case '/join':
+      return page(
+        'Tea club',
+        `<h1>Create your account</h1><form method="post" action="/login">
+         <input name="email" type="email" aria-label="Email">
+         <input name="password" type="password" aria-label="Password"><button>Join</button></form>`,
+      );
+    case '/letter':
+      return page(
+        'Tea club',
+        `<h1>Fresh tea, every week</h1><form method="post" action="/login">
+         <input name="email" type="email" aria-label="Email"><button>Subscribe</button></form>`,
+      );
+    case '/enter-two':
+      return page(
+        'Sign in',
+        `<input aria-label="User name"><input type="password" aria-label="Password">
+         <button onclick="fetch('/two/next')">Next</button>
+         <button onclick="fetch('/two/continue')">Continue</button>`,
+      );
+    // Takes everything, and then does not say that you are in.
+    case '/enter-phone':
+    case '/enter-quiet': {
+      if (request.method !== 'POST') {
+        return page(
+          'Sign in',
+          `<form method="post"><input name="email" aria-label="Email">
+           <input name="password" type="password" aria-label="Password"><button>Log in</button></form>`,
+        );
+      }
+      await sent();
+      return url.pathname === '/enter-phone'
+        ? page('One more step', '<p>Check your phone, and tap Yes.</p>')
+        : page('Tea club', '<p>Green tea is on sale.</p>');
+    }
     case '/setup-codes':
       return page(
         'Two steps',
@@ -417,6 +460,23 @@ async function respond(
          <div id="box" style="position: fixed; inset: 0; background: white">${about}
            <a href="/cookies">Decline by letter</a>
            <button onclick="box.remove(); say.textContent = 'You said yes'">Accept all</button>${no}</div>`,
+      );
+    }
+    // Cards, with something else to press in the middle of them. The last has nothing else.
+    case '/cards': {
+      const card = (name: string, inside: string, more = '') =>
+        `<div ${more} aria-label="${name}" style="width: 300px; height: 90px; display: grid; place-items: center"
+           onclick="say.textContent += '${name}. '">${inside}</div>`;
+      const inner = (name: string) =>
+        `<button onclick="event.stopPropagation(); say.textContent += '${name}! '">${name}</button>`;
+      const isOne = 'role="button" tabindex="0"';
+      const full = 'display: grid; grid-template-columns: 1fr 1fr; width: 300px; height: 90px';
+      return page(
+        'Cards',
+        `${card('Tea pot', inner('Delete'), isOne)}
+         ${card('Tea tin', `<p>Of tin</p>`, isOne)}
+         ${card('Tea set', `<span style="${full}">${inner('Buy')}${inner('Throw away')}</span>`, isOne)}
+         <p id="say"></p>`,
       );
     }
     // Asks if you are sure, with the same word on its button again. There are three ways to keep

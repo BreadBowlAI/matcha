@@ -9,8 +9,13 @@ export const ACT_MS = 5_000;
  * click when the page is done with it, and that can take longer than anyone waits. The next page is
  * not a part of the click either: its site can be slow.
  */
-export async function click(thing: Locator | ElementHandle, timeout = ACT_MS): Promise<void> {
-  await thing.click({ timeout, noWaitAfter: true }).catch((error: unknown) => {
+export async function click(
+  thing: Locator | ElementHandle,
+  timeout = ACT_MS,
+  position?: { x: number; y: number },
+): Promise<void> {
+  const how = { timeout, noWaitAfter: true, ...(position && { position }) };
+  await thing.click(how).catch((error: unknown) => {
     const wasClicked = /performing click action[^\n]*\s*$/.test(String(error));
     if (!wasClicked) throw error;
   });

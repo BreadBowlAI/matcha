@@ -250,6 +250,8 @@ class Walk {
   readonly own = new Set<string>();
   /** Not all of what a step should show did fit. */
   isCut = false;
+  /** The last thing to see was on the page before the last press too, so it proves nothing. */
+  isOld = false;
   /** Where it is. A click can open another tab, and then the next step is for that one. */
   tab = '';
   url = '';
@@ -260,6 +262,9 @@ class Walk {
   /** What was asked for already, in the order of the steps. */
   readonly #asked: Promise<DataAnswer>[] = [];
   #isQuick = false;
+  /** Lines that were there before the last press, and those that nobody saw before it. */
+  readonly #old = new Set<string>();
+  #new: string[] = [];
 
   constructor(runner: Runner, way: Way) {
     this.#runner = runner;
@@ -281,6 +286,7 @@ class Walk {
     this.tab = look.tab;
     if (!isTab(address)) this.own.add(look.tab);
     this.url = look.url;
+    this.#new = look.lines;
     this.notices.push(...look.notices);
     if (look.notices.includes(BOT_CHECK)) throw new Stuck(BOT_CHECK);
   }
@@ -318,7 +324,7 @@ class Walk {
     if (step.do === 'set') return this.#set(step.name, step.value);
     if (step.do === 'give') await this.#give(step.name, step.file);
     else if (step.do === 'key') await this.#act(step.key, { do: 'press', key: step.key });
-    else await this.#see(step.text);
+    else return this.#see(step.text);
     return undefined;
   }
 
@@ -329,8 +335,11 @@ class Walk {
   }
 
   async #go(address: string): Promise<undefined> {
-    const { url, notices } = await this.#runner.go(this.tab, address);
+    const { url, notices, lines } = await this.#runner.go(this.tab, address);
     this.isElsewhere = true;
+    // Another page is not proof of anything. It only shows how things are.
+    this.#old.clear();
+    this.#new = lines;
     this.url = url;
     this.notices.push(...notices);
     if (notices.includes(BOT_CHECK)) throw new Stuck(BOT_CHECK);
@@ -347,6 +356,8 @@ class Walk {
   /** Says if anything on the page is different now. */
   #follow(change: Change): boolean {
     const from = this.url;
+    for (const line of this.#new) this.#old.add(plain(line));
+    this.#new = change.lines ?? change.now;
     this.url = change.url;
     this.isElsewhere ||= change.lines !== undefined;
     if (change.lines) this.tab = change.tab;
@@ -369,10 +380,14 @@ class Walk {
     }
   }
 
-  async #see(text: string): Promise<void> {
+  async #see(text: string): Promise<string | undefined> {
     const { found } = await this.#runner.wait(this.tab, text, this.#ms);
     if (!found) throw new Stuck(`"${text}" did not show up.`);
     const { lines } = await this.#runner.look(this.tab);
+    const has = (line: string) => line.toLowerCase().includes(text.toLowerCase());
+    const shown = lines.map(plain).filter(has);
+    this.isOld = shown.length > 0 && shown.every((line) => this.#old.has(line));
+    this.#new.push(...lines);
     const part = fitting(narrow(lines, { find: text }), this.#max);
     this.seen.push(part.text);
     if (part.left_out > 0) {
@@ -381,6 +396,7 @@ class Walk {
         `There is more with "${text}" than fits here: ${part.left_out} letters are left out. "look" with --find shows them, and --max shows more next time.`,
       );
     }
+    return this.isOld ? 'it was there before the last press too' : undefined;
   }
 
   #click(name: string): Promise<string | undefined> {
@@ -419,6 +435,8 @@ class Walk {
     }
   }
 }
+
+const plain = (line: string) => withoutRefs(line).replace(/^\s*\+?\s*/, '');
 
 const REST_OF_PAGE = 2000;
 /** Short lines are what others belong to, like "table". Those stay. */
@@ -512,7 +530,8 @@ export async function take<S extends Step>(
     ...(problem?.next && { next: problem.next }),
   };
   const last = steps.at(-1)?.do;
-  const isAnswered = !problem && !walk.isCut && (last === 'see' || last === 'get');
+  const isProven = last === 'see' && !walk.isCut && !walk.isOld;
+  const isAnswered = !problem && (last === 'get' || isProven);
   if (!before || (isTidy && isAnswered && walk.own.size > 0)) {
     // It ends with an answer. One that ends with a press leads somewhere, and that stays open.
     await Promise.all([...walk.own].map((tab) => runner.close(tab).catch(() => {})));

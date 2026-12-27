@@ -222,6 +222,18 @@ describe('doing steps', () => {
     expect((await run('News=maybe')).problems[0]?.problem).toContain('on or off');
   });
 
+  it('says when something to see was there before the press too', async () => {
+    const { run, at } = page({ Save: button('e1') });
+    const note = 'it was there before the last press too';
+    expect((await run('Save', 'see:Total')).did).toEqual(['Save', `see:Total (${note})`]);
+    expect((await run('see:Total', 'Save')).did).toEqual(['see:Total', 'Save']);
+    const fresh = page({ Save: button('e1') });
+    fresh.runner.wait.mockResolvedValue({ tab: 't1', url: '', title: '', found: true });
+    expect((await fresh.run('Save', 'see:click')).did).toEqual(['Save', 'see:click']);
+    // To open a page is not to press something.
+    expect((await at('shop.example.com', 'see:Total')).did).toEqual(['see:Total']);
+  });
+
   it('shows what was asked for, once', async () => {
     const start = page({});
     const { page: all, ...rest } = await start.at('shop.example.com', 'see:total');

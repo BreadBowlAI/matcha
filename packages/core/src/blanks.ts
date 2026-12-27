@@ -60,7 +60,12 @@ export interface Needs {
     site: string,
     runner: Runner,
   ) => Promise<string | undefined>;
-  loginFor: (tenant: string, env: string, site: string) => Promise<SecretInfo | undefined>;
+  loginFor: (
+    tenant: string,
+    env: string,
+    site: string,
+    runner: Runner,
+  ) => Promise<SecretInfo | undefined>;
 }
 
 type At = OutputOf<'at'>;
@@ -358,8 +363,8 @@ export class Blanks {
     return answer;
   }
 
-  async #mustSignIn({ who, env, host }: Here): Promise<never> {
-    const login = await this.#needs.loginFor(who.tenant, env, host);
+  async #mustSignIn({ who, env, host, runner }: Here): Promise<never> {
+    const login = await this.#needs.loginFor(who.tenant, env, host, runner);
     throw new MatchaError('LOGIN_EXPIRED', `${host} wants you to sign in.`, {
       next: login ? `sign-in ${login.name}` : `open ${originOf(host)}`,
     });

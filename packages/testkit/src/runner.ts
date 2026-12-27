@@ -211,6 +211,17 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         }
       });
 
+      it('presses a card itself, and not the button in its middle', async ({ runner }) => {
+        const { tab, ref } = await visit(runner, `${site.origin}/cards`);
+        const pot = await runner.act(tab, click(ref('Tea pot')));
+        expect(pot.added.join()).toContain('Tea pot.');
+        const tin = await runner.act(tab, click(ref('Tea tin')));
+        expect(tin.added.join()).toContain('Tea pot. Tea tin.');
+        await expect(runner.act(tab, click(ref('Tea set')))).rejects.toThrow(
+          /holds more than one: "Buy", "Throw away". Press the one you mean/,
+        );
+      });
+
       it.for(['native', 'inert', 'promised'])(
         'means what is in the open box, and not what is behind it (%s)',
         async (way, { runner }) => {
@@ -894,6 +905,14 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
 
       it('fills in a form that wants the code too, and hears a no', async ({ runner, vault }) => {
         const { tab } = await runner.open(`${site.origin}/enter-once`);
+        // Without the code it would be a wrong try, so it is not sent.
+        expect(await runner.signIn('site-login', tab)).toMatchObject({
+          ...{ title: 'Sign in', signed_in: false, did: ['user name', 'password'] },
+          next: `ask help "Type the code for site-login" --tab ${tab}`,
+        });
+        const { value } = vault[0] ?? {};
+        Object.assign(vault[0] ?? {}, { code: codeSeed, value: 'not the password' });
+        await runner.go(tab, `${site.origin}/enter-once`);
         expect(await runner.signIn('site-login', tab)).toMatchObject({
           title: 'Sorry',
           signed_in: false,
@@ -901,7 +920,7 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         });
         expect(vault[0]).not.toHaveProperty('page');
 
-        Object.assign(vault[0] ?? {}, { code: codeSeed });
+        Object.assign(vault[0] ?? {}, { value });
         await runner.go(tab, `${site.origin}/enter-once`);
         expect(await runner.signIn('site-login', tab)).toMatchObject({
           title: 'Your account',
@@ -916,6 +935,26 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
           title: 'Your account',
           signed_in: true,
         });
+      });
+
+      it.for<[string, string, string[], string]>([
+        ['a field that nobody explains', '/enter-odd', [], '"Company ID", "User name", "Password"'],
+        ['a page for making an account', '/join', [], 'for making an account'],
+        ['a field for a newsletter', '/letter', [], 'Nothing here clearly asks'],
+        ['two buttons', '/enter-two', ['user name', 'password'], 'which button'],
+        ['a look at the phone', '/enter-phone', ['user name', 'password'], 'Check your phone'],
+        ['a page that says nothing', '/enter-quiet', ['user name', 'password'], 'that you are in'],
+      ])('leaves it to the agent: %s', async ([, path, did, problem], { start, vault }) => {
+        const { origin, host: own, seen, close } = await startTestSite();
+        Object.assign(vault[0] ?? {}, { sites: [own] });
+        const runner = await start();
+        const { tab } = await runner.open(origin + path);
+        expect(await runner.signIn('site-login', tab)).toMatchObject({
+          ...{ signed_in: false, did, problem: expect.stringContaining(problem) },
+        });
+        const sent = seen.filter((line) => line.startsWith('POST') || line.includes('/two/'));
+        expect(sent).toEqual(/phone|quiet/.test(path) ? [`POST ${path}`] : []);
+        await close();
       });
 
       it('tries a password only once, and does not leave it behind', async ({ start, vault }) => {

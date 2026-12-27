@@ -148,6 +148,54 @@ export const pressBeside = (thing: Locator) =>
     { timeout: 1000 },
   );
 
+/** Everything that does something of its own when it is pressed. */
+const CONTROLS =
+  'a[href], button, input, select, textarea, summary, [contenteditable=true], [role=button], [role=link], [role=checkbox], [role=switch], [role=menuitem], [role=tab], [role=option]';
+
+/**
+ * A card can be one big button with a small one in its middle, like "Delete". This says where to press
+ * to mean the card: a place in it, or nothing when any will do. Or the names of what is in there, when
+ * nobody can tell which one is meant.
+ */
+export const spotOn = (thing: Locator) =>
+  thing.evaluate(spotIn, CONTROLS, { timeout: 1000 }).catch(() => undefined);
+
+/** Runs inside the page. */
+function spotIn(
+  element: Element,
+  controls: string,
+): { x: number; y: number } | { names: string[] } | undefined {
+  const inner = [...element.querySelectorAll(controls)].filter((one) => one.checkVisibility());
+  if (inner.length === 0) return undefined;
+  const { left, top, width, height } = element.getBoundingClientRect();
+  /** What a press would reach there: this itself, something else in it, or nothing of it. */
+  const reaches = (x: number, y: number): Element | null => {
+    const over = document.elementFromPoint(left + x, top + y);
+    if (!over || !element.contains(over)) return null;
+    const near = over.closest(controls);
+    return near && element.contains(near) ? near : element;
+  };
+  const middle = reaches(width / 2, height / 2);
+  if (!middle || middle === element) return undefined;
+  const isButton = element.matches(controls) || getComputedStyle(element).cursor === 'pointer';
+  if (isButton) {
+    const parts = [0.5, 0.35, 0.65, 0.2, 0.8, 0.08, 0.92];
+    const spots = parts.flatMap((x) => parts.map((y) => ({ x: x * width, y: y * height })));
+    const far = ({ x, y }: { x: number; y: number }) => Math.hypot(x - width / 2, y - height / 2);
+    const own = spots
+      .sort((one, other) => far(one) - far(other))
+      .find(({ x, y }) => reaches(x, y) === element);
+    if (own) return { x: own.x - element.clientLeft, y: own.y - element.clientTop };
+  }
+  // Only one thing to press in there, so that is what it is for.
+  if (inner.every((one) => one === middle || one.contains(middle) || middle.contains(one))) {
+    return undefined;
+  }
+  const said = (one: Element) => one.getAttribute('aria-label') || one.textContent || '';
+  const names = inner.map((one) => said(one).replaceAll(/\s+/g, ' ').trim()).filter(Boolean);
+  return { names: [...new Set(names)].slice(0, 8) };
+}
+
 /** Runs inside the page. The biggest box over the middle of this element that it is not in itself. */
 function boxOver(element: Element): Element | null {
   const onTop = () => {

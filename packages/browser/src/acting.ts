@@ -12,7 +12,7 @@ import {
 } from '@matcha/core';
 import { type Action, commandIn, MatchaError, type TabInfo } from '@matcha/protocol';
 import type { Locator, Page } from 'playwright-core';
-import { type Cover, coverOf, pressBeside } from './cover.ts';
+import { type Cover, coverOf, pressBeside, spotOn } from './cover.ts';
 import { ACT_MS, click, hearKey, press, pressEnter } from './hands.ts';
 import type { Learning } from './learning.ts';
 import { FRAME_MS, framesOf, soon } from './loading.ts';
@@ -384,6 +384,18 @@ export class Acting {
     );
   }
 
+  async #holds(ref: string, names: string[]): Promise<MatchaError> {
+    const { secrets } = this.#options;
+    const listed = hide(names, await secrets.toHide()).value.map((one) => {
+      const text = secrets.quiet(one);
+      return JSON.stringify(text.length > LONGEST ? `${text.slice(0, LONGEST).trimEnd()}…` : text);
+    });
+    return new MatchaError(
+      'BAD_INPUT',
+      `${ref} holds more than one: ${listed.join(', ')}. Press the one you mean.`,
+    );
+  }
+
   async #do(tab: Tab, action: Action): Promise<void> {
     const { page } = tab;
     switch (action.do) {
@@ -391,7 +403,9 @@ export class Acting {
         await use(action.ref, async () => {
           const thing = await tab.thing(action.ref);
           await this.#uncover(tab, thing, action.ref);
-          await click(thing).catch(async (error: unknown) => {
+          const spot = await spotOn(thing);
+          if (spot && 'names' in spot) throw await this.#holds(action.ref, spot.names);
+          await click(thing, ACT_MS, spot).catch(async (error: unknown) => {
             const isCovered = /intercepts pointer events/.test(String(error));
             const cover = isCovered && (await coverOf(thing).catch(() => undefined));
             throw cover ? await this.#coveredBy(action.ref, cover) : error;

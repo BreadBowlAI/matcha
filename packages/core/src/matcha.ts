@@ -374,7 +374,8 @@ export class Matcha {
     vault: async (who) => ({ link: await this.#linkFor(who, () => '/vault') }),
     'sign-in': async (who, { env, secret, tab }) => {
       await this.#mayBeElsewhere(who, env, secret);
-      const { next, ...done } = await (await this.#runner(who.tenant, env)).signIn(secret, tab);
+      const runner = await this.#runner(who.tenant, env);
+      const { next, unsure: _, ...done } = await runner.signIn(secret, tab);
       return start({ ...done, ...(next && { next: commandIn(env, next) }) });
     },
     fill: async (who, { env, tab, ref, secret, user, code, enter }) => {
@@ -741,12 +742,21 @@ export class Matcha {
     return changed({ ...change, notices: [...change.notices, ...learned] });
   }
 
-  async #loginFor(tenant: string, env: string, site: string): Promise<SecretInfo | undefined> {
+  /** The only one for this site, or the one that was used there. Nobody else may choose between them. */
+  async #loginFor(
+    tenant: string,
+    env: string,
+    site: string,
+    runner: Runner,
+  ): Promise<SecretInfo | undefined> {
     const all = usableIn(await this.#place(tenant, env), await this.#parts.vault.list(tenant));
-    return all.find(
+    const fit = all.filter(
       ({ kind, sites }) =>
         kind === 'login' && sites.some((known) => siteCovers(known, originOf(site))),
     );
+    if (fit.length < 2) return fit[0];
+    const used = (await runner.sites()).find((one) => siteCovers(one.site, originOf(site)));
+    return fit.find(({ name }) => name === used?.signed_in_with);
   }
 
   /**
@@ -759,7 +769,7 @@ export class Matcha {
     site: string,
     runner: Runner,
   ): Promise<string | undefined> {
-    const login = await this.#loginFor(tenant, env, site);
+    const login = await this.#loginFor(tenant, env, site, runner);
     if (!login) return undefined;
     const key = JSON.stringify([tenant, login.name]);
     if (Date.now() - (this.#refused.get(key) ?? 0) < REFUSED_MS) return undefined;
@@ -769,7 +779,8 @@ export class Matcha {
     await runner.close(done.tab).catch(() => {});
     if (done.signed_in) return login.name;
     this.#refused.set(key, Date.now());
-    return undefined;
+    // Then the page that was asked for tells. Once.
+    return done.unsure ? login.name : undefined;
   }
 
   /**

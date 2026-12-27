@@ -260,6 +260,8 @@ export interface Change extends TabInfo {
 /** How far signing in got. */
 export interface SignedIn extends Look {
   signed_in: boolean;
+  /** The site took it all, but its page doesn't show whether you are in. */
+  unsure?: boolean | undefined;
   did: string[];
   problem?: string | undefined;
   next?: string | undefined;

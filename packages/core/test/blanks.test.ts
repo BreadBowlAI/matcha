@@ -313,6 +313,33 @@ describe('signing in', () => {
     });
   });
 
+  it('does not choose between two logins, unless one was used there', async () => {
+    const { matcha, browsers } = setup([out(), out(), found({ title: 'Sencha' })], {}, map);
+    for (const name of ['mine', 'work']) {
+      await matcha.call(agent, 'secret.new', { ...login, name });
+    }
+    await matcha.call(agent, 'look', { env: 'work', tab: 't1' });
+    await expect(matcha.call(agent, 'at', at(['title']))).rejects.toMatchObject({
+      ...{ code: 'LOGIN_EXPIRED', next: 'open https://www.example.com --env work' },
+    });
+    const [browser] = browsers;
+    expect(browser?.signIn).not.toHaveBeenCalled();
+    const used = { site: 'example.com', cookies: 0, storage: false, signed_in_with: 'work' };
+    browser?.sites.mockResolvedValue([used]);
+    expect((await matcha.call(agent, 'at', at(['title']))).values).toEqual({ title: 'Sencha' });
+    expect(browser?.signIn.mock.calls).toEqual([['work', undefined]]);
+  });
+
+  it('believes the page that was asked for, when the one after signing in says nothing', async () => {
+    const { matcha, browsers } = setup([out(), found({ title: 'Sencha' })], {}, map);
+    await matcha.call(agent, 'secret.new', login);
+    await matcha.call(agent, 'look', { env: 'work', tab: 't1' });
+    const [browser] = browsers;
+    const unsure = { ...(await browser?.signIn()), signed_in: false, unsure: true } as never;
+    browser?.signIn.mockResolvedValue(unsure);
+    expect((await matcha.call(agent, 'at', at(['title']))).values).toEqual({ title: 'Sencha' });
+  });
+
   it('does not keep trying a login that is refused', async () => {
     const { matcha, browsers } = setup([out(), out()], {}, map);
     await matcha.call(agent, 'secret.new', login);

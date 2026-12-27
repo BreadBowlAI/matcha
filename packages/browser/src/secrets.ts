@@ -308,15 +308,26 @@ export class Secrets {
     const address = tab.page.url();
     if (tab.hinted === address) return;
     tab.hinted = address;
-    const login = (await this.#options.secrets()).find(
+    const logins = (await this.#options.secrets()).filter(
       ({ kind, sites }) => kind === 'login' && sites.some((site) => siteCovers(site, address)),
     );
-    const asked = login && (await findAsked(tab.page, login.sites).catch(() => undefined));
-    const isSignIn = asked?.asks === 'password' || SIGN_IN_PAGE.test(new URL(address).pathname);
-    if (login && asked && asked.asks !== 'new password' && isSignIn) {
-      const command = commandIn(this.#options.name, `sign-in ${login.name} ${tab.id}`);
-      tab.notices.push(`You have a login for this page: matcha ${command}`);
+    const [login, ...others] = logins;
+    const sites = logins.flatMap((one) => one.sites);
+    const asked = login && (await findAsked(tab.page, sites).catch(() => undefined));
+    if (!login || !asked) return;
+    const isPassword = 'asks' in asked && asked.asks === 'password';
+    if ('asks' in asked && asked.asks === 'new password') return;
+    if (!isPassword && !SIGN_IN_PAGE.test(new URL(address).pathname)) return;
+    if (others.length > 0) {
+      const names = logins.map(({ name }) => name).join(', ');
+      const command = commandIn(this.#options.name, `sign-in <one of them> ${tab.id}`);
+      tab.notices.push(
+        `You have ${logins.length} logins for this page: ${names}. To use one: matcha ${command}`,
+      );
+      return;
     }
+    const command = commandIn(this.#options.name, `sign-in ${login.name} ${tab.id}`);
+    tab.notices.push(`You have a login for this page: matcha ${command}`);
   }
 
   /**

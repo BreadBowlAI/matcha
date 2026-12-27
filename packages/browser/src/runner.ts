@@ -339,9 +339,12 @@ export class ChromiumRunner implements Runner {
       progress = await signIn(parts);
     }
     const { signed_in = false, did = [], stopped } = progress ?? {};
-    if (signed_in) {
+    const isTaken = stopped?.why === 'not shown';
+    if (signed_in || isTaken) {
       const { origin, pathname, host } = new URL(start);
-      this.#session.logins[siteOf(host)] = { secret: name, at: new Date().toISOString() };
+      if (signed_in) {
+        this.#session.logins[siteOf(host)] = { secret: name, at: new Date().toISOString() };
+      }
       await this.#options.keep({
         ...{ name, kind: 'login', sites: login.sites },
         page: origin + pathname,
@@ -349,7 +352,10 @@ export class ChromiumRunner implements Runner {
     }
     // The hint would only repeat what was just done.
     tab.hinted = page.url();
-    return { ...(await tab.look()), signed_in, did, ...explain(login, tab.id, did, stopped) };
+    return {
+      ...{ ...(await tab.look()), signed_in, did, ...explain(login, tab.id, did, stopped) },
+      ...(isTaken && { unsure: true }),
+    };
   }
 
   async save(
