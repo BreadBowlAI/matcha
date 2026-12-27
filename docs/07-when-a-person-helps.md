@@ -24,16 +24,24 @@ to the new site, and the page warns the person.
 **With a setup key, one ask lasts for ever.** The page has a field for the key behind one-time codes. Once that is
 filled in, the agent signs in to a two-step login alone, a month later, at night.
 
-**At a check for robots, Matcha says which one.** It doesn't try to get past it. The answer has the whole command, and the
-agent only has to send the link:
+## At a check for robots
 
-```
-$ matcha open "https://shop.example.com/search?q=tea"
-! This is a check for robots, and not the page. Matcha does not try to get past it. Use another site, or let a person do it
-here: matcha ask help "Show shop.example.com that you are a person" --tab t1
-```
+Matcha says that it is one, and what to type next. It doesn't try to get past it, and it never pretends to be another
+browser. There are three steps, and often the first is enough:
 
-It is the same tab afterwards, so the site lets the agent carry on there. Some sites ask again on the next page.
+| Step                                                                | What it does                                                         |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| 1. `matcha window`                                                  | Many checks stop every browser that has no window. This gives it one |
+| 2. `matcha ask help "Show the site that you are a person" --tab t1` | The person does the check on the live tab                            |
+| 3. They press **Open a window** on that page                        | An ordinary window, which no program drives, with the same logins    |
+
+For step 3, some sites refuse any browser that a program drives, also when a person sits in front of it. So Matcha lets go,
+and the person signs in there. With **Done** the window closes, and the agent carries on with those logins. Meanwhile it can
+see nothing, and gets `PERSON_BUSY`.
+
+- **It needs a screen** on the machine that Matcha runs on, and for step 3 the person has to sit there.
+- **The window stays** for that environment, until `matcha window --off`. The tabs load again each time.
+- Some sites still say no, or ask again on the next page. Then it is for the person to do, or for another site.
 
 ## How it goes
 

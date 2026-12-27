@@ -264,6 +264,18 @@ export function setup(readings: Found[] = [], more: Partial<Parts> = {}, map?: S
 
   const admit = vi.fn(async () => ({ pass: 'a pass', certificate: 'PEM' }));
   const copy = vi.fn(async () => ({ notices: ['Not everything.'] }));
+  /** The windows that a person got for themselves. `leave` is what they do to close one. */
+  const windows: { tab: string | undefined; leave: () => void; close: () => Promise<void> }[] = [];
+  const lend = vi.fn(async (from: Runner, tab?: string) => {
+    await from.stop();
+    let leave = () => {};
+    const closed = new Promise<void>((resolve) => {
+      leave = resolve;
+    });
+    const close = vi.fn(async () => leave());
+    windows.push({ tab, leave, close });
+    return { closed, close };
+  });
   const environments: Environment[] = ['work', 'home'].map((id) => ({
     tenant: 'local',
     id,
@@ -283,7 +295,7 @@ export function setup(readings: Found[] = [], more: Partial<Parts> = {}, map?: S
         environments.splice(at, 1);
       },
     },
-    runners: { start, copy },
+    runners: { start, copy, lend },
     courier: { admit },
     vault,
     desk: vault,
@@ -308,5 +320,5 @@ export function setup(readings: Found[] = [], more: Partial<Parts> = {}, map?: S
     ...more,
   });
   const state = { log, secrets, environments, maps, manifests, forgetPassword };
-  return { matcha, vault, browsers, start, copy, admit, released, ...state };
+  return { matcha, vault, browsers, windows, start, copy, admit, released, ...state };
 }

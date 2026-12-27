@@ -189,7 +189,7 @@ const parts: [title: string, commands: OperationName[]][] = [
   ['Keep secrets', ['secret.new', 'secret.save', 'secret.share', 'secret.tag', 'show']],
   ['Use keys', ['request', 'exec']],
   ['Hide things, and write shortcuts', ['censor', 'manifest', 'manifest.set']],
-  ['When you need a person', ['ask', 'answer', 'vault']],
+  ['When you need a person', ['ask', 'answer', 'window', 'vault']],
   ['Environments', ['env.new', 'env.show', 'env.close', 'env.delete']],
 ];
 

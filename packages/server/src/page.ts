@@ -105,6 +105,9 @@ legend { font-weight: 600; padding: 0; margin-bottom: .35rem; }
 #list .soft { display: block; font-size: .95rem; }
 .badge { flex: none; font-size: .85rem; color: var(--leaf); border: 1.5px solid currentColor; border-radius: 99px; padding: 0 .6rem; }
 .note { background: var(--card); border: 1.5px solid var(--line); border-radius: 8px; padding: .75rem 1rem; }
+.wide .note { margin-bottom: 1rem; }
+.note h2 { margin-top: 0; }
+.note p { max-width: 44rem; }
 details { margin-top: 1rem; }
 summary { cursor: pointer; font-weight: 600; }
 h2 { font-size: 1.2rem; margin: 2.5rem 0 .5rem; }

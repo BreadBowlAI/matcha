@@ -17,13 +17,13 @@ code, next to what they are about.
 
 ## When it isn't sure
 
-| #   | We chose                                                                 | Instead of                    | Because                                                                       |
-| --- | ------------------------------------------------------------------------ | ----------------------------- | ----------------------------------------------------------------------------- |
-| 8   | It changes nothing, says what it sees, and the agent decides             | Pick the most likely one      | Asking costs a turn. A wrong press can cost an account, and nobody may notice |
-| 9   | A name is the whole name that the page shows                             | The closest match             | "Delete" is not "Delete account", and "Name" is not "Name on card"            |
-| 10  | A change is sent once, and a login is tried once                         | Try again                     | To read twice is harmless, and to order twice is not. And sites lock accounts |
-| 11  | Exit code 0 only when it is really so                                    | 0 when the command itself ran | A script goes on after 0, and would press "Pay" without a yes                 |
-| 12  | At a check for robots it stops, and gives the command that asks a person | Try to get past it            | The site asks for a person, so a person answers                               |
+| #   | We chose                                                              | Instead of                    | Because                                                                        |
+| --- | --------------------------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------ |
+| 8   | It changes nothing, says what it sees, and the agent decides          | Pick the most likely one      | Asking costs a turn. A wrong press can cost an account, and nobody may notice  |
+| 9   | A name is the whole name that the page shows                          | The closest match             | "Delete" is not "Delete account", and "Name" is not "Name on card"             |
+| 10  | A change is sent once, and a login is tried once                      | Try again                     | To read twice is harmless, and to order twice is not. And sites lock accounts  |
+| 11  | Exit code 0 only when it is really so                                 | 0 when the command itself ran | A script goes on after 0, and would press "Pay" without a yes                  |
+| 12  | At a check for robots it gets a real window, or a person. No disguise | Look like another browser     | The site asks for a person, so a person answers. A disguise breaks every month |
 
 ## Keys and sessions
 

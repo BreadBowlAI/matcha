@@ -702,8 +702,9 @@ matcha ask show "The password you wanted" --name shop
 matcha ask unlock "Read your last bill" --env bank      # see: Only-me secrets
 ```
 
-**At a check for robots,** the answer has the command to type. Matcha doesn't get past those, and you shouldn't try either.
-Is the same thing on another site? Then that is quicker.
+**At a check for robots,** the answer has the command to type. Often it is `matcha window`: many sites stop every browser
+that has none. Is it still there after that? Then `ask help`: on that page the person can also open an ordinary window, and
+sign in there. Don't try to get past it yourself. Is the same thing on another site? Then that is quicker.
 
 Each one gives a link. **Send it to the person**, then wait:
 

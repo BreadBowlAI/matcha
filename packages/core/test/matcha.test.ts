@@ -39,6 +39,7 @@ describe('who may do what', () => {
       ['secret.tag', { tag: 'tea', secrets: ['s'] }],
       ['request', { url: 'https://api.example.com' }],
       ['exec', { program: 'node' }],
+      ['window', {}],
       ['env.new', { env: 'x' }],
       ['env.delete', { env: 'work' }],
       ['censor', { site: 'a.test', things: ['image'] }],
@@ -47,7 +48,7 @@ describe('who may do what', () => {
       await expect(matcha.call(reader, name as string, input), name).rejects.toThrow(/only read/);
     }
     const writes = Object.values(operations).filter(({ kind }) => kind === 'write');
-    expect(writes).toHaveLength(23);
+    expect(writes).toHaveLength(24);
     // Taking what is there already presses nothing.
     await matcha.call(reader, 'download', { tab: 't1' });
     await matcha.call(reader, 'screenshot', { tab: 't1' });

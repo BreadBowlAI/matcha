@@ -57,15 +57,25 @@ const body = `<main id="yes" hidden>
     <div><p class="soft who"></p><h1 class="about"></h1></div>
     <div class="row"><button class="main" data-finish="done">Done</button><button data-finish="no">I can't</button></div>
   </div>
-  <div id="tabs" role="group" aria-label="Tabs"></div>
-  <div id="address"></div>
-  <img id="screen" tabindex="0" alt="The page, live. Click it, then type.">
-  <form id="type-form" class="row">
-    <input id="type-field" aria-label="Text to type" placeholder="Click a field first" autocomplete="off">
-    <button>Type it</button>
-    <button type="button" data-key="Enter">Enter</button><button type="button" data-key="Backspace">Erase</button>
-    <button type="button" data-key="PageUp">Scroll up</button><button type="button" data-key="PageDown">Scroll down</button>
-  </form>
+  <div id="to-window" class="note" hidden>
+    <p>Does the site say that you are a robot, or not let you sign in? Then do it in an ordinary window. Nothing but you uses that one.</p>
+    <button id="open-window">Open a window</button>
+  </div>
+  <div id="in-window" class="note" hidden>
+    <h2>It is in a window of its own now</h2>
+    <p>You find it on this computer, next to your other windows. Only you use it, and the agent waits. Do it there, then come back here and press <strong>Done</strong>.</p>
+  </div>
+  <div id="live">
+    <div id="tabs" role="group" aria-label="Tabs"></div>
+    <div id="address"></div>
+    <img id="screen" tabindex="0" alt="The page, live. Click it, then type.">
+    <form id="type-form" class="row">
+      <input id="type-field" aria-label="Text to type" placeholder="Click a field first" autocomplete="off">
+      <button>Type it</button>
+      <button type="button" data-key="Enter">Enter</button><button type="button" data-key="Backspace">Erase</button>
+      <button type="button" data-key="PageUp">Scroll up</button><button type="button" data-key="PageDown">Scroll down</button>
+    </form>
+  </div>
   <label for="help-note">Tell the agent something. You can leave this empty.</label>
   <input id="help-note" autocomplete="off">
   <p class="stop" role="alert"></p>
@@ -132,7 +142,15 @@ $('show-delete').onclick = async () => {
   try { await call('delete'); end('Deleted. The agent can carry on.'); } catch (error) { say(error.message); }
 };
 
+// The window opens where Matcha runs, and that is no use to someone on their phone.
+const isHere = ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
+let away = false;
 function tabs(now) {
+  away = now.window === 'open';
+  $('in-window').hidden = !away;
+  $('live').hidden = away;
+  $('to-window').hidden = away || !(isHere && now.window === 'can');
+  if (away) return;
   tab = now.tab;
   const buttons = now.tabs.map((item) => {
     const button = document.createElement('button');
@@ -146,9 +164,24 @@ function tabs(now) {
   $('address').textContent = now.tabs.find((item) => item.tab === tab)?.url ?? '';
 }
 
+$('open-window').onclick = async () => {
+  $('open-window').disabled = true;
+  say('');
+  // Pictures would come from a browser that is not there any more.
+  away = true;
+  try { await sending; await call('window'); } catch (error) { say(error.message); }
+  await data('see').then(tabs, () => {});
+  $('open-window').disabled = false;
+};
+
 async function watch() {
   let turn = 0;
   while (!over && shown === 'help') {
+    if (away) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      if (!over && !$('open-window').disabled) await data('see').then(tabs, () => {});
+      continue;
+    }
     try {
       if (turn++ % 5 === 4) tabs(await data('see'));
       const answer = await call('picture', { tab });

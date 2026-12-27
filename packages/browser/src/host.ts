@@ -7,9 +7,10 @@ import { MatchaError } from '@matcha/protocol';
 import { chromium } from 'playwright-core';
 import { censored } from './censored.ts';
 import { explain } from './explain.ts';
+import { hasScreen, openOrdinary } from './ordinary.ts';
 import { OwnChromium } from './own-chromium.ts';
 import { ChromiumRunner } from './runner.ts';
-import { readSession } from './session.ts';
+import { readSession, writeSession } from './session.ts';
 
 export interface ChromiumOptions {
   /** Where an environment keeps its browser files. Treat this folder like a password. */
@@ -22,20 +23,56 @@ export interface ChromiumOptions {
   /** Turns off Chromium's own protection. For testing only. */
   unsafeNoSandbox?: boolean | undefined;
   saveEveryMs?: number | undefined;
+  /** Can a window be seen here? Left out: it looks for a screen itself. */
+  screen?: boolean | undefined;
 }
 
 /** Runs one Chromium per environment on this machine. */
 export function chromiumHost(options: ChromiumOptions): RunnerHost {
   /** What is behind each sealed door, for the one thing that may not come out of it. */
-  const behind = new WeakMap<Runner, ChromiumRunner>();
+  const behind = new WeakMap<Runner, { runner: ChromiumRunner; environment: Environment }>();
   const sessionFile = (folder: string) => join(folder, 'session.json');
   const own = options.own ?? new OwnChromium();
+  const canShow = options.screen ?? hasScreen();
+  const pathOf = async () => options.executablePath || (await own.path());
+  const sessionOf = (environment: Environment) =>
+    readSession(sessionFile(options.folder(environment)), `the environment ${environment.id}`);
+  /** Stops it, and opens its logins and this tab for a person. */
+  const lend: RunnerHost['lend'] = async (from, tab) => {
+    const { runner, environment } = behind.get(from) ?? {};
+    if (!runner || !environment) throw new Error('That runner is not from this host.');
+    const address = tab && runner.addressesIn(tab)[0];
+    await runner.stop();
+    const folder = options.folder(environment);
+    const profile = join(folder, 'profile');
+    await forgetTabs(profile);
+    // No rules about this network here: a person goes where they want, and the agent sees none of it.
+    const lent = await openOrdinary(await pathOf(), {
+      ...{ env: withShortTemp(process.env), address },
+      args: [
+        ...[`--user-data-dir=${profile}`, '--hide-crash-restore-bubble', KEEP_COOKIES],
+        // The one that Matcha drives has these too. Otherwise neither can read the other's cookies.
+        ...['--password-store=basic', '--use-mock-keychain'],
+        ...(options.unsafeNoSandbox ? ['--no-sandbox'] : []),
+      ],
+    });
+    // What the person does now counts, so nothing from before may go on top of it.
+    const session = await sessionOf(environment);
+    const tabs = session.tabs.map(({ storage, ...one }) =>
+      one.id === tab || !storage ? one : { ...one, storage },
+    );
+    await writeSession(sessionFile(folder), { ...session, tabs, cookies: [], window: true });
+    return lent;
+  };
   return {
-    async start({ environment, secrets, toHide, keep, manifests }) {
-      const executablePath = options.executablePath || (await own.path());
+    ...(canShow && { lend }),
+    async start({ environment, secrets, toHide, keep, manifests, window }) {
+      const executablePath = await pathOf();
       const folder = options.folder(environment);
       // Before anything starts, because a newer Matcha may have written it.
-      const session = await readSession(sessionFile(folder), `the environment ${environment.id}`);
+      const session = await sessionOf(environment);
+      session.window = window ?? session.window;
+      const isSeen = session.window === true && canShow;
       const profile = join(folder, 'profile');
       await switchOffHelpers(profile);
       const files = join(folder, 'files');
@@ -43,12 +80,12 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
       await rm(files, { recursive: true, force: true });
       await mkdir(files, { recursive: true, mode: 0o700 });
       const { locale, timezone, screen } = environment.settings;
+      await forgetTabs(profile);
       const { env, rules } = wayOut(process.env);
       if (!options.allowPrivateNetwork) rules.push(privateHostRules(await ownNames()));
-      if (tmpdir().length > LONGEST_TEMP) env.TMPDIR = '/tmp';
       const context = await chromium
         .launchPersistentContext(profile, {
-          headless: true,
+          headless: !isSeen,
           chromiumSandbox: !options.unsafeNoSandbox,
           acceptDownloads: true,
           downloadsPath: files,
@@ -58,9 +95,10 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
           handleSIGHUP: false,
           viewport: screen ?? { width: 1280, height: 800 },
           executablePath,
-          env,
+          env: withShortTemp(env),
           args: [
             `--host-resolver-rules=${rules.join(', ')}`,
+            KEEP_COOKIES,
             // Otherwise it draws what moves a frame further than where it says that it is, and then a
             // cover in a picture is beside what it should hide.
             '--disable-threaded-animation',
@@ -86,6 +124,7 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
         allowPrivate: options.allowPrivateNetwork ?? false,
         saveEveryMs: options.saveEveryMs ?? 15_000,
         learns: !environment.only_me,
+        wantsWindow: !isSeen && canShow,
       });
       await runner.restore().catch(async (error) => {
         // Otherwise it stays, with nobody to close it.
@@ -93,11 +132,11 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
         throw error;
       });
       const door = sealed(censored(runner, censor, manifests), () => runner.toHide());
-      behind.set(door, runner);
+      behind.set(door, { runner, environment });
       return door;
     },
     async copy(from, to, sites) {
-      const runner = behind.get(from);
+      const runner = behind.get(from)?.runner;
       if (!runner) throw new Error('That runner is not from this host.');
       const folder = options.folder(to);
       await mkdir(folder, { recursive: true, mode: 0o700 });
@@ -136,6 +175,16 @@ export function wayOut(given: NodeJS.ProcessEnv): { env: NodeJS.ProcessEnv; rule
   }
   return { env, rules };
 }
+
+/** Or it forgets the cookies without an end date when it closes, and with those many logins. */
+const KEEP_COOKIES = '--restore-last-session';
+
+/** That one also brings back the tabs, and Matcha opens them itself. */
+const forgetTabs = (profile: string) =>
+  rm(join(profile, 'Default', 'Sessions'), { recursive: true, force: true });
+
+const withShortTemp = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
+  tmpdir().length > LONGEST_TEMP ? { ...env, TMPDIR: '/tmp' } : env;
 
 /** What this machine calls itself, and others on its network, without asking anyone. */
 async function ownNames(): Promise<string[]> {

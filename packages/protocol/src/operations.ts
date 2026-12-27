@@ -307,6 +307,7 @@ export const operations = {
           temporary: z.boolean(),
           only_me: onlyMe,
           open: z.boolean(),
+          with_person: z.boolean().optional().describe('They have it in a window of their own'),
           tabs: z.array(tabInfo),
         }),
       ),
@@ -1077,6 +1078,18 @@ export const operations = {
       note: z.string().optional().describe('What the person wrote'),
       secret: secretInfo.optional().describe('The secret they gave, without its value'),
     }),
+  }),
+
+  window: operation({
+    usage: 'window',
+    about:
+      'Give the browser a window on the screen of this machine. Tabs and logins stay. Some sites stop every browser that has none. It keeps the window until you say --off.',
+    kind: 'write',
+    input: z.object({
+      env,
+      off: z.boolean().default(false).describe('Without a window again'),
+    }),
+    output: z.object({ window: z.boolean(), tabs: z.array(tabInfo) }),
   }),
 
   'env.new': operation({

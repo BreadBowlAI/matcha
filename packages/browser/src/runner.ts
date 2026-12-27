@@ -102,6 +102,8 @@ interface Options {
   saveEveryMs: number;
   /** Remember what is done here, to learn how to do it again. Off where it should leave no trace. */
   learns: boolean;
+  /** It has no window, and could have one. */
+  wantsWindow: boolean;
 }
 
 /**
@@ -669,12 +671,12 @@ export class ChromiumRunner implements Runner {
 
   /** `from` is the tab that opened it, if one did. */
   #adopt(page: Page, id: string, from?: Tab): Tab {
-    const { name } = this.#options;
+    const { name, wantsWindow } = this.#options;
     const nextRequest = () => ++this.#lastRequest;
     const early = this.#early.filter((request) => frameOf(request) === page.mainFrame());
     this.#early = this.#early.filter((request) => !early.includes(request));
     const shared = { secrets: this.#secrets, censor: this.#censor, nextRequest };
-    const tab = new Tab({ name, id, page, from, ...shared, early });
+    const tab = new Tab({ name, id, page, from, ...shared, early, wantsWindow });
     this.#tabs.set(id, tab);
     page.on('close', () => this.#leave(tab));
     page.on('framenavigated', (frame) => {

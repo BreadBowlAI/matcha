@@ -130,6 +130,8 @@ export function personRoutes(door: PersonDoor, owner: string) {
         const { tab: at, input } = await read(tab.extend({ input: hand }));
         return answer(door.hand(token, pass, at, input));
       }
+      case 'window':
+        return answer(door.window(token, pass));
       case 'secret':
         return answer(door.giveSecret(token, pass, await read(given)));
       case 'show':

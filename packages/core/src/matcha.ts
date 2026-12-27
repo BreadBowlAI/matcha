@@ -25,6 +25,7 @@ import { Blanks } from './blanks.ts';
 import { downloadAll } from './downloads.ts';
 import { hideRandom, namesIn, type ToHide, toHideOf } from './hide.ts';
 import { keepShortcut } from './keeping.ts';
+import { Live } from './live.ts';
 import { Manifests } from './manifests.ts';
 import { checkNamed, isDrawing, isRef, isTab, noTab } from './names.ts';
 import { brief, fitting, NO_CHANGE, narrow, START_OF_PAGE, startOf } from './outline.ts';
@@ -79,13 +80,6 @@ export interface Parts {
   idleMs?: number | undefined;
 }
 
-interface Live {
-  runner: Runner;
-  environment: Environment;
-  /** Saves, stops the browser, and frees the lock. */
-  stop(): Promise<void>;
-}
-
 type Handlers = {
   [N in OperationName]: (who: Principal, input: InputOf<N>) => Promise<OutputOf<N>>;
 };
@@ -126,6 +120,12 @@ export class Matcha {
       vault: parts.vault,
       environments: (tenant) => this.#environments(tenant),
       runner: (tenant, env) => this.#runner(tenant, env),
+      window: async (tenant, env) => {
+        const live = await this.#live.get(keyOf(tenant, env));
+        return live?.isLent ? 'open' : parts.runners.lend ? 'can' : undefined;
+      },
+      lend: async (tenant, env, tab) => (await this.#open(tenant, env)).lend(tab),
+      takeBack: async (tenant, env) => (await this.#live.get(keyOf(tenant, env)))?.takeBack(),
       unlock: (tenant, env, open) => this.#unlock(tenant, env, open),
       lock: (tenant) => this.#lock(tenant),
       log: (tenant, call, target, env) =>
@@ -187,7 +187,7 @@ export class Matcha {
   async stop(): Promise<void> {
     for (const timer of [...this.#idle.values(), ...this.#locking.values()]) clearTimeout(timer);
     const live = [...this.#live.values()];
-    await Promise.allSettled(live.map(async (one) => (await one).stop()));
+    await Promise.allSettled(live.map(async (one) => this.#stop(await one)));
   }
 
   async #run(who: Principal, name: string, request: unknown): Promise<unknown> {
@@ -231,8 +231,9 @@ export class Matcha {
         environments: await Promise.all(
           mine.map(async ({ id, temporary = false, only_me = false }) => {
             const live = await this.#live.get(keyOf(who.tenant, id))?.catch(() => undefined);
-            const tabs = (await live?.runner.tabs()) ?? [];
-            return { env: id, temporary, only_me, open: live !== undefined, tabs };
+            const tabs = (await (await live?.runner())?.tabs()) ?? [];
+            const info = { env: id, temporary, only_me, open: live !== undefined, tabs };
+            return live?.isLent ? { ...info, with_person: true } : info;
           }),
         ),
         asks: this.#asks
@@ -534,6 +535,12 @@ export class Matcha {
       };
     },
 
+    window: async (who, { env, off }) => {
+      const live = await this.#open(who.tenant, env);
+      await live.show(!off);
+      return { window: !off, tabs: await (await this.#runner(who.tenant, env)).tabs() };
+    },
+
     'env.new': (who, input) => {
       needsAll(who, 'make environments');
       return this.#newEnvironment(who.tenant, input);
@@ -548,7 +555,7 @@ export class Matcha {
         );
       }
       const live = this.#live.get(keyOf(who.tenant, env));
-      if (live) await (await live).stop();
+      if (live) await this.#stop(await live);
       else if (temporary) await this.#throwAway(who.tenant, env);
       this.#unlocked.delete(keyOf(who.tenant, env));
       return { temporary, locked: only_me };
@@ -568,7 +575,8 @@ export class Matcha {
           next: 'status',
         });
       }
-      await (await this.#live.get(keyOf(who.tenant, env)))?.stop();
+      const live = await this.#live.get(keyOf(who.tenant, env));
+      if (live) await this.#stop(live);
       // A temporary one is gone by now.
       await this.#exists(who.tenant, env).then(
         () => this.#throwAway(who.tenant, env),
@@ -645,7 +653,8 @@ export class Matcha {
       const shown = await this.#showEnvironment(tenant, env);
       return { ...shown, notices: [...notices, ...shown.notices] };
     } catch (error) {
-      await (await this.#live.get(keyOf(tenant, env))?.catch(() => undefined))?.stop();
+      const live = await this.#live.get(keyOf(tenant, env))?.catch(() => undefined);
+      if (live) await this.#stop(live);
       await this.#throwAway(tenant, env).catch(() => {});
       throw error;
     }
@@ -761,7 +770,7 @@ export class Matcha {
   async #lock(tenant: string): Promise<void> {
     clearTimeout(this.#locking.get(tenant));
     const live = await this.#onlyMeLive(tenant);
-    await Promise.allSettled(live.map((one) => one.stop()));
+    await Promise.allSettled(live.map((one) => this.#stop(one)));
     await this.#lockAll(tenant);
   }
 
@@ -875,6 +884,17 @@ export class Matcha {
    * first, and two agents in one environment share one browser.
    */
   async #runner(tenant: string, env: string): Promise<Runner> {
+    const runner = await (await this.#open(tenant, env)).runner();
+    if (runner) return runner;
+    const { id } = this.#asks.neededFor(tenant, env) ?? {};
+    throw new MatchaError(
+      'PERSON_BUSY',
+      'A person has this browser in a window of their own right now.',
+      { next: id ? `answer ${id}` : 'status' },
+    );
+  }
+
+  async #open(tenant: string, env: string): Promise<Live> {
     const key = keyOf(tenant, env);
     let live = this.#live.get(key);
     if (!live) {
@@ -882,9 +902,16 @@ export class Matcha {
       this.#live.set(key, live);
       live.catch(() => this.#live.delete(key));
     }
-    const { runner } = await live;
+    const open = await live;
     this.#restWhenIdle(tenant, env);
-    return runner;
+    return open;
+  }
+
+  /** Saves, stops the browser, and frees the lock. */
+  async #stop(live: Live): Promise<void> {
+    await live.stop();
+    const { tenant, id, temporary } = live.environment;
+    if (temporary) await this.#throwAway(tenant, id);
   }
 
   /** Agents forget to clean up. Nothing is lost: the next command brings the tabs back. */
@@ -894,7 +921,8 @@ export class Matcha {
     const timer = setTimeout(async () => {
       this.#idle.delete(key);
       if (this.#asks.needs(tenant, env)) return this.#restWhenIdle(tenant, env);
-      await (await this.#live.get(key))?.stop().catch(() => {});
+      const live = await this.#live.get(key);
+      if (live) await this.#stop(live).catch(() => {});
     }, this.#parts.idleMs ?? IDLE_MS);
     // Timers are plain numbers outside Node.
     if (typeof timer === 'object') timer.unref();
@@ -930,29 +958,26 @@ export class Matcha {
     try {
       // It may have been locked a moment ago.
       await this.#mustBeOpen(environment);
-      const runner = await this.#parts.runners.start({
+      return await Live.start({
         environment,
-        secrets: () => this.#parts.vault.granted(tenant, environment),
-        toHide: () => this.#toHide(environment),
-        keep: (secret) => this.#parts.vault.put(tenant, environment, secret),
-        manifests: () => this.#manifests.rulings(tenant),
+        host: this.#parts.runners,
+        given: {
+          secrets: () => this.#parts.vault.granted(tenant, environment),
+          toHide: () => this.#toHide(environment),
+          keep: (secret) => this.#parts.vault.put(tenant, environment, secret),
+          manifests: () => this.#manifests.rulings(tenant),
+        },
+        over: async () => {
+          // What was unlocked was this browser, also when it crashed. The next one is another job.
+          this.#unlocked.delete(keyOf(tenant, env));
+          clearTimeout(this.#idle.get(keyOf(tenant, env)));
+          await lease.release();
+          forget();
+          // Whoever closes the last one is done with these secrets too.
+          const isLast = environment.only_me && (await this.#onlyMeLive(tenant)).length === 0;
+          if (isLast) await this.#lockAll(tenant);
+        },
       });
-      const finished = runner.gone.then(async () => {
-        // What was unlocked was this browser, also when it crashed. The next one is another job.
-        this.#unlocked.delete(keyOf(tenant, env));
-        clearTimeout(this.#idle.get(keyOf(tenant, env)));
-        await lease.release();
-        forget();
-        // Whoever closes the last one is done with these secrets too.
-        const isLast = environment.only_me && (await this.#onlyMeLive(tenant)).length === 0;
-        if (isLast) await this.#lockAll(tenant);
-      });
-      const stop = async () => {
-        await runner.stop();
-        await finished;
-        if (environment.temporary) await this.#throwAway(tenant, env);
-      };
-      return { runner, environment, stop };
     } catch (error) {
       await lease.release();
       throw error;

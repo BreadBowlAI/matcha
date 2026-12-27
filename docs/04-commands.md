@@ -20,7 +20,7 @@ about why they are the way they are.
 | Keep secrets                        | `secret new` `secret save` `secret share` `secret tag` `show` |
 | Use keys                            | `request` `exec`                                              |
 | Hide on a site, and write shortcuts | `censor` `manifest` `manifest set`                            |
-| Need a person                       | `ask` `answer` `vault`                                        |
+| Need a person                       | `ask` `answer` `window` `vault`                               |
 | Environments                        | `env new` `env show` `env close` `env delete`                 |
 
 ## What makes a command good for an agent
@@ -168,7 +168,7 @@ upload to a button that asks for nothing is an error, and not silence.
 | `SITE_CHANGED`                                        | The site did not answer the way it should. Look first   |
 | `NOT_DONE`                                            | The site said no. The words after it say why            |
 | `NEEDS_PERSON`                                        | `ask`                                                   |
-| `PERSON_BUSY`                                         | A person is on this tab. Wait with `answer`             |
+| `PERSON_BUSY`                                         | A person has this tab or browser. Wait with `answer`    |
 | `LOCKED`                                              | `ask unlock`. It is only-me, so a person has to open it |
 | `NOT_ALLOWED`                                         | This key or secret can't do that                        |
 | `ENV_BUSY`                                            | Another Matcha has it open, or Chromium is on its way   |

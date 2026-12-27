@@ -119,13 +119,14 @@ type Printers = {
 
 const printers: Printers = {
   status: ({ environments, asks }, { say }) => [
-    ...environments.flatMap(({ env, temporary, only_me, open, tabs }) => [
-      `${env}${kindOf({ temporary, only_me })}: ${!open ? 'resting, and opens again when you use it' : tabs.length > 0 ? 'open' : 'open, no tabs'}`,
-      ...tabs.map((tab) => `  ${tabLine(tab)}`),
+    ...environments.flatMap((one) => [
+      `${one.env}${kindOf(one)}: ${stateOf(one)}`,
+      ...one.tabs.map((tab) => `  ${tabLine(tab)}`),
     ]),
     ...asks.map(({ ask, about, state }) => `${ask}: ${state}, "${about}"  (matcha answer ${ask})`),
     environments.length === 0 && 'Nothing yet.',
-    environments.every(({ tabs }) => tabs.length === 0) && next(say('open <address>')),
+    environments.every(({ tabs, with_person }) => tabs.length === 0 && !with_person) &&
+      next(say('open <address>')),
   ],
   log: ({ events, more }) => [
     more &&
@@ -412,6 +413,11 @@ const printers: Printers = {
     (state === 'waiting' || state === 'helping') && next(say(`answer ${ask}`)),
   ],
 
+  window: ({ window, tabs }, { say }) => [
+    `The browser has ${window ? 'a' : 'no'} window now. Its tabs load again when you look at them.`,
+    ...tabs.slice(-1).map(({ tab }) => next(say(`look ${tab}`))),
+  ],
+
   'env.new': (info) => [
     `Made ${info.env}. Use it with --env ${info.env}${info.temporary ? '. It is gone when you close it' : ''}.`,
     info.only_me &&
@@ -433,6 +439,12 @@ const reachOf = (link: string) =>
 const kindOf = ({ temporary, only_me }: { temporary: boolean; only_me: boolean }) => {
   const kinds = [temporary && 'temporary', only_me && 'only me'].filter(Boolean);
   return kinds.length > 0 ? ` (${kinds.join(', ')})` : '';
+};
+
+const stateOf = ({ open, with_person, tabs }: OutputOf<'status'>['environments'][number]) => {
+  if (with_person) return 'with a person, in a window of their own';
+  if (!open) return 'resting, and opens again when you use it';
+  return tabs.length > 0 ? 'open' : 'open, no tabs';
 };
 
 /** Like: password, code and passkey. */

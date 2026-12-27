@@ -23,6 +23,8 @@ export interface Session {
   origins: string[];
   /** Which login was used where, by site. */
   logins: Record<string, { secret: string; at: string }>;
+  /** It has a window, wherever there is a screen. */
+  window?: boolean | undefined;
   /** Copied from another environment, and not put in yet. */
   arrived?: State | undefined;
 }

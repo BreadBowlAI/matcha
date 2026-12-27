@@ -30,6 +30,8 @@ export interface Situation {
   state: string;
   tab?: string | undefined;
   tabs: TabInfo[];
+  /** For help: they can have the tab in an ordinary window on this machine, or they have it now. */
+  window?: 'can' | 'open' | undefined;
   secret?: Ask['secret'];
   /** For secret: where the one with that name is used now, when this is for another site. */
   instead_of?: string[] | undefined;
@@ -60,6 +62,9 @@ interface Options {
   vault: Vault;
   environments: (tenant: string) => Promise<Environment[]>;
   runner: (tenant: string, env: string) => Promise<Runner>;
+  window: (tenant: string, env: string) => Promise<Situation['window']>;
+  lend: (tenant: string, env: string, tab: string | undefined) => Promise<void>;
+  takeBack: (tenant: string, env: string) => Promise<void>;
   /** Lets one environment in. `open` opens the only-me vault for it. */
   unlock: (tenant: string, env: string, open: () => Promise<void>) => Promise<void>;
   lock: (tenant: string) => Promise<void>;
@@ -244,14 +249,17 @@ export class PersonDoor {
 
   async see(token: string, pass: string): Promise<Situation> {
     const { ask, desk } = this.#open(token, pass);
-    const tabs = ask.kind === 'help' ? await (await this.#runner(ask)).tabs() : [];
-    if (ask.tab && !tabs.some(({ tab }) => tab === ask.tab)) ask.tab = tabs.at(-1)?.tab;
+    const isHelp = ask.kind === 'help';
+    const window = isHelp ? await this.#options.window(ask.tenant, ask.env) : undefined;
+    const isAway = window === 'open';
+    const tabs = isHelp && !isAway ? await (await this.#runner(ask)).tabs() : [];
+    if (ask.tab && !isAway && !tabs.some(({ tab }) => tab === ask.tab)) ask.tab = tabs.at(-1)?.tab;
     const items = ['unlock', 'secret'].includes(ask.kind) ? await desk.items() : [];
     const { about, agent, env, kind, tab, secret } = ask;
     const old = kind === 'secret' && items.find(({ name }) => name === secret?.name);
     const isMoved = old && secret && !staysOn(old.sites, secret.sites);
     return {
-      ...{ about, agent, env, kind, state: infoOf(ask).state, tab, tabs, secret },
+      ...{ about, agent, env, kind, state: infoOf(ask).state, tab, tabs, secret, window },
       ...(isMoved && { instead_of: old.sites }),
       items: kind === 'unlock' ? items.filter(({ only_me }) => only_me) : [],
     };
@@ -271,6 +279,16 @@ export class PersonDoor {
       throw new MatchaError('BAD_INPUT', 'That key does not work here.');
     }
     await (await this.#runner(ask)).hand(tab, input);
+  }
+
+  /**
+   * Some sites refuse a browser that a program drives, also when a person sits in front of it. So this
+   * gives them one that nobody drives. It is a window on the machine that Matcha runs on.
+   */
+  async window(token: string, pass: string): Promise<void> {
+    const { tenant, env, tab } = this.#help(token, pass);
+    await this.#options.lend(tenant, env, tab);
+    await this.#options.log(tenant, 'opened a window', tab ?? '', env);
   }
 
   /** It goes straight to the vault. The agent only learns that it is there. */
@@ -333,6 +351,10 @@ export class PersonDoor {
   }
 
   async #finish(ask: Ask, state: 'done' | 'no', note?: string): Promise<void> {
+    // Before the agent hears of it. If this fails, its next command says why.
+    if (ask.kind === 'help') {
+      await this.#options.takeBack(ask.tenant, ask.env).catch(() => {});
+    }
     this.#options.asks.finish(ask, state, note?.trim().slice(0, 1000) || undefined);
     const { log } = this.#options;
     await log(ask.tenant, state === 'done' ? 'finished' : 'said no', ask.id, ask.env);

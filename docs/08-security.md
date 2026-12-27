@@ -48,7 +48,8 @@ web page ─║ Chromium sandbox ║─ runner ─║ hiding ║─ gateway ─�
 | Proof             | The command line sends nothing before Matcha proves that it is the real one        |
 | This machine only | The server listens on `127.0.0.1` unless told otherwise                            |
 | Blocked addresses | No `file:` or `chrome:` pages. No private network addresses, unless you            |
-|                   | allow them. Chromium itself refuses those, also after a redirect                   |
+|                   | allow them. Chromium itself refuses those, also after a redirect. A window that a  |
+|                   | person opened for themselves goes anywhere, and the agent sees nothing of it       |
 
 Chromium's own password helper is off. It asks Google whether each password was leaked, and if so it opens a
 warning. Nobody sees that here, and it takes every click on the page from then on.

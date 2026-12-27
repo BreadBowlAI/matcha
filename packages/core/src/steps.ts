@@ -18,7 +18,7 @@ import {
   type OutputOf,
   parseAddress,
 } from '@matcha/protocol';
-import { askAtCheck, BOT_CHECK, isBotCheck, sayable, saysBotCheck } from './bots.ts';
+import { BOT_CHECK, isBotCheck, nextAtCheck, sayable, saysBotCheck } from './bots.ts';
 import { namesIn } from './hide.ts';
 import { checkNamed, isRef, isTab, type Use } from './names.ts';
 import {
@@ -443,7 +443,9 @@ class Walk {
 
   #hear(notices: string[]): void {
     this.notices.push(...notices);
-    if (saysBotCheck(notices)) throw new Stuck(BOT_CHECK, askAtCheck(this.url, this.tab));
+    if (saysBotCheck(notices)) {
+      throw new Stuck(BOT_CHECK, nextAtCheck(notices, this.url, this.tab));
+    }
   }
 
   /** Asks for data that a later step wants. It changes nothing, so it need not wait for its turn. */

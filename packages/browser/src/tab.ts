@@ -114,6 +114,8 @@ interface Options {
   nextRequest: () => number;
   /** What a new tab asked its site for before anyone could listen. */
   early?: Request[];
+  /** Its browser has no window, and could have one. */
+  wantsWindow?: boolean;
 }
 
 type ToHide = Awaited<ReturnType<Secrets['toHide']>>;
@@ -158,6 +160,7 @@ export class Tab {
   /** The address we already said "you have a login for this" about. */
   hinted: string | undefined;
   readonly #name: string;
+  readonly #wantsWindow: boolean;
   readonly #secrets: Secrets;
   readonly #censor: Censor;
   /** Secrets that nobody was told about yet. */
@@ -168,8 +171,10 @@ export class Tab {
   /** The last one that it told us. */
   #title = '';
 
-  constructor({ name, id, page, from, secrets, censor, nextRequest, early = [] }: Options) {
+  constructor(options: Options) {
+    const { name, id, page, from, secrets, censor, nextRequest, early = [] } = options;
     this.#name = name;
+    this.#wantsWindow = options.wantsWindow ?? false;
     this.id = id;
     this.page = page;
     this.from = from;
@@ -377,6 +382,9 @@ export class Tab {
   }
 
   #atCheck(): string {
+    if (this.#wantsWindow) {
+      return `${BOT_CHECK} But many of these stop every browser without a window, also when a person sits there. Give it one, and look again: matcha ${commandIn(this.#name, 'window')}`;
+    }
     const ask = commandIn(this.#name, askAtCheck(this.page.url(), this.id));
     return `${BOT_CHECK} Use another site, or let a person do it here: matcha ${ask}`;
   }

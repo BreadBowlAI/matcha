@@ -87,15 +87,19 @@ export class Asks {
     });
   }
 
-  /** True while an agent still needs this environment open for a person. */
-  needs(tenant: string, env: string): boolean {
-    return this.list(tenant).some(
+  /** What an agent still needs this environment open for, so that a person can help. */
+  neededFor(tenant: string, env: string): Ask | undefined {
+    return this.list(tenant).find(
       (ask) =>
         ask.env === env &&
         ask.kind === 'help' &&
         ask.state === 'waiting' &&
         Date.now() - ask.madeAt < DAY_MS,
     );
+  }
+
+  needs(tenant: string, env: string): boolean {
+    return this.neededFor(tenant, env) !== undefined;
   }
 
   /** The person always goes first: while they use a tab, the agent waits. */
