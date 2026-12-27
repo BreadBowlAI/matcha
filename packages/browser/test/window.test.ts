@@ -34,7 +34,8 @@ async function startSite() {
     const name = url.searchParams.get('as');
     if (name) response.setHeader('set-cookie', [`${name}=1`, `${name}-long=1; max-age=9999`]);
     response.setHeader('content-type', 'text/html');
-    response.end(`<title>Shop</title><h1>Hello</h1><script>
+    const title = url.pathname === '/check' ? 'Just a moment...' : 'Shop';
+    response.end(`<title>${title}</title><h1>Hello</h1><script>
       fetch('/seen?' + new URLSearchParams({
         path: location.pathname,
         driven: navigator.webdriver,
@@ -98,6 +99,18 @@ describe.skipIf(!isMac && !existsSync(XVFB))('a browser with a window', { timeou
     await again.open(`${site.origin}/again`);
     await site.next('/again').toMatchObject({ headless: false });
     await again.stop();
+  });
+
+  it('is what a check for robots needs first, and then a person', async () => {
+    const host = await testHost(true);
+    const plain = await open(host);
+    const { notices } = await plain.open(`${site.origin}/check`);
+    expect(notices.join()).toMatch(/matcha window --env shop$/);
+    await plain.stop();
+    const seen = await open(host, true);
+    const after = await seen.open(`${site.origin}/check`);
+    expect(after.notices.join()).toMatch(/matcha ask help .* --tab t\d --env shop$/);
+    await seen.stop();
   });
 
   it('can be an ordinary one for a person, with the same logins both ways', async () => {
