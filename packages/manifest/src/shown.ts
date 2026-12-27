@@ -1,6 +1,6 @@
 import { onlyOnes } from './data.ts';
 import { isTitle, NAMES, nameFrom, nameInPage } from './elements.ts';
-import { allAt, isCss, isGroup, isNote, type Path, plain, textOf } from './fields.ts';
+import { allAt, isCss, isGroup, isNote, type Path, pathOf, plain, textOf } from './fields.ts';
 import { type PageWords, type Said, timeOf } from './words.ts';
 
 /** The parts of some data that a page shows. */
@@ -23,6 +23,8 @@ export interface Beside {
   instead?: string[];
   /** The page is about one thing, and not a list of what someone was looking for. */
   isOne?: boolean;
+  /** The other question was about another one of the same kind, and not about something that nobody has. */
+  isLike?: boolean;
 }
 
 /** Without what was asked for: "Results for tea" says as little as "Results for coffee". */
@@ -126,6 +128,8 @@ export function textAt(row: unknown, path: Path): string | undefined {
 const MARKED = /highlight|snippetresult|^hl_/i;
 const isMarked = (path: Path) => path.some((part) => typeof part === 'string' && MARKED.test(part));
 export const isWritten = (path: Path) => path.some(isCss);
+/** Only where it is on the page leads there: "(table:nth-child(3) > tr)". Things move. */
+export const isPlaced = ([first]: Path) => isCss(first) && first.includes(':nth-child(');
 /** For those who can't see the page. It says all of a row at once, like "Tea of spring, 9 minutes". */
 const SPOKEN = /accessib|a11y|^aria(?:[-_]|[A-Z])/i;
 const isSpoken = (path: Path) =>
@@ -136,6 +140,7 @@ export const oddness = (path: Path, text = '') =>
   path.length +
   // Data says what it is, and a page can look different next week.
   (isWritten(path) ? 15 : 0) +
+  (isPlaced(path) ? 15 : 0) +
   (NAMES.test(lastName(path)) ? -10 : 0) +
   (isMarked(path) ? 20 : 0) +
   (isSpoken(path) ? 10 : 0) +
@@ -176,7 +181,9 @@ function listsIn(data: unknown, page: PageWords): List[] {
     if (Array.isArray(value)) {
       for (const [at, one] of value.slice(0, MOST_ROWS).entries()) walk(one, [...path, at]);
     } else if (isGroup(value)) {
-      for (const [name, one] of Object.entries(value)) walk(one, [...path, name]);
+      for (const [name, one] of Object.entries(value)) {
+        if (!isNote(name)) walk(one, [...path, name]);
+      }
     } else if (typeof value === 'string' && value.length > 2 && value.length < LONGEST) {
       if (!page.find(page.said(value))) return;
       const outer = path.findIndex((part) => typeof part === 'number');
@@ -438,7 +445,7 @@ function shownOf({ path: way, rows: all }: List, page: PageWords): Shown | undef
   // What someone looked for covers most of the page. A menu beside it, or its filters, are in a corner.
   const ats = starts.map(({ at }) => at);
   const seen = (Math.max(...ats) - Math.min(...ats) + usual) * (all.length / rows.length);
-  const cover = Math.min(1, (2 * seen) / Math.max(1, page.length - page.start));
+  const cover = Math.min(1, (2 * seen) / Math.max(1, page.sizeAround(middle(ats))));
   const full = Math.min(starts.length, 30) * paths.length ** 2 * (letters > TITLE ? 2 : 1) * cover;
   const score = rows.length === 1 ? paths.length : full;
   const names = isWritten(way)
@@ -461,9 +468,10 @@ function calledAt(rows: unknown[], path: Path): string | undefined {
 }
 
 /** Rows that say what they are about, like "License | MIT". What they say is a fact, and no list. */
-export function labelledIn(data: unknown): { path: Path; label: string }[] {
+export function labelledIn(data: unknown, beside: Beside = {}): { path: Path; label: string }[] {
   if (!isGroup(data)) return [];
-  return Object.entries(data).flatMap(([kind, rows]) => {
+  const told = toldIn(data, beside);
+  const inTables = Object.entries(data).flatMap(([kind, rows]) => {
     if (!isCss(kind) || !Array.isArray(rows) || rows.length < 2) return [];
     const paths = pathsIn(rows).filter((path) => path.length === 3 && path.at(-1) !== '@href');
     const tagged = (tag: RegExp) => paths.filter(([css]) => tag.test(String(css)));
@@ -475,6 +483,22 @@ export function labelledIn(data: unknown): { path: Path; label: string }[] {
       if (!isOnly || !nameFrom(is) || /["\]{}]/.test(is)) return [];
       return [{ path: [kind, { its, is }, ...value], label: is }];
     });
+  });
+  return [...told, ...inTables];
+}
+
+/**
+ * What a page says by a name, like "License: MIT". On a page that is not about one thing, that name can also
+ * be what someone was looking for, and then the other question has nothing that is called that.
+ */
+function toldIn(data: Record<string, unknown>, { asked = [], isOne, other }: Beside) {
+  const [told] = Array.isArray(data['@told']) ? data['@told'] : [];
+  const ways: unknown = isGroup(told) ? told['@ways'] : [];
+  return (Array.isArray(ways) ? ways : []).flatMap((one: Record<string, string>) => {
+    const [path, label = ''] = [pathOf(one['@way'] ?? ''), one['@called']];
+    const isAbout = asked.some((text) => label.toLowerCase().includes(text.toLowerCase()));
+    if (!path || isAbout || textAt(data, path) === undefined) return [];
+    return isOne || textAt(other, path) !== undefined ? [{ path, label }] : [];
   });
 }
 
@@ -489,7 +513,9 @@ function inBlocks(data: unknown, page: PageWords): Path[] {
   const walk = (value: unknown, path: Path): void => {
     if (Array.isArray(value)) for (const [at, one] of value.entries()) walk(one, [...path, at]);
     else if (isGroup(value)) {
-      for (const [name, one] of Object.entries(value)) if (!isCss(name)) walk(one, [...path, name]);
+      for (const [name, one] of Object.entries(value)) {
+        if (!isCss(name) && !isNote(name)) walk(one, [...path, name]);
+      }
     } else if (typeof value === 'string' || typeof value === 'number') {
       const text = plain(String(value));
       const isIn = path.some((part) => typeof part === 'number') && isTelling(text);
@@ -507,7 +533,7 @@ const nameOf = (path: Path) =>
 
 /** What the page shows of all that is in no list. */
 function singlesOf(data: unknown, page: PageWords, beside: Beside) {
-  const { other, asked = [], instead, isOne } = beside;
+  const { other, asked = [], instead, isOne, isLike } = beside;
   const [now, then] = [without(asked), without(instead)];
   const known = new Set(asked.map((one) => page.said(one).key));
   /** Where the page is, and the front page of the site. */
@@ -518,12 +544,18 @@ function singlesOf(data: unknown, page: PageWords, beside: Beside) {
     ...pathsIn([data]).filter((path) => !path.includes(true)),
     ...(isOne ? inBlocks(data, page) : []),
   ].map((path) => ({ path, label: undefined }));
-  const found = [...labelledIn(data), ...alone].flatMap(({ path, label }) => {
+  const found = [...labelledIn(data, beside), ...alone].flatMap(({ path, label }) => {
     const text = textAt(data, path);
-    if (text === undefined || !isTelling(text) || isHere(text)) return [];
+    if (text === undefined || isHere(text)) return [];
+    // "MIT" can be there by chance, and "License: MIT" can not.
+    const called = isWritten(path) ? '' : nameOf(path).replaceAll('_', ' ');
+    if (!isTelling(text) && !(called && page.find(page.said(`${called} ${text}`)))) return [];
     const said = page.said(text);
     if (known.has(said.key)) return [];
-    if (other !== undefined && then(textAt(other, path) ?? '') === now(text)) return [];
+    const there = textAt(other, path);
+    if (other !== undefined && then(there ?? '') === now(text)) return [];
+    // A page of the same kind does not have it, so it is only about this one.
+    if (isLike && isWritten(path) && there === undefined) return [];
     const place = isAddress(text)
       ? page.links.find(({ to }) => bare(to) === bare(text))
       : page.find(said);
@@ -561,13 +593,18 @@ const ROUGH =
 /** It only says how a value is written down there, like the "simpleText" in "title.simpleText". */
 export const isRough = (name: string): boolean => ROUGH.test(name);
 
-/** Names for them, in the site's own words. */
-function named(paths: Path[], given: (string | undefined)[] = []): Record<string, Path> {
+/** Names for them, in the site's own words. What was asked for is another word next time. */
+function named(
+  paths: Path[],
+  given: (string | undefined)[] = [],
+  asked: string[] = [],
+): Record<string, Path> {
   const fields: Record<string, Path> = {};
   for (const [at, path] of paths.entries()) {
     const parts = (given[at] ? [given[at]] : path)
       .flatMap((part) => (typeof part === 'object' && 'any' in part ? part.any : part))
-      .filter((part) => typeof part === 'string');
+      .filter((part) => typeof part === 'string')
+      .filter((part) => !asked.some((one) => one.toLowerCase() === part.toLowerCase()));
     const telling = parts.filter((part) => !isRough(part));
     const names = (telling.length > 0 ? telling : parts)
       .map((name) => name.replaceAll(/\W+/g, '_').replaceAll(/^_+|_+$/g, ''))
@@ -696,7 +733,7 @@ export function shownIn(
   return {
     fields: inKinds
       ? { ...named(facts.map(({ path }) => path)), ...Object.fromEntries(inKinds) }
-      : named(paths, [...names, ...list.names]),
+      : named(paths, [...names, ...list.names], beside.asked),
     score: isList ? best.score : inFacts,
     others: others.filter((path) => !taken.has(path)).slice(0, MOST_OTHERS),
   };

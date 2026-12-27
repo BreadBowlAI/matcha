@@ -105,6 +105,52 @@ describe('where some data says what someone saw', () => {
     expect(see(page, { stock: '9' })?.fields).toEqual({ stock: '(p.price)' });
   });
 
+  it('makes a list of each kind when they are about two kinds of things', () => {
+    const shops = ['Uji', 'Kaga'].map((town) => ({ town, open: true }));
+    const data = { teas, shops, took: 9 };
+    const shown = see(data, { name: 'Sencha', price: '9', town: 'Kaga' });
+    expect(shown).toMatchObject({
+      fields: {
+        ...{ 'teas.name': 'teas[].names[].text', 'teas.price': 'teas[].price.amount' },
+        'shops.town': 'shops[].town',
+      },
+      missing: [],
+    });
+    // Two teas are of one kind, and no row says both.
+    expect(see(data, { one: 'Sencha', two: 'Hojicha' })?.missing).not.toEqual([]);
+  });
+
+  it('finds a value by its name before its place, and not by what only this one has', () => {
+    const table = [
+      { '(td:nth-child(1))': [{ '@text': 'Kind' }], '(td:nth-child(2))': [{ '@text': 'Green' }] },
+      { '(td:nth-child(1))': [{ '@text': 'From' }], '(td:nth-child(2))': [{ '@text': 'Uji' }] },
+    ];
+    const told = {
+      '(tr)': [{ '(td)': [{ '@text': 'Kind' }], '(td:nth-child(2))': [{ '@text': 'Green' }] }],
+      '@ways': [{ '@way': '(tr)[(td)=Kind](td:nth-child(2))', '@called': 'Kind' }],
+    };
+    const data = { '(table:nth-child(3) > tr)': table, '@told': [told] };
+    const more = { isOne: true, other: {}, isLike: true };
+    expect(see(data, { kind: 'Green' }, more)?.fields).toEqual({
+      kind: '(tr)[(td)=Kind](td:nth-child(2))',
+    });
+    // On the next page the same place says something else.
+    const spots = {
+      '(p.a)': [{ '@text': 'Green' }],
+      '(p.long.name-of-it)': [{ '@text': 'Green' }],
+    };
+    const other = { '(p.long.name-of-it)': [{ '@text': 'Black' }] };
+    expect(see(spots, { kind: 'Green' }, { ...more, other })?.fields).toEqual({
+      kind: '(p.long.name-of-it)',
+    });
+  });
+
+  it('takes a list of words for a list, also when there is one in it now', () => {
+    const data = { tea: { name: 'Sencha', needs: ['Hot water'] } };
+    const shown = see(data, { needs: 'Hot water' }, { isOne: true });
+    expect(shown?.fields).toEqual({ needs: 'tea.needs[]' });
+  });
+
   it('says what is not there', () => {
     expect(see({ teas }, { name: 'Sencha', cup: 'A small one' })?.missing).toEqual(['cup']);
     expect(see({ teas }, { cup: 'A small one' })).toBeUndefined();

@@ -39,6 +39,10 @@ export type Named =
       choices?: string[] | undefined;
       /** There is one, but it is not near the words that were asked for. This says where it is. */
       elsewhere?: string;
+      /** These are no fields, but they can be pressed, and one could open what was asked for. */
+      buttons?: string[] | undefined;
+      /** All fields with a name that are here, when none of them comes close. */
+      fields?: string[] | undefined;
     };
 
 interface Thing extends Placed {
@@ -327,7 +331,14 @@ function findThing(
       const isIn = ({ around }: Thing) =>
         around.some(({ role, name }) => groups.has(role) && likeness(name, target) === 2);
       const inside = things.filter((one) => picks.has(one.node.role) && isIn(one));
-      return { close, ...(inside.length > 0 && { choices: inside.map(({ name }) => name) }) };
+      if (inside.length > 0) return { close, choices: inside.map(({ name }) => name) };
+      if (close.length > 0) return { close };
+      const pressed = things.filter((one) => isHere(one) && isReady(one) && suits(one, 'click'));
+      const buttons = closeTo(target, pressed);
+      if (buttons.length > 0) return { close, buttons };
+      const names = useful.filter(isReady).map(({ name }) => name);
+      const all = [...new Set(names)].filter((one) => one !== '' && isShort(one));
+      return { close, ...((all.length > 0 || names.length === 0) && { fields: all }) };
     }
     return only && more.length === 0 ? { close, words: only.ref } : { close };
   }
@@ -349,6 +360,7 @@ function findThing(
 }
 
 const without = <T>(all: T[], one: T) => all.filter((other) => other !== one);
+const isShort = (name: string) => name.length <= LONGEST_LABEL;
 
 function closeTo(target: string, things: Thing[]): string[] {
   const wanted = plain(target).split(' ');
@@ -358,7 +370,7 @@ function closeTo(target: string, things: Thing[]): string[] {
       one === other || (other.length >= SHORTEST_START && one.startsWith(other));
     const isIn = (word: string) => words.some((one) => isLike(one, word) || isLike(word, one));
     const same = wanted.filter(isIn).length;
-    return same > 0 && name.length <= LONGEST_LABEL ? [{ name, same }] : [];
+    return same > 0 && isShort(name) ? [{ name, same }] : [];
   });
   const names = scored.toSorted((a, b) => b.same - a.same).map(({ name }) => name);
   return [...new Set(names)].slice(0, MOST_CLOSE);

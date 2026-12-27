@@ -103,6 +103,25 @@ describe('working out a shortcut', () => {
     expect(asked).toEqual(['/api/teas/zqxvkj', '/api/teas/hojicha']);
   });
 
+  it('gives another one to try, and writes a blank where some data is called what was asked for', async () => {
+    const sold = (name: string, count: number) => ({ sold: { month: { [name]: count } } });
+    const one: Once = {
+      ...{ request: 'r1', step: get('/api/teas/sencha.json'), data: sold('sencha', 1204) },
+    };
+    const page = {
+      url: 'https://shop.example/teas/sencha',
+      lines: [
+        ...['link "All" -> /teas/all.json', 'link "New" -> /teas/sencha-2.1'],
+        ...['link "Talk" -> /teas/Talk:sencha', '# Sencha', '1,204 sold'],
+        'link "Hojicha" -> /teas/hojicha',
+      ],
+    };
+    const others = { '/api/teas/hojicha.json': sold('hojicha', 77) };
+    const { steps, another } = await work([one], { tea: 'sencha' }, { ...page, others });
+    expect(steps).toEqual([["get('/api/teas/{tea}.json', { month: 'sold.month.{tea}' })"]]);
+    expect(another).toEqual({ tea: 'hojicha' });
+  });
+
   it('compares a search with a word that the page says a lot, when there is nothing for nonsense', async () => {
     const written = (names: string[]) => ({
       '(li.menu)': ['Our shops', 'Our prices'].map((text) => ({ '@text': text })),

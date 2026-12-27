@@ -92,6 +92,8 @@ export class PageWords {
   readonly url: string | undefined;
   /** Where its title is. What comes before that is menus, and what lies over the page. */
   readonly start: number;
+  /** What lies over the page, like the box that a search opens: from which word to which. */
+  readonly #boxes: { from: number; to: number }[] = [];
   readonly #words: string[] = [];
   readonly #places = new Map<string, number[]>();
   readonly #found = new Map<string, number[]>();
@@ -102,8 +104,15 @@ export class PageWords {
     this.now = now;
     this.url = url;
     let start: number | undefined;
+    let box: { from: number; to: number; space: number } | undefined;
     for (const line of lines) {
       if (/^\s*#\s/.test(line)) start ??= this.#words.length;
+      const space = line.search(/\S/);
+      if (box && space <= box.space) box = undefined;
+      if (!box && /^\s*(?:alert)?dialog\b/.test(line)) {
+        box = { from: this.#words.length, to: 0, space };
+        this.#boxes.push(box);
+      }
       for (const [at, part] of line
         .replaceAll(/\[e\d+\]|\b(?:link|button|image)(?= ")/g, ' ')
         .split(/ -> (\S+)/)
@@ -113,6 +122,7 @@ export class PageWords {
         if (at % 2) this.links.push({ at: this.#words.length, to: whole });
         else this.#words.push(...wordsOf(part));
       }
+      if (box) box.to = this.#words.length;
     }
     this.start = start ?? 0;
     for (const [at, word] of this.#words.entries()) {
@@ -124,6 +134,12 @@ export class PageWords {
 
   get length(): number {
     return this.#words.length;
+  }
+
+  /** How many words there are around this one: in the box that it is in, or on the page itself. */
+  sizeAround(at: number): number {
+    const box = this.#boxes.find(({ from, to }) => at >= from && at < to);
+    return box ? box.to - box.from : this.length - this.start;
   }
 
   /** The words that it says the most, below its title. */

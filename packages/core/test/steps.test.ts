@@ -153,6 +153,26 @@ describe('doing steps', () => {
     expect(done).toHaveLength(3);
   });
 
+  it('says what else could be meant when something is not there', async () => {
+    const { run } = page({
+      Search: { close: [], buttons: ['Search all teas'] },
+      Town: { close: ['Your town'] },
+      Shop: { close: [], fields: ['Your town', 'Note'] },
+      Cup: { close: [], fields: [] },
+      'Find, to set': { close: ['Find a shop'] },
+      'Find, to click': button('e9'),
+    });
+    for (const [step, problem] of [
+      ['Search=tea', 'To press there is "Search all teas", and that may open one.'],
+      ['Town=Oslo', 'These come close: "Your town".'],
+      ['Shop=Oslo', 'No field here is called "Shop". The fields here: "Your town", "Note".'],
+      ['Cup=small', 'There is no field here.'],
+      ['Find=tea', '"Find" is something to press, not a field. These fields come close: "Find a'],
+    ] as const) {
+      expect((await run(step)).problems[0]?.problem, step).toContain(problem);
+    }
+  });
+
   it('calls things in errors what they were called', async () => {
     const { run, runner } = page({ Colour: { ref: 'e3', is: 'menu' }, e4: button('e4') });
     const wrong = new MatchaError('BAD_INPUT', 'e3 is covered by "e31". Could not use e3.');

@@ -231,6 +231,11 @@ matcha run github.com facts owner=sharkdp repo=bat
 
 Matcha finds out where the site has them. It gives what the site itself has, so `71.3k` comes back as `71285`. Is one of
 them in a list, then you get it for each one in that list. Two answers can have a part each, and then it asks both at once.
+One of each kind, like `--want project=ripgrep --want person=BurntSushi` on a page that finds both, gives you a list of each.
+
+**Look at the second one.** After a page about one thing, Matcha runs the new shortcut for another one that the page links
+to: `And for name=oniguruma, to see if it is right there too:`. Only you can tell if that is right. Is something `-` there,
+or is it something else than its name says? Then say with `--want` what you mean, and `--replace`.
 
 - **Say the values the way that the page has them,** and say what each of them is: `town=Lisbon`, and not only `Lisbon`.
 - **Something that you wrote or changed is not tried,** because that would do it twice. Look at the steps, and run it first
@@ -284,6 +289,8 @@ export default site('linkedin.com', {
 | `get('/api/…', { … })`       | asks the site for its data, without a page. [The fastest one](#ask-for-the-data) |
 | `send('POST /api/…', { … })` | tells the site to change something, without a page. [How](#send-a-change)        |
 
+- **What comes back:** the first rows of a long list, and how many more there are. `--max 20000` shows more, and `--json`
+  gives all of it. Something that the site doesn't have for this one is `-`, and that is no error: the exit code is 0.
 - `{text}` is a blank. Whoever runs it says what goes there: `text="Hi Jane"`. In an address it is only one part, so
   write `/{owner}/{repo}`, and not `/{repo}` with a `/` in the value.
 - **Say above it what it does, and what goes in the blanks,** in a comment. The next agent sees that, also at the end of

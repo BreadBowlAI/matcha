@@ -446,6 +446,15 @@ export const operations = {
         .describe('It gave again what the page shows. What changes something is not tried'),
       ms: z.number().optional().describe('How long that took'),
       data: siteData.optional(),
+      also: z
+        .object({
+          blanks: z.record(z.string(), z.string()),
+          data: siteData.optional(),
+          problem: z.string().optional().describe('Why it did not work for that one'),
+          notices: z.array(z.string()).optional().describe('What is not there for that one'),
+        })
+        .optional()
+        .describe('The same for another one of its kind that the page leads to'),
       others: z.array(z.string()).describe('What else the site says, beside what the page shows'),
       notices: z.array(z.string()),
     }),

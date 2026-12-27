@@ -7,6 +7,25 @@ const teas = [
   { id: 'kukicha', name: 'Kukicha of winter', from: 'Uji, Kyoto', price: 6, sold: 312 },
 ];
 
+/** Each tea has its facts in another place, and only what they are called stays the same. */
+function leafPage({ id, name, from, price, sold }: (typeof teas)[number]): string {
+  const facts = [
+    ['Kind', `<a href="/keeping/kind/${id.slice(0, 3)}">${id.slice(0, 3)} leaves</a>`],
+    ['Grown in', from],
+  ].map(([name, what]) => `<tr><td>${name}</td><td>${what}</td></tr>`);
+  const isNew = price < 9;
+  const part = (what: string, count: number) =>
+    `<section id="${what}"><h3>This ${what}</h3><table><tr><td>Sold</td><td>${count.toLocaleString('en')} bags</td></tr></table></section>`;
+  return `${menu}<h1>${name}</h1>
+    ${isNew ? '<p>New here</p><table><tr><td>Since</td><td>Last week</td></tr></table>' : ''}
+    <table>${(isNew ? facts.toReversed() : facts).join('')}</table>
+    <dl>${isNew ? '<dt>Best with</dt><dd>Cold water</dd>' : ''}<dt>Grower</dt><dd>House of ${id}</dd></dl>
+    ${isNew ? '<p>Hint: <a href="/keeping/hints">Read this first</a></p>' : ''}
+    <p>Taste: <a href="/keeping/taste/${id}">Like ${id}</a></p>
+    ${part('week', sold)}${part('year', sold * 50)}
+    ${teas.map((one) => `<a href="${one.id}">${one.name}</a>`).join(' ')}${foot}`;
+}
+
 interface Asked {
   url: URL;
   request: IncomingMessage;
@@ -161,6 +180,19 @@ export function answerKeeping({ url, request, response, page, json }: Asked) {
     case '/busy':
       response.writeHead(429, { 'content-type': 'text/html' });
       return void response.end('<p>Too many questions</p>');
+  }
+  const leaf = teas.find(({ id }) => path === `/leaf/${id}`);
+  if (leaf) return page(leaf.name, leafPage(leaf));
+  const bag = teas.find(({ id }) => path === `/bag/${id}`);
+  const all = teas.find(({ id }) => path === `/bag/${id}.json`);
+  if (all) return json(200, { bag: { from: all.from, sold: all.sold, id: all.id } });
+  if (bag) {
+    return page(
+      bag.name,
+      `<h1>${bag.name}</h1><p>It is from <b>${bag.from}</b>, and ${bag.sold.toLocaleString('en')} are sold.</p>
+       <a href="${bag.id}.json">As data</a> <a href="all.json">All of them as data</a>
+       ${teas.map(({ id, name }) => `<a href="${id}">${name}</a>`).join(' ')}`,
+    );
   }
   const tea = teas.find(({ id }) => path === `/tea/${id}`);
   if (tea) {

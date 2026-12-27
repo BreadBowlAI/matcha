@@ -40,6 +40,11 @@ describe('putting a shortcut in a manifest', () => {
     expect(next).toContain('// Like green tea');
   });
 
+  it('leaves nothing of the one before, also not what was said about it', () => {
+    const code = add(byHand, { ...find, about: 'Like green tea\nand black tea' });
+    expect(add(add(code))).toBe(add(byHand));
+  });
+
   it.each([
     ['on one line', `import { site } from 'matcha';\nexport default site('shop.example', {});\n`],
     [

@@ -170,17 +170,14 @@ class Unsure extends Stuck {}
 
 /** Says why something was not found, in a way that helps to say it better. */
 function notFound(name: string, use: Use, found: Exclude<Target, { ref: string }>): Stuck {
-  const listed = (all: string[]) => all.map((one) => JSON.stringify(one)).join(', ');
   if ('off' in found) {
     return new Stuck(
       `"${name}" is there, but it can't be used right now. Maybe something else has to be filled in first.`,
     );
   }
   if ('many' in found) {
-    const { length } = found.many;
-    const more = length > MOST_CHOICES ? ', and more' : '';
     return new Stuck(
-      `${length} things here are called "${name}". Say which one: ${listed(found.many.slice(0, MOST_CHOICES))}${more}.`,
+      `${found.many.length} things here are called "${name}". Say which one: ${listed(found.many)}.`,
     );
   }
   if (found.elsewhere) {
@@ -194,12 +191,26 @@ function notFound(name: string, use: Use, found: Exclude<Target, { ref: string }
     );
   }
   if (found.choices) {
-    const all = listed(found.choices.slice(0, MOST_CHOICES));
-    return new Stuck(`"${name}" is a group, and that is not one of its choices. It has: ${all}.`);
+    return new Stuck(
+      `"${name}" is a group, and that is not one of its choices. It has: ${listed(found.choices)}.`,
+    );
   }
   const what = use === 'set' ? 'No field here is' : 'Nothing to press here is';
-  const close = found.close.length > 0 ? ` These come close: ${listed(found.close)}.` : '';
-  return new Stuck(`${what} called "${name}".${close}`);
+  return new Stuck(`${what} called "${name}".${insteadOf(found)}`);
+}
+
+const listed = (all: string[]) =>
+  all
+    .slice(0, MOST_CHOICES)
+    .map((one) => JSON.stringify(one))
+    .join(', ') + (all.length > MOST_CHOICES ? ', and more' : '');
+
+/** What someone could have meant. */
+function insteadOf({ close, buttons, fields }: Extract<Target, { close: string[] }>): string {
+  if (close.length > 0) return ` These come close: ${listed(close)}.`;
+  if (buttons) return ` To press there is ${listed(buttons)}, and that may open one.`;
+  if (!fields) return '';
+  return fields.length > 0 ? ` The fields here: ${listed(fields)}.` : ' There is no field here.';
 }
 
 export async function findIt(runner: Runner, tab: string, name: string, use: Use, ms: number) {
@@ -239,8 +250,9 @@ async function holderOf(
     if ('ref' in opens && (isList || opens.is === 'menu')) return { ...opens, isPick: false };
     if (!isLast && !('many' in found)) continue;
     if (!('ref' in opens)) throw notFound(name, 'set', found);
+    const close = 'close' in found && found.close.length > 0;
     throw new Stuck(
-      `"${name}" is something to press, not a field. If it opens a list, take two steps: ${JSON.stringify(name)} ${JSON.stringify(value)}.`,
+      `"${name}" is something to press, not a field. ${close ? `These fields come close: ${listed(found.close)}. ` : ''}If it opens a list, take two steps: ${JSON.stringify(name)} ${JSON.stringify(value)}.`,
     );
   }
 }

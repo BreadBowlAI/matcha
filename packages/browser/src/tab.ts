@@ -86,6 +86,8 @@ const MOST_REQUESTS = 300;
 const MOST_PLACES = 3;
 /** Only the last things that a page did can be what someone just did there. */
 const MOST_LOOKED = 80;
+/** Of the links to data on a page. */
+const MOST_LINKED = 3;
 /** Bigger answers are not what a page shows. */
 const MOST_DATA = 5_000_000;
 /** Some answers never end: the site keeps them open, to say more when there is news. */
@@ -738,8 +740,40 @@ export class Tab {
       if (status === 504) throw new MatchaError('SITE_CHANGED', 'It does not answer in time.');
       return status < 400 ? allIn(await this.#hideIn(text, made), url) : undefined;
     };
-    const ways = await waysFrom(found, new PageWords(lines, { url }), values, again, seen);
+    const linked = await Promise.all(
+      this.#linkedData(found, url, values).map(async ({ request, step }): Promise<Once[]> => {
+        const data = await again(step, request).catch(() => undefined);
+        return typeof data === 'object' ? [{ request, step, data }] : [];
+      }),
+    );
+    const known = [...linked.flat(), ...found];
+    const ways = await waysFrom(known, new PageWords(lines, { url }), values, again, seen);
     return { url, notices, refused, ...ways };
+  }
+
+  /** Some pages say where all of it is as data. When what was asked for is in that address, it is about that. */
+  #linkedData(found: Once[], url: string, values: Record<string, string>) {
+    const { origin, host } = new URL(url);
+    const asked = Object.values(values).map((value) => value.toLowerCase());
+    const isIts = (address: string) =>
+      asked.length > 0 &&
+      sameSite(hostOf(address), host) &&
+      asked.every((value) =>
+        [value, encodeURIComponent(value)].some((one) => address.toLowerCase().includes(one)),
+      );
+    const isKnown = (address: string) =>
+      this.requests.some(({ request }) => request.url() === address);
+    return found
+      .flatMap(({ request, data }) => {
+        const links = (data as { '@data'?: { '@href': string }[] } | undefined)?.['@data'] ?? [];
+        return links.map((link) => ({ request, address: link['@href'] }));
+      })
+      .filter(({ address }) => isIts(address) && !isKnown(address))
+      .slice(0, MOST_LINKED)
+      .map(({ request, address }) => {
+        const short = address.startsWith(`${origin}/`) ? address.slice(origin.length) : address;
+        return { request, step: { do: 'get' as const, address: short, fields: {}, headers: {} } };
+      });
   }
 
   /** What was asked at first, when a host has sent someone on to another address of its own. */

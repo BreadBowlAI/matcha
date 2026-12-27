@@ -74,6 +74,43 @@ const opened = (
   ),
 ];
 
+/** The start of what a new shortcut says. */
+const sampleOf = (data: NonNullable<OutputOf<'keep'>['data']>): Lines =>
+  data.flatMap(({ values, rows = [], lists = {}, left_out }, at) => [
+    ...Object.entries(values).map(([name, value]) => `${name}: ${value ?? '-'}`),
+    ...table(at === data.length - 1 ? rows.slice(0, MOST_ROWS) : rows.slice(0, 1)),
+    rows.length + left_out > MOST_ROWS &&
+      `--- and ${rows.length + left_out - MOST_ROWS} more like that ---`,
+    ...Object.entries(lists).flatMap(([name, list]) => [
+      `${name} (${list.rows.length + list.left_out}):`,
+      ...table(list.rows.slice(0, 1)),
+    ]),
+  ]);
+
+/** What it says for another one. Nobody but the agent can tell if that is right. */
+function alsoLines(also: OutputOf<'keep'>['also']): Lines {
+  if (!also) return [];
+  const { blanks, data = [], problem, notices = [] } = also;
+  const others = Object.entries(blanks).map(([name, value]) => `${name}=${quoted(value)}`);
+  if (problem) {
+    return [
+      `! For ${others.join(' ')} it did not work: ${problem} Is that another one of the same kind? Then look at the steps again.`,
+    ];
+  }
+  const gone = data.flatMap(({ values }) =>
+    Object.keys(values).filter((name) => values[name] === null),
+  );
+  return [
+    `And for ${others.join(' ')}, to see if it is right there too:`,
+    pageStarts,
+    ...sampleOf(data),
+    '---',
+    ...news(notices),
+    gone.length > 0 &&
+      `! It has no ${gone.join(' and no ')} there. Is that so on its page too? Otherwise look at the steps again.`,
+  ];
+}
+
 type Printers = {
   // What "exec" prints is up to the program.
   [N in Exclude<OperationName, 'exec'>]: Printer<N>;
@@ -133,7 +170,7 @@ const printers: Printers = {
     shortcuts
       ? shortcutLines(shortcuts, output.tab || new URL(output.url).host, here.say)
       : ran(output, here),
-  keep: ({ site, shortcut, steps, tried, ms = 0, data = [], others, notices }, { say }) => [
+  keep: ({ site, shortcut, steps, tried, ms = 0, data = [], also, others, notices }, { say }) => [
     'Kept. From now on this is one command:',
     ...shortcutLines([shortcut], site, say).map((line) => `  ${line}`),
     ...news(notices),
@@ -143,18 +180,10 @@ const printers: Printers = {
       ? [
           `Tried it once, without the page: ${(ms / 1000).toFixed(2)} seconds, and it says the same.`,
           pageStarts,
-          ...data.flatMap(({ values, rows = [], lists = {}, left_out }, at) => [
-            ...Object.entries(values).map(([name, value]) => `${name}: ${value ?? '-'}`),
-            ...table(at === data.length - 1 ? rows.slice(0, MOST_ROWS) : rows.slice(0, 1)),
-            rows.length + left_out > MOST_ROWS &&
-              `--- and ${rows.length + left_out - MOST_ROWS} more like that ---`,
-            ...Object.entries(lists).flatMap(([name, list]) => [
-              `${name} (${list.rows.length + list.left_out}):`,
-              ...table(list.rows.slice(0, 1)),
-            ]),
-          ]),
+          ...sampleOf(data),
           others.length > 0 && `The site says more than its page: ${others.join(', ')}`,
           '---',
+          ...alsoLines(also),
         ]
       : [
           'It was not tried, because it changes something. So run it with something that does no harm.',

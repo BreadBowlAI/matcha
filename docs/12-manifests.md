@@ -190,6 +190,8 @@ What the page shows of the answer is what somebody went there for. So those are 
 | It is only written on the page                               | Reads it [from the page](#what-is-only-written-on-a-page), without opening that              |
 | One question finds all kinds, like projects and people       | Makes [a list of each](#a-list-of-each-kind), with its name. Not of the filters beside them  |
 | The page is about one thing, like a crate                    | Takes its facts, and a list beside them. It compares with another one that the page links to |
+| The page links to all of this as data                        | Takes that, when the address has what was asked for in it: `/formula/jq.json`                |
+| The page says what it is, like "License: MIT"                | Goes by that name, and not by the place. On the next page it can be two lines further down   |
 | It took two questions: first who that is, then what they did | Makes two steps, and says how the first one finds the right one                              |
 | Something was sent, like a comment                           | Writes the step, and doesn't try it. That would do it twice                                  |
 | Two things could be meant                                    | Keeps nothing, and names them                                                                |
@@ -197,6 +199,17 @@ What the page shows of the answer is what somebody went there for. So those are 
 | There is a manifest already                                  | Adds to it, and leaves every line and every note in it as it was                             |
 
 What a page sends by itself when it opens, like "somebody was here", never counts as something that was done.
+
+**It shows a second one.** One example can be right by chance. So for a page about one thing, `keep` also runs the new
+shortcut for another one that the page links to, and shows what it says there:
+
+```
+And for name=oniguruma, to see if it is right there too:
+desc: Regular expressions library
+stable: 6.9.10
+```
+
+Matcha can't tell if that is right. The agent can, before anybody uses it.
 
 **One example is enough.** With `--want`, an agent says what it saw, the way that the page has it. What it typed and what it
 saw are the two ends, and Matcha looks for the way between them:
@@ -215,6 +228,7 @@ version: 16.0.0
 | `71.3k`, `1,204`, `3 days ago`             | Finds the number or the time behind it, and gives that                         |
 | The name of one thing in a list            | Gives it for each one in the list                                              |
 | Two things in two answers                  | Makes two steps, which are asked at the same time                              |
+| A project and a person, in one answer      | Gives [a list of each kind](#a-list-of-each-kind)                              |
 | A few places say the same                  | Takes the one that is called the same. Data comes before what is only written  |
 | Something in a page that is made of blocks | Goes by a name that nothing else there has, and not by the number of the block |
 | Something that is nowhere                  | Keeps nothing. It names what is missing, and who has the rest                  |

@@ -74,9 +74,11 @@ export async function keepShortcut(
     const { ms } = tried;
     const shortcut = { ...whole, steps: tried.steps };
     await shelf.keep(site, shortcut);
+    const also = worked.another && (await runWith(runner, { ...shortcut, site }, worked.another));
     return {
       ...{ ...kept(site, shortcut, worked), tried: true, ms },
       ...{ ...(tried.data && { data: tried.data }), others: way.others },
+      ...(also && { also: { blanks: worked.another ?? {}, ...also } }),
     };
   }
   throw new MatchaError(
@@ -192,23 +194,38 @@ async function tryLess(
   return tried;
 }
 
+type Ran = Partial<Pick<OutputOf<'run'>, 'data' | 'notices'>> | { problem: string };
+
+/** Runs it by itself, without the page. */
+async function runWith(
+  runner: Runner,
+  shortcut: Shortcut & { site: string },
+  values: Record<string, string>,
+): Promise<Ran> {
+  try {
+    const { data, problems, notices } = await runShortcut(runner, async () => [shortcut], {
+      ...{ tab: shortcut.site, name: shortcut.name, seconds: 10 },
+      blanks: Object.entries(values).map(([name, value]) => `${name}=${value}`),
+    });
+    const [problem] = problems;
+    return problem
+      ? { problem: problem.problem }
+      : { data, ...(notices.length > 0 && { notices }) };
+  } catch (error) {
+    if (error instanceof MatchaError) return { problem: error.message };
+    throw error;
+  }
+}
+
 /** Asks it all again, without the page. It has to say what the page said. */
 async function tryOut(
   runner: Runner,
   shortcut: Shortcut & { site: string },
   values: Record<string, string>,
   { sample }: WayFound,
-): Promise<{ data?: OutputOf<'run'>['data'] } | { problem: string }> {
-  const ran = await runShortcut(runner, async () => [shortcut], {
-    ...{ tab: shortcut.site, name: shortcut.name, seconds: 10 },
-    blanks: Object.entries(values).map(([name, value]) => `${name}=${value}`),
-  }).catch((error) => {
-    if (error instanceof MatchaError) return { problem: error.message };
-    throw error;
-  });
+): Promise<Ran> {
+  const ran = await runWith(runner, shortcut, values);
   if ('problem' in ran) return ran;
-  const [problem] = ran.problems;
-  if (problem) return { problem: problem.problem };
   // It can take more than one question, and then each says a part of it.
   const all = ran.data ?? [];
   const now = {

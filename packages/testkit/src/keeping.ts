@@ -197,9 +197,7 @@ export function keepingContract(name: string, makeHost: () => Promise<RunnerHost
     }) => {
       const { steps, ways } = await stepsFor(runner, '/tea/sencha', { tea: 'sencha' });
       expect(steps[0]?.[0]).toMatch(/^get\('\/keeping\/tea\/\{tea\}', /);
-      expect(steps[0]?.[0]).toContain(
-        "comes_from: '(table > tbody > tr)[(> th)=Comes from](> td)'",
-      );
+      expect(steps[0]?.[0]).toContain("comes_from: '(tr)[(th)=Comes from](td)'");
       const [{ sample: { values = {} } = {} } = {}] = ways;
       expect(values).toMatchObject({ comes_from: 'Shizuoka', costs: '€ 9.00' });
       // That is the same for every tea, so it says nothing about this one.
@@ -215,6 +213,41 @@ export function keepingContract(name: string, makeHost: () => Promise<RunnerHost
       const again = step?.do === 'get' ? { ...step.fields } : {};
       const other = await ask(runner, '/tea/hojicha', again);
       expect(other.values).toEqual({ name: 'Hojicha of autumn', sold: '77', from: 'Kaga' });
+    });
+
+    it('finds a value by what it is called, because the next page has it in another place', async ({
+      runner,
+    }) => {
+      const seen = {
+        ...{ kind: 'gyo leaves', kind_link: `${site.origin}/keeping/kind/gyo`, from: 'Uji, Kyoto' },
+        ...{ grower: 'House of gyokuro', taste: 'Like gyokuro', sold: '18,843 bags' },
+      };
+      const { ways, steps, another } = await stepsFor(
+        ...[runner, '/leaf/gyokuro', { tea: 'gyokuro' }, seen],
+      );
+      for (const path of [
+        ...["'(tr)[(td)=Kind](td:nth-child(2))(a)@href'", "'(dt)[@text=Grower](+ dd)'"],
+        ...["'(p)[@own=Taste:](> a)'", "'(#week tr)[(td)=Sold](td:nth-child(2))'"],
+      ]) {
+        expect(steps[0]?.[0]).toContain(path);
+      }
+      expect(another).toEqual({ tea: 'sencha' });
+      const [{ steps: [step] = [] } = {}] = ways;
+      const again = step?.do === 'get' ? { ...step.fields } : {};
+      const other = await ask(runner, '/leaf/kukicha', again);
+      expect(other.values).toEqual({
+        ...{ kind: 'kuk leaves', kind_link: `${site.origin}/keeping/kind/kuk`, from: 'Uji, Kyoto' },
+        ...{ grower: 'House of kukicha', taste: 'Like kukicha', sold: '312 bags' },
+      });
+    });
+
+    it('takes the data that a page says it has', async ({ runner }) => {
+      const { steps } = await stepsFor(runner, '/bag/sencha', { tea: 'sencha' });
+      expect(steps[0]).toEqual([
+        "get('/keeping/bag/{tea}.json', { from: 'bag.from', sold: 'bag.sold' })",
+      ]);
+      // That has nothing to do with this one.
+      expect(site.seen.join()).not.toContain('/bag/all.json');
     });
 
     it('takes the right one of a few that are alike, also when some say nothing', async ({

@@ -67,7 +67,7 @@ function changed(code: string, shortcut: Shortcut): string | undefined {
     const old = partCalled(all, shortcut.name);
     if (old) {
       // What is said above it is about the old steps.
-      const above = /(?:^[ \t]*\/\/[^\n]*\n)*[ \t]*$/m.exec(code.slice(0, old.start));
+      const above = /(?:^[ \t]*\/\/[^\n]*\n)*[ \t]*(?![\s\S])/m.exec(code.slice(0, old.start));
       const [comma = ''] = /^\s*,/.exec(code.slice(old.end)) ?? [];
       const from = old.start - (above?.[0].length ?? 0);
       changes.push({ from, to: old.end + comma.length, text: lines.join('\n') });

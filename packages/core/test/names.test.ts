@@ -96,7 +96,21 @@ describe('finding things by name', () => {
   });
 
   it('does not give the words between two boxes to the wrong one', () => {
-    expect(findNamed(form, 'Milk', 'set')).toEqual({ close: [] });
+    expect(findNamed(form, 'Milk', 'set')).toMatchObject({ close: [] });
+  });
+
+  it('says what else could be meant', () => {
+    const page = `
+- button "Search all teas" [ref=e1]
+- textbox "Your town" [ref=e2]
+- textbox [ref=e3]
+- button "Send" [ref=e4]`;
+    const find = (name: string, use: 'set' | 'click') => findNamed(page, name, use);
+    expect(find('Search', 'set')).toEqual({ close: [], buttons: ['Search all teas'] });
+    expect(find('Town', 'click')).toEqual({ close: ['Your town'] });
+    expect(find('Shop', 'set')).toEqual({ close: [], fields: ['Your town'] });
+    expect(find('Shop', 'click')).toEqual({ close: [] });
+    expect(findNamed('- button "Send" [ref=e4]', 'Shop', 'set')).toEqual({ close: [], fields: [] });
   });
 
   it('knows a field by the words right before it', () => {
@@ -115,7 +129,7 @@ describe('finding things by name', () => {
     expect(find('Full name')).toEqual({ ref: 'e5', as: 'e.g. Ada Lovelace' });
     expect(find('Check-in')).toEqual({ ref: 'e7' });
     // A heading is about more than the first field under it.
-    expect(find('Address')).toEqual({ close: [] });
+    expect(find('Address')).toMatchObject({ close: [] });
     // It could be that one. But the next step may send it all off, so the agent has to say.
     expect(find('Town')).toEqual({ close: ['Town must be between 3 and 128 characters!'] });
     expect(find('Phone')).toEqual({ close: ['Phone (home)', 'Phone at work'] });

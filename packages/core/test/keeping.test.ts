@@ -67,6 +67,32 @@ export default site('example.com', {
     ]);
   });
 
+  it('tries it for another one too, and only the agent can tell if that is right', async () => {
+    const { keep, browser, manifests } = await start({
+      ...{ ways: [way(search)], another: { words: 'rake' } },
+    });
+    expect(await keep('find', ['words=tea'])).toMatchObject({
+      also: { blanks: { words: 'rake' }, data: [{ rows }] },
+    });
+    // What only this one had is said, and not left out.
+    browser.get.mockImplementation(async ({ address }) => ({
+      ...{ url: address, status: 200, values: {}, rows },
+      missing: address.includes('rake') ? { sold: 'Nothing in the answer is called sold.' } : {},
+    }));
+    expect(await keep('more', ['words=tea'])).toMatchObject({
+      also: { notices: ['Nothing in the answer is called sold.'] },
+    });
+    browser.get.mockImplementation(async ({ address }) => ({
+      ...{ url: address, status: address.includes('rake') ? 404 : 200, values: {}, missing: {} },
+      rows: address.includes('rake') ? [] : rows,
+    }));
+    // It works for what someone asked, so it is kept anyway.
+    expect(await keep('other', ['words=tea'])).toMatchObject({
+      ...{ tried: true, also: { problem: expect.stringContaining('404') } },
+    });
+    expect(manifests.get('example.com')).toContain('other: [');
+  });
+
   it('leaves the manifest that is there as it is, and hides as much as before', async () => {
     const { keep, manifests, matcha } = await start({ ways: [way(search)] });
     const code = `import { email, site } from 'matcha';

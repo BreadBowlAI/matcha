@@ -63,6 +63,8 @@ function docs(part?: string): string {
 }
 
 const MOST_SHORTCUTS = 20;
+/** The most that anything takes. */
+const EVERYTHING = 2_000_000;
 
 /** The guide is the one thing that every agent reads, so nobody has to guess that there are any. */
 async function shortcutsHere(call: Around['call']): Promise<string> {
@@ -140,6 +142,8 @@ export async function run(words: string[], around: Around): Promise<Said | undef
     const input = readWords(command.name, command.rest, read);
     const takesEnv = 'env' in operations[command.name].input.shape;
     if (env && takesEnv && !['env.new', 'env.delete'].includes(command.name)) input.env ??= env;
+    // A program reads what a shortcut gives, so it gets all of it.
+    if (wantsJson && command.name === 'run') input.max ??= most ?? EVERYTHING;
     const usual = most && usualOf(command.name, 'max');
     if (typeof usual === 'number') input.max ??= Math.min(usual, most ?? usual);
     const ask = (wanted: object) => call(command.name, wanted as never);

@@ -12,7 +12,8 @@ export default defineConfig({
     testTimeout: 120_000,
     hookTimeout: 120_000,
     expect: { poll: { timeout: 20_000 } },
-    // Each browser test has a Chromium of its own, and uses about two cores.
-    maxConcurrency: Math.max(4, Math.min(12, Math.floor(availableParallelism() / 2))),
+    // Each browser test has a Chromium of its own, and uses about two cores. With too many at once a small
+    // computer is so slow that what a page does in a moment takes seconds.
+    maxConcurrency: Math.max(2, Math.min(12, Math.floor(availableParallelism() / 2))),
   },
 });

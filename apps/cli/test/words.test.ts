@@ -302,6 +302,21 @@ describe('an answer', () => {
     expect(text).not.toContain('Kukicha');
     expect(text).toContain('--- and 6 more like that ---');
     expect(text).toContain('The site says more than its page: teas[].id');
+    // Each kind of thing has a list, and the first one shows what is in there.
+    const list = { rows: [{ town: 'Uji' }, { town: 'Kaga' }], left_out: 3 };
+    const [first] = kept.data ?? [];
+    const also = { blanks: { words: 'green tea' }, data: [{ ...first, lists: { shops: list } }] };
+    const both = print('keep', { ...kept, also } as typeof kept, 'main');
+    expect(both).toContain('And for words="green tea", to see if it is right there too:');
+    expect(both).toMatch(/shops \(5\):\n.*Uji/);
+    expect(both).not.toContain('Kaga');
+    const gone = [{ url: 'https://a.test', values: { total: null, sold: '7' }, left_out: 0 }];
+    const less = print('keep', { ...kept, also: { blanks: { words: 'b' }, data: gone } }, 'main');
+    expect(less).toContain('! It has no total there. Is that so on its page too?');
+    const bad = { blanks: { words: 'b' }, problem: 'The site answered 404.' };
+    expect(print('keep', { ...kept, also: bad }, 'main')).toContain(
+      '! For words=b it did not work: The site answered 404.',
+    );
     const { data: _, ms: __, ...rest } = kept;
     const sent = print('keep', { ...rest, tried: false, others: [] }, 'main');
     expect(sent).toContain('It was not tried, because it changes something.');
@@ -479,6 +494,19 @@ describe('the guide', () => {
       expect(start).not.toContain(text);
     }
     expect(await say('docs', 'secrets')).toMatch(/^## Secrets/);
+  });
+
+  it('gives a program all that a shortcut gives', async () => {
+    const asked: object[] = [];
+    const call = (async (_: string, input: object) => {
+      asked.push(input);
+      return { did: [], problems: [], not_done: [], seen: [], notices: [], tab: '' };
+    }) as unknown as Parameters<typeof run>[1]['call'];
+    for (const more of [['--json'], ['--json', '--max', '900'], []]) {
+      await run(['run', 'a.test', 'find', 'words=tea', ...more], { call });
+    }
+    expect(asked).toMatchObject([{ max: 2_000_000 }, { max: 900 }, {}]);
+    expect(asked[2]).not.toHaveProperty('max');
   });
 
   it('knows a command of two words, also in quotes', async () => {

@@ -146,6 +146,20 @@ describe('what a page shows of some data', () => {
     expect(see({ kinds }, shop.slice(0, 5))?.fields).toMatchObject({ kind: 'kinds[].kind' });
   });
 
+  it('is what is in the box that lies over the page, however much there is behind it', () => {
+    const news = [1, 2, 3, 4].map((at) => ({
+      ...{ head: `News of day ${at} from the tea house`, by: `Ada the ${at}th`, at: `Room ${at}` },
+    }));
+    const page = [
+      ...['# Tea house', ...news.flatMap((one) => Object.values(one))],
+      ...Array.from({ length: 40 }, (_, at) => `  text "Story ${at} goes on and on about tea"`),
+    ];
+    const box = ['dialog "Search"', ...lines.slice(2).map((line) => `  ${line}`)];
+    expect(see({ news, teas }, [...page, ...box])?.fields).toMatchObject({ title: 'teas[].title' });
+    const flat = lines.slice(2);
+    expect(see({ news, teas }, [...page, ...flat])?.fields).not.toHaveProperty('title');
+  });
+
   it('takes the words themselves, and not what says all of them for those who can not see', () => {
     const videos = teas.map(({ title }, at) => ({
       title: {
@@ -233,6 +247,14 @@ describe('what a page about one thing shows', () => {
     expect(see({ tea }, page, one, url)?.fields).toMatchObject({
       ...{ title: '..title.runs[0].text', price: 'tea.price.value' },
       views: 'tea.views.simpleText',
+    });
+  });
+
+  it('has a short fact when the page says its name too, and a list of words is no fact', () => {
+    const tea = { license: 'MIT', stock: 4, rank: 7, code: 'ABC', needs: ['Hot water'] };
+    const page = ['# Sencha', 'License: MIT', 'Stock 4', '7 ABC', 'Needs', 'Hot water'];
+    expect(see({ tea }, page, one, url)?.fields).toEqual({
+      ...{ license: 'tea.license', stock: 'tea.stock' },
     });
   });
 

@@ -47,8 +47,12 @@ export const isCss = (part: unknown): part is `(${string})` =>
   typeof part === 'string' && part.startsWith('(') && IS_CSS.test(part);
 const hasCss = (path: Path) => path.some(isCss);
 
-/** What a page says about a value, and not one itself: what it calls it, and where the link around it leads. */
-export const isNote = (name: unknown): boolean => name === '@called' || name === '@in';
+/**
+ * What a page says about a value, and not one itself: what it calls it, and where the link around it leads.
+ * "@told" has the ways to what it says by a name, like "License: MIT", and "@data" is where all of it is as data.
+ */
+export const isNote = (name: unknown): boolean =>
+  typeof name === 'string' && ['@called', '@in', '@told', '@data'].includes(name);
 
 /**
  * Reads "docs[].title", "docs[:10].title", "prices[0].amount", "docs[title=Tea].id" or "..book.title". Undefined when it is
@@ -163,7 +167,11 @@ function next(data: unknown, part: Part): unknown[] {
     const one = typeof part === 'number' ? data.at(part) : undefined;
     return one === undefined ? [] : [one];
   }
-  return typeof part === 'string' && isGroup(data) && Object.hasOwn(data, part) ? [data[part]] : [];
+  if (typeof part !== 'string' || !isGroup(data)) return [];
+  if (Object.hasOwn(data, part)) return [data[part]];
+  // What only a name leads to is kept apart, so that nobody takes it for a list.
+  const [told] = isCss(part) && Array.isArray(data['@told']) ? data['@told'] : [];
+  return isGroup(told) && Object.hasOwn(told, part) ? [told[part]] : [];
 }
 
 /** Everything that is there. More than one only when the path goes through a list. */

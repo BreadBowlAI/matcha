@@ -2,7 +2,9 @@ import type { Wanted } from '@matcha/manifest';
 
 /**
  * An element of a page as data: what is written on it, and what is inside of it, by selector. "@called" is
- * what the page calls it, and "@in" is where the link around it leads.
+ * what the page calls it, and "@in" is where the link around it leads. "@told" has the ways to what a page
+ * says by its name, like "License: MIT", and all that those ways lead through. "@data" is where a page
+ * says that all of this is as data.
  */
 export type Written = { [name: string]: string | Written[] };
 
@@ -60,10 +62,14 @@ export function readElements({
   };
 
   let count = 0;
-  /** "> a" is right inside of it. */
-  const allOf = (element: Element | Document, selector: string) => [
-    ...element.querySelectorAll(selector.replace(/^(?=\s*[>+~])/, ':scope ')),
-  ];
+  /** "> a" is right inside of it, and "+ a" right behind it. */
+  const allOf = (element: Element | Document, selector: string): Element[] => {
+    const isBehind = /^\s*[+~]/.test(selector);
+    const parent = isBehind && element instanceof Element ? element.parentElement : undefined;
+    if (!parent) return [...element.querySelectorAll(selector.replace(/^(?=\s*>)/, ':scope '))];
+    const at = [...parent.children].indexOf(element as Element) + 1;
+    return [...parent.querySelectorAll(`:scope > :nth-child(${at}) ${selector}`)];
+  };
   const read = (element: Element | Document, { attributes, inside }: Wanted): Written => {
     const data: Written = {};
     if (element instanceof Element) {
@@ -88,7 +94,8 @@ export function readElements({
         return { problem: `${error.message} is too much of the page.` };
       if (!(error instanceof DOMException)) throw error;
       const bad = /'([^']+)' is not a valid selector/.exec(error.message)?.[1] ?? '';
-      return { problem: `(${bad.replace(/^:scope (?=\s*[>+~])/, '')}) is not a CSS selector.` };
+      const own = bad.replace(/^:scope (?:> :nth-child\(\d+\) (?=\s*[+~])|(?=\s*>))/, '');
+      return { problem: `(${own}) is not a CSS selector.` };
     }
   }
 
@@ -395,6 +402,138 @@ export function readElements({
     const link = element.localName === 'a' ? written(element, 'href') : undefined;
     const what = { '@text': tidy(wordsOf(element)), ...(link && { '@href': link }) };
     data[`(${way})`] ??= [what];
+    said.set(element, said.get(element) ?? what);
   }
+
+  // What a page says by its name, like "License: MIT". Its words stay the same when things move.
+  type Name = 'th' | 'td' | '@text' | '@own';
+  const [LONGEST_NAME, MOST_TOLD] = [40, 300];
+  const nameOf = (element: Element, kind: Name): string => {
+    if (kind === '@text') return tidy(wordsOf(element));
+    if (kind === '@own') return tidy(ownOf(element));
+    const cell = element.querySelector(kind);
+    return cell ? tidy(wordsOf(cell)) : '';
+  };
+  const isName = (text: string) =>
+    text.length < LONGEST_NAME && /\p{L}{2}/u.test(text) && !/["\]{}]/.test(text);
+  const counts = new Map<string, Map<string, number>>();
+  /** How many on the page have this name. */
+  const countNamed = (tag: string, kind: Name, name: string): number => {
+    const known = counts.get(tag + kind) ?? new Map<string, number>();
+    if (!counts.has(tag + kind)) {
+      counts.set(tag + kind, known);
+      for (const one of allOf(root, tag)) {
+        const its = nameOf(one, kind).toLowerCase();
+        known.set(its, (known.get(its) ?? 0) + 1);
+      }
+    }
+    return known.get(name.toLowerCase()) ?? 0;
+  };
+  /** Where there is only one with this name: on the page, or in a part of it that has a name itself. */
+  const placeOf = (element: Element, kind: Name, name: string): string | undefined => {
+    const tag = tagOf(element);
+    if (countNamed(tag, kind, name) === 1) return tag;
+    const same = (one: Element) => nameOf(one, kind).toLowerCase() === name.toLowerCase();
+    for (let here = element.parentElement; here && here !== root.body; here = here.parentElement) {
+      const its = (called.get(here) ?? []).map((one) => tagOf(here as Element) + one);
+      const own = idOf(here) ?? its.find((one) => countOf(one) === 1);
+      if (own && allOf(here, tag).filter(same).length === 1) return `${own} ${tag}`;
+    }
+    return undefined;
+  };
+  interface Told {
+    /** What has the name, or has it in it. */
+    of: Element;
+    kind: Name;
+    name: string;
+    /** From there to the value. */
+    way: string;
+  }
+  const toldBy = (element: Element): Told | undefined => {
+    const [tag, parent, before] = [
+      tagOf(element),
+      element.parentElement,
+      element.previousElementSibling,
+    ];
+    const row = element.closest('tr');
+    if (row) {
+      const cell = element.closest<HTMLTableCellElement>('td, th');
+      const [first] = row.cells;
+      const kind = first?.localName === 'th' ? 'th' : 'td';
+      // Below the heads of a table each row is a thing of its own.
+      if (!cell || !first || cell === first || (kind === 'td' && columnOf(element)))
+        return undefined;
+      const isWhole = tidy(wordsOf(cell)) === tidy(wordsOf(element));
+      if (!isWhole && cell.querySelectorAll(tag).length > 1) return undefined;
+      const same = [...row.cells].filter(({ localName }) => localName === cell.localName);
+      const which = same.length > 1 ? `:nth-child(${cell.cellIndex + 1})` : '';
+      const way = tagOf(cell) + which + (isWhole ? '' : ` ${tag}`);
+      return { of: row, kind, name: nameOf(row, kind), way };
+    }
+    if (!parent) return undefined;
+    const own = tidy(ownOf(parent));
+    const others = [...parent.children].filter((one) => tidy(wordsOf(one)));
+    // What is said around it can have a date in it, or a count.
+    if (own && others.length === 1 && !/\d/.test(own)) {
+      return { of: parent, kind: '@own', name: own, way: `> ${tag}` };
+    }
+    if (own || !before) return undefined;
+    const name = nameOf(before, '@text');
+    const isPair = others.length === 2 || /^(?:dt|label|strong|b|h[2-6])$/.test(before.localName);
+    if (!(isPair || name.endsWith(':')) || (/\d/.test(name) && before.localName !== 'dt')) {
+      return undefined;
+    }
+    return { of: before, kind: '@text', name, way: `+ ${tag}` };
+  };
+  /** All the way out to where something else is said. */
+  const wholeOf = (element: Element): Element => {
+    const { parentElement: around } = element;
+    const isAlone =
+      around && around !== root.body && around.children.length === 1 && !tidy(ownOf(around));
+    return isAlone && !/^(?:td|th|dd)$/.test(element.localName) ? wholeOf(around) : element;
+  };
+  const through: Wanted = { attributes: [], inside: {} };
+  const insideOne = (all: Wanted, name: string): Wanted => {
+    const inside = all.inside[name] ?? { attributes: [], inside: {} };
+    all.inside[name] = inside;
+    return inside;
+  };
+  const readsOn = (all: Wanted, attribute: string) => {
+    if (!all.attributes.includes(attribute)) all.attributes.push(attribute);
+  };
+  const ways: Written[] = [];
+  const taken = new Set<string>();
+  for (const [element, what] of said) {
+    if (ways.length >= MOST_TOLD) break;
+    const whole = wholeOf(element);
+    const told = tidy(wordsOf(element)).length <= MOST_IN_CELL ? toldBy(whole) : undefined;
+    if (!told || !isName(told.name)) continue;
+    const place = placeOf(told.of, told.kind, told.name);
+    if (!place) continue;
+    const row = insideOne(through, `(${place})`);
+    if (told.kind.startsWith('@')) readsOn(row, told.kind);
+    else readsOn(insideOne(row, `(${told.kind})`), '@text');
+    const its = told.kind.startsWith('@') ? told.kind : `(${told.kind})`;
+    const start = `(${place})[${its}=${told.name}](${told.way})`;
+    const value = insideOne(row, `(${told.way})`);
+    const link = what['@href'];
+    const isLink = typeof link === 'string';
+    const toLink = whole === element ? `${start}@href` : `${start}(a)@href`;
+    for (const way of [start, ...(isLink ? [toLink] : [])]) {
+      if (taken.has(way)) continue;
+      taken.add(way);
+      ways.push({ '@way': way, '@called': told.name.replace(/\s*:$/, '') });
+    }
+    readsOn(value, '@text');
+    if (isLink) readsOn(whole === element ? value : insideOne(value, '(a)'), '@href');
+  }
+  if (ways.length > 0) data['@told'] = [{ ...read(root, through), '@ways': ways }];
+
+  const isData = (link: Element) =>
+    /\bjson\b/.test(link.getAttribute('type') ?? '') ||
+    /\.json(?:[?#]|$)/.test(link.getAttribute('href') ?? '');
+  const links = [...root.querySelectorAll('link[href][rel~=alternate], a[href]')].filter(isData);
+  const to = [...new Set(links.map((link) => written(link, 'href') ?? ''))];
+  if (to.length > 0) data['@data'] = to.map((address) => ({ '@href': address }));
   return { data };
 }

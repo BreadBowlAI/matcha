@@ -54,7 +54,12 @@ function sayer(page: PageWords, text: string): (value: string) => 'all' | 'part'
 }
 
 /** All places in some data that say what someone saw, for each name. */
-function placesIn(data: unknown, page: PageWords, seen: Seen, isOne = false): Map<string, Place[]> {
+function placesIn(
+  data: unknown,
+  page: PageWords,
+  seen: Seen,
+  beside: Beside,
+): Map<string, Place[]> {
   const found = new Map<string, Place[]>(Object.keys(seen).map((name) => [name, []]));
   const sayers = Object.entries(seen).map(([name, text]) => ({ name, says: sayer(page, text) }));
   const add = (path: Path, many: number[], text: string) => {
@@ -65,7 +70,8 @@ function placesIn(data: unknown, page: PageWords, seen: Seen, isOne = false): Ma
   };
   const walk = (value: unknown, path: Path, many: number[]): void => {
     if (Array.isArray(value)) {
-      const isAlone = value.length === 1 && (isOne || isCss(path.at(-1)));
+      const isAlone =
+        value.length === 1 && isGroup(value[0]) && (beside.isOne || isCss(path.at(-1)));
       const more = isAlone ? many : [...many, path.length];
       for (const [at, one] of value.entries()) walk(one, [...path, at], more);
     } else if (isGroup(value)) {
@@ -77,7 +83,7 @@ function placesIn(data: unknown, page: PageWords, seen: Seen, isOne = false): Ma
     }
   };
   walk(data, [], []);
-  for (const { path } of labelledIn(data)) add(path, [], textAt(data, path) ?? '');
+  for (const { path } of labelledIn(data, beside)) add(path, [], textAt(data, path) ?? '');
   for (const [name, places] of found) {
     if (places.some(({ isAll }) => isAll)) {
       found.set(
@@ -100,9 +106,15 @@ function isCalled(path: Path, name: string): boolean {
 const parentOf = (path: Path) => textOf(path.slice(0, -1));
 
 /** Of all the places that say it, the one that is most likely the one that was meant. */
-function bestOf(name: string, places: Place[], parent?: string): Place | undefined {
+function bestOf(
+  name: string,
+  places: Place[],
+  { parent, other, isLike }: Beside & { parent?: string | undefined } = {},
+): Place | undefined {
   const rank = ({ path }: Place) =>
-    oddness(path) -
+    oddness(path) +
+    // What another one of the same kind does not have there is only there by chance.
+    (isLike && textAt(other, path) === undefined ? 25 : 0) -
     (isCalled(path, name) ? 15 : 0) -
     (parent !== undefined && parentOf(path) === parent ? 12 : 0);
   return places.toSorted((a, b) => rank(a) - rank(b))[0];
@@ -213,7 +225,7 @@ export function seenIn(
   beside: Beside = {},
 ): ShownParts | undefined {
   if (typeof data !== 'object' || data === null) return undefined;
-  const found = placesIn(data, page, seen, beside.isOne);
+  const found = placesIn(data, page, seen, beside);
   const names = [...found].filter(([, places]) => places.length > 0).map(([name]) => name);
   if (names.length === 0) return undefined;
 
@@ -278,11 +290,14 @@ export function seenIn(
 
   const fields: Record<string, Path> = {};
   const way = list && shortWay(data, list.way);
+  const each = list ? undefined : apart(data, inRows, all, listOf);
   for (const name of Object.keys(seen)) {
     const inRow = list?.fields.get(name);
+    const [whole, itsOwn] = each?.get(name) ?? [];
     if (way && inRow) fields[name] = [...way, ...inRow];
+    else if (whole && itsOwn) fields[whole] = itsOwn;
     else {
-      const best = bestOf(name, alone.get(name) ?? [], parent);
+      const best = bestOf(name, alone.get(name) ?? [], { ...beside, parent });
       if (best) fields[name] = shorter(data, best.path);
     }
   }
@@ -312,6 +327,40 @@ export function seenIn(
     fields,
     score: paths.some(isWritten) ? known * AS_WORDS : known,
     others: others.slice(0, MOST_OTHERS),
-    missing: Object.keys(seen).filter((name) => !Object.hasOwn(fields, name)),
+    missing: Object.keys(seen).filter((name) => !fields[name] && !each?.has(name)),
   };
+}
+
+/**
+ * Things of more than one kind, like a project and a person: each is in a list of its own, and that has a
+ * name in the data. It gives what each field is called then, like "people.name", and the way to it.
+ */
+function apart(
+  data: unknown,
+  names: string[],
+  all: Element[],
+  listOf: (one: Element) => Rows | undefined,
+): Map<string, [name: string, path: Path]> | undefined {
+  const each = new Map<string, [string, Path]>();
+  const lists = new Set<string>();
+  for (;;) {
+    const left = names.filter((name) => !each.has(name));
+    if (left.length === 0) return lists.size > 1 ? each : undefined;
+    const countIn = ({ its }: Element) => left.filter((name) => its.has(name)).length;
+    const [best] = all
+      .filter((one) => countIn(one) > 0 && !isWritten(one.path))
+      .flatMap((one) => ({ one, count: countIn(one), list: listOf(one) }))
+      .toSorted((a, b) => b.count - a.count || (b.list?.worth ?? 0) - (a.list?.worth ?? 0));
+    if (!best?.list) return undefined;
+    const { way, fields } = best.list;
+    const called = String(way.findLast((part) => typeof part === 'string' && !isRough(part)) ?? '');
+    // Two that are in the same list are two things of one kind, and no row can say both.
+    if (!/^[a-z]\w*$/i.test(called) || lists.has(called)) return undefined;
+    lists.add(called);
+    // The price of a tea is what its row says, also when some count beside all of it is the same.
+    for (const [name, inRow] of fields) {
+      if (!each.has(name))
+        each.set(name, [`${called}.${name}`, [...shortWay(data, way), ...inRow]]);
+    }
+  }
 }

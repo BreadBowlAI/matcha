@@ -1,4 +1,14 @@
-import { allAt, isGroup, type Path, type Picked, pick, plain, textOf } from './fields.ts';
+import {
+  allAt,
+  isCss,
+  isGroup,
+  isNote,
+  type Path,
+  type Picked,
+  pick,
+  plain,
+  textOf,
+} from './fields.ts';
 import { type Seen, seenIn } from './seen.ts';
 import { type Asking, isNumber, type Leaf, type Sending, type Sent, withAlong } from './sending.ts';
 import { filled } from './shortcuts.ts';
@@ -32,6 +42,8 @@ export interface WaysFound {
   unclear: string[];
   /** Questions with all of the values in them, but the page shows nothing of the data that came back. */
   silent: string[];
+  /** Another one of the same kind that the page leads to, to see if it works for that one too. */
+  another?: Record<string, string> | undefined;
 }
 
 /** Marks a blank while it is put in, so that nothing in a text can be taken for one. */
@@ -54,6 +66,9 @@ interface Spot {
   called: string;
   text: string;
 }
+
+/** What kind of data an address gives, like the end of "tea.json". It is no part of what is asked for. */
+const KIND = /\.(?:json|html?|xml|csv|txt|md|rss|atom|php|aspx?)$/i;
 
 /** The same step, with something else for each value in it. Undefined leaves it as it is. */
 function withValues(
@@ -82,8 +97,10 @@ function withValues(
   const [, path = '', query, place = ''] = /^([^?#]*)(?:\?([^#]*))?(.*)$/s.exec(step.address) ?? [];
   const [, host = '', ways = ''] = /^(https?:\/\/[^/]*)?(.*)$/s.exec(path) ?? [];
   const inPath = ways.split('/').map((part) => {
-    const changed = part && put({ called: '', text: decoded(part) });
-    return changed ? encoded(changed) : part;
+    const [kind = ''] = KIND.exec(part) ?? [];
+    const changed =
+      part && put({ called: '', text: decoded(part.slice(0, -kind.length || undefined)) });
+    return changed ? encoded(changed) + kind : part;
   });
   const inQuery = query?.split('&').map((pair) => {
     const at = pair.indexOf('=');
@@ -191,9 +208,10 @@ function finished(step: Asking | Sending): Asking | Sending {
     return isCounted ? { number: written(leaf.number) } : leaf;
   });
   const inPath = (path: Path): Path =>
-    path.map((part) =>
-      typeof part === 'object' && 'is' in part ? { ...part, is: written(part.is) } : part,
-    );
+    path.map((part) => {
+      if (typeof part === 'string') return written(part);
+      return typeof part === 'object' && 'is' in part ? { ...part, is: written(part.is) } : part;
+    });
   const fields = Object.entries(step.fields).map(([name, path]) => [name, inPath(path)]);
   return { ...next, address: written(next.address), fields: Object.fromEntries(fields) };
 }
@@ -216,7 +234,9 @@ function placesIn(data: unknown): Places {
   const walk = (value: unknown, path: Path): void => {
     if (Array.isArray(value)) for (const [at, one] of value.entries()) walk(one, [...path, at]);
     else if (isGroup(value)) {
-      for (const [name, one] of Object.entries(value)) walk(one, [...path, name]);
+      for (const [name, one] of Object.entries(value)) {
+        if (!isNote(name)) walk(one, [...path, name]);
+      }
     } else if (value !== null && isId(String(value))) {
       const there = places.get(String(value));
       if (!there) places.set(String(value), [path]);
@@ -267,6 +287,16 @@ function whichOne(list: unknown[], one: unknown, values: Record<string, string>)
   }
   return undefined;
 }
+
+/** Some data calls its parts by what was asked for: { installs: { jq: 60628 } }. */
+const withNames = (fields: Record<string, Path>, values: Record<string, string>) =>
+  Object.fromEntries(
+    Object.entries(fields).map(([field, path]): [string, Path] => {
+      const blankFor = (part: unknown) =>
+        Object.keys(values).find((name) => part === values[name] && !isCss(part));
+      return [field, path.map((part) => (blankFor(part) ? mark(blankFor(part) ?? '') : part))];
+    }),
+  );
 
 const has = (put: Put, names: string[]) => names.every((name) => put.has.includes(name));
 
@@ -346,12 +376,19 @@ const nonsense = (values: Record<string, string>): Record<string, string> =>
     ]),
   );
 
+/** Not another one: "tea-1.2.tar.gz", "tea@v2" and "tea:latest" are the same tea. */
+const SAME_ONE = /^(?:[@:]|[-_.]?v?\d)/i;
+const A_FILE = /\.(?:gz|zip|pdf|png|jpe?g|svg|json|xml|rss|txt)$/i;
+
 /**
  * Another one of the same kind, that the page leads to: beside /gems/rails that can be /gems/rake. For
  * what a site has a page of its own for, it has nothing to say about nonsense. And for a search it is a
  * word that the page says a lot.
  */
-function another(page: PageWords, values: Record<string, string>) {
+function another(
+  page: PageWords,
+  values: Record<string, string>,
+): { others: Record<string, string>; isLike: boolean } | undefined {
   const { url, links } = page;
   const names = Object.keys(values);
   const partsOf = (address: string) =>
@@ -368,16 +405,27 @@ function another(page: PageWords, values: Record<string, string>) {
     const asked = small(values[name] ?? '');
     const isElse = (word: string) => !word.includes(asked) && !asked.includes(word);
     const word = more.length > 0 || isNumber(asked) ? undefined : page.most().find(isElse);
-    return word ? { [name]: word } : undefined;
+    return word ? { others: { [name]: word }, isLike: false } : undefined;
   }
-  for (const { to } of links) {
+  const isOther = (other: string, name: string) => {
+    const value = small(values[name] ?? '');
+    const isAgain =
+      small(other).startsWith(value) && SAME_ONE.test(small(other).slice(value.length));
+    // Like "Talk:Tea", "Help:Contents" and "all.json". Those are another kind of thing.
+    const isOtherKind = [/:/, A_FILE].some((kind) => kind.test(other) && !kind.test(value));
+    // In /sponsors/ada the name is where a project should be.
+    return !isAgain && !isOtherKind && !names.some((one) => isIt(other, one));
+  };
+  // What is around the page leads to all kinds of things, and its own words to more of the same kind.
+  const isAbove = ({ at }: { at: number }) => Number(at < page.start);
+  for (const { to } of links.toSorted((a, b) => isAbove(a) - isAbove(b))) {
     const there = partsOf(to);
     const isLike =
       there.length === here.length &&
       there.every((part, at) => (places.includes(at) ? part !== '' : part === here[at]));
     const others = names.map((name, at) => [name, there[places[at] ?? 0] ?? ''] as const);
-    if (isLike && others.every(([name, other]) => !isIt(other, name)))
-      return Object.fromEntries(others);
+    if (isLike && others.every(([name, other]) => isOther(other, name)))
+      return { others: Object.fromEntries(others), isLike };
   }
   return undefined;
 }
@@ -421,6 +469,7 @@ export async function waysFrom(
 ): Promise<WaysFound> {
   const names = Object.keys(values);
   const asked = Object.values(values);
+  const given = values;
   const isOne = isAboutOne(page, asked);
   const isSeen = Object.keys(seen).length > 0;
   const look = (data: unknown, beside: Beside = {}) => {
@@ -448,7 +497,8 @@ export async function waysFrom(
   ) => {
     const { values, rows: own, lists = {} } = pick(one.data, shown.fields);
     const rows = [...own, ...Object.values(lists).flat()];
-    const { fields, score, others } = shown;
+    const { score, others } = shown;
+    const fields = withNames(shown.fields, given);
     const last = steps.at(-1);
     if (!last) return;
     if (shown.missing?.length) {
@@ -522,7 +572,9 @@ export async function waysFrom(
   const compare = async (step: Asking, one: Once) => {
     const again = await askAbout(step, one, nonsense(values));
     const isNothing = again !== undefined && again.other === undefined;
-    return (isNothing && beside && (await askAbout(step, one, beside))) || again;
+    if (!isNothing || !beside) return again;
+    const like = await askAbout(step, one, beside.others);
+    return like ? { ...like, isLike: beside.isLike && like.other !== undefined } : again;
   };
 
   async function addChained({ one, chain, shown }: (typeof chains)[number]) {
@@ -562,12 +614,13 @@ export async function waysFrom(
       taken.push({ ...best, shown: { ...best.shown, fields } });
       for (const name of names) left.delete(name);
     }
-    const wanted = [...left].map((name) => `${name}=${JSON.stringify(seen[name])}`).join(' or ');
+    const wanted = [...left].map((name) => `${name}=${JSON.stringify(seen[name])}`).join(' and ');
     if (left.size > 0) {
       const others = taken.map(({ one, shown }) => {
         return `${one.request} says ${Object.keys(shown.fields).join(' and ')}. `;
       });
-      const why = `Nothing that came back says ${wanted}. ${others.join('')}Say it the way the page has it, or leave it out.`;
+      const isApart = left.size > 1 ? ', not for one and the same thing' : '';
+      const why = `Nothing that came back says ${wanted}${isApart}. ${others.join('')}Say it the way the page has it, or leave it out.`;
       if (names.length === 0 || direct.length + silent.length > 0) unclear.add(why);
       return;
     }
@@ -578,7 +631,7 @@ export async function waysFrom(
       rows: rows.slice(0, SAMPLE),
     };
     add(
-      taken.map(({ step, shown }) => ({ ...step, fields: shown.fields })),
+      taken.map(({ step, shown }) => ({ ...step, fields: withNames(shown.fields, given) })),
       { requests: taken.map(({ one }) => one.request), score: 1, others: [], sample },
       1,
     );
@@ -604,5 +657,8 @@ export async function waysFrom(
   ]);
   if (isSeen && ways.length === 0) putTogether();
   const ranked = ways.toSorted((a, b) => b.rank - a.rank);
-  return { ways: ranked.map(({ rank: _, ...way }) => way), unclear: [...unclear], silent };
+  return {
+    ...{ ways: ranked.map(({ rank: _, ...way }) => way), unclear: [...unclear], silent },
+    ...(isOne && beside?.isLike && { another: beside.others }),
+  };
 }

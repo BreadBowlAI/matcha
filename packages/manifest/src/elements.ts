@@ -31,11 +31,13 @@ const newWanted = (): Wanted => ({ attributes: [], inside: {} });
 
 /** What a page calls something, as a name: "Last updated:" is last_updated. */
 export function nameFrom(label: string): string | undefined {
-  const name = label
-    .toLowerCase()
-    .replaceAll(/[^\p{L}\p{N}]+/gu, '_')
-    .replaceAll(/^_+|_+$/g, '');
-  return /^[a-z]\w{1,29}$/.test(name) ? name : undefined;
+  const names = [label, label.replaceAll(/\([^()]*\)/g, ' ')].map((text) =>
+    text
+      .toLowerCase()
+      .replaceAll(/[^\p{L}\p{N}]+/gu, '_')
+      .replaceAll(/^_+|_+$/g, ''),
+  );
+  return names.find((name) => /^[a-z]\w{1,29}$/.test(name));
 }
 
 /** What tells one thing from all others like it. */

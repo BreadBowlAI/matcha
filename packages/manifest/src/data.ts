@@ -212,6 +212,8 @@ export function onlyOnes(data: unknown): (path: Path) => Path | undefined {
   return (path) => {
     // A name with a number like that is made up, and there is another one next time.
     if (path.some((part) => isCss(part) || /\d{2}/.test(String(part)))) return undefined;
+    // A list of plain words is a list, also when there is only one in it this time.
+    if (typeof path.at(-1) === 'number') return undefined;
     // With one name more than it takes, it is still the only one on a page with a little more on it.
     const [short = [], longer = []] = tailsOf(path).filter((tail) => often.get(keyOf(tail)) === 1);
     const numbersIn = (tail: Path) => tail.filter((part) => typeof part === 'number').length;
