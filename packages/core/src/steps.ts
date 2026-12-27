@@ -21,15 +21,36 @@ import {
   startOf,
   withoutRefs,
 } from './outline.ts';
-import type { Change, DataAnswer, Kind, Look, Runner, Target } from './ports.ts';
+import {
+  type Change,
+  type DataAnswer,
+  type Kind,
+  type Look,
+  NO_PASSKEY,
+  type Runner,
+  type Target,
+} from './ports.ts';
 
 /** One word after "do", and what it asks for. */
 type Step = Doing | { do: 'give'; name: string; file: ForPage };
+
+/** Whose account the steps are about. */
+export interface Login {
+  /** What it is called in the vault. */
+  name: string;
+  email?: string | undefined;
+  username?: string | undefined;
+  /** What the site sent in an email. */
+  sent?: string | undefined;
+  /** The command that goes on when someone has read that email. */
+  next: (tab: string) => string;
+}
 
 const MOST_CHOICES = 8;
 /** A page can draw a button again between finding it and pressing it. */
 const TRIES = 3;
 const LOOK_AGAIN_MS = 300;
+const CLOSING_MS = 2_000;
 
 /**
  * `Login` presses, `Username=ada` fills in, `file:Resume=cv.pdf` gives a file, `key:Enter` presses a
@@ -64,10 +85,11 @@ export function readSteps(words: string[], given: ForPage[] = []): Step[] {
     const value = word.slice(at + 1);
     checkNamed(value);
     const [secret] = namesIn(value);
-    if (secret) {
-      throw new MatchaError('BAD_INPUT', '"do" does not put in secrets, but "sign-in" does.', {
-        next: `sign-in ${secret}`,
-      });
+    if (secret && !secretIn(value)) {
+      throw new MatchaError(
+        'BAD_INPUT',
+        `A secret goes in a field by itself, like "${name}=[secret: ${secret}]".`,
+      );
     }
     return { do: 'set', name, value };
   });
@@ -77,8 +99,16 @@ export function readSteps(words: string[], given: ForPage[] = []): Step[] {
   return steps;
 }
 
+/** Its name, when this is a secret and nothing else. */
+const secretIn = (value: string): string | undefined => {
+  const [name] = namesIn(value);
+  return value === `[secret: ${name}]` ? name : undefined;
+};
+
 /** Never the value: it could be a password. And what is behind a "?" can be a search. */
 function say(step: Step): string {
+  if (step.do === 'maybe') return step.steps.map(say).join(' and ');
+  if (step.do === 'via') return `via:${step.site}`;
   if (step.do === 'key') return step.key;
   if (step.do === 'see') return `see:${step.text}`;
   const isPlace = step.do === 'go' || step.do === 'get';
@@ -86,7 +116,18 @@ function say(step: Step): string {
 }
 
 /** What someone would type for it after "do". */
-function wordOf(step: Step): string {
+function wordsOf(step: Step, login?: Login): string[] {
+  if (step.do === 'maybe') return step.steps.flatMap((one) => wordsOf(one, login));
+  return [wordOf(step, login)];
+}
+
+function wordOf(step: Exclude<Step, { do: 'maybe' }>, login?: Login): string {
+  if (step.do === 'own') {
+    const { name, what } = step;
+    if (what === 'email' || what === 'username') return `${name}=${login?.[what] ?? `<${what}>`}`;
+    const isPassword = what === 'password' || what === 'new password';
+    return `${name}=${isPassword ? `[secret: ${login?.name}]` : `<${what}>`}`;
+  }
   if (step.do === 'go' || step.do === 'get') return `${step.do}:${step.address}`;
   if (step.do === 'key') return `key:${step.key}`;
   if (step.do === 'give') return `file:${step.name}=${step.file.name}`;
@@ -99,7 +140,14 @@ export function checkPlace(where: string): void {
   throw new MatchaError('BAD_INPUT', `${where} is not a tab or an address.`, { next: 'status' });
 }
 
-export class Stuck extends Error {}
+export class Stuck extends Error {
+  readonly next: string | undefined;
+
+  constructor(problem: string, next?: string) {
+    super(problem);
+    this.next = next;
+  }
+}
 
 /** Says why something was not found, in a way that helps to say it better. */
 function notFound(name: string, use: Use, found: Exclude<Target, { ref: string }>): Stuck {
@@ -235,6 +283,7 @@ interface Way {
   max?: number | undefined;
   /** It goes no further once it is somewhere else. */
   site?: string | undefined;
+  login?: Login | undefined;
 }
 
 /** Does steps one after the other, and stops at the first that does not work. */
@@ -262,6 +311,8 @@ class Walk {
   /** What was asked for already, in the order of the steps. */
   readonly #asked: Promise<DataAnswer>[] = [];
   #isQuick = false;
+  /** Where the last press was, to come back to. */
+  #from = { tab: '', url: '' };
   /** Lines that were there before the last press, and those that nobody saw before it. */
   readonly #old = new Set<string>();
   #new: string[] = [];
@@ -313,15 +364,21 @@ class Walk {
       }
       await this.#start();
     }
+    if (step.do === 'via') return this.#via(step.site);
     if (site && step.do !== 'go' && !isItsOwn(site, this.url)) {
       const { host } = new URL(this.url);
       throw new Stuck(`This is ${host || 'an empty page'} now, and the shortcut is for ${site}.`);
     }
     // The next step waits for what it needs. But what is read next could still be the old answer.
     this.#isQuick = next !== undefined && next.do !== 'see' && next.do !== 'get';
-    if (step.do === 'click') return this.#click(step.name);
+    if (step.do === 'maybe') return this.#maybe(step.steps, next);
+    if (step.do === 'click') return this.#click(step.name, step.passkey);
     if (step.do === 'go') return this.#go(step.address);
-    if (step.do === 'set') return this.#set(step.name, step.value);
+    if (step.do === 'own') return this.#own(step);
+    if (step.do === 'set') {
+      const secret = secretIn(step.value);
+      return secret ? this.#put(step.name, secret) : this.#set(step.name, step.value);
+    }
     if (step.do === 'give') await this.#give(step.name, step.file);
     else if (step.do === 'key') await this.#act(step.key, { do: 'press', key: step.key });
     else return this.#see(step.text);
@@ -399,13 +456,119 @@ class Walk {
     return this.isOld ? 'it was there before the last press too' : undefined;
   }
 
-  #click(name: string): Promise<string | undefined> {
+  /** What the login has. The secret ones go straight from the vault into the page. */
+  async #own({ name, what }: Doing & { do: 'own' }): Promise<string | undefined> {
+    const { login } = this.#way;
+    if (!login) throw new Stuck(`Nobody said which login ${name} is for.`);
+    if (what === 'email' || what === 'username') {
+      const value = login[what];
+      if (value) return this.#set(name, value);
+      throw new Stuck(
+        `${login.name} has no ${what === 'email' ? 'email address' : 'user name'}, and ${JSON.stringify(name)} wants one.`,
+      );
+    }
+    if (what !== 'code from email') return this.#put(name, login.name, what === 'code');
+    if (login.sent) return this.#set(name, login.sent);
+    // First see if the site asks for it at all. It could have said no to what came before.
+    await findIt(this.#runner, this.tab, name, 'set', this.#ms);
+    throw new Stuck(
+      `The site wants the code that it sent in an email${login.email ? ` to ${login.email}` : ''}. Look it up, or ask the person for it, and then go on. Do not let the site send another one meanwhile: then this one stops working.`,
+      login.next(this.tab),
+    );
+  }
+
+  #put(name: string, secret: string, code = false): Promise<string | undefined> {
+    return this.#fresh(async () => {
+      const { ref, as } = await findIt(this.#runner, this.tab, name, 'set', this.#ms);
+      const put = () => this.#runner.fill(this.tab, ref, secret, { code });
+      this.#follow(await sayingName(name, ref, put));
+      return as && `${JSON.stringify(as)} here`;
+    });
+  }
+
+  /** Waits for the first of them, or for what comes after all of them. */
+  async #maybe(steps: Doing[], next?: Step): Promise<string | undefined> {
+    const [first] = steps;
+    for (const end = Date.now() + this.#ms; first; ) {
+      if (await this.#isThere(first)) {
+        for (const [at, step] of steps.entries()) await this.take(step, steps[at + 1] ?? next);
+        return undefined;
+      }
+      if (next && (await this.#isThere(next))) return 'not needed';
+      if (Date.now() >= end) {
+        const other = next ? `, and nor did ${JSON.stringify(say(next))}` : '';
+        throw new Stuck(`${JSON.stringify(say(first))} did not show up${other}.`);
+      }
+      await pause(LOOK_AGAIN_MS);
+    }
+    return undefined;
+  }
+
+  async #isThere(step: Step): Promise<boolean> {
+    if (step.do === 'see') return (await this.#runner.wait(this.tab, step.text, 0)).found;
+    if (!('name' in step)) return false;
+    const use = step.do === 'click' ? 'click' : 'set';
+    return 'ref' in (await this.#runner.find(this.tab, step.name, use, 0));
+  }
+
+  /** Another site has its turn, here or in a tab of its own. What it asks there is for the agent. */
+  async #via(other: string): Promise<undefined> {
+    const { site } = this.#way;
+    let wasThere = false;
+    let backSince: number | undefined;
+    for (const end = Date.now() + this.#ms; ; await pause(LOOK_AGAIN_MS)) {
+      const tabs = await this.#runner.tabs();
+      const of = (id: string) => tabs.find(({ tab }) => tab === id);
+      // One that was opened for this closes itself when it is done.
+      const here = of(this.tab) ?? of(this.#from.tab);
+      if (!here) throw new Stuck(`The page closed its tab on the way to ${other}.`);
+      wasThere ||= isItsOwn(other, here.url);
+      const isBack = !site || isItsOwn(site, here.url);
+      if (isBack && (wasThere || here.tab !== this.tab || here.url !== this.#from.url)) {
+        backSince ??= Date.now();
+        // It says what it knows to the page that opened it, and then it closes.
+        if (here.tab !== this.#from.tab && Date.now() - backSince < CLOSING_MS) continue;
+        const { lines, url, notices } = await this.#runner.look(here.tab);
+        this.tab = here.tab;
+        this.url = url;
+        this.isElsewhere = true;
+        this.#new = lines;
+        this.notices.push(...notices);
+        return undefined;
+      }
+      if (Date.now() < end) continue;
+      this.url = here.url;
+      const { host } = new URL(here.url);
+      if (isBack) throw new Stuck(`Pressing that did not lead to ${other}.`);
+      if (!isItsOwn(other, here.url)) {
+        throw new Stuck(`This is ${host} now, and the manifest only says ${other}.`);
+      }
+      throw new Stuck(
+        `${host} wants something first. Look at it. What it may share about someone, and which account to use, is for that person to say.`,
+        `ask help "Go on at ${host}" --tab ${here.tab}`,
+      );
+    }
+  }
+
+  #click(name: string, passkey?: 'mine' | 'new'): Promise<string | undefined> {
     return this.#fresh(async () => {
       const { ref, as } = await findIt(this.#runner, this.tab, name, 'click', this.#ms);
+      this.#from = { tab: this.tab, url: this.url };
+      if (passkey) return this.#withPasskey(name, ref);
       const isChanged = await this.#act(name, { do: 'click', ref });
       const notes = [as && `${JSON.stringify(as)} here`, !isChanged && 'nothing changed'];
       return notes.filter(Boolean).join(', ');
     });
+  }
+
+  async #withPasskey(name: string, ref: string): Promise<string | undefined> {
+    const { login } = this.#way;
+    if (!login) throw new Stuck(`Nobody said which login ${name} is for.`);
+    const press = () => this.#runner.act(this.tab, { do: 'click', ref }, { passkey: login.name });
+    const change = await sayingName(name, ref, press);
+    this.#follow(change);
+    if (change.notices.includes(NO_PASSKEY)) throw new Stuck(NO_PASSKEY);
+    return undefined;
   }
 
   #set(name: string, value: string): Promise<string | undefined> {
@@ -436,6 +599,7 @@ class Walk {
   }
 }
 
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const plain = (line: string) => withoutRefs(line).replace(/^\s*\+?\s*/, '');
 
 const REST_OF_PAGE = 2000;
@@ -490,9 +654,9 @@ interface Taking<S extends Step> extends Omit<Way, 'where' | 'ms'> {
 
 export async function take<S extends Step>(
   runner: Runner,
-  { tab: where, steps, seconds, max, site, fill = same, ready = same, isTidy }: Taking<S>,
+  { tab: where, steps, seconds, max, site, login, fill = same, ready = same, isTidy }: Taking<S>,
 ): Promise<OutputOf<'run'>> {
-  const walk = new Walk(runner, { where, ms: seconds * 1000, max, site });
+  const walk = new Walk(runner, { where, ms: seconds * 1000, max, site, login });
   const did: string[] = [];
   let problem: { problem: string; next?: string | undefined } | undefined;
   let asked = 0;
@@ -511,10 +675,7 @@ export async function take<S extends Step>(
       if (!(error instanceof Stuck || error instanceof MatchaError)) throw error;
       // Then there is nothing to show either.
       if (error instanceof MatchaError && !walk.before && did.length === 0) throw error;
-      problem = {
-        problem: error.message,
-        next: error instanceof MatchaError ? error.next : undefined,
-      };
+      problem = { problem: error.message, next: error.next };
       break;
     }
   }
@@ -526,7 +687,7 @@ export async function take<S extends Step>(
   const ended = {
     ...{ did, ...(data.length > 0 && { data }) },
     problems: problem && failed ? [{ name: say(failed), problem: problem.problem }] : [],
-    not_done: left.map(wordOf),
+    not_done: left.flatMap((step) => wordsOf(step, login)),
     ...(problem?.next && { next: problem.next }),
   };
   const last = steps.at(-1)?.do;

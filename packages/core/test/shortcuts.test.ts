@@ -54,6 +54,13 @@ describe('running a shortcut', () => {
     expect(log.at(-1)).toMatchObject({ call: 'run', target: 'example.com message' });
   });
 
+  it('puts a secret in straight from the vault', async () => {
+    const { browser, run, acts } = await start();
+    await run('example.com', 'message', 'person=jane', 'text=[secret: shop]');
+    expect(browser.fill.mock.calls).toEqual([['t1', 'e2', 'shop', { code: false }]]);
+    expect(JSON.stringify(acts())).not.toContain('secret');
+  });
+
   it('closes the tab that it opened when it has the answer, and no other', async () => {
     const all = `${message}, write: [go('/in/{person}'), click('Message')]`;
     const { browser, run } = await start(all);
@@ -107,7 +114,8 @@ describe('running a shortcut', () => {
     [['message', 'Hi'], 'Say what "Hi" is for, like text="Hi".'],
     [['message', 'person=..', 'text=Hi'], 'person can\'t be ".." in an address.'],
     [['message', 'person=', 'text=Hi'], 'person can\'t be "" in an address.'],
-    [['message', 'person=jane', 'text=[secret: shop]'], '"run" does not put in secrets'],
+    [['message', 'person=[secret: shop]', 'text=Hi'], 'A secret can only go in a field, by itself'],
+    [['message', 'person=jane', 'text=Hi [secret: shop]'], 'A secret can only go in a field'],
     [['message', 'person=jane', 'text=[hidden h1: 40 letters]'], 'h1 has no name yet'],
     [['mesage'], 'There is no shortcut "mesage" here:\n  matcha run example.com message person='],
   ])('finds a mistake before it does anything: %s', async (words, problem) => {

@@ -119,12 +119,20 @@ export async function signIn(parts: Parts): Promise<Progress> {
   }
   if (did.length > 0) await usedPasskey(PASSKEY_MS);
   if (!did.some((step) => step !== 'user name')) return { signed_in: false, did };
-  // Asking for nothing more is not a yes.
-  if (await saysNo(page)) return { signed_in: false, did, stopped: { why: 'says no' } };
+  const stopped = await whyNotIn(page, start, login.username);
+  return { signed_in: !stopped, did, stopped };
+}
+
+/** After everything was filled in. That a page asks for nothing more is not a yes. */
+export async function whyNotIn(
+  page: Page,
+  start: string,
+  username?: string,
+): Promise<Progress['stopped']> {
+  if (await saysNo(page)) return { why: 'says no' };
   const says = await waitsFor(page);
-  if (says) return { signed_in: false, did, stopped: { why: 'waits', says } };
-  const signed_in = await showsIn(page, start, login.username);
-  return { signed_in, did, ...(!signed_in && { stopped: { why: 'not shown' } }) };
+  if (says) return { why: 'waits', says };
+  return (await showsIn(page, start, username)) ? undefined : { why: 'not shown' };
 }
 
 async function settled(loading: Loading): Promise<void> {

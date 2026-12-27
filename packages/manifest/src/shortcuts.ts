@@ -3,12 +3,22 @@ import { isList, type Path } from './fields.ts';
 /** One thing to do on a site. Most are the same ones that `matcha do` has. */
 export type Doing =
   | { do: 'go'; address: string }
-  | { do: 'click'; name: string }
+  /** With a passkey, it answers the question that comes of it with the one of the login, or a new one. */
+  | { do: 'click'; name: string; passkey?: 'mine' | 'new' }
   /** Fills in a field, picks from a list, or turns a switch on or off. */
   | { do: 'set'; name: string; value: string }
   | { do: 'key'; key: string }
   | { do: 'see'; text: string }
-  | Asking;
+  | Asking
+  /** Fills in something of the login itself. */
+  | { do: 'own'; name: string; what: Own; length?: number }
+  /** Steps for what only shows up sometimes. */
+  | { do: 'maybe'; steps: Doing[] }
+  /** Goes on when it is back from this other site, and lets it do there what it wants. */
+  | { do: 'via'; site: string };
+
+/** What a login has, or what is made for it. Whoever runs the steps never sees the secret ones. */
+export type Own = 'email' | 'username' | 'password' | 'code' | 'new password' | 'code from email';
 
 /** Asks the site for data, without a page. What it reads, the steps after it can use. */
 export interface Asking {
@@ -33,8 +43,9 @@ const BLANK = /\{([a-z]\w*)\}/gi;
 
 /** Every text in a step that can have blanks in it. */
 function textsOf(step: Doing): string[] {
+  if (step.do === 'maybe') return step.steps.flatMap(textsOf);
   if (step.do !== 'get') {
-    return Object.entries(step).flatMap(([key, text]) => (key === 'do' ? [] : [text]));
+    return Object.entries(step).flatMap(([key, text]) => (key === 'do' ? [] : [String(text)]));
   }
   const parts = Object.values(step.fields).flat();
   return [
@@ -98,7 +109,12 @@ export function filled(step: Doing, values: Record<string, string>): Doing {
       };
     }
     case 'click':
+    case 'own':
       return { ...step, name: put(step.name) };
+    case 'maybe':
+      return { ...step, steps: step.steps.map((one) => filled(one, values)) };
+    case 'via':
+      return step;
     case 'set':
       return { ...step, name: put(step.name), value: put(step.value) };
     case 'key':

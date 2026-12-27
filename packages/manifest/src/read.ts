@@ -9,7 +9,15 @@ import {
 import { type AnyNode, type Comment, type Expression, type Pattern, parse } from 'acorn';
 import { type Path, pathOf } from './fields.ts';
 import { isOn, type Manifest, type Page, problemIn, type Rule } from './manifest.ts';
-import { type Asking, type Doing, type Header, type Shortcut, unclearIn } from './shortcuts.ts';
+import {
+  type Asking,
+  blanksIn,
+  type Doing,
+  type Header,
+  type Own,
+  type Shortcut,
+  unclearIn,
+} from './shortcuts.ts';
 
 /** What stands for a part of a page, before and after it says what to do with it. */
 class Part {
@@ -28,6 +36,35 @@ class Step {
 
   constructor(doing: Doing) {
     this.doing = doing;
+  }
+}
+
+/** What stands for something of a login. */
+class Mine {
+  readonly what: Own | 'passkey' | 'new passkey';
+  /** What the code calls it. */
+  readonly said: string;
+  readonly length: number | undefined;
+
+  constructor(what: Mine['what'], said: string, length?: number) {
+    this.what = what;
+    this.said = said;
+    this.length = length;
+  }
+}
+const mine = ['email', 'username', 'password', 'code', 'passkey'] as const;
+/** Words with one thing to call on them. */
+const makers = {
+  password: ['new', 'new password'],
+  code: ['fromEmail', 'code from email'],
+  passkey: ['new', 'new passkey'],
+} as const;
+type Maker = keyof typeof makers;
+class Making {
+  readonly name: Maker;
+
+  constructor(name: Maker) {
+    this.name = name;
   }
 }
 
@@ -50,9 +87,10 @@ const verbs = {
   ],
   press: ["press('Enter')", ([key = '']): Doing => ({ do: 'key', key })],
   see: ["see('Sent')", ([text = '']): Doing => ({ do: 'see', text })],
+  via: ["via('google.com')", ([site = '']): Doing => ({ do: 'via', site: siteCalled(site) })],
 } satisfies Record<string, [example: string, make: (given: string[]) => Doing]>;
-type Word = keyof typeof verbs | 'get' | 'cookie';
-const words = [...Object.keys(verbs), 'get', 'cookie'] as Word[];
+type Word = keyof typeof verbs | 'maybe' | 'get' | 'cookie';
+const words = [...Object.keys(verbs), 'maybe', 'get', 'cookie'] as Word[];
 class Verb {
   readonly name: Word;
 
@@ -63,7 +101,20 @@ class Verb {
 const GET = "get('/search.json?q={words}', { title: 'items[].title' })";
 
 /** What the code can hold. Nothing else exists in there: no internet, no files, no clock. */
-type Value = string | Part | Step | Verb | Cookie | Value[] | Group | typeof SITE | Manifest;
+type Value =
+  | string
+  | number
+  | Part
+  | Step
+  | Verb
+  | Cookie
+  | Mine
+  | Making
+  | Value[]
+  | Group
+  | typeof SITE
+  | typeof MY
+  | Manifest;
 class Group {
   readonly all = new Map<string, Value>();
   /** Where each one is written. */
@@ -75,13 +126,15 @@ class Group {
   }
 }
 const SITE = Symbol('site');
+const MY = Symbol('my');
 
 /** Far more than anyone writes by hand. */
 const [MOST_LETTERS, MOST_VALUES] = [50_000, 1_000];
 
 const FILE = /^[\w./~-]+\.[jt]s$/;
 
-const CAN = `It can use: site, ${things.join(', ')}, .hide(), .linksTo(), ${words.join(', ')}.`;
+const calls = Object.entries(makers).map(([name, [method]]) => `${name}.${method}()`);
+const CAN = `It can use: site, ${things.join(', ')}, .hide(), .linksTo(), ${words.join(', ')}, ${mine.map((one) => `my.${one}`).join(', ')}, ${calls.join(', ')}.`;
 
 /**
  * Reads a manifest. It looks like code, and so an editor can help to write it, but nobody runs it: this
@@ -158,6 +211,7 @@ class Reader {
     if (++this.#count > MOST_VALUES) throw wrong(node, 'This is too much for a manifest.');
     switch (node.type) {
       case 'Literal':
+        if (typeof node.value === 'number') return node.value;
         if (typeof node.value !== 'string') break;
         // From something that Matcha has shown. What it stands for is not in there.
         if (/\[(?:hidden|secret)\b[^\]]*\]/.test(node.value)) {
@@ -202,9 +256,11 @@ class Reader {
         return this.#called(node);
       case 'MemberExpression': {
         const name = nameOf(node.property as Expression);
-        if (this.#value(node.object as Expression) instanceof Part) {
-          throw wrong(node, `Write it with brackets: .${name}()`);
-        }
+        const of = this.#value(node.object as Expression);
+        const isMethod = of instanceof Making && makers[of.name][0] === name;
+        if (of instanceof Part || isMethod) throw wrong(node, `Write it with brackets: .${name}()`);
+        const what = mine.find((one) => one === name);
+        if (of === MY && what) return new Mine(what, `my.${what}`);
         break;
       }
     }
@@ -252,12 +308,14 @@ class Reader {
       const part = this.#value(callee.object as Expression);
       const name = nameOf(callee.property as Expression);
       if (part instanceof Part) return calledOn(node, part, name, given);
+      if (part instanceof Making) return madeBy(node, part, name, given);
     } else if (callee.type !== 'Super') {
       const called = this.#value(callee);
       if (called === SITE) return siteFrom(node, given, (one) => this.#above(one));
       if (called instanceof Verb) {
         if (called.name === 'cookie') return cookieFrom(node, given);
         if (called.name === 'get') return new Step(askingFrom(node, given));
+        if (called.name === 'maybe') return new Step(maybeFrom(node, given));
         return new Step(doingFrom(node, called.name, given));
       }
     }
@@ -269,6 +327,8 @@ const isThing = (name: string): name is Thing => things.includes(name as Thing);
 const isVerb = (name: string): name is Word => words.includes(name as Word);
 const wordFor = (name: string): Value | undefined => {
   if (name === 'site') return SITE;
+  if (name === 'my') return MY;
+  if (Object.hasOwn(makers, name)) return new Making(name as Maker);
   if (isVerb(name)) return new Verb(name);
   return isThing(name) ? new Part({ hide: name }) : undefined;
 };
@@ -302,6 +362,22 @@ function calledOn(node: AnyNode, { rule, isDone }: Part, name: string, given: Va
 function doingFrom(node: AnyNode, verb: keyof typeof verbs, given: Value[]): Doing {
   const [example, make] = verbs[verb];
   const isText = (one: Value): one is string => typeof one === 'string' && one.trim() !== '';
+  const [name, own] = given;
+  if (own instanceof Mine && given.length === 2 && name !== undefined && isText(name)) {
+    const isPasskey = own.what === 'passkey' || own.what === 'new passkey';
+    if (verb === 'click' && isPasskey) {
+      return { do: 'click', name, passkey: own.what === 'passkey' ? 'mine' : 'new' };
+    }
+    if (verb === 'fill' && own.what !== 'passkey' && own.what !== 'new passkey') {
+      return { do: 'own', name, what: own.what, ...(own.length && { length: own.length }) };
+    }
+    const right = isPasskey ? `click('Use a passkey', ${own.said})` : `fill('…', ${own.said})`;
+    throw wrong(node, `${own.said} does not go there. Write it like: ${right}`);
+  }
+  if (own instanceof Making) {
+    const [method] = makers[own.name];
+    throw wrong(node, `Say ${own.name}.${method}(), or my.${own.name} for the one of the login.`);
+  }
   const count = example.split("', '").length;
   if (given.length !== count || !given.every(isText)) {
     throw wrong(node, `Write it like: ${example}`);
@@ -313,6 +389,42 @@ function doingFrom(node: AnyNode, verb: keyof typeof verbs, given: Value[]): Doi
   if (doing.do === 'go') checkAddress(node, doing.address, example);
   return doing;
 }
+
+/** password.new() */
+function madeBy(node: AnyNode, { name }: Making, called: string, given: Value[]): Mine {
+  const [method, what] = makers[name];
+  const said = `${name}.${method}()`;
+  if (called !== method) throw wrong(node, `There is no ${name}.${called}(), only ${said}.`);
+  const [length, ...others] = given;
+  if (length === undefined) return new Mine(what, said);
+  const isRight = typeof length === 'number' && Number.isInteger(length);
+  if (name === 'password' && others.length === 0 && isRight && length >= 8 && length <= 64) {
+    return new Mine(what, said, length);
+  }
+  const more = name === 'password' ? ', or password.new(16) for 16 letters. It takes 8 to 64' : '';
+  throw wrong(node, `Write it like: ${said}${more}.`);
+}
+
+/** maybe(fill('Code', my.code), click('Verify')) */
+function maybeFrom(node: AnyNode, given: Value[]): Doing {
+  const example = "maybe(fill('Code', my.code), click('Verify'))";
+  const steps = given.map((one) => {
+    if (one instanceof Step && !['go', 'get', 'maybe', 'via'].includes(one.doing.do)) {
+      return one.doing;
+    }
+    throw wrong(node, `Only click, fill, press and see go in there. Write it like: ${example}`);
+  });
+  if (!steps[0] || !canShowUp(steps[0])) {
+    throw wrong(
+      node,
+      `Begin with what shows up sometimes: a click, a fill or a see. Write it like: ${example}`,
+    );
+  }
+  return { do: 'maybe', steps };
+}
+
+/** Can someone tell by looking at the page if this step is next? */
+const canShowUp = ({ do: verb }: Doing) => ['click', 'set', 'own', 'see'].includes(verb);
 
 /** It can also begin with a blank, when the site itself says where to go. */
 function checkAddress(node: AnyNode, address: string, example: string): void {
@@ -401,17 +513,12 @@ function shortcutsFrom(
       );
     }
     const about = above(here);
-    const taken = steps.map((one, at) => {
-      if (!(one instanceof Step)) {
-        throw wrong(here, `Number ${at + 1} in ${name} is not a step, like click('Send').`);
-      }
-      const { doing } = one;
-      const address = 'address' in doing ? doing.address : '/';
-      if (address.startsWith('https:') && !isOn(site, address)) {
-        throw wrong(here, `${name} goes to ${address}, and that is not on ${site}.`);
-      }
-      return doing;
-    });
+    const taken = stepsFrom(site, name, steps, here);
+    const own = taken.flatMap(insideOf).find((one) => isOfLogin(one));
+    if (own) {
+      const problem = `${name} can't use something of a login. That is for signIn and signUp.`;
+      throw wrong(here, problem);
+    }
     const unclear = unclearIn(taken);
     if (unclear) {
       throw wrong(
@@ -421,6 +528,92 @@ function shortcutsFrom(
     }
     return { name, ...(about && { about }), steps: taken };
   });
+}
+
+function stepsFrom(site: string, name: string, steps: Value[], here: AnyNode): Doing[] {
+  const taken = steps.map((one, at) => {
+    if (!(one instanceof Step)) {
+      throw wrong(here, `Number ${at + 1} in ${name} is not a step, like click('Send').`);
+    }
+    const { doing } = one;
+    const address = 'address' in doing ? doing.address : '/';
+    if (address.startsWith('https:') && !isOn(site, address)) {
+      throw wrong(here, `${name} goes to ${address}, and that is not on ${site}.`);
+    }
+    return doing;
+  });
+  for (const [at, { do: verb }] of taken.entries()) {
+    const next = taken[at + 1];
+    if (verb === 'maybe' && !(next && canShowUp(next))) {
+      throw wrong(
+        here,
+        `After maybe(…) in ${name}, say what is there each time, like see('My orders'). Or nobody can tell when to stop waiting for it.`,
+      );
+    }
+    if (verb === 'via' && taken[at - 1]?.do !== 'click') {
+      throw wrong(here, `Put via(…) in ${name} right after the click that goes there.`);
+    }
+  }
+  return taken;
+}
+
+const insideOf = (step: Doing): Doing[] => (step.do === 'maybe' ? step.steps : [step]);
+const isOfLogin = (step: Doing) =>
+  step.do === 'own' || step.do === 'via' || (step.do === 'click' && step.passkey !== undefined);
+
+/** signIn: […], or signIn: { password: […], google: […] } */
+function waysFrom(
+  site: string,
+  key: 'signIn' | 'signUp',
+  all: Value,
+  place: AnyNode,
+  above: (node: AnyNode) => string,
+): Shortcut[] {
+  const example =
+    key === 'signIn'
+      ? "signIn: [go('/login'), fill('Email', my.email), fill('Password', my.password), click('Sign in')]"
+      : "signUp: [go('/signup'), fill('Email', my.email), fill('Password', password.new()), click('Sign up')]";
+  const named: [string, Value, AnyNode][] = Array.isArray(all)
+    ? [['', all, place]]
+    : all instanceof Group
+      ? [...all.all].map(([name, steps]) => [name, steps, all.places.get(name) ?? place])
+      : [];
+  if (named.length === 0) throw wrong(place, `Write it like: ${example}`);
+  return named.map(([name, steps, here]) => {
+    const called = name ? `${name} in ${key}` : key;
+    if (name && !TYPED.test(name)) {
+      throw wrong(here, `"${name}" is not a name to type. Use one like email or google.`);
+    }
+    if (!Array.isArray(steps) || steps.length === 0) {
+      throw wrong(here, `Give the steps of ${called} in a list. Write it like: ${example}`);
+    }
+    const taken = stepsFrom(site, called, steps, here);
+    const problem = problemWith(key, taken.flatMap(insideOf));
+    if (problem) throw wrong(here, `${called}: ${problem}`);
+    const about = above(here);
+    return { name, ...(about && { about }), steps: taken };
+  });
+}
+
+function problemWith(key: 'signIn' | 'signUp', steps: Doing[]): string | undefined {
+  if (steps.some((step) => step.do === 'get')) return 'It only has steps on a page, and no get(…).';
+  const owns = steps.flatMap((step) => (step.do === 'own' ? step.what : []));
+  if (owns.filter((what) => what === 'code from email').length > 1) {
+    return 'It can ask for a code from an email only once.';
+  }
+  const isNew = (what: 'mine' | 'new') =>
+    steps.some((step) => step.do === 'click' && step.passkey === what);
+  if (key === 'signIn') {
+    const [blank] = steps.flatMap(blanksIn);
+    if (blank) return `It has to work without asking anyone, so {${blank}} can't be in there.`;
+    if (owns.includes('new password')) return 'It uses my.password. password.new() is for signUp.';
+    return isNew('new') ? 'It uses my.passkey. passkey.new() is for signUp.' : undefined;
+  }
+  if (owns.includes('code')) return 'A new account has no my.code yet.';
+  const made = owns.indexOf('new password');
+  const used = owns.indexOf('password');
+  if (used >= 0 && (made < 0 || used < made)) return 'Make the password first: password.new().';
+  return isNew('mine') ? 'A new account has no my.passkey yet. Use passkey.new().' : undefined;
 }
 
 /** site('linkedin.com', { everywhere: […], pages: { … }, shortcuts: { … } }) */
@@ -442,6 +635,7 @@ function siteFrom(
   let everywhere: Rule[] = [];
   let pages: Page[] = [];
   let shortcuts: Shortcut[] = [];
+  const ways: Pick<Manifest, 'signIn' | 'signUp'> = { signIn: [], signUp: [] };
   for (const [key, value] of what.all) {
     const place = what.places.get(key) ?? node;
     if (key === 'everywhere') {
@@ -470,11 +664,16 @@ function siteFrom(
       });
     } else if (key === 'shortcuts') {
       shortcuts = shortcutsFrom(site, value, place, above);
+    } else if (key === 'signIn' || key === 'signUp') {
+      ways[key] = waysFrom(site, key, value, place, above);
     } else {
-      throw wrong(place, `A site has everywhere, pages and shortcuts, and no ${key}.`);
+      throw wrong(
+        place,
+        `A site has everywhere, pages, signIn, signUp and shortcuts, and no ${key}.`,
+      );
     }
   }
-  return { site, everywhere, pages, shortcuts };
+  return { site, everywhere, pages, ...ways, shortcuts };
 }
 
 /** The name of a site, from however someone writes it. Its "www." is only one part of it. */

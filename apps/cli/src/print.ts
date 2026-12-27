@@ -287,6 +287,11 @@ const printers: Printers = {
     command && next(here.say(command)),
     ...opened(seen, here),
   ],
+  'sign-up': ({ secret, ...output }, here) => [
+    secret &&
+      `Login ${secret.name}: ${listed(secret.has) || 'no password'}, for ${secret.sites.join(', ')}. It is in the vault.`,
+    ...walked(output, here),
+  ],
   fill: changed,
   'secret.new': ({ name, sites }) => [`Made ${name}, for ${sites.join(', ')}. Use it with "fill".`],
   'secret.save': ({ name, sites, letters, has }) => [
@@ -359,7 +364,7 @@ const kindOf = ({ temporary, only_me }: { temporary: boolean; only_me: boolean }
 const listed = (words: string[]) => words.join(', ').replace(/, ([^,]*)$/, ' and $1');
 
 function manifestLines(info: OutputOf<'censor'>): Lines {
-  const { site, hides, shortcuts, gone, problem, place } = info;
+  const { site, hides, shortcuts, accounts = [], gone, problem, place } = info;
   if (problem) {
     return [
       `${site} has a mistake, so Matcha shows nothing of it. ${problem}`,
@@ -369,13 +374,15 @@ function manifestLines(info: OutputOf<'censor'>): Lines {
   return [
     hides.length > 0
       ? `${site} hides this:`
-      : shortcuts.length === 0 && `${site} hides nothing, and has no shortcuts.`,
+      : shortcuts.length + accounts.length === 0 && `${site} hides nothing, and has no shortcuts.`,
     ...hides.map((one) => `  ${one}`),
     hides.length > 0 &&
       place &&
       `(To show something again, a person takes it out of ${place}, or deletes that file.)`,
     shortcuts.length > 0 && 'Shortcuts:',
     ...shortcutLines(shortcuts, site).map((line) => `  ${line}`),
+    accounts.length > 0 && 'Signing in and up:',
+    ...accounts.map((command) => `  matcha ${command}`),
     gone && `Not there any more: ${gone.join(', ')}`,
   ];
 }

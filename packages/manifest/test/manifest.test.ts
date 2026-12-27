@@ -33,6 +33,8 @@ export default site('linkedin.com', {
 });
 `;
 const read: Manifest = {
+  signIn: [],
+  signUp: [],
   shortcuts: [],
   site: 'linkedin.com',
   everywhere: [{ hide: 'email' }, { hide: 'phone' }],
@@ -100,7 +102,8 @@ export default site('a.com', { everywhere: [
     ['let x = 1;', 'A manifest only has import, const and export default.'],
     ['while (true) {}', 'A manifest only has import, const and export default.'],
     ['', 'It has to end with: export default site('],
-    ['export default 1', "A manifest can't do this"],
+    ['export default 1', 'It has to end with: export default site('],
+    ['export default 1 + 1', "A manifest can't do this"],
     ['const x: string = "a";', 'A manifest needs no types of its own.'],
     [
       'import { site } from "matcha"; export default site("a.com")',
@@ -229,7 +232,14 @@ export default site('shop.example', {
   });
 
   it('are written the way that they are read', () => {
-    const manifest = { site: 'shop.example', everywhere: [], pages: [], shortcuts: [buy] };
+    const manifest = {
+      site: 'shop.example',
+      everywhere: [],
+      pages: [],
+      signIn: [],
+      signUp: [],
+      shortcuts: [buy],
+    };
     expect(readManifest(writeManifest(manifest))).toEqual(manifest);
     const both = { ...read, shortcuts: [{ ...buy, name: 'send-it' }] };
     expect(readManifest(writeManifest(both))).toEqual(both);
@@ -300,7 +310,8 @@ describe('asking a site for its data', () => {
     ];
     const shortcut = find(all);
     expect(shortcut.steps).toEqual(steps);
-    const manifest = { site: 'shop.example', everywhere: [], pages: [], shortcuts: [shortcut] };
+    const none = { everywhere: [], pages: [], signIn: [], signUp: [] };
+    const manifest = { site: 'shop.example', ...none, shortcuts: [shortcut] };
     const written = writeManifest(manifest);
     expect(written).toContain("import { cookie, get, site } from 'matcha';");
     expect(readManifest(written)).toEqual(manifest);

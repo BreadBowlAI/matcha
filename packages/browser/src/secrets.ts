@@ -11,6 +11,7 @@ import {
   type KeyOnPage,
   keysOn,
   lettersIn,
+  NO_PASSKEY,
   newKeysIn,
   newKeysInData,
   randomIn,
@@ -408,7 +409,7 @@ export class Secrets {
     if (touched) await this.keepPasskey(name, login, touched);
     tab.notices.push(
       !touched
-        ? 'The page did not ask for a passkey.'
+        ? NO_PASSKEY
         : touched.made
           ? `Made a passkey and saved it in ${name}.`
           : `Used the passkey of ${name}.`,

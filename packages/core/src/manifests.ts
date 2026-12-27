@@ -11,6 +11,7 @@ import { MatchaError, type OutputOf, type Thing } from '@matcha/protocol';
 import { type Ruling, type Unreadable, unreadable } from './censor.ts';
 import type { ManifestStore, Written } from './ports.ts';
 import { helpOf, type ShortcutOf } from './shortcuts.ts';
+import { usageOfWay, type Ways } from './signing.ts';
 
 type Info = OutputOf<'manifest'>['manifests'][number];
 
@@ -34,19 +35,35 @@ export class Manifests {
     return all.map((one) => {
       const manifest = this.#manifestOf(one);
       if ('problem' in manifest) return manifest;
-      const { shortcuts: _, ...hides } = manifest;
-      return hides;
+      const { site, everywhere, pages } = manifest;
+      return { site, everywhere, pages };
     });
   }
 
-  /** The shortcuts for a page. Those of a part of a site come before those of all of it. */
+  /** The shortcuts for a page. */
   async shortcuts(tenant: string, address: string): Promise<ShortcutOf[]> {
+    const all = await this.#at(tenant, address);
+    return all.flatMap(({ site, shortcuts }) => shortcuts.map((one) => ({ ...one, site })));
+  }
+
+  /** How to sign in here, or to make an account. */
+  async ways(
+    tenant: string,
+    address: string,
+    what: 'signIn' | 'signUp',
+  ): Promise<Ways | undefined> {
+    const found = (await this.#at(tenant, address)).find((one) => one[what].length > 0);
+    return found && { site: found.site, ways: found[what] };
+  }
+
+  /** What was written about a page. What is for a part of a site comes before what is for all of it. */
+  async #at(tenant: string, address: string): Promise<Manifest[]> {
     const all = (await this.#store.all(tenant)).filter(({ site }) => isItsOwn(site, address));
     all.sort((a, b) => b.site.length - a.site.length);
-    return all.flatMap((one) => {
+    return all.map((one) => {
       const manifest = this.#manifestOf(one);
       if ('problem' in manifest) throw unreadable(manifest);
-      return manifest.shortcuts.map((shortcut) => ({ ...shortcut, site: one.site }));
+      return manifest;
     });
   }
 
@@ -72,10 +89,12 @@ export class Manifests {
     const { site, place } = one;
     const manifest = this.#manifestOf(one);
     const isRead = !('problem' in manifest);
+    const accounts = isRead ? accountsIn(manifest) : [];
     return {
       site,
       hides: isRead ? inWords(manifest) : [],
       shortcuts: isRead ? manifest.shortcuts.map(helpOf) : [],
+      ...(accounts.length > 0 && { accounts }),
       ...(!isRead && { problem: manifest.problem }),
       ...(place !== undefined && { place }),
     };
@@ -91,7 +110,7 @@ export class Manifests {
     const there = known?.everywhere.filter(isThere).map(({ hide }) => hide) ?? [];
     const more = [...new Set(things)].filter((thing) => !there.includes(thing));
     if (more.length > 0) {
-      const { everywhere, ...rest } = known ?? { everywhere: [], pages: [], shortcuts: [] };
+      const { everywhere, ...rest } = known ?? empty;
       // Someone gave this one its shape, and may have written in it why.
       if (known && old && writeManifest(known).trim() !== old.code.trim()) {
         const words = more.map((thing) => `${thing}.hide()`).join(', ');
@@ -147,6 +166,14 @@ export class Manifests {
     );
   }
 }
+
+const empty = { everywhere: [], pages: [], signIn: [], signUp: [], shortcuts: [] };
+
+/** The commands for signing in and up that it has steps for. */
+const accountsIn = ({ site, signIn, signUp }: Manifest): string[] => [
+  ...signIn.map(({ name }) => `sign-in <login>${name && ` --way ${name}`}`),
+  ...signUp.map((way) => `sign-up <login> ${usageOfWay(site, way)}`),
+];
 
 const undoing = (one: Written | undefined) =>
   one?.place

@@ -48,6 +48,7 @@ import {
   type VaultDesk,
 } from './ports.ts';
 import { runShortcut } from './shortcuts.ts';
+import { type SigningIn, signIn, signUp } from './signing.ts';
 import { act, checkPlace, doSteps, seenAs } from './steps.ts';
 
 const IDLE_MS = 30 * 60_000;
@@ -55,6 +56,7 @@ const IDLE_MS = 30 * 60_000;
 const ALSO_MOVE = ['go', 'back', 'close', 'scroll', 'download'];
 /** After a login was refused, nobody tries it again by themselves for this long. */
 const REFUSED_MS = 60 * 60_000;
+const PASSWORD_LETTERS = 24;
 /** In what someone hears about a site. */
 const MOST_SHORTCUTS = 10;
 /** How much of a new page to show at once. Enough for most, and "look" gives the rest. */
@@ -372,11 +374,24 @@ export class Matcha {
       };
     },
     vault: async (who) => ({ link: await this.#linkFor(who, () => '/vault') }),
-    'sign-in': async (who, { env, secret, tab }) => {
+    'sign-in': async (who, { env, secret, tab, way, code }) => {
       await this.#mayBeElsewhere(who, env, secret);
       const runner = await this.#runner(who.tenant, env);
-      const { next, unsure: _, ...done } = await runner.signIn(secret, tab);
+      const how = { secret, tab, way, code };
+      const { next, unsure: _, ...done } = await this.#signIn(who.tenant, env, runner, how);
       return start({ ...done, ...(next && { next: commandIn(env, next) }) });
+    },
+    'sign-up': async (who, { env, ...input }) => {
+      const { tenant } = who;
+      const { secret: name } = input;
+      const known = () => this.#mine(tenant, env, name);
+      const keep: Parameters<typeof signUp>[1]['keep'] = async ({ password, ...login }) => {
+        const value = password && strongPassword(password.length ?? PASSWORD_LETTERS);
+        const place = await this.#exists(tenant, env);
+        await this.#parts.vault.put(tenant, place, { name, kind: 'login', ...login, value });
+      };
+      const needs = { waysTo: this.#waysTo(tenant), known, keep };
+      return signUp(await this.#runner(tenant, env), needs, input);
     },
     fill: async (who, { env, tab, ref, secret, user, code, enter }) => {
       await this.#mayBeElsewhere(who, env, secret);
@@ -742,6 +757,16 @@ export class Matcha {
     return changed({ ...change, notices: [...change.notices, ...learned] });
   }
 
+  #signIn(tenant: string, env: string, runner: Runner, how: SigningIn) {
+    const known = () => this.#mine(tenant, env, how.secret);
+    return signIn(runner, { waysTo: this.#waysTo(tenant), known }, how);
+  }
+
+  #waysTo(tenant: string) {
+    return (what: 'signIn' | 'signUp', address: string) =>
+      this.#manifests.ways(tenant, address, what);
+  }
+
   /** The only one for this site, or the one that was used there. Nobody else may choose between them. */
   async #loginFor(
     tenant: string,
@@ -774,7 +799,8 @@ export class Matcha {
     const key = JSON.stringify([tenant, login.name]);
     if (Date.now() - (this.#refused.get(key) ?? 0) < REFUSED_MS) return undefined;
     // Fails when nobody has signed in with it yet. Then the agent has to do that first.
-    const done = await runner.signIn(login.name).catch(() => undefined);
+    const how = { secret: login.name, isAlone: true };
+    const done = await this.#signIn(tenant, env, runner, how).catch(() => undefined);
     if (!done) return undefined;
     await runner.close(done.tab).catch(() => {});
     if (done.signed_in) return login.name;

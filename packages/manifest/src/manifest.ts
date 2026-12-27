@@ -13,6 +13,10 @@ export interface Rule {
 /** What a manifest says. It is plain data, so it can be checked, compared and sent anywhere. */
 export interface Manifest extends Hides {
   shortcuts: Shortcut[];
+  /** The ways to sign in, the best one first. The only one has no name. */
+  signIn: Shortcut[];
+  /** The ways to make an account. */
+  signUp: Shortcut[];
 }
 
 /** What it hides. The browser needs no more than this part. */

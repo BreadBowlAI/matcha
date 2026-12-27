@@ -96,6 +96,7 @@ export function censored(
     find: (tab, ...args) => inTab(tab, () => runner.find(tab, ...args)),
     fill: (tab, ...args) => inTab(tab, () => runner.fill(tab, ...args)),
     signIn: (secret, tab) => inTab(tab, () => runner.signIn(secret, tab)),
+    signedIn: (tab, ...args) => inTab(tab, () => runner.signedIn(tab, ...args)),
     save: (tab, ref, as) => inTab(tab, () => runner.save(tab, ref, as)),
     show: (numbers) => runner.show(numbers),
     upload: (tab, ...args) => inTab(tab, () => runner.upload(tab, ...args)),

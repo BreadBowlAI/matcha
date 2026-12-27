@@ -21,6 +21,7 @@ export {
   type Doing,
   filled,
   type Header,
+  type Own,
   type Shortcut,
   usageOf,
 } from './shortcuts.ts';

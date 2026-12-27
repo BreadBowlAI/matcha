@@ -58,7 +58,7 @@ import {
   takeState,
   writeSession,
 } from './session.ts';
-import { explain, type Progress, signIn } from './signing-in.ts';
+import { explain, type Progress, signIn, whyNotIn } from './signing-in.ts';
 import { opens, Tab } from './tab.ts';
 
 /** Enough to tell what went wrong. */
@@ -355,6 +355,28 @@ export class ChromiumRunner implements Runner {
     return {
       ...{ ...(await tab.look()), signed_in, did, ...explain(login, tab.id, did, stopped) },
       ...(isTaken && { unsure: true }),
+    };
+  }
+
+  async signedIn(
+    id: string,
+    name: string,
+    { from, isProven, did }: Parameters<Runner['signedIn']>[2],
+  ): Promise<SignedIn> {
+    const tab = await this.#tab(id);
+    const login = await this.#secrets.get(name);
+    const url = tab.page.url();
+    checkUse(login, [url]);
+    const stopped = isProven ? undefined : await whyNotIn(tab.page, from, login.username);
+    if (!stopped) {
+      const { host } = new URL(url);
+      this.#session.logins[siteOf(host)] = { secret: name, at: new Date().toISOString() };
+    }
+    tab.hinted = url;
+    return {
+      ...{ ...(await tab.look()), signed_in: !stopped, did },
+      ...explain(login, tab.id, did, stopped),
+      ...(stopped?.why === 'not shown' && { unsure: true }),
     };
   }
 

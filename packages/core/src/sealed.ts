@@ -43,6 +43,7 @@ export function sealed(runner: Runner, toHide: () => Promise<ToHide[]>): Runner 
     find: (...args) => door(() => runner.find(...args)),
     fill: (...args) => named(() => runner.fill(...args)),
     signIn: (secret, tab) => named(() => runner.signIn(secret, tab)),
+    signedIn: (...args) => named(() => runner.signedIn(...args)),
     save: (tab, ref, as) => door(() => runner.save(tab, ref, as)),
     show: (numbers) => door(() => runner.show(numbers)),
     upload: (tab, place, files) =>

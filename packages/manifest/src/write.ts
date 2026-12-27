@@ -1,18 +1,37 @@
 import { textOf } from './fields.ts';
 import type { Manifest, Rule } from './manifest.ts';
-import type { Asking, Doing } from './shortcuts.ts';
+import type { Asking, Doing, Own, Shortcut } from './shortcuts.ts';
 
 const quoted = (text: string) => `'${text.replaceAll(/['\\]/g, '\\$&')}'`;
 
 const codeOf = ({ hide, linksTo }: Rule) =>
   `${hide}${linksTo === undefined ? '' : `.linksTo(${quoted(linksTo)})`}.hide()`;
 
-/** Two are called something else by whoever writes one. */
-const verbOf = ({ do: verb }: Doing) => (verb === 'set' ? 'fill' : verb === 'key' ? 'press' : verb);
+/** Some are called something else by whoever writes one. */
+const verbOf = ({ do: verb }: Doing) =>
+  verb === 'set' || verb === 'own' ? 'fill' : verb === 'key' ? 'press' : verb;
 const named = (one: string) => (/^[a-z_]\w*$/i.test(one) ? one : quoted(one));
+
+const owns: Record<Own, string> = {
+  email: 'my.email',
+  username: 'my.username',
+  password: 'my.password',
+  code: 'my.code',
+  'new password': 'password.new()',
+  'code from email': 'code.fromEmail()',
+};
+const passkeys = { mine: 'my.passkey', new: 'passkey.new()' };
 
 function stepOf(step: Doing): string {
   if (step.do === 'get') return writeAsking(step);
+  if (step.do === 'maybe') return `maybe(${step.steps.map(stepOf).join(', ')})`;
+  if (step.do === 'own') {
+    const own = step.length ? `password.new(${step.length})` : owns[step.what];
+    return `fill(${quoted(step.name)}, ${own})`;
+  }
+  if (step.do === 'click' && step.passkey) {
+    return `click(${quoted(step.name)}, ${passkeys[step.passkey]})`;
+  }
   const { do: _, ...given } = step;
   return `${verbOf(step)}(${Object.values(given).map(quoted).join(', ')})`;
 }
@@ -33,15 +52,37 @@ export function writeAsking({ address, fields, headers }: Asking): string {
   return `get(${quoted(address)}, ${group(read)}${more})`;
 }
 
+/** The words that a step needs from Matcha. */
 const wordsIn = (step: Doing): string[] => {
+  const own = /, (my|password|code|passkey)\.[^']*\)$/.exec(stepOf(step))?.[1];
   const cookies = step.do === 'get' ? Object.values(step.headers) : [];
-  return [verbOf(step), ...(cookies.some((one) => typeof one !== 'string') ? ['cookie'] : [])];
+  return [
+    verbOf(step),
+    ...(step.do === 'maybe' ? step.steps.flatMap(wordsIn) : own ? [own] : []),
+    ...(cookies.some((one) => typeof one !== 'string') ? ['cookie'] : []),
+  ];
 };
 
+/** One of them, with what to call it before. */
+const listOf = (called: string, { about, steps }: Shortcut, space: string) => [
+  ...(about?.split('\n').map((line) => `${space}// ${line}`) ?? []),
+  `${space}${called}: [`,
+  ...steps.map((step) => `${space}  ${stepOf(step)},`),
+  `${space}],`,
+];
+
+function groupOf(called: string, all: Shortcut[]): string[] {
+  if (all.length === 0) return [];
+  const [only] = all;
+  if (only?.name === '') return listOf(called, only, '  ');
+  return [`  ${called}: {`, ...all.flatMap((one) => listOf(named(one.name), one, '    ')), '  },'];
+}
+
 /** The code for a manifest, the way that people would write it. */
-export function writeManifest({ site, everywhere, pages, shortcuts }: Manifest): string {
+export function writeManifest(manifest: Manifest): string {
+  const { site, everywhere, pages, signIn, signUp, shortcuts } = manifest;
   const all = [...everywhere, ...pages.flatMap(({ rules }) => rules)].map(({ hide }) => hide);
-  const steps = shortcuts.flatMap((one) => one.steps.flatMap(wordsIn));
+  const steps = [...signIn, ...signUp, ...shortcuts].flatMap((one) => one.steps.flatMap(wordsIn));
   const used = [...new Set([...all, ...steps, 'site'])].sort();
   return [
     `import { ${used.join(', ')} } from 'matcha';`,
@@ -59,18 +100,9 @@ export function writeManifest({ site, everywhere, pages, shortcuts }: Manifest):
           '  },',
         ]
       : []),
-    ...(shortcuts.length > 0
-      ? [
-          '  shortcuts: {',
-          ...shortcuts.flatMap((one) => [
-            ...(one.about?.split('\n').map((line) => `    // ${line}`) ?? []),
-            `    ${named(one.name)}: [`,
-            ...one.steps.map((step) => `      ${stepOf(step)},`),
-            '    ],',
-          ]),
-          '  },',
-        ]
-      : []),
+    ...groupOf('signIn', signIn),
+    ...groupOf('signUp', signUp),
+    ...groupOf('shortcuts', shortcuts),
     '});',
     '',
   ].join('\n');
@@ -109,17 +141,48 @@ declare module 'matcha' {
   interface Step {
     readonly step: true;
   }
+  /** Something that only the login has. It is filled in, and the agent never sees it. */
+  interface Own {
+    readonly own: true;
+  }
+  interface Passkey {
+    readonly passkey: true;
+  }
+
+  /** What the login has: fill('Password', my.password). For signIn, and signUp has the first two. */
+  export const my: {
+    readonly email: Own;
+    readonly username: Own;
+    readonly password: Own;
+    /** The code of the moment, like from an app. */
+    readonly code: Own;
+    /** For the button that asks for it: click('Sign in with a passkey', my.passkey). */
+    readonly passkey: Passkey;
+  };
+  /** Makes a strong one and keeps it in the vault. password.new(16) has 16 letters. */
+  export const password: { 'new'(letters?: number): Own };
+  /** What the site sends in an email. Matcha stops there, and goes on when it is given the code. */
+  export const code: { fromEmail(): Own };
+  /** Makes one and keeps it in the vault: click('Create a passkey', passkey.new()). */
+  export const passkey: { 'new'(): Passkey };
 
   /** Go to a page of this site: go('/in/{person}'). */
   export function go(address: \`/\${string}\` | \`https://\${string}\`): Step;
   /** Press something: click('Send'). click('Tea pot > Add to cart') is the one near those words. */
-  export function click(name: string): Step;
+  export function click(name: string, passkey?: Passkey): Step;
   /** Fill in a field, pick from a list, or turn a switch 'on' or 'off': fill('Country', '{country}'). */
-  export function fill(name: string, value: string): Step;
+  export function fill(name: string, value: string | Own): Step;
   /** Press a key: press('Enter'). */
   export function press(key: string): Step;
   /** Wait until this text is there, and show the agent the lines around it: see('Total'). */
   export function see(text: string): Step;
+  /**
+   * Steps for what only shows up sometimes: maybe(fill('Code', my.code), click('Verify')). The step after
+   * it has to be there each time. Whichever of the two shows up first says how it goes on.
+   */
+  export function maybe(first: Step, ...more: Step[]): Step;
+  /** After the click that goes there: wait until this other site sends you back: via('google.com'). */
+  export function via(site: string): Step;
 
   /**
    * Ask the site for its own data, as the one who is signed in, and without a page:
@@ -165,6 +228,10 @@ declare module 'matcha' {
        * right above one is shown to whoever uses it, so say there what goes in the blanks.
        */
       shortcuts?: Record<string, Step[]>;
+      /** How to sign in. With several ways, each has a name, and the best comes first. */
+      signIn?: Step[] | Record<string, Step[]>;
+      /** How to make an account. What is different each time is a blank, like {name}. */
+      signUp?: Step[] | Record<string, Step[]>;
     },
   ): Hidden;
 }

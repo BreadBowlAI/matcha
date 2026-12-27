@@ -61,7 +61,7 @@ function checkRead(name: string, value?: string | null): void {
   }
 }
 
-async function addressOf(runner: Runner, tab: string): Promise<string> {
+export async function addressOf(runner: Runner, tab: string): Promise<string> {
   const info = (await runner.tabs()).find((one) => one.tab === tab);
   if (!info) throw noTab(tab);
   return info.url;
@@ -84,7 +84,7 @@ function pick(all: ShortcutOf[], name: string, where: string): ShortcutOf {
   throw new MatchaError('NOT_FOUND', `There is no shortcut "${name}" here:${list}`);
 }
 
-function readBlanks(words: string[]): Record<string, string> {
+export function readBlanks(words: string[]): Record<string, string> {
   const given = words.map((word): [string, string] => {
     const at = word.indexOf('=');
     if (at > 0) return [word.slice(0, at).trim(), word.slice(at + 1)];
@@ -93,15 +93,41 @@ function readBlanks(words: string[]): Record<string, string> {
       `Say what "${word}" is for, like text=${JSON.stringify(word)}.`,
     );
   });
-  const values = given.map(([, value]) => value);
-  checkNamed(...values);
-  const [secret] = namesIn(values.join('\n'));
-  if (secret) {
-    throw new MatchaError('BAD_INPUT', '"run" does not put in secrets, but "sign-in" does.', {
-      next: `sign-in ${secret}`,
-    });
-  }
+  checkNamed(...given.map(([, value]) => value));
   return Object.fromEntries(given);
+}
+
+/** A secret can only go in a field, and only by itself. So the blank has to be all that is put there. */
+function checkSecrets({ name, steps }: Shortcut, given: Record<string, string>): void {
+  for (const [blank, value] of Object.entries(given)) {
+    const [secret] = namesIn(value);
+    if (!secret) continue;
+    const uses = steps
+      .flatMap((step) => (step.do === 'maybe' ? step.steps : [step]))
+      .filter((step) => blanksIn(step).includes(blank));
+    const isAlone = (step: Doing) =>
+      step.do === 'set' && step.value === `{${blank}}` && !blanksIn({ ...step, value: '' }).length;
+    if (value === `[secret: ${secret}]` && uses.every(isAlone)) continue;
+    throw new MatchaError(
+      'BAD_INPUT',
+      `A secret can only go in a field, by itself. In ${name}, {${blank}} is for something else.`,
+    );
+  }
+}
+
+/** All blanks have to be filled in before the first step, and nothing else. */
+export function checkBlanks(
+  name: string,
+  { wanted, given, usage }: { wanted: string[]; given: Record<string, string>; usage: string },
+): void {
+  const unknown = Object.keys(given).filter((one) => !wanted.includes(one));
+  if (unknown.length > 0) {
+    throw new MatchaError('BAD_INPUT', `${name} has no ${unknown.join(' or ')}: ${usage}`);
+  }
+  const missing = wanted.filter((one) => !Object.hasOwn(given, one));
+  if (missing.length > 0) {
+    throw new MatchaError('BAD_INPUT', `${name} needs ${missing.join(' and ')}: ${usage}`);
+  }
 }
 
 /** All of its blanks, before anything is done. What the address says already need not be said again. */
@@ -114,17 +140,11 @@ function valuesFor(
   const blanks = blanksOf(shortcut);
   const about = shortcut.about ? `\n${shortcut.about}` : '';
   const usage = `matcha run ${where} ${usageOf(shortcut)}${about}`;
-  const unknown = Object.keys(given).filter((name) => !blanks.includes(name));
-  if (unknown.length > 0) {
-    throw new MatchaError('BAD_INPUT', `${shortcut.name} has no ${unknown.join(' or ')}: ${usage}`);
-  }
   const [first] = shortcut.steps;
   const here = first?.do === 'go' && first.address.startsWith('/') && valuesIn(first.address, url);
   const values = { ...(here || {}), ...given };
-  const missing = blanks.filter((name) => !Object.hasOwn(values, name));
-  if (missing.length > 0) {
-    throw new MatchaError('BAD_INPUT', `${shortcut.name} needs ${missing.join(' and ')}: ${usage}`);
-  }
+  checkBlanks(shortcut.name, { wanted: blanks, given: values, usage });
+  checkSecrets(shortcut, given);
   const inAddress = shortcut.steps
     .flatMap((step) => ('address' in step ? blanksIn(step) : []))
     .filter((name) => Object.hasOwn(values, name));
@@ -135,7 +155,7 @@ function valuesFor(
 }
 
 /** On the host where the agent is. But a shortcut for a whole site does not start on a part of it. */
-function whole(address: string, site: string, url: string): string {
+export function whole(address: string, site: string, url: string): string {
   // Some data leads to other hosts like that.
   if (address.startsWith('//')) return `https:${address}`;
   if (!address.startsWith('/')) return address;

@@ -191,6 +191,11 @@ export function setup(readings: Found[] = [], more: Partial<Parts> = {}, map?: S
       signIn: vi.fn(
         async (): Promise<SignedIn> => ({ ...(await look()), signed_in: true, did: [] }),
       ),
+      signedIn: vi.fn(
+        async (_tab: string, _secret: string, { did }: { did: string[] }): Promise<SignedIn> => ({
+          ...{ ...(await look()), signed_in: true, did },
+        }),
+      ),
       request: vi.fn(async () => ({ status: 200, type: 'text/plain', headers: {}, body: 'hi' })),
       get: vi.fn(
         async ({ address }: Omit<Asking, 'do'>): Promise<DataAnswer> => ({

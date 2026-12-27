@@ -87,6 +87,15 @@ const changed = tabInfo.extend({
 });
 
 /** What several steps did. */
+const way = z
+  .string()
+  .optional()
+  .describe('When the manifest of the site knows more than one: which, like google');
+const code = z
+  .string()
+  .regex(/^[\w -]{4,40}$/, 'This is not a code.')
+  .optional()
+  .describe('What the site sent in an email. Goes on in that tab, from the field for it');
 const walked = changed.extend({
   did: z.array(z.string()).describe('The steps that worked. Never what was typed'),
   seen: z
@@ -122,6 +131,10 @@ const manifest = z.object({
   site: z.string().describe('It holds for all that is below it, too'),
   hides: z.array(z.string()).describe('Like "image everywhere"'),
   shortcuts: z.array(shortcut).describe('For "run"'),
+  accounts: z
+    .array(z.string())
+    .optional()
+    .describe('Commands for signing in and up that it has steps for'),
   gone: z.array(z.string()).optional().describe('Shortcuts that are not there any more'),
   code: z.string().optional(),
   place: z.string().optional().describe('Where a person can change it'),
@@ -753,12 +766,33 @@ export const operations = {
       env,
       secret: secret("The login's name"),
       tab: z.string().optional().describe('A tab that shows the sign-in page, like t1'),
+      way,
+      code,
     }),
     output: looked.extend({
       signed_in: z.boolean().describe('False when the site still wants something'),
       did: z.array(z.string()).describe('What was filled in, in order'),
       problem: z.string().optional(),
       next: z.string().optional().describe('A command that may help'),
+    }),
+  }),
+  'sign-up': operation({
+    usage: 'sign-up <secret> <tab> [<blanks>...]',
+    about:
+      'Make an account, the way that the manifest of the site says. The password goes in the vault, and you will not see it. Matcha never guesses how: matcha docs sign-up',
+    kind: 'write',
+    input: z.object({
+      env,
+      secret: secretName.describe('A name for the new login'),
+      tab: z.string().describe('The site or address, like crates.io. With --code: the tab'),
+      blanks: z.array(z.string()).default([]).describe('Who it is for, like email=ada@example.com'),
+      way,
+      code,
+      seconds: stepSeconds,
+      max: mostOfEach,
+    }),
+    output: walked.extend({
+      secret: secretInfo.optional().describe('The login that was kept'),
     }),
   }),
   fill: operation({

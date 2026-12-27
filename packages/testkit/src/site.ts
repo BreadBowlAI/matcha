@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { type CodeSeed, codeAt } from '@matcha/core';
 import { answerDesk, type Desk, newDesk } from './blank-pages.ts';
+import { answerClub, type Club, newClub } from './club-pages.ts';
 import { answerData } from './data-pages.ts';
 import { answerFiles } from './file-pages.ts';
 import { answerPeople } from './people-pages.ts';
@@ -44,6 +45,8 @@ export interface TestSite {
   seen: string[];
   /** Tickets that can be changed, and a switch that makes them look different. */
   desk: Desk;
+  /** Where people can make an account. */
+  club: Club;
   /** Messages that nobody cut short. */
   arrived: string[];
   close(): Promise<void>;
@@ -55,7 +58,9 @@ export interface TestSite {
  */
 export async function startTestSite(): Promise<TestSite> {
   const seen: string[] = [];
-  const known: Known = { passkeys: new Map(), usedCodes: new Set(), desk: newDesk(), arrived: [] };
+  const known: Known = {
+    ...{ passkeys: new Map(), usedCodes: new Set(), desk: newDesk(), club: newClub(), arrived: [] },
+  };
   const server = createServer((request, response) => {
     seen.push(`${request.method} ${request.url}`);
     respond(request, response, known).catch(() => response.destroy());
@@ -69,6 +74,7 @@ export async function startTestSite(): Promise<TestSite> {
     named: `http://localhost:${port}`,
     seen,
     desk: known.desk,
+    club: known.club,
     arrived: known.arrived,
     close: () =>
       new Promise((resolve) => {
@@ -83,6 +89,7 @@ interface Known {
   passkeys: Map<string, { key: Buffer; count: number }>;
   usedCodes: Set<string>;
   desk: Desk;
+  club: Club;
   arrived: string[];
 }
 
@@ -163,6 +170,11 @@ async function respond(
     if ('to' in answer) return redirect(answer.to);
     if ('json' in answer) return json(answer.status, answer.json);
     return page(answer.title, answer.body);
+  }
+  if (/^\/(club|ids)\//.test(url.pathname)) {
+    const { cookie = '', host } = request.headers;
+    const here = new URL(url.pathname + url.search, `http://${host}`);
+    return answerClub({ url: here, method, cookie, sent, page, redirect }, known.club);
   }
   if (url.pathname.startsWith('/files')) return answerFiles({ url, method, response, page });
   if (/^\/people(?:\/|$)/.test(url.pathname)) return answerPeople({ url, response, page });

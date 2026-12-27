@@ -183,7 +183,7 @@ const parts: [title: string, commands: OperationName[]][] = [
   ['See', ['look', 'screenshot', 'wait', 'network', 'html']],
   ['Do', ['do', 'run', 'click', 'type', 'choose', 'press', 'scroll']],
   ['Files', ['download', 'upload']],
-  ['Sign in', ['sign-in', 'secrets', 'fill']],
+  ['Sign in', ['sign-in', 'sign-up', 'secrets', 'fill']],
   ['Keep secrets', ['secret.new', 'secret.save', 'secret.share', 'show']],
   ['Use keys', ['request', 'exec']],
   ['Hide things, and write shortcuts', ['censor', 'manifest', 'manifest.set']],

@@ -341,13 +341,18 @@ describe('"do" for agents', () => {
     expect(() => readSteps(['Key=[hidden h3: 48 letters]'])).toThrow('h3 has no name yet');
   });
 
-  it('points to "sign-in" for secrets, before it does anything', async () => {
+  it('puts a secret in straight from the vault, and only by itself', async () => {
     const { matcha, browsers } = setup();
-    const steps = ['Name=ada', 'Password=[secret: shop]'];
-    await expect(matcha.call(agent, 'do', { tab: 't1', steps })).rejects.toMatchObject({
-      next: 'sign-in shop',
-    });
+    await matcha.call(agent, 'status', {});
+    const steps = (last: string) => ({ tab: 't1', steps: ['Name=ada', last] });
+    await expect(matcha.call(agent, 'do', steps('Word=my [secret: shop]'))).rejects.toThrow(
+      'A secret goes in a field by itself, like "Word=[secret: shop]".',
+    );
     expect(browsers[0]?.act).not.toHaveBeenCalled();
+    expect(await matcha.call(agent, 'do', steps('Word=[secret: shop]'))).toMatchObject({
+      did: ['Name', 'Word'],
+    });
+    expect(browsers[0]?.fill.mock.calls).toEqual([['t1', 'e1', 'shop', { code: false }]]);
   });
 
   it('lets other commands use names too', async () => {

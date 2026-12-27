@@ -258,6 +258,9 @@ export interface Change extends TabInfo {
 }
 
 /** How far signing in got. */
+/** What a runner says when nothing came of a passkey. */
+export const NO_PASSKEY = 'The page did not ask for a passkey.';
+
 export interface SignedIn extends Look {
   signed_in: boolean;
   /** The site took it all, but its page doesn't show whether you are in. */
@@ -442,6 +445,15 @@ export interface Runner {
   ): Promise<Change>;
   /** Does all of `fill` and more, on as many pages as it takes. Same checks. */
   signIn(secret: string, tab?: string): Promise<SignedIn>;
+  /**
+   * What came of steps that were to sign in, in this tab. `from` is the page where they began, and
+   * `isProven` means that they ended with something that only shows then.
+   */
+  signedIn(
+    tab: string,
+    secret: string,
+    how: { from: string; isProven: boolean; did: string[] },
+  ): Promise<SignedIn>;
   /**
    * Keeps a secret that a site showed. Only its length comes back. `ref` is the number of one that was
    * hidden, like h1, and that needs no tab. Or it is something on a page that holds just the secret.
