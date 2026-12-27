@@ -210,6 +210,7 @@ Matcha itself
   help <command>                   Every flag of one command.
   check                            Try out the browser, and say what to do when it does not work.
   stop                             Save everything and stop Matcha.
+  update                           Get the newest Matcha. Tabs and logins stay.
 
 Every command takes --json, for exact data, and --why "<reason>", for the log.
 Most take --env <name>, for another environment.

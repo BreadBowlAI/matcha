@@ -3,7 +3,7 @@
 #
 #   curl -fsSL https://github.com/BreadBowlAI/matcha/releases/latest/download/install.sh | sh
 #
-# Run that line again for the newest version. What goes where:
+# For a newer version, type `matcha update`, or run that line again. What goes where:
 #
 #   ~/.local/share/matcha   Matcha itself
 #   ~/.local/bin/matcha     the command. If agents don't look there, it goes next to your Node
@@ -98,11 +98,13 @@ Your terminal does not look in ~/.local/bin yet. Put this line in ~/.zshrc or ~/
 
   export PATH="$HOME/.local/bin:$PATH"
 END
-  elif [ "$(command -v matcha)" != "$bin/matcha" ]; then
-    printf '\n%s\n' "When you type matcha, you still get another one: $(command -v matcha)"
+  elif other=$(command -v matcha) && [ "$other" != "$bin/matcha" ] && ! grep -qF "$home/current/" "$other"; then
+    printf '\n%s\n' "When you type matcha, you still get another one: $other"
   fi
   [ $works = yes ] ||
     fail '' 'Matcha is installed, but its browser does not start yet. Do what it says above, and then type: matcha check'
+  # An agent that had Matcha before knows this.
+  [ -z "$before" ] || return 0
   cat <<'END'
 
 Now tell your agent:

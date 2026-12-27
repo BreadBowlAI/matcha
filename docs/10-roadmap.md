@@ -2,7 +2,7 @@
 
 ## Working today
 
-- [x] Installs with one line, and gets its own Chromium
+- [x] Installs with one line, updates with one command, and gets its own Chromium
 - [x] 46 commands, with no setup. The browser starts and rests by itself
 - [x] Acting says what changed. Errors name the next command
 - [x] A whole form in one command, with the names the page shows

@@ -9,6 +9,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { takeLock } from '@matcha/local';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { version } from '../src/places.js';
+import { isNewer } from '../src/update.ts';
 
 const matcha = resolve(import.meta.dirname, '../src/matcha.js');
 
@@ -71,6 +72,23 @@ it('hands the words to the Matcha that runs, and prints what it says', async () 
 it('does by itself what only works in its own terminal', async () => {
   answer = (response) => response.end('{}');
   expect(await run(['exec'])).toMatchObject({ code: 2, err: expect.stringMatching(/Which/) });
+});
+
+it('leaves the source to git, and knows which version is newer', async () => {
+  answer = (response) => response.end('{}');
+  expect(await run(['update'])).toMatchObject({ code: 1, err: expect.stringMatching(/with git/) });
+  const pairs = [
+    ['0.10.0', '0.9.9'],
+    ['0.5.1', '0.5.0'],
+    ['1.0.0', '0.99.0'],
+  ] as const;
+  for (const [one, than] of pairs) {
+    expect([isNewer(one, than), isNewer(than, one), isNewer(one, one)]).toEqual([
+      true,
+      false,
+      false,
+    ]);
+  }
 });
 
 it('does it by itself when the one that runs is older and knows no typed words', async () => {

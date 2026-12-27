@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { type Here, hereFile, home, version } from './places.js';
 import { TAKEN } from './reach.ts';
 import { run } from './run.ts';
+import { watchForNewer } from './update.ts';
 
 export interface ServeOptions {
   port: number;
@@ -57,6 +58,7 @@ export async function serve({ port, listen, address, ready }: ServeOptions): Pro
   const hosts = address ? [new URL(address).hostname] : [];
   const connect: typeof courier.connect = (...all) => courier.connect(...all);
   // Reading the words and writing the answer here saves loading all of it for each command.
+  let news: string | undefined;
   const typed = async (line: unknown, call: (name: string, input: unknown) => Promise<unknown>) => {
     const { words, env, input } = z
       .object({
@@ -65,7 +67,12 @@ export async function serve({ port, listen, address, ready }: ServeOptions): Pro
         input: z.string().optional(),
       })
       .parse(line);
-    return (await run(words, { env, input, call: call as MatchaClient['call'] })) ?? {};
+    const said = await run(words, { env, input, call: call as MatchaClient['call'] });
+    // Nothing means that the command line does it by itself. And a program reads what --json says.
+    if (!said || !news || words.includes('--json')) return said ?? {};
+    const err = [said.err, `! ${news}`].filter(Boolean).join('\n');
+    news = undefined;
+    return { ...said, err };
   };
   const server = matchaServer({
     ...{ matcha, access, hosts, typed, connect, version },
@@ -100,6 +107,11 @@ export async function serve({ port, listen, address, ready }: ServeOptions): Pro
     console.error('WARNING: the Chromium sandbox is OFF. Only use this for testing.');
   }
   console.log(`Matcha is ready on ${address ?? url}`);
+  // The next command says it once, and the log keeps it.
+  watchForNewer((line) => {
+    console.log(line);
+    news = line;
+  });
 
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
     process.on(signal, async () => {

@@ -4,10 +4,10 @@ import { join, resolve } from 'node:path';
 
 // Plain JavaScript, because matcha.js needs it before anything else is loaded.
 
-/** @type {string} */
-export const version = JSON.parse(
+/** @type {{ name: string, version: string }} */
+export const { name, version } = JSON.parse(
   readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
-).version;
+);
 
 /** Everything Matcha keeps. Treat this folder like a password. */
 export const home = () => resolve(process.env.MATCHA_HOME ?? join(homedir(), '.matcha'));

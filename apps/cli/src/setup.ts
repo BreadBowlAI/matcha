@@ -28,7 +28,9 @@ export const setupHelp = `Setting up
       Pick the password of the vault, before anyone opens a link. It gives a
       recovery code to write down.
   matcha stop
-      Save everything and stop the Matcha that runs here.`;
+      Save everything and stop the Matcha that runs here.
+  matcha update
+      Get the newest Matcha and switch to it. Tabs and logins stay.`;
 
 export const setup: Record<string, (words: string[]) => Promise<void>> = {
   async serve(words) {
@@ -77,17 +79,16 @@ export const setup: Record<string, (words: string[]) => Promise<void>> = {
   },
 
   async stop() {
-    const here = await running();
-    if (!here) return console.log('Matcha is not running here.');
-    process.kill(here.pid, 'SIGTERM');
-    const fail = (what: string) =>
-      new MatchaError('INTERNAL', `Matcha ${what}. Its log is ${logFile()}`);
-    for (const deadline = Date.now() + 30_000; Date.now() < deadline; await sleep(50)) {
-      const isGone = !isAlive(here.pid);
-      if (await isSaved(here)) return console.log('Saved and stopped.');
-      if (isGone) throw fail('stopped before everything was saved');
-    }
-    throw fail('is still saving');
+    console.log((await saveAndStop()) ? 'Saved and stopped.' : 'Matcha is not running here.');
+  },
+
+  async update() {
+    const { getNewest } = await import('./update.ts');
+    const found = await getNewest();
+    if (!found) return console.log(`Matcha ${version} is the newest.`);
+    // The next command starts the new one.
+    await saveAndStop();
+    console.log(`You have Matcha ${found} now. Your tabs and logins are still there.`);
   },
 
   async key(words) {
@@ -138,6 +139,21 @@ export const setup: Record<string, (words: string[]) => Promise<void>> = {
 Write it on paper. If you forget your password, it is the only way back in.`);
   },
 };
+
+/** Stops the Matcha that runs here, when everything is saved. False when none runs. */
+async function saveAndStop(): Promise<boolean> {
+  const here = await running();
+  if (!here) return false;
+  process.kill(here.pid, 'SIGTERM');
+  const fail = (what: string) =>
+    new MatchaError('INTERNAL', `Matcha ${what}. Its log is ${logFile()}`);
+  for (const deadline = Date.now() + 30_000; Date.now() < deadline; await sleep(50)) {
+    const isGone = !isAlive(here.pid);
+    if (await isSaved(here)) return true;
+    if (isGone) throw fail('stopped before everything was saved');
+  }
+  throw fail('is still saving');
+}
 
 /**
  * Matcha takes its file away when it is done. The list of processes doesn't tell that: in a

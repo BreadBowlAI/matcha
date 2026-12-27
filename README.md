@@ -102,9 +102,10 @@ The first line gets Matcha and Chromium, and tries them out. It never asks for y
 way, like Ubuntu is with [Chromium's sandbox](docs/08-security.md#the-chromium-sandbox), it says what to type.
 [The script](apps/install/src/install.sh) is short, and starts with what goes where.
 
-For a newer version, run that line again. To take Matcha away, type `matcha stop`, and delete `~/.local/bin/matcha`,
-`~/.local/share/matcha` and `~/.cache/matcha`, or `~/Library/Caches/matcha` on a Mac. Your logins and your vault are in
-`~/.matcha`.
+For a newer version, type `matcha update`. In 0.4.0 and older that is not there yet: run the first line once more.
+
+To take Matcha away, type `matcha stop`, and delete `~/.local/bin/matcha`, `~/.local/share/matcha` and `~/.cache/matcha`,
+or `~/Library/Caches/matcha` on a Mac. Your logins and your vault are in `~/.matcha`.
 
 ## Give it to your agent
 
@@ -129,11 +130,10 @@ project, and export all of them or just one tag. [More about it](docs/07-when-a-
 | `MATCHA_VAULT_KEY`               | The code in `vault.key`, kept somewhere else          |
 | `MATCHA_CHROMIUM`                | Use this Chromium, not the downloaded one             |
 | `MATCHA_ALLOW_PRIVATE_NETWORK=1` | Lets agents open `localhost` and private addresses    |
+| `MATCHA_NO_UPDATE_CHECK=1`       | Never asks GitHub if there is a newer Matcha          |
 | `MATCHA_UNSAFE_NO_SANDBOX=1`     | For testing only. See [security](docs/08-security.md) |
 
-The last four are for Matcha itself. Set them before it starts, or run `matcha stop` first.
-
-After an update, run `matcha stop` once. The next command starts the new Matcha.
+The last five are for Matcha itself. Set them before it starts, or run `matcha stop` first.
 
 There is nothing to start or to set up: Matcha starts by itself, and only this computer can reach it. Are your agents on
 another machine? Then see [Matcha on a server](docs/13-on-a-server.md).

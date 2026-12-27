@@ -29,10 +29,13 @@ let root: string;
 let server: Server;
 /** Gives what is in `root`, the way GitHub does. */
 let origin: string;
+/** Every file that someone asked for. */
+const asked: string[] = [];
 
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), 'matcha-install-'));
   server = createServer(async (request, response) => {
+    asked.push(request.url ?? '');
     const file = await readFile(join(root, request.url ?? '')).catch(() => undefined);
     response.writeHead(file ? 200 : 404).end(file);
   }).listen(0, '127.0.0.1');
@@ -70,6 +73,7 @@ class Person {
           HOME: this.home,
           MATCHA_CHROMIUM: realChromium,
           MATCHA_ALLOW_PRIVATE_NETWORK: '1',
+          MATCHA_NO_UPDATE_CHECK: '1',
         },
         ...(MATCHA_UNSAFE_NO_SANDBOX && { MATCHA_UNSAFE_NO_SANDBOX }),
         ...(TMPDIR && { TMPDIR }),
@@ -127,6 +131,9 @@ describe('the install script', () => {
     expect(out).toMatch(/^Getting Matcha 1\.0\.0\n1\.0\.0 works\n\nNow tell your agent:/);
     const said = await person.run('matcha', ['do', 'two words', '--', '$x']);
     expect(said.out).toBe('1.0.0 do|two words|--|$x');
+    // The next time, the agent knows Matcha.
+    const again = await person.install('toy-1.1.0');
+    expect(again).toEqual({ code: 0, out: 'Getting Matcha 1.1.0\n1.1.0 works', err: '' });
   });
 
   it('keeps the version before the newest, because it may still be running', async () => {
@@ -197,6 +204,21 @@ describe('the install script', () => {
     if (process.getuid?.() === 0) return; // Root may write everywhere.
     expect(second.out).toContain(`export PATH="$HOME/.local/bin:$PATH"`);
     await access(join(home, '.local/bin/matcha'));
+  });
+
+  it('only says that you get another matcha when that is another Matcha', async () => {
+    const { home } = await newPerson();
+    const beside = join(home, 'node/bin');
+    await mkdir(beside, { recursive: true });
+    await symlink(process.execPath, join(beside, 'node'));
+    await new Person(home, [beside]).install('toy-1.0.0');
+    // Many systems look in here from the next login on. Both commands start the same Matcha.
+    const person = new Person(home, [beside, join(home, '.local/bin')]);
+    expect((await person.install('toy-1.1.0')).out).not.toContain('another one');
+    expect((await person.run('matcha', [])).out).toBe('1.1.0');
+    await writeFile(join(beside, 'matcha'), '#!/bin/sh\necho tea\n', { mode: 0o755 });
+    const { out } = await person.install('toy-1.2.0');
+    expect(out).toContain(`you still get another one: ${beside}/matcha`);
   });
 
   it('keeps working when its Node is gone, and says so when Node is too old', async () => {
@@ -304,5 +326,76 @@ describe('the real Matcha, installed', () => {
     expect(await readdir(join(person.home, folder))).toEqual([
       expect.stringMatching(/^chromium-\d+$/),
     ]);
+  });
+
+  describe('when there may be a newer one', () => {
+    const scripts = () => asked.filter((path) => path.endsWith('/install.sh')).length;
+    const newer = () => ({ MATCHA_DOWNLOAD: `${origin}/toy-99.0.0` });
+
+    beforeAll(() => Promise.all(['0.0.1', '99.0.0'].map((one) => packToy(one))));
+
+    it('says so once a day, and never in data', async () => {
+      const env = { ...newer(), MATCHA_NO_UPDATE_CHECK: '' };
+      const start = async (more: NodeJS.ProcessEnv = {}) => {
+        await person.run('matcha', ['stop']);
+        await person.run('matcha', ['open', site.origin], { ...env, ...more });
+      };
+      const status = async (...more: string[]) =>
+        (await person.run('matcha', ['status', ...more], env)).err;
+      const before = scripts();
+      await start({ MATCHA_NO_UPDATE_CHECK: '1' });
+      expect([await status(), scripts() - before]).toEqual(['', 0]);
+
+      await start();
+      const log = join(person.home, '.matcha/matcha.log');
+      const line = 'Matcha 99.0.0 is out. A person can get it with: matcha update';
+      await expect.poll(() => readFile(log, 'utf8')).toContain(line);
+      expect(await status('--json')).toBe('');
+      expect(await status()).toBe(`! ${line}`);
+      expect(await status()).toBe('');
+
+      await start();
+      expect([await status(), scripts() - before]).toEqual(['', 1]);
+    });
+
+    it('changes nothing when this is the newest, or when it cannot get another', async () => {
+      const update = (from: string) =>
+        person.run('matcha', ['update'], { MATCHA_DOWNLOAD: `${origin}/${from}` });
+      const same = { code: 0, out: `Matcha ${version} is the newest.`, err: '' };
+      expect(await update('real')).toEqual(same);
+      expect(await update('toy-0.0.1')).toEqual(same);
+      const gone = await update('nowhere');
+      expect([gone.code, gone.err]).toEqual([
+        1,
+        expect.stringMatching(/^Could not ask what .* Nothing was changed\.\ncurl: .*404/),
+      ]);
+      await cp(join(root, 'toy-99.0.0'), join(root, 'half'), { recursive: true });
+      await writeFile(join(root, 'half/matcha.tgz'), 'half a file');
+      const half = await update('half');
+      expect([half.code, half.err]).toEqual([
+        1,
+        expect.stringMatching(/so nothing was changed.*\nCould not switch to Matcha 99\.0\.0\./),
+      ]);
+      expect(await matcha('--version')).toBe(version);
+      expect(await matcha('status')).toContain(site.origin);
+    });
+
+    it('gets it with one command, and stops the old one', async () => {
+      // This one is too old for Matcha, and comes first.
+      const old = join(person.home, 'old');
+      await mkdir(old);
+      await writeFile(join(old, 'node'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+      const now = new Person(person.home, [old, ...person.paths]);
+      expect(await now.run('matcha', ['update'], newer())).toEqual({
+        code: 0,
+        out: [
+          ...['Getting Matcha 99.0.0', '99.0.0 works'],
+          'You have Matcha 99.0.0 now. Your tabs and logins are still there.',
+        ].join('\n'),
+        err: '',
+      });
+      expect(await matcha('status')).toBe('99.0.0 status');
+      await expect(access(join(person.home, '.matcha/here.json'))).rejects.toThrow();
+    });
   });
 });

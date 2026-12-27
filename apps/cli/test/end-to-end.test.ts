@@ -42,6 +42,7 @@ describe('matcha, from end to end', () => {
         ...process.env,
         MATCHA_HOME: home,
         MATCHA_ALLOW_PRIVATE_NETWORK: '1',
+        MATCHA_NO_UPDATE_CHECK: '1',
         NODE_EXTRA_CA_CERTS: join(home, 'shops.pem'),
         ...options.env,
       };

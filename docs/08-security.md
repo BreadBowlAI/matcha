@@ -111,6 +111,9 @@ when an agent can visit any site it likes.
 
 - **Matcha itself** is packed by GitHub, from the code in this repo. The install script only takes the file that it was
   made for. To see for yourself where that came from: `gh attestation verify matcha.tgz --repo BreadBowlAI/matcha`.
+- **A newer Matcha** never comes by itself. Someone types `matcha update`, and that runs the install script of the newest
+  one, like the first time. Once a day, Matcha asks GitHub for that script, only to read its version. That tells GitHub
+  nothing about you or your sites. `MATCHA_NO_UPDATE_CHECK=1` turns it off.
 - **Chromium** comes from the makers of Playwright, over https. It goes in a folder of its own, and leaves other browsers
   alone.
 
