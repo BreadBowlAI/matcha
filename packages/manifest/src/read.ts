@@ -710,10 +710,13 @@ function shortcutsFrom(
     }
     const unclear = unclearIn(taken);
     if (unclear) {
-      throw wrong(
-        here,
-        `${name} reads a list for ${unclear}, so {${unclear}} could be any of them. Read one, like items[0].${unclear}.`,
-      );
+      const { step, blanks } = unclear;
+      const [one = ''] = blanks;
+      const which =
+        step.do === 'get'
+          ? `${blanks.map((blank) => `{${blank}}`).join(' and ')} are from two lists, and nobody can say which belong together.`
+          : `reads a list for ${one}, so {${one}} could be any of them. Read one, like items[0].${one}. Only a get(…) can be asked for each one.`;
+      throw wrong(here, `${name}${step.do === 'get' ? ':' : ''} ${which}`);
     }
     return { name, ...(about && { about }), steps: taken };
   });

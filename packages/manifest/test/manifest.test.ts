@@ -488,7 +488,15 @@ describe('asking a site for its data', () => {
     [`[cookie('b')]`, 'Number 1 in find is not a step'],
     [
       `[get('/a', { id: 'items[].id' }), go('/{id}')]`,
-      'could be any of them. Read one, like items[0].id',
+      'could be any of them. Read one, like items[0].id. Only a get(…) can be asked for each one.',
+    ],
+    [
+      `[get('/a', { a: 'x[].a' }), get('/b', { b: 'x[].b' }), get('/{a}/{b}', { c: 'c' })]`,
+      '{a} and {b} are from two lists, and nobody can say which belong together',
+    ],
+    [
+      `[get('/a', { a: 'x[].a' }), get('/{a}', { b: 'b' }), go('/{b}')]`,
+      'reads a list for b, so {b} could be any of them',
     ],
   ])('says what is wrong with %s', (wrong, problem) => {
     expect(() => readManifest(code(wrong))).toThrow(problem);

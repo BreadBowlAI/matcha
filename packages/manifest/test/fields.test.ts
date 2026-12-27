@@ -29,6 +29,7 @@ describe('a path', () => {
     ['docs[].title', ['docs', true, 'title']],
     ['[].id', [true, 'id']],
     ['[0][-1]', [0, -1]],
+    ['docs[:10].title', ['docs', { first: 10 }, 'title']],
     ['..book.title', [{ any: 'book' }, 'title']],
     ['page..book[0]', ['page', { any: 'book' }, 0]],
     ['a.two words.c', ['a', 'two words', 'c']],
@@ -46,6 +47,7 @@ describe('a path', () => {
   it.each([
     ...['', '.', '.a', 'a.', 'a...b', 'a[', 'a[x]', 'a]', 'a[]b', ' a', 'a. b', '[""]'],
     ...['a[=b]', 'a[b=]', 'a[b=""]', 'a[b="c]', 'a[b[0]=c]'],
+    ...['a[:]', 'a[:0]', 'a[1:2]'],
   ])('"%s" is not one', (text) => expect(pathOf(text)).toBeUndefined());
 
   it('can have what it looks for between quotes', () => {
@@ -54,6 +56,24 @@ describe('a path', () => {
 });
 
 describe('reading data', () => {
+  it('takes only the first ones when that is what someone wants', () => {
+    const list = { all: [{ a: 1, b: 'x' }, { a: 2 }, { a: 3 }], none: [] };
+    const fields = { a: 'all[:2].a', b: 'all[:2].b' };
+    expect(read(list, fields)).toEqual({
+      ...{ values: {}, missing: {} },
+      rows: [
+        { a: '1', b: 'x' },
+        { a: '2', b: null },
+      ],
+    });
+    expect(partsOf(list, Object.values(paths(fields)))).toEqual({
+      all: [{ a: 1, b: 'x' }, { a: 2 }, null],
+    });
+    expect(read(list, { a: 'all[:9].a' }).rows).toHaveLength(3);
+    expect(read(list, { a: 'none[:9].a' })).toEqual({ values: {}, rows: [], missing: {} });
+    expect(read(list, { c: 'all[:9].c' }).missing.c).toBe('all[:9] has no c. It has a, b.');
+  });
+
   it('gives values, and a row for each thing in a list', () => {
     const fields = {
       count: 'count',

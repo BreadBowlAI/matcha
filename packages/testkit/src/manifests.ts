@@ -1,6 +1,6 @@
 import { newMap } from '@matcha/blanks';
 import type { Look, Ruling, Runner, RunnerHost } from '@matcha/core';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { coloursIn } from './colours.ts';
 import { jane } from './people-pages.ts';
 import { startTestSite, type TestSite } from './site.ts';
@@ -237,7 +237,14 @@ export function manifestsContract(name: string, makeHost: () => Promise<RunnerHo
         expect(files.map(({ name, data }) => [name, atob(data)])).toEqual([
           ['list.csv', 'name,email\nJane,[hidden: email]\n'],
         ]);
-        const { files: none, problems } = await runner.download(`${site.origin}/people/photo`, how);
+        // A slow machine may say first that it is still on its way.
+        const { files: none, problems } = await vi.waitUntil(
+          async () => {
+            const got = await runner.download(`${site.origin}/people/photo`, how);
+            return got.problems.some(({ problem }) => /on its way/.test(problem)) ? undefined : got;
+          },
+          { timeout: 15_000 },
+        );
         expect(none).toEqual([]);
         expect(problems.map(({ problem }) => problem).join()).toMatch(/is an image/);
         const look = await open(runner);

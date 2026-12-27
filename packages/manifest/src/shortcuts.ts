@@ -56,6 +56,7 @@ function textsOf(step: Doing): string[] {
 
 const textsOfPath = (path: Path): string[] =>
   path.flatMap((part) => {
+    if (typeof part === 'object' && 'first' in part) return [];
     if (typeof part === 'object') return 'any' in part ? part.any : [...part.its, part.is];
     return typeof part === 'string' ? part : [];
   });
@@ -93,14 +94,23 @@ export function blanksOf({ steps }: Pick<Shortcut, 'steps'>): string[] {
   return [...blanks];
 }
 
-/** A blank that a list was read for, so that nobody can say what goes in there. */
-export function unclearIn(steps: Doing[]): string | undefined {
-  const lists = new Map<string, boolean>();
-  for (const step of steps) {
-    const unclear = blanksIn(step).find((name) => lists.get(name));
-    if (unclear) return unclear;
+/**
+ * Blanks that a list was read for. A question can be asked for each one in a list, and what comes back
+ * goes beside it. But for all other steps, and with two lists, nobody can say which one is meant.
+ */
+export function unclearIn(steps: Doing[]): { step: Doing; blanks: string[] } | undefined {
+  /** Which list each name is in. */
+  const lists = new Map<string, number>();
+  for (const [at, step] of steps.entries()) {
+    const blanks = [...new Set(blanksIn(step))].filter((name) => lists.has(name));
+    const [list, ...others] = new Set(blanks.map((name) => lists.get(name)));
+    if (others.length > 0 || (list !== undefined && step.do !== 'get')) return { step, blanks };
     if (!isAsking(step)) continue;
-    for (const [name, path] of Object.entries(step.fields)) lists.set(name, isList(path));
+    for (const [name, path] of Object.entries(step.fields)) {
+      const is = list ?? (isList(path) ? at : undefined);
+      if (is === undefined) lists.delete(name);
+      else lists.set(name, is);
+    }
   }
   return undefined;
 }
@@ -120,6 +130,7 @@ export function filled(step: Doing, values: Record<string, string>): Doing {
   const inPath = (path: Path) =>
     path.map((part) => {
       if (typeof part !== 'object') return typeof part === 'string' ? put(part) : part;
+      if ('first' in part) return part;
       return 'any' in part
         ? { any: put(part.any) }
         : { its: part.its.map((one) => put(one)), is: put(part.is) };

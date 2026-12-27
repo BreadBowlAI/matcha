@@ -1,5 +1,5 @@
 export { dataFrom, type Place, refusalIn, waysIn, whereIs } from './data.ts';
-export { type Path, type Picked, partsOf, pick, textOf, whyMissing } from './fields.ts';
+export { isList, type Path, type Picked, partsOf, pick, textOf, whyMissing } from './fields.ts';
 export {
   fits,
   type Hides,

@@ -236,10 +236,51 @@ Only the fields that the manifest names come back. The rest of the answer never 
 | ---------------------- | ------------------------------------------------------------- |
 | `'name'`, `'a.b.name'` | One value                                                     |
 | `'docs[].title'`       | One of each in the list. Fields of the same list come in rows |
+| `'docs[:10].title'`    | The same for the first ten                                    |
 | `'docs[0].title'`      | The one of the first. `[-1]` is the last                      |
 | `'docs[title=Tea].id'` | The one of the only thing in the list with that title         |
 | `'..video.title'`      | The title of every `video`, however deep it is                |
 | `'["a.b"].name'`       | A part with a dot or a bracket in its name                    |
+
+### One question for each
+
+A search says which crates there are. Who made them is on another page for each. **A blank from a list asks once for each one
+in it:**
+
+```ts
+import { get, site } from 'matcha';
+
+export default site('crates.io', {
+  shortcuts: {
+    // words: what it should do, like "http client".
+    makers: [
+      get('/api/v1/crates?q={words}&sort=downloads', { name: 'crates[:3].name' }),
+      get('/api/v1/crates/{name}/owner_user', { maker: 'users[].name' }),
+    ],
+  },
+});
+```
+
+```
+$ matcha run crates.io makers words="http client"
+1. name: hyper
+   maker: Sean McArthur
+2. name: rustls
+   maker: Joe Birr-Pixton, Dirkjan Ochtman
+3. name: h2
+   maker: Carl Lerche, Sean McArthur, Oliver Gould
+```
+
+| What happens                               | What Matcha does                                                            |
+| ------------------------------------------ | --------------------------------------------------------------------------- |
+| Each question gives a few of something     | They are one value in that row                                              |
+| A third step needs what the second read    | Asks for each one again. The rows only get wider                            |
+| One of them has no answer                  | Its fields are empty, and it says how many had none, and why                |
+| The site has had enough, or wants a login  | Stops at once                                                               |
+| There are more than 50                     | Asks nothing, and says how to take the first ones: `[:10]`                  |
+| A blank from a list in a `click` or `send` | The manifest is refused. One of them could be meant, and nobody knows which |
+
+Six questions go out at the same time. That is what a browser does too.
 
 ### A question that is sent
 

@@ -3,7 +3,7 @@ import { openBlank, shut } from './session.ts';
 
 const LOAD_MS = 20_000;
 /** Each one is a program that takes memory, so not many, and not for long. */
-const [MOST, KEEP_MS] = [4, 60_000];
+const [MOST, KEEP_MS] = [6, 60_000];
 
 interface Kept {
   /** Where it is, and which other host it can ask. */

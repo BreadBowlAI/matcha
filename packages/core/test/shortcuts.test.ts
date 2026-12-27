@@ -389,6 +389,109 @@ describe('a shortcut that asks for data', () => {
     });
   });
 
+  describe('for each one in a list', () => {
+    const shops = `shops: [
+      get('/find?q={words}', { total: 'total', id: 'hits[].id', name: 'hits[].name' }),
+      get('/shops/{id}', { town: 'town', tea: 'teas[]' }),
+      get('/towns/{town}?for={words}', { country: 'country' }),
+    ]`;
+    type Rows = DataAnswer['rows'];
+    const list = (rows: Rows) => answer({ values: { total: '3' }, rows });
+    const three = ['1', '2', '3'].map((id) => ({ id, name: `Shop ${id}` }));
+
+    it('asks once for each, and puts what it reads beside it', async () => {
+      const { browser, run } = await start(shops);
+      browser.get.mockImplementation(async ({ address }) => {
+        const { pathname } = new URL(address);
+        if (pathname === '/find') return list(three);
+        if (pathname === '/shops/1') return answer({ values: { town: 'Bath' }, rows: [] });
+        if (pathname === '/shops/2') return answer({ status: 404 });
+        if (pathname === '/shops/3') {
+          return answer({ values: { town: 'Bath' }, rows: [{ tea: 'mint' }, { tea: 'oolong' }] });
+        }
+        return answer({ values: { country: 'UK' } });
+      });
+      const done = await run('example.com', 'shops', 'words=tea');
+      expect(done).toMatchObject({
+        ...{ problems: [], not_done: [] },
+        data: [
+          {
+            values: { total: '3' },
+            rows: [
+              { id: '1', name: 'Shop 1', town: 'Bath', tea: null, country: 'UK' },
+              { id: '2', name: 'Shop 2', town: null, tea: null, country: null },
+              { id: '3', name: 'Shop 3', town: 'Bath', tea: 'mint, oolong', country: 'UK' },
+            ],
+          },
+        ],
+        did: [
+          'get:https://example.com/find',
+          'get:https://example.com/shops/{id} (for each of 3)',
+          'get:https://example.com/towns/{town} (for each of 3)',
+        ],
+        notices: [
+          '1 of 3 have nothing more: example.com answered 404.',
+          '1 of 3 have nothing more: There is no town, and the next step needs one.',
+        ],
+      });
+      // The same question is not asked twice.
+      const asked = browser.get.mock.calls.map(([{ address }]) => address);
+      expect(asked.filter((one) => one.includes('/towns/'))).toEqual([
+        'https://example.com/towns/Bath?for=tea',
+      ]);
+    });
+
+    it('asks a few at a time, and not for more than anyone wants', async () => {
+      const { browser, run } = await start(shops);
+      let [now, most] = [0, 0];
+      const many = (length: number) => Array.from({ length }, (_, at) => ({ id: `${at}` }));
+      let rows: Rows = many(20);
+      browser.get.mockImplementation(async ({ address }) => {
+        if (address.includes('/find')) return list(rows);
+        most = Math.max(most, ++now);
+        await new Promise((done) => setTimeout(done, 1));
+        now--;
+        return answer({ values: { town: address.slice(-1), country: 'UK' } });
+      });
+      await run('example.com', 'shops', 'words=tea');
+      expect(most).toBe(6);
+      rows = many(51);
+      browser.get.mockClear();
+      const { problems, not_done } = await run('example.com', 'shops', 'words=tea');
+      expect(problems[0]?.problem).toBe(
+        'There are 51 in the list, and that would be 51 questions. Take the first ones, like items[:10].name.',
+      );
+      expect([browser.get.mock.calls.length, not_done]).toEqual([
+        1,
+        ['get:https://example.com/shops/{id}', 'get:https://example.com/towns/{town}?for=tea'],
+      ]);
+      rows = [];
+      browser.get.mockClear();
+      expect(await run('example.com', 'shops', 'words=tea')).toMatchObject({
+        ...{ problems: [], data: [{ values: { total: '3' } }] },
+        did: expect.arrayContaining(['get:https://example.com/shops/{id} (for each of 0)']),
+      });
+      expect(browser.get.mock.calls.length).toBe(1);
+    });
+
+    it.each([
+      [{ status: 401 }, 'example.com wants a login for this.'],
+      [{ status: 429 }, 'example.com had too many questions. Wait a while.'],
+      [{ instead: 'Just a moment...' }, BOT_CHECK],
+    ])('stops at once when the site wants no more questions: %o', async (more, problem) => {
+      const { browser, run } = await start(shops);
+      const rows = Array.from({ length: 20 }, (_, at) => ({ id: `${at}` }));
+      browser.get.mockImplementation(async ({ address }) =>
+        address.includes('/find') ? list(rows) : answer(more),
+      );
+      const { problems, data } = await run('example.com', 'shops', 'words=tea');
+      expect(problems).toMatchObject([{ problem }]);
+      expect(browser.get.mock.calls.length).toBe(7);
+      // What it found before that is still there.
+      expect(data?.[0]?.rows).toHaveLength(20);
+    });
+  });
+
   it('gives whole rows, and says how many did not fit', async () => {
     const { browser, matcha } = await start(`all: [get('/all', { name: '[].name' })]`);
     const rows = Array.from({ length: 50 }, (_, at) => ({ name: `Number ${at}` }));

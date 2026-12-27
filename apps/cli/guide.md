@@ -292,13 +292,17 @@ export default site('crates.io', {
 | ---------------------- | ------------------------------------------------------------------------------------------ |
 | `'name'`, `'a.b.name'` | one value                                                                                  |
 | `'docs[].title'`       | one of each in the list. Fields of the same list come in rows                              |
+| `'docs[:10].title'`    | the same for the first ten                                                                 |
 | `'docs[0].title'`      | the one of the first. `[-1]` is the last                                                   |
 | `'docs[title=Tea].id'` | the one of the only thing with that title. None, or two of them? Then it stops and says so |
 | `'..video.title'`      | the title of every `video`, however deep it is. Short, and it breaks less                  |
 | `'["a.b"].name'`       | a part with a dot or a bracket in its name                                                 |
 
-- **What one `get` reads, the next steps can use,** like `{name}` above. In a list it could be any of them, so read one:
-  `crates[0].name`, or `crates[name={name}].id`. Steps that need nothing from each other are asked at the same time.
+- **What one `get` reads, the next steps can use,** like `{name}` above. Steps that need nothing from each other are asked at
+  the same time.
+- **A blank from a list asks once for each one in it,** and puts the answers beside them. So a search and what is behind each
+  result is one command: `get('/search?q={words}', { id: 'hits[:10].id' }), get('/items/{id}', { price: 'price' })`.
+  Only a `get` can do that. For all other steps read one: `hits[0].id`, or `hits[name={name}].id`.
 - **`[name={name}]` looks only through what came back.** Is the list a long one? Then let the site search in it too, like
   `?q={name}`.
 - A blank can be empty, like `notes=""`, but not left out. A field can have the same name as a blank. What was read last

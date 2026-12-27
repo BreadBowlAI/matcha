@@ -4,6 +4,7 @@ import {
   type Doing,
   isAsking,
   isItsOwn,
+  isList,
   type Sending,
   wantedIn,
 } from '@matcha/manifest';
@@ -56,6 +57,10 @@ export interface Login {
 }
 
 const MOST_CHOICES = 8;
+/** More than that at once is a job for the site's own search, and not for us. */
+const MOST_EACH = 50;
+/** As many as a browser asks one site at the same time. */
+const AT_ONCE = 6;
 /** A page can draw a button again between finding it and pressing it. */
 const TRIES = 3;
 const LOOK_AGAIN_MS = 300;
@@ -328,6 +333,8 @@ class Walk {
   readonly #max: number;
   /** What was asked for already, in the order of the steps. */
   readonly #asked: Promise<DataAnswer>[] = [];
+  /** The list that a name was read in, also when nothing is in it. */
+  readonly #lists = new Map<string, DataAnswer>();
   #isQuick = false;
   /** Where the last press was, to come back to. */
   #from = { tab: '', url: '' };
@@ -345,6 +352,68 @@ class Walk {
   /** What was read on the way, by name. The last one counts. */
   get read(): Read {
     return Object.assign({}, ...this.data.map(({ values }) => values));
+  }
+
+  /** The list that some blank of this step is from. Then it is a question for each one in there. */
+  listFor(step: Step): DataAnswer | undefined {
+    if (step.do !== 'get') return undefined;
+    const name = blanksIn(step).find((name) => this.#lists.has(name));
+    return name === undefined ? undefined : this.#lists.get(name);
+  }
+
+  /** Asks for each one in a list, a few at a time, and puts what it reads beside it. */
+  async each(
+    list: DataAnswer,
+    fields: Asking['fields'],
+    questionFor: (row: Read) => Asking,
+  ): Promise<string> {
+    const { length } = list.rows;
+    for (const name of Object.keys(fields)) this.#lists.set(name, list);
+    if (length > MOST_EACH) {
+      throw new Stuck(
+        `There are ${length} in the list, and that would be ${length} questions. Take the first ones, like items[:10].name.`,
+      );
+    }
+    const nothing = Object.fromEntries(Object.keys(fields).map((name) => [name, null]));
+    const asked = new Map<string, Promise<DataAnswer>>();
+    const problems: (Stuck | MatchaError)[] = [];
+    const lacking: DataAnswer['missing'][] = [];
+    let isOver = false;
+    const ask = async (row: Read): Promise<Read> => {
+      try {
+        const { do: _, ...wanted } = questionFor(row);
+        const key = JSON.stringify(wanted);
+        const question = asked.get(key) ?? this.#runner.get(wanted);
+        asked.set(key, question);
+        const answer = await question;
+        // One that is not there says nothing about the others. These do.
+        isOver ||= answer.status === 401 || answer.status === 429;
+        checkAnswer(answer, fields);
+        lacking.push(answer.missing);
+        return { ...row, ...nothing, ...inOne(answer) };
+      } catch (error) {
+        if (!(error instanceof Stuck || error instanceof MatchaError)) throw error;
+        isOver ||= error instanceof MatchaError && error.code === 'NOT_ALLOWED';
+        problems.push(error);
+        return { ...row, ...nothing };
+      }
+    };
+    const rows: Read[] = [];
+    for (let at = 0; at < length && !isOver; at += AT_ONCE) {
+      rows.push(...(await Promise.all(list.rows.slice(at, at + AT_ONCE).map(ask))));
+    }
+    const [problem] = problems;
+    if (problem && (isOver || problems.length === length)) throw problem;
+    list.rows = rows;
+    if (problem) {
+      this.notices.push(`${problems.length} of ${length} have nothing more: ${problem.message}`);
+    }
+    for (const name of Object.keys(fields)) {
+      const why = lacking.map((one) => one[name]);
+      if (why[0] && why.every(Boolean)) this.notices.push(why[0]);
+    }
+    this.doubt = undefined;
+    return `for each of ${length}`;
   }
 
   async #start(address = this.#way.where): Promise<void> {
@@ -425,12 +494,16 @@ class Walk {
     if (this.#asked.length === 0) this.ask(step);
     const answer = (await this.#asked.shift()) as DataAnswer;
     checkAnswer(answer, step.fields);
-    this.#keep(answer);
+    this.#keep(answer, step.fields);
     this.doubt = undefined;
   }
 
-  #keep(answer: DataAnswer): void {
+  #keep(answer: DataAnswer, fields: Asking['fields']): void {
     this.answered = answer.url;
+    for (const [name, path] of Object.entries(fields)) {
+      if (isList(path)) this.#lists.set(name, answer);
+      else this.#lists.delete(name);
+    }
     if (Object.keys(answer.values).length + answer.rows.length > 0) this.data.push(answer);
     this.notices.push(...Object.values(answer.missing));
   }
@@ -447,7 +520,7 @@ class Walk {
     this.#outdate();
     const answer = await this.#runner.send(wanted);
     checkSent(answer, step.fields);
-    this.#keep(answer);
+    this.#keep(answer, step.fields);
     const { host } = new URL(answer.url);
     if (answer.says) this.notices.push(`${host} says: ${answer.says}`);
     if (answer.instead !== undefined && Object.keys(step.fields).length === 0) {
@@ -756,15 +829,14 @@ export async function take<S extends Step>(
   let asked = 0;
   for (const [at, one] of steps.entries()) {
     try {
-      const step = ready(one, walk.read);
-      if (at >= asked) {
-        const group = togetherFrom(steps, at);
+      const isAsked = at < asked;
+      if (!isAsked) {
+        const group = togetherFrom(steps, at, (step) => walk.listFor(step) !== undefined);
         asked = at + group.length;
         for (const step of group.length > 1 ? group : [])
           walk.ask(ready(step, walk.read) as Asking);
       }
-      const note = await walk.take(step, steps[at + 1]);
-      did.push(note ? `${say(step)} (${note})` : say(step));
+      did.push(await stepOn(walk, one, { fill, ready, next: steps[at + 1] }));
     } catch (error) {
       if (!(error instanceof Stuck || error instanceof MatchaError)) throw error;
       // Then there is nothing to show either.
@@ -776,7 +848,7 @@ export async function take<S extends Step>(
   }
   const [failed, ...later] = steps.slice(did.length);
   const looked =
-    failed && problem?.isUnsure ? await lookAfter(walk, [failed, ...later], ready) : [];
+    failed && problem?.isUnsure ? await lookAfter(walk, [failed, ...later], { fill, ready }) : [];
   if (problem?.isUnsure) problem.problem += ` ${looked.length > 0 ? LOOK_NOW : LOOK_FIRST}`;
   // Nobody should do again what may be done.
   const left = problem?.isUnsure ? later.slice(looked.length) : steps.slice(did.length);
@@ -844,16 +916,14 @@ export async function take<S extends Step>(
 async function lookAfter<S extends Step>(
   walk: Walk,
   [failed, ...steps]: [S, ...S[]],
-  ready: (step: S, read: Read) => S,
+  how: Required<Pick<Taking<S>, 'fill' | 'ready'>>,
 ): Promise<string[]> {
   const looked: string[] = [];
   const unseen = new Set(isAsking(failed) ? Object.keys(failed.fields) : []);
   for (const one of steps) {
     if (one.do !== 'get' || blanksIn(one).some((name) => unseen.has(name))) break;
     try {
-      const step = ready(one, walk.read);
-      await walk.take(step);
-      looked.push(say(step));
+      looked.push(await stepOn(walk, one, how));
       for (const name of Object.keys(one.fields)) unseen.delete(name);
     } catch (error) {
       if (!(error instanceof Stuck || error instanceof MatchaError)) throw error;
@@ -863,7 +933,33 @@ async function lookAfter<S extends Step>(
   return looked;
 }
 
+/** Does what is next, and says what that was. */
+async function stepOn<S extends Step>(
+  walk: Walk,
+  one: S,
+  { fill, ready, next }: Required<Pick<Taking<S>, 'fill' | 'ready'>> & { next?: S | undefined },
+): Promise<string> {
+  const list = walk.listFor(one);
+  const called = (step: S, note?: string) => (note ? `${say(step)} (${note})` : say(step));
+  if (list && one.do === 'get') {
+    const questionFor = (row: Read) => ready(one, { ...walk.read, ...row }) as Asking;
+    return called(fill(one, walk.read), await walk.each(list, one.fields, questionFor));
+  }
+  const step = ready(one, walk.read);
+  return called(step, await walk.take(step, next));
+}
+
 const same = <T>(one: T): T => one;
+
+/** All that came back, as values. A few of something are one value then: "tea, milk". */
+function inOne({ values, rows }: DataAnswer): Read {
+  const names = Object.keys(rows[0] ?? {});
+  const all = names.map((name) => {
+    const texts = rows.flatMap((row) => row[name] ?? []);
+    return [name, texts.length > 0 ? texts.join(', ') : null];
+  });
+  return { ...values, ...Object.fromEntries(all) };
+}
 
 const EMPTY_FIELD = /^\s*textbox ("(?:[^"\\]|\\.)+") \[\w+\](?! \[(?:disabled|readonly))[^:]*$/;
 const ALERT = /^\s*alert(?: \[\w+\])?: (.+)$/;
@@ -894,11 +990,16 @@ function strangeTo(steps: Step[], lines: string[]): string[] {
 }
 
 /** The questions from here on that need nothing from each other. All of them are asked at once. */
-function togetherFrom<S extends Step>(steps: S[], from: number): S[] {
+function togetherFrom<S extends Step>(
+  steps: S[],
+  from: number,
+  isForEach: (step: S) => boolean,
+): S[] {
   const read = new Set<string>();
   const group: S[] = [];
   for (const step of steps.slice(from)) {
     if (step.do !== 'get' || blanksIn(step).some((name) => read.has(name))) break;
+    if (isForEach(step)) break;
     for (const name of Object.keys(step.fields)) read.add(name);
     group.push(step);
   }

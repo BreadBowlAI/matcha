@@ -2,10 +2,10 @@
  * The way to something in data: the name of a part, which one of a list, `true` for all of a list, or
  * everything with a name, wherever it is. So "docs[].title" is ['docs', true, 'title'], and
  * "..book.title" is [{ any: 'book' }, 'title']. The only one of a list that says something is
- * "docs[title=Tea].id", or ['docs', { its: ['title'], is: 'Tea' }, 'id'].
+ * "docs[title=Tea].id", or ['docs', { its: ['title'], is: 'Tea' }, 'id']. And { first: 10 } is "[:10]".
  */
 export type Path = Part[];
-type Part = string | number | true | { any: string } | Only;
+type Part = string | number | true | { any: string } | { first: number } | Only;
 interface Only {
   its: string[];
   is: string;
@@ -22,23 +22,27 @@ export interface Picked {
 
 const NAME = '[^.[\\]\\s](?:[^.[\\]]*[^.[\\]\\s])?';
 const ONLY = '\\[([^[\\]\\s="]+)=(?:"([^"]+)"|([^"\\]]+))\\]';
-const PART = new RegExp(`(\\.{0,2})(${NAME})|\\["([^"]+)"\\]|\\[(-?\\d+)?\\]|${ONLY}`, 'y');
+const PART = new RegExp(
+  `(\\.{0,2})(${NAME})|\\["([^"]+)"\\]|\\[(-?\\d+)?\\]|\\[:([1-9]\\d*)\\]|${ONLY}`,
+  'y',
+);
 const IS_NAME = new RegExp(`^${NAME}$`);
 
 /**
- * Reads "docs[].title", "prices[0].amount", "docs[title=Tea].id" or "..book.title". Undefined when it is
+ * Reads "docs[].title", "docs[:10].title", "prices[0].amount", "docs[title=Tea].id" or "..book.title". Undefined when it is
  * not like that.
  */
 export function pathOf(text: string): Path | undefined {
   const path: Path = [];
   PART.lastIndex = 0;
   while (PART.lastIndex < text.length) {
-    const [all, dots, name, odd, at, its, quoted, bare] = PART.exec(text) ?? [];
+    const [all, dots, name, odd, at, first, its, quoted, bare] = PART.exec(text) ?? [];
     // Only what comes after something has a dot before it.
     if (all === undefined || (name !== undefined && dots?.length === (path.length > 0 ? 0 : 1))) {
       return undefined;
     }
     if (odd !== undefined) path.push(odd);
+    else if (first !== undefined) path.push({ first: Number(first) });
     else if (its !== undefined) path.push({ its: its.split('.'), is: quoted ?? bare ?? '' });
     else if (name === undefined) path.push(at === undefined ? true : Number(at));
     else path.push(dots === '..' ? { any: name } : name);
@@ -52,6 +56,7 @@ export const textOf = (path: Path): string =>
       if (part === true) return '[]';
       if (isOnly(part))
         return `[${part.its.join('.')}=${/\]/.test(part.is) ? `"${part.is}"` : part.is}]`;
+      if (isFirst(part)) return `[:${part.first}]`;
       if (typeof part === 'object') return `..${part.any}`;
       if (typeof part === 'number') return `[${part}]`;
       return IS_NAME.test(part) ? `.${part}` : `["${part}"]`;
@@ -62,8 +67,10 @@ export const textOf = (path: Path): string =>
 const isOnly = (part: Part | undefined): part is Only => typeof part === 'object' && 'its' in part;
 const isAny = (part: Part | undefined): part is { any: string } =>
   typeof part === 'object' && 'any' in part;
+const isFirst = (part: Part | undefined): part is { first: number } =>
+  typeof part === 'object' && 'first' in part;
 /** Can lead to many things. */
-const isMany = (part: Part) => part === true || isAny(part);
+const isMany = (part: Part) => part === true || isAny(part) || isFirst(part);
 export const isList = (path: Path): boolean => path.some(isMany);
 
 export const isGroup = (value: unknown): value is Record<string, unknown> =>
@@ -93,6 +100,7 @@ function next(data: unknown, part: Part): unknown[] {
   if (isAny(part)) return named(data, part.any);
   if (Array.isArray(data)) {
     if (part === true) return data;
+    if (isFirst(part)) return data.slice(0, part.first);
     if (isOnly(part)) {
       // With two of them, either would be a guess.
       const all = thoseThat(data, part);
@@ -176,7 +184,7 @@ export function pick(data: unknown, fields: Record<string, Path>): Picked {
 }
 
 const isEmpty = (data: unknown, path: Path) =>
-  path.at(-1) === true &&
+  (path.at(-1) === true || isFirst(path.at(-1))) &&
   allAt(data, path.slice(0, -1)).some((one) => Array.isArray(one) && one.length === 0);
 
 const MOST_NAMES = 30;
@@ -220,7 +228,8 @@ function whyNot(data: unknown, path: Path): string {
         continue;
       }
       // Take one that has something in it, so that the reason is about what is missing in all of them.
-      const one = part === true ? (here.find((one) => !isPlain(one)) ?? here[0]) : here.at(part);
+      const one =
+        typeof part === 'number' ? here.at(part) : (here.find((one) => !isPlain(one)) ?? here[0]);
       if (one === undefined) return `${called} has only ${here.length} in it.`;
       here = one;
     } else if (isGroup(here)) {
@@ -295,6 +304,7 @@ export function partsOf(data: unknown, paths: Path[]): unknown {
       const rest = under(
         (part) =>
           part === true ||
+          (isFirst(part) && at < part.first) ||
           part === at ||
           part === at - data.length ||
           (isOnly(part) && those.get(part)?.includes(one) === true),
