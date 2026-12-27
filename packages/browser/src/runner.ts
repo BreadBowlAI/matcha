@@ -29,11 +29,12 @@ import {
   type Asking,
   dataFrom,
   type Picked,
+  pagesIn,
   partsOf,
   pick,
   refusalIn,
   type Sending,
-  textsIn,
+  textsAlong,
   whyMissing,
 } from '@matcha/manifest';
 import {
@@ -429,20 +430,21 @@ export class ChromiumRunner implements Runner {
     return { ...answer, body: await this.#secrets.hideIn(answer.body, [url]) };
   }
 
-  async get({ address, fields, headers }: Omit<Asking, 'do'>): Promise<DataAnswer> {
-    this.#secrets.knows(address);
-    const { text, ...answer } = await this.#reader.ask(address, headers);
+  async get({ fields, ...wanted }: Omit<Asking, 'do'>): Promise<DataAnswer> {
+    this.#secrets.knows([wanted.address, ...textsAlong(wanted)].join('\n'));
+    const { text, ...answer } = await this.#reader.ask(wanted);
+    const from = [answer.url, ...pagesIn(wanted)];
     const data = dataFrom(text);
     if (data === undefined || answer.status >= 400 || isBotCheck(titleIn(text) ?? '')) {
-      const instead = await this.#wordsIn(text, answer.url);
-      return { ...answer, ...NO_DATA, instead };
+      return { ...answer, ...NO_DATA, instead: await this.#wordsIn(text, from) };
     }
-    return { ...answer, ...(await this.#pick(data, fields, answer.url)) };
+    return { ...answer, ...(await this.#pick(data, fields, from)) };
   }
 
-  async send({ address, fields, ...what }: Omit<Sending, 'do'>): Promise<SendAnswer> {
-    this.#secrets.knows([address, ...textsIn(what.body)].join('\n'));
-    const { text, ...answer } = await this.#reader.send(address, what);
+  async send({ fields, ...wanted }: Omit<Sending, 'do'>): Promise<SendAnswer> {
+    this.#secrets.knows([wanted.address, ...textsAlong(wanted)].join('\n'));
+    const { text, ...answer } = await this.#reader.send(wanted);
+    const from = [answer.url, ...pagesIn(wanted)];
     // It is sent now. So from here on nothing may sound as if it was not.
     try {
       const isPage = /^\s*</.test(text);
@@ -450,16 +452,16 @@ export class ChromiumRunner implements Runner {
       const wants = Object.keys(fields).length > 0;
       const isSaid = answer.status >= 400 || isBotCheck(titleIn(text) ?? '');
       if (isSaid || (isPage && !(wants && data !== undefined))) {
-        return { ...answer, ...NO_DATA, instead: await this.#wordsIn(text, answer.url) };
+        return { ...answer, ...NO_DATA, instead: await this.#wordsIn(text, from) };
       }
       if (data === undefined) {
-        const says = await this.#wordsIn(text, answer.url);
+        const says = await this.#wordsIn(text, from);
         return { ...answer, ...NO_DATA, ...(says && { says }), ...(wants && { instead: says }) };
       }
       const refused = isPage ? undefined : refusalIn(data);
-      const picked = wants ? await this.#pick(data, fields, answer.url) : NO_DATA;
+      const picked = wants ? await this.#pick(data, fields, from) : NO_DATA;
       // Half a secret is not recognised, so nothing is cut before this.
-      const words = refused && start(await this.#safeFrom(answer.url)(refused));
+      const words = refused && start(await this.#safeFrom(from)(refused));
       return { ...answer, ...picked, ...(words && { refused: words }) };
     } catch (error) {
       if (!(error instanceof MatchaError)) throw error;
@@ -467,18 +469,19 @@ export class ChromiumRunner implements Runner {
     }
   }
 
-  #safeFrom = (url: string) => async (text: string) =>
-    this.#secrets.censored(await this.#secrets.hideIn(text, [url]), [url]);
+  /** `from` is where it comes from first, and then the pages that would show it. */
+  #safeFrom = (from: string[]) => async (text: string) =>
+    this.#secrets.censored(await this.#secrets.hideIn(text, from.slice(0, 1)), from);
 
   /** What came in place of data, in a few words: the title of a page, or how it begins. */
-  async #wordsIn(text: string, url: string): Promise<string> {
+  async #wordsIn(text: string, from: string[]): Promise<string> {
     const words =
       titleIn(text) ?? text.replaceAll(/<!--.*?-->|<(script|style)\b.*?<\/\1>|<[^>]*>/gis, ' ');
-    return start((await this.#safeFrom(url)(words)).replaceAll(/\s+/g, ' ').trim());
+    return start((await this.#safeFrom(from)(words)).replaceAll(/\s+/g, ' ').trim());
   }
 
-  async #pick(data: unknown, fields: Asking['fields'], url: string): Promise<Picked> {
-    const safe = this.#safeFrom(url);
+  async #pick(data: unknown, fields: Asking['fields'], from: string[]): Promise<Picked> {
+    const safe = this.#safeFrom(from);
     // Only what was asked for, but with the names that it has there: those help to tell what it is.
     const asked = JSON.stringify(partsOf(data, Object.values(fields)));
     const rest = dataFrom(await safe(asked));
@@ -565,8 +568,9 @@ export class ChromiumRunner implements Runner {
   }
 
   async hand(id: string, input: Hand): Promise<void> {
-    const { page, trail } = await this.#tab(id);
+    const { page, trail, loading } = await this.#tab(id);
     trail.end();
+    loading.isNew = false;
     await page.bringToFront().catch(() => {});
     switch (input.do) {
       case 'click':

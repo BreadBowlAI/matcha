@@ -92,6 +92,8 @@ interface Asked {
   id: string;
   /** The page that made it. */
   from: string;
+  /** The page did it by itself, so opening that page does it too. */
+  byItself: boolean;
   request: Request;
   response?: Response;
 }
@@ -161,7 +163,8 @@ export class Tab {
       request.isNavigationRequest() && frameOf(request) === page.mainFrame();
     const asked = (request: Request) => {
       const from = request.isNavigationRequest() ? request.url() : page.url();
-      requests.push({ id: `r${nextRequest()}`, from, request });
+      const byItself = this.loading.isNew && request.resourceType() !== 'ping';
+      requests.push({ id: `r${nextRequest()}`, from, byItself, request });
       if (isPicture(request)) censor.sawImage(from, request.url());
       if (requests.length > MOST_REQUESTS) {
         // Pictures and scripts are the first to go. The page and its data came before most of them.
@@ -601,7 +604,7 @@ export class Tab {
           ...(sent.length > 0 && { sent: written(sent) }),
           // What it sends says how to do it. What comes back is then good to know too.
           ...((sent.length > 0 || isIt) && { gave: await this.#gaveBack(id) }),
-          ...(await this.#stepFor(made, info.url, found)),
+          ...(await this.#stepFor(made, found)),
         };
       }),
     );
@@ -612,7 +615,7 @@ export class Tab {
     const body = await this.body(id);
     const made = this.#requestCalled(id);
     const info = this.#infoOf(made, await this.#secrets.toHide());
-    return { ...info, ...(isSent(made.request) && (await this.#stepFor(made, info.url))), body };
+    return { ...info, ...(isSent(made.request) && (await this.#stepFor(made))), body };
   }
 
   #infoOf({ id, from, request, response }: Asked, list: ToHide): RequestInfo {
@@ -632,11 +635,15 @@ export class Tab {
     };
   }
 
-  async #stepFor(made: Asked, url: string, places: Place[] = []) {
-    const { request, from } = made;
+  async #stepFor(made: Asked, places: Place[] = []) {
+    const { request } = made;
     const cookies = await this.page.context().cookies(request.url());
-    const hide = (data: string) => this.#hideIn(data, made);
-    return stepFor({ request, from, url }, places, { cookies, hide });
+    const hideIn = (data: string) => this.#hideIn(data, made);
+    const list = await this.#secrets.toHide();
+    const veil = this.#censor.at([made.from]);
+    const quiet = (url: string) => veil.hide(hide(this.quietAddress(url), list).value).value;
+    const others = this.requests.filter((one) => one.byItself);
+    return stepFor(made, places, { cookies, hide: hideIn, quiet, others });
   }
 
   /** Where in an answer a text is. Never in what is hidden there, so nobody can find it by guessing. */

@@ -1,6 +1,6 @@
 import type { PageKind } from '@matcha/blanks';
 import { type Censor, censorFile, isTab, type Ruling, type Runner } from '@matcha/core';
-import { textsIn } from '@matcha/manifest';
+import { pagesIn, textsAlong } from '@matcha/manifest';
 import { type FromPage, finishAddress, MatchaError } from '@matcha/protocol';
 import type { ChromiumRunner } from './runner.ts';
 
@@ -150,17 +150,18 @@ export function censored(
         },
         [wanted.url, ...wanted.headers, wanted.body].join('\n'),
       ),
+    // What a page asks another host for would show on that page.
     get: (wanted) =>
       door(
-        (done) => [wanted.address, done?.url],
+        (done) => [wanted.address, ...pagesIn(wanted), done?.url],
         () => runner.get(wanted),
-        wanted.address,
+        [wanted.address, ...textsAlong(wanted)].join('\n'),
       ),
     send: (wanted) =>
       door(
-        (done) => [wanted.address, done?.url],
+        (done) => [wanted.address, ...pagesIn(wanted), done?.url],
         () => runner.send(wanted),
-        [wanted.address, ...textsIn(wanted.body)].join('\n'),
+        [wanted.address, ...textsAlong(wanted)].join('\n'),
       ),
     sites: () => runner.sites(),
     html: (tab, ref) => inTab(tab, () => runner.html(tab, ref)),

@@ -10,16 +10,20 @@ import { type AnyNode, type Comment, type Expression, type Pattern, parse } from
 import { type Path, pathOf } from './fields.ts';
 import { isOn, type Manifest, type Page, problemIn, type Rule } from './manifest.ts';
 import {
+  type Along,
+  type Asking,
   type Header,
   isNumber,
   isTooLong,
+  type Lent,
   type Method,
   methods,
+  pagesIn,
   type Sending,
   type Sent,
+  type Way,
 } from './sending.ts';
 import {
-  type Asking,
   blanksOfText,
   type Doing,
   isAsking,
@@ -77,12 +81,23 @@ class Making {
   }
 }
 
-/** What a cookie of the site holds, as something to send along. */
-class Cookie {
-  readonly name: string;
+/** What a cookie holds, or what a page of the site sends itself, as something to send along. */
+class Loan {
+  readonly lent: Lent;
 
-  constructor(name: string) {
-    this.name = name;
+  constructor(lent: Lent) {
+    this.lent = lent;
+  }
+}
+
+/** Data that is written as a text. */
+class Written {
+  readonly way: Way;
+  readonly of: Value;
+
+  constructor(way: Way, of: Value) {
+    this.way = way;
+    this.of = of;
   }
 }
 
@@ -107,7 +122,7 @@ const verbs = {
   see: ["see('Sent')", ([text = '']): Doing => ({ do: 'see', text })],
   via: ["via('google.com')", ([site = '']): Doing => ({ do: 'via', site: siteCalled(site) })],
 } satisfies Record<string, [example: string, make: (given: string[]) => Doing]>;
-const others = ['maybe', 'get', 'send', 'cookie', 'number'] as const;
+const others = ['maybe', 'get', 'send', 'cookie', 'page', 'number', 'form', 'json'] as const;
 type Word = keyof typeof verbs | (typeof others)[number];
 const words = [...Object.keys(verbs), ...others] as Word[];
 class Verb {
@@ -129,7 +144,8 @@ type Value =
   | Part
   | Step
   | Verb
-  | Cookie
+  | Loan
+  | Written
   | Count
   | Mine
   | Making
@@ -343,6 +359,10 @@ class Reader {
       if (called === SITE) return siteFrom(node, given, (one) => this.#above(one));
       if (called instanceof Verb) {
         if (called.name === 'cookie') return cookieFrom(node, given);
+        if (called.name === 'page') return pageFrom(node, given);
+        if (called.name === 'form' || called.name === 'json') {
+          return writtenFrom(node, called.name, given);
+        }
         if (called.name === 'number') return countFrom(node, given);
         if (called.name === 'get') return new Step(askingFrom(node, given));
         if (called.name === 'send') return new Step(sendingFrom(node, given));
@@ -466,19 +486,58 @@ function checkAddress(node: AnyNode, address: string, example: string): void {
 /** get('/search.json?q={words}', { title: 'items[].title' }, { headers: { … } }) */
 function askingFrom(node: AnyNode, [address, fields, more, ...others]: Value[]): Asking {
   if (typeof address !== 'string' || others.length > 0) throw wrong(node, `Write it like: ${GET}`);
-  checkAddress(node, address, GET);
-  if (more !== undefined && !(more instanceof Group && more.all.size === 1))
-    throw onlyHeaders(node);
-  const headers = more?.all.get('headers');
-  if (more && !headers) throw onlyHeaders(node);
+  const [, method, to = ''] = TO.exec(address) ?? [undefined, undefined, address];
+  if (method !== undefined && method !== 'POST') {
+    throw wrong(node, `get(…) changes nothing, and ${method} does. Write it like: ${SEND}`);
+  }
+  checkAddress(node, to, GET);
+  const can: More[] = ['headers', 'query', ...(method ? (['body'] as const) : [])];
+  const { read: _, body, ...rest } = moreFrom(node, more, can);
   return {
-    ...{ do: 'get', address, fields: fieldsFrom(node, fields, GET) },
-    headers: headers === undefined ? {} : headersFrom(node, headers),
+    ...{ do: 'get', ...(method && { method }), address: to },
+    ...{ fields: fieldsFrom(node, fields, GET), ...rest },
+    ...(body !== undefined && bodyFrom(node, body, rest.headers)),
   };
 }
 
-const onlyHeaders = (node: AnyNode) =>
-  wrong(node, `Only headers can come after that: { headers: { 'x-app': 'web' } }`);
+const TO = new RegExp(`^(${methods.join('|')}) +(\\S.*)$`);
+
+const MORE = {
+  read: "read: { id: 'id' }",
+  headers: "headers: { 'x-app': 'web' }",
+  query: "query: { sort: 'new' }",
+  body: "body: { search: '{words}' }",
+};
+type More = keyof typeof MORE;
+
+interface Rest extends Omit<Along, 'body'> {
+  read: Value | undefined;
+  body: Value | undefined;
+}
+
+/** What can come after the rest: { read: { id: 'id' }, headers: { 'x-app': 'web' } } */
+function moreFrom(node: AnyNode, more: Value | undefined, can: More[]): Rest {
+  const example = `{ ${can.map((name) => MORE[name]).join(', ')} }`;
+  if (more !== undefined && !(more instanceof Group)) {
+    throw wrong(node, `Only this can come after it: ${example}`);
+  }
+  const { all = new Map<string, Value>(), places } = more ?? {};
+  const odd = [...all.keys()].find((name) => !can.some((one) => one === name));
+  if (odd !== undefined) {
+    throw wrong(places?.get(odd) ?? node, `There is no ${odd} here. There can be: ${example}`);
+  }
+  const headers = all.get('headers');
+  const query = all.get('query');
+  if (query !== undefined && !(query instanceof Group)) {
+    throw wrong(node, `Write it like: ${MORE.query}`);
+  }
+  const behind = query && sentFrom(node, query);
+  return {
+    ...{ read: all.get('read'), body: all.get('body') },
+    ...(typeof behind === 'object' && behind && 'all' in behind && { query: behind.all }),
+    headers: headers === undefined ? {} : headersFrom(node, headers),
+  };
+}
 
 /** { title: 'items[].title' } */
 function fieldsFrom(node: AnyNode, fields: Value | undefined, example: string) {
@@ -501,10 +560,7 @@ function fieldsFrom(node: AnyNode, fields: Value | undefined, example: string) {
   return Object.fromEntries(read);
 }
 
-const TO = new RegExp(`^(${methods.join('|')}) +(\\S.*)$`);
-const MORE = "{ read: { id: 'id' }, headers: { 'x-app': 'web' }, as: 'form' }";
-
-/** send('POST /api/comments', { text: '{text}' }, { read: { id: 'id' }, headers: { … }, as: 'form' }) */
+/** send('POST /api/comments', { text: '{text}' }, { read: { id: 'id' }, headers: { … } }) */
 function sendingFrom(node: AnyNode, [to, what, more, ...others]: Value[]): Sending {
   if (typeof to !== 'string' || others.length > 0) throw wrong(node, `Write it like: ${SEND}`);
   const [, method, address = ''] = TO.exec(to) ?? [];
@@ -515,45 +571,31 @@ function sendingFrom(node: AnyNode, [to, what, more, ...others]: Value[]): Sendi
     throw wrong(node, why);
   }
   checkAddress(node, address, SEND);
-  if (more !== undefined && !(more instanceof Group)) {
-    throw wrong(node, `Only this can come after what you send: ${MORE}`);
-  }
-  const { all = new Map<string, Value>(), places } = more ?? {};
-  const odd = [...all.keys()].find((name) => !['read', 'headers', 'as'].includes(name));
-  if (odd !== undefined) {
-    throw wrong(places?.get(odd) ?? node, `There is no ${odd} here. There can be: ${MORE}`);
-  }
-  const as = all.get('as');
-  const read = all.get('read');
-  const headers = all.get('headers');
-  if (as !== undefined && as !== 'form') {
-    throw wrong(node, `It is sent as JSON, or as: 'form' for what a form on a page sends.`);
-  }
-  // Nothing at all, like most sites want it when something is taken away.
-  const body = what === undefined || what === null ? undefined : sentFrom(node, what);
-  if (as && !(body && isFlat(body))) {
-    throw wrong(node, "A form has names with texts: { text: '{text}', tags: ['a', 'b'] }");
-  }
-  const said = headers === undefined ? {} : headersFrom(node, headers);
-  checkType(node, said, as);
+  const { read, body: _, ...rest } = moreFrom(node, more, ['read', 'headers', 'query']);
+  const example = `${SEND.slice(0, -1)}, { ${MORE.read} })`;
   return {
     ...{ do: 'send', method: method as Method, address },
-    ...(body !== undefined && { body }),
-    ...(as && { as }),
-    fields: read === undefined ? {} : fieldsFrom(node, read, `${SEND.slice(0, -1)}, ${MORE})`),
-    headers: said,
+    fields: read === undefined ? {} : fieldsFrom(node, read, example),
+    ...rest,
+    // Nothing at all, like most sites want it when something is taken away.
+    ...(what !== undefined && what !== null && bodyFrom(node, what, rest.headers)),
   };
 }
 
+function bodyFrom(node: AnyNode, what: Value, headers: Record<string, Header>): { body: Sent } {
+  checkType(node, headers, what instanceof Written && what.way === 'form');
+  return { body: sentFrom(node, what) };
+}
+
 /** What is said about it has to be what it is. */
-function checkType(node: AnyNode, headers: Record<string, Header>, as?: 'form'): void {
+function checkType(node: AnyNode, headers: Record<string, Header>, isForm: boolean): void {
   const type = Object.entries(headers).find(([name]) => /^content-type$/i.test(name))?.[1];
   if (type === undefined) return;
-  if (as) throw wrong(node, "as: 'form' says content-type already.");
+  if (isForm) throw wrong(node, 'form(…) says content-type already.');
   if (typeof type === 'string' && !/form/i.test(type)) return;
   throw wrong(
     node,
-    "Write as: 'form' for a form, and no content-type. One with files in it can't be sent like this: take steps on the page.",
+    "Write form({ text: '{text}' }) for a form, and no content-type. One with files in it can't be sent like this: take steps on the page.",
   );
 }
 
@@ -563,8 +605,9 @@ function sentFrom(node: AnyNode, value: Value, name = 'This'): Sent {
     if (!isTooLong(value)) return value;
     throw wrong(node, `${name} has too many digits. Put them in quotes: number('…')`);
   }
-  if (value instanceof Cookie) return { cookie: value.name };
+  if (value instanceof Loan) return value.lent;
   if (value instanceof Count) return { number: value.text };
+  if (value instanceof Written) return { written: value.way, of: sentFrom(node, value.of, name) };
   if (Array.isArray(value)) return value.map((one) => sentFrom(node, one, name));
   if (!(value instanceof Group)) {
     throw wrong(node, `${name} is nothing to send. Write it like: ${SEND}`);
@@ -577,14 +620,20 @@ function sentFrom(node: AnyNode, value: Value, name = 'This'): Sent {
   return { all: Object.fromEntries(all) };
 }
 
-const isGroup = (one: Sent) => typeof one === 'object' && one !== null && 'all' in one;
-const isFlat = (body: Sent) =>
-  typeof body === 'object' &&
-  body !== null &&
-  'all' in body &&
-  Object.values(body.all).every((one) =>
-    Array.isArray(one) ? !one.some((each) => Array.isArray(each) || isGroup(each)) : !isGroup(one),
-  );
+const FORM = "Write it like: form({ text: '{text}', tags: ['a', 'b'] })";
+const JSON_TEXT = "Write it like: json({ id: '{id}' }), for data that a site wants as a text";
+
+/** form({ text: '{text}' }), json({ id: '{id}' }) */
+function writtenFrom(node: AnyNode, way: Way, [of, ...others]: Value[]): Written {
+  if (of === undefined || others.length > 0) throw wrong(node, way === 'form' ? FORM : JSON_TEXT);
+  if (way === 'json') return new Written(way, of);
+  if (!(of instanceof Group)) throw wrong(node, FORM);
+  // A list is there a few times. What is more than that has to be written as a text too.
+  const isFlat = (one: Value) => !Array.isArray(one) && !(one instanceof Group);
+  const isRight = [...of.all.values()].flatMap((one) => one).every(isFlat);
+  if (isRight) return new Written(way, of);
+  throw wrong(node, 'A form has names with texts. Data goes in one like: json({ … })');
+}
 
 /** number('{count}') */
 function countFrom(node: AnyNode, [text, ...others]: Value[]): Count {
@@ -608,7 +657,7 @@ function headersFrom(node: AnyNode, headers: Value): Record<string, Header> {
     const place = headers.places.get(name) ?? node;
     if (!/^[\w-]+$/.test(name)) throw wrong(place, `"${name}" is not the name of a header.`);
     if (!mayBeSent(name)) throw wrong(place, `The browser decides by itself about ${name}.`);
-    if (value instanceof Cookie) return [name, { cookie: value.name }];
+    if (value instanceof Loan) return [name, value.lent];
     if (typeof value === 'string' && /^[ -~]*$/.test(value)) return [name, value];
     throw wrong(place, `Give ${name} a text, or a cookie: cookie('session')`);
   });
@@ -616,11 +665,18 @@ function headersFrom(node: AnyNode, headers: Value): Record<string, Header> {
 }
 
 /** cookie('csrf') */
-function cookieFrom(node: AnyNode, [name, ...others]: Value[]): Cookie {
+function cookieFrom(node: AnyNode, [name, ...others]: Value[]): Loan {
   if (typeof name === 'string' && /^[^\s;=]+$/.test(name) && others.length === 0) {
-    return new Cookie(name);
+    return new Loan({ cookie: name });
   }
   throw wrong(node, "Write it like: headers: { 'x-csrf-token': cookie('csrf') }");
+}
+
+/** page('/search') */
+function pageFrom(node: AnyNode, [address, ...others]: Value[]): Loan {
+  const isPage = typeof address === 'string' && /^(?:\/(?!\/)|https:\/\/)/.test(address);
+  if (isPage && others.length === 0) return new Loan({ page: address });
+  throw wrong(node, "Say which page of this site sends it: { 'x-api-key': page('/search') }");
 }
 
 /** A name that can be typed without quotes, and is not taken for a flag. */
@@ -670,11 +726,13 @@ function stepsFrom(site: string, name: string, steps: Value[], here: AnyNode): D
     }
     const { doing } = one;
     const address = 'address' in doing ? doing.address : '/';
-    if (address.startsWith('https:') && !isOn(site, address)) {
+    if (address.startsWith('https:') && !isOn(site, address) && !isLentThere(doing)) {
       const host = URL.parse(address)?.hostname;
       const more = host ? ` It can be in a manifest of its own, for ${host}.` : '';
       throw wrong(here, `${name} goes to ${address}, and that is not on ${site}.${more}`);
     }
+    const lender = isAsking(doing) && pagesIn(doing).find((page) => !isHere(site, page));
+    if (lender) throw wrong(here, `${lender} is no page of ${site}, so it can't lend anything.`);
     return doing;
   });
   for (const [at, { do: verb }] of taken.entries()) {
@@ -691,6 +749,17 @@ function stepsFrom(site: string, name: string, steps: Value[], here: AnyNode): D
   }
   return taken;
 }
+
+/**
+ * Something of it is what a page of the site sends to that host itself. So the site asks there too, and
+ * nothing can go to a host that it has nothing to do with. Which host that is has to stand there.
+ */
+export const isLentThere = (step: Doing): boolean =>
+  isAsking(step) &&
+  /^https:\/\/[^/{}?#]+(?:[/?#]|$)/.test(step.address) &&
+  pagesIn(step).length > 0;
+
+const isHere = (site: string, page: string) => page.startsWith('/') || isOn(site, page);
 
 const insideOf = (step: Doing): Doing[] => (step.do === 'maybe' ? step.steps : [step]);
 const isOfLogin = (step: Doing) =>

@@ -241,6 +241,91 @@ Only the fields that the manifest names come back. The rest of the answer never 
 | `'..video.title'`      | The title of every `video`, however deep it is                |
 | `'["a.b"].name'`       | A part with a dot or a bracket in its name                    |
 
+### A question that is sent
+
+A long question doesn't fit in an address. So many sites want it sent, with POST, and it still changes nothing:
+
+```ts
+import { get, json, site } from 'matcha';
+
+export default site('linkedin.com', {
+  shortcuts: {
+    // words: a name, or a job.
+    people: [
+      get(
+        'POST /api/graphql',
+        { name: 'data.people[].name', job: 'data.people[].job' },
+        {
+          body: {
+            query: 'query($words: String) { people(words: $words) { name job } }',
+            variables: { words: '{words}' },
+          },
+        },
+      ),
+    ],
+    // town: where to look.
+    jobs: [
+      get(
+        '/api/jobs',
+        { title: 'jobs[].title' },
+        { query: { filter: json({ town: '{town}' }) } },
+      ),
+    ],
+  },
+});
+```
+
+**`get` means that it changes nothing, however it is asked.** So Matcha can ask it again, and `send` it never sends again.
+Which one is it, when a page did it? `network` writes `get` only when it is sure:
+
+| What the page did                          | What `network` writes                                           |
+| ------------------------------------------ | --------------------------------------------------------------- |
+| It asked with GET                          | `get('/api/…')`                                                 |
+| It sent it by itself, just by being opened | `get('POST /api/…')`. Opening the page does the same            |
+| It sent a `query` of GraphQL               | `get('POST /api/…')`. Its own rules say that it changes nothing |
+| It sent it after somebody did something    | `send('POST /api/…')`. Whoever knows better can write `get`     |
+
+### What only the page has
+
+Some sites have their search at another company, with a key for it in the code of the page. That key is hidden from the
+agent, like all keys. **So a manifest doesn't say the key. It says which page has it:**
+
+```ts
+import { get, page, site } from 'matcha';
+
+export default site('linkedin.com', {
+  shortcuts: {
+    // words: what to look for.
+    help: [
+      get(
+        'https://api.search.example/help?q={words}',
+        { title: 'hits[].title' },
+        { headers: { 'x-api-key': page('/help') } },
+      ),
+    ],
+  },
+});
+```
+
+```
+           once, out of sight                         each time after that
+  ┌────────────────────────────────┐        ┌─────────────────────────────────────┐
+  │ Opens /help, and listens       │        │ Asks api.search.example by itself,  │
+  │ /help asks api.search.example, │ ─────► │ with the same key                   │
+  │ and says its key               │        │                                     │
+  └────────────────────────────────┘        └─────────────────────────────────────┘
+```
+
+| The rule                                                                 | Why                                                                     |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| The key is only in the memory of Matcha, never in a file or in an answer | Then it can't be taken along, and a new key doesn't break the shortcut  |
+| It goes only to where the page itself sends it, and to the same place    | A manifest from a stranger can't send a key to the stranger             |
+| Another host is only asked when a page of the site asks it too           | The same: what was read on the site stays with those that it talks to   |
+| The site doesn't know the key any more? Then the page is opened again    | Keys change. A `get` is asked once more, and a `send` is not            |
+| The page didn't send it? Then nothing is asked                           | It says so, and where the page led to, like when someone has to sign in |
+
+`page('/help')` can stand in a header, in `query`, or in what is sent. `network` writes it where the page had something hidden.
+
 ## Sending a change
 
 A page that saves something sends a few words to its site. The seventh step sends them without the page:
@@ -336,8 +421,9 @@ tries again by itself. All pages in Chromium live with that, and Matcha can't sw
 
 ### What can be sent
 
-JSON, or with `as: 'form'` what a form on a page sends. A blank is always a text. For a site that wants a number there is
-`number('{stars}')`, and when that is no number, nothing is sent. What goes in a blank is never read as a part of the rest:
+JSON, or what a form on a page sends: `form({ text: '{text}' })`. Some sites want data as a text inside of other data, and then
+there is `json({ … })`. A blank is always a text. For a site that wants a number there is `number('{stars}')`, and when that is
+no number, nothing is sent. What goes in a blank is never read as a part of the rest:
 a text with quotes or brackets in it stays a text.
 
 `cookie('csrf')` repeats a cookie of the site, in a header or in what is sent. Many sites want that, to know that it comes from

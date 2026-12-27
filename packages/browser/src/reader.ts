@@ -26,14 +26,23 @@ import {
   type Visit,
 } from '@matcha/core';
 import { checkAddress } from '@matcha/courier';
-import { type Header, type Sending, writtenOut } from '@matcha/manifest';
+import {
+  type Along,
+  type Asking,
+  addressOf,
+  along,
+  isLent,
+  type Sending,
+  writtenOut,
+} from '@matcha/manifest';
 import { MatchaError, sameSite } from '@matcha/protocol';
 import type { BrowserContext, ElementHandle, Page, Request, Response } from 'playwright-core';
 import { BlankPages } from './blank-pages.ts';
+import { Lending } from './lending.ts';
 import { fileIn, Loading, outlineOf } from './loading.ts';
 import { type Taken, takePieces } from './pieces.ts';
 import type { Secrets } from './secrets.ts';
-import { shut, unwrapped } from './session.ts';
+import { shut } from './session.ts';
 import { steady } from './steady.ts';
 import { isDownload } from './tab.ts';
 
@@ -50,6 +59,8 @@ const SURE_MS = 300;
 const LATE_MS = 3_000;
 /** When it is all there, but the page says two things, waiting rarely helps. */
 const DOUBT_MS = 600;
+/** What a page has lent can be too old. For what is sent only once, that would be a pity. */
+const LENT_MS = 5 * 60_000;
 const BIGGEST_BODY = 10_000_000;
 /** How much of the words before something is enough to find it by. */
 const BEFORE = 60;
@@ -70,10 +81,24 @@ interface Options {
 export class Reader {
   readonly #options: Options;
   readonly #blank: BlankPages;
+  readonly #lending: Lending;
 
   constructor(options: Options) {
     this.#options = options;
     this.#blank = new BlankPages(options.context);
+    const visit = (address: string, listen: (page: Page) => void, isDone: Promise<void>) =>
+      this.#inPage(async (page) => {
+        const loading = new Loading(page);
+        listen(page);
+        const rest = async () => {
+          await this.#go(page, address);
+          await loading.settle(SETTLE_MS, { quiet: SURE_MS });
+          await sleep(LATE_MS);
+        };
+        await Promise.race([isDone, rest()]);
+        return page.url();
+      });
+    this.#lending = new Lending({ context: options.context, visit });
   }
 
   /** Turns a page that is open into pieces. */
@@ -214,7 +239,8 @@ export class Reader {
    * Asks for data the way the site's own pages do, with its cookies. It comes from an empty page on the
    * same host, so no other site has to allow it, and no code of the site is there to see it.
    */
-  async ask(address: string, headers: Record<string, Header>) {
+  async ask({ address, method: how, ...what }: Omit<Asking, 'do' | 'fields'>) {
+    const method = how ?? 'GET';
     const place = this.#check(address);
     const { host } = new URL(place);
     // Many sites send you on from example.com to www.example.com, and a question can't follow there.
@@ -222,69 +248,99 @@ export class Reader {
     for (let hops = 0; next && hops < MOST_HOPS; hops++) {
       const at: string = next;
       next = undefined;
-      const all = await this.#headersFor(at, headers);
-      const answer = await this.#blank.on(at, async (page) => {
+      const { from, how, to, isOld, forget } = await this.#ready(what, { method, address: at });
+      const ask = async (page: Page) => {
         // Nothing else is asked from there, so another place is where the site sends the question.
         const { origin } = new URL(at);
         const follow = (request: Request) => {
           if (new URL(request.url()).origin !== origin) next = request.url();
         };
         page.on('request', follow);
-        return this.#fetch(page, at, all).finally(() => page.off('request', follow));
-      });
-      if (answer) return answer;
+        return this.#fetch(page, to, how).finally(() => page.off('request', follow));
+      };
+      const answer = await this.#blank.on(from.page, ask, from.host);
+      if (answer && REFUSED.includes(answer.status)) {
+        forget?.();
+        if (isOld) {
+          next = at;
+          continue;
+        }
+      }
+      if (answer) return { ...answer, url: withoutLent(answer.url, what) };
       if (next && !sameSite(new URL(next).host, host)) {
         throw new MatchaError('SITE_CHANGED', `${host} sends this on to ${new URL(next).host}.`);
       }
-      next = next && this.#check(next);
+      next = next && this.#check(sentOn(next, to, at));
     }
     throw new MatchaError('SITE_CHANGED', `${host} did not answer.`);
+  }
+
+  /**
+   * What the page needs to ask it. Another host is asked by the page that has lent something for it, so
+   * it is up to that host if the page may read the answer, like always.
+   */
+  async #ready(
+    { headers, query, body }: Along,
+    where: { method: string; address: string; ms?: number },
+  ) {
+    const { method, address } = where;
+    const what = { headers, ...(query && { query }), ...(body !== undefined && { body }) };
+    const { filled, origin, ...lent } = await this.#lending.fill(what, where);
+    const isOther = origin !== undefined && !sameSite(new URL(origin).host, new URL(address).host);
+    const written = writtenOut(filled.body);
+    const said = Object.entries(filled.headers).map(([name, value]) => [name.toLowerCase(), value]);
+    const how: How = {
+      method,
+      headers: {
+        ...(written && { 'content-type': written.type }),
+        ...(Object.fromEntries(said) as Record<string, string>),
+      },
+      ...(written && { body: written.text }),
+      credentials: isOther ? 'omit' : 'include',
+    };
+    const to = addressOf({ address, ...(filled.query && { query: filled.query }) });
+    const from = { page: isOther ? origin : address, ...(isOther && { host: new URL(to).origin }) };
+    if (isOther && this.#options.allowPrivate) {
+      // Chromium does not know where our empty page is from, and keeps such a one off this computer.
+      const about = { origin };
+      await this.#options.context.grantPermissions(['local-network-access'], about);
+    }
+    return { from, to, how, ...lent };
   }
 
   /**
    * Sends something the way the site's own pages do, and only once. The browser goes along with nothing
    * here: where the site sends it on to, says if it was taken already, or has to go there instead.
    */
-  async send(
-    address: string,
-    { method, body, as, headers }: Pick<Sending, 'method' | 'body' | 'as' | 'headers'>,
-  ): Promise<Answered> {
+  async send({ address, method, ...what }: Omit<Sending, 'do' | 'fields'>): Promise<Answered> {
     const first = this.#check(address);
     const { host } = new URL(first);
     let at = first;
     for (let hops = 0; hops < MOST_HOPS; hops++) {
-      const cookie = await this.#cookiesOf(at);
-      const written = writtenOut(
-        { ...(body !== undefined && { body }), ...(as && { as }) },
-        cookie,
-      );
-      const all = {
-        ...(written && { 'content-type': written.type }),
-        ...Object.fromEntries(
-          Object.entries(headers).map(([name, value]) => [name.toLowerCase(), said(value, cookie)]),
-        ),
-      };
-      const answer = await this.#blank.on(at, (page) =>
-        this.#sendFrom(page, at, { method, headers: all, body: written?.text }),
-      );
-      if (answer.to === undefined) return answer;
-      const next = new URL(answer.to, at);
+      const { from, how, to, forget } = await this.#ready(what, {
+        ...{ method, address: at, ms: LENT_MS },
+      });
+      const send = (page: Page) => this.#sendFrom(page, to, how);
+      const { to: on, ...answer } = await this.#blank.on(from.page, send, from.host);
       const { status } = answer;
+      if (REFUSED.includes(status)) forget?.();
+      if (on === undefined) return { ...answer, url: withoutLent(answer.url, what) };
+      const next = new URL(on, to);
       if (!sameSite(next.host, host)) {
         const unsure = `${new URL(at).host} sends this on to ${next.host}, and Matcha does not go there.`;
         return { url: at, status, text: '', unsure };
       }
       // These two mean that it was not taken here. Others mean it when only the host is another one.
-      if (status !== 307 && status !== 308 && !isTwin(next, new URL(at))) {
+      if (status !== 307 && status !== 308 && !isTwin(next, new URL(to))) {
         // It was taken, and what came of it is there. The browser would go and look too.
-        const { 'content-type': _, ...rest } = all;
-        const seen = await this.ask(next.href, rest).catch(() => undefined);
+        const { 'content-type': _, ...headers } = how.headers;
+        const seen = await this.ask({ address: next.href, headers }).catch(() => undefined);
         if (seen && seen.status < 400) return seen;
         const why = seen ? `answered ${seen.status}` : 'did not open';
         const unsure = `${host} shows what came of it on another page, and that one ${why}.`;
         return { url: next.href, status, text: '', unsure };
       }
-      at = this.#check(next.href);
+      at = this.#check(sentOn(next.href, to, at));
     }
     throw new MatchaError('SITE_CHANGED', `${host} only sends this on to somewhere else.`);
   }
@@ -292,11 +348,7 @@ export class Reader {
   async #sendFrom(
     page: Page,
     address: string,
-    {
-      method,
-      headers,
-      body,
-    }: { method: string; headers: Record<string, string>; body?: string | undefined },
+    { method, ...rest }: How,
   ): Promise<Answered & { to?: string }> {
     const { host } = new URL(address);
     let why = '';
@@ -311,15 +363,14 @@ export class Reader {
     page.on('requestfailed', failed).on('response', answered);
     const got = await page
       .evaluate(
-        async ({ address, method, headers, body, timeout }) => {
+        async ({ address, timeout, headers, ...rest }) => {
           const signal = AbortSignal.timeout(timeout);
-          const from = { referrer: '/', credentials: 'include', redirect: 'manual' } as const;
+          const from = { referrer: '/', redirect: 'manual', cache: 'no-store' } as const;
           const said = { accept: 'application/json, text/plain, */*', ...headers };
-          const how = { method, headers: said, ...(body !== undefined && { body }) };
-          const response = await fetch(address, { ...how, ...from, cache: 'no-store', signal });
+          const response = await fetch(address, { ...rest, headers: said, ...from, signal });
           return { url: response.url, status: response.status, text: await response.text() };
         },
-        { address, method, headers, body, timeout: SEND_MS },
+        { address, method, ...rest, timeout: SEND_MS },
       )
       .catch(() => undefined)
       .finally(() => page.off('requestfailed', failed).off('response', answered));
@@ -335,24 +386,6 @@ export class Reader {
         ? `${host} answered ${status}, and then the connection broke off.`
         : `${host} did not answer.`;
     return { url: address, status, text: '', unsure };
-  }
-
-  async #headersFor(address: string, headers: Record<string, Header>) {
-    const cookie = await this.#cookiesOf(address);
-    const all = Object.entries(headers).map(([name, value]) => [name, said(value, cookie)]);
-    return Object.fromEntries(all) as Record<string, string>;
-  }
-
-  /** What the site's own code would read in each. */
-  async #cookiesOf(address: string) {
-    const cookies = await this.#options.context.cookies(address);
-    return (cookie: string): string => {
-      const found = cookies.find((one) => one.name === cookie)?.value;
-      if (found) return unwrapped(found);
-      const { host } = new URL(address);
-      const problem = `${host} has no cookie ${cookie} here yet. It may come with signing in, or with opening the site.`;
-      throw new MatchaError('NOT_FOUND', problem, { next: `open ${host}` });
-    };
   }
 
   /** Looks up known answers, to find where a new design put them. */
@@ -511,7 +544,7 @@ export class Reader {
   }
 
   /** Nothing when there was no answer, or one that leads to another host. */
-  async #fetch(page: Page, address: string, headers: Record<string, string> = {}) {
+  async #fetch(page: Page, address: string, how: Partial<How> = {}) {
     // The page only knows that it failed, and the browser also why.
     let why: string | undefined;
     const failed = (request: Request) => {
@@ -520,7 +553,7 @@ export class Reader {
     page.on('requestfailed', failed);
     const ask = async () => {
       why = undefined;
-      const answer = await this.#askFrom(page, address, headers);
+      const answer = await this.#askFrom(page, address, how);
       if (!answer && why) throw new Error(why);
       return answer;
     };
@@ -534,23 +567,21 @@ export class Reader {
     throw new MatchaError('NOT_SUPPORTED', 'The answer was too big.');
   }
 
-  async #askFrom(page: Page, address: string, headers: Record<string, string>) {
+  async #askFrom(page: Page, address: string, how: Partial<How>) {
     return page.evaluate(
-      async ({ address, headers: more, timeout }) => {
+      async ({ address, timeout, headers, ...rest }) => {
         const signal = AbortSignal.timeout(timeout);
-        const headers = new Headers({ accept: 'application/json, text/plain, */*' });
-        for (const [name, value] of Object.entries(more)) headers.set(name, value);
         // The empty page itself is nothing that the site knows.
-        const from = { referrer: '/', credentials: 'include' } as const;
-        const options = { headers, ...from, cache: 'no-store', signal } as const;
+        const from = { referrer: '/', credentials: 'include', cache: 'no-store' } as const;
+        const said = { accept: 'application/json, text/plain, */*', ...headers };
         try {
-          const response = await fetch(address, options);
+          const response = await fetch(address, { ...from, ...rest, headers: said, signal });
           return { url: response.url, status: response.status, text: await response.text() };
         } catch {
           return undefined;
         }
       },
-      { address, headers, timeout: LOAD_MS },
+      { address, ...how, timeout: LOAD_MS },
     );
   }
 
@@ -592,6 +623,14 @@ export class Reader {
   }
 }
 
+/** How a page asks for something. */
+interface How {
+  method: string;
+  headers: Record<string, string>;
+  body?: string;
+  credentials: 'include' | 'omit';
+}
+
 /** What came back for something that was sent. */
 interface Answered {
   url: string;
@@ -604,8 +643,21 @@ interface Answered {
 const NEVER_LEFT =
   /ERR_(?:NAME_NOT_RESOLVED|CONNECTION_REFUSED|ADDRESS_|UNSAFE_PORT|CERT_|SSL_VERSION|TUNNEL_|PROXY_)/;
 
-const said = (value: Header, cookie: (name: string) => string) =>
-  typeof value === 'string' ? value : cookie(value.cookie);
+/** Whoever asks is not known there any more, or never was. So nothing was done. */
+const REFUSED = [401, 403, 419];
+
+/** Where a site sends something on to, without what comes along each time. */
+function sentOn(next: string, to: string, at: string): string {
+  const place = new URL(next);
+  if (place.search === new URL(to).search) place.search = new URL(at).search;
+  return place.href;
+}
+
+/** What was lent is nobody's business, also when it was a part of the address. */
+function withoutLent(url: string, { query }: Along): string {
+  const isLentThere = query && along({ query, headers: {} }).some(({ leaf }) => isLent(leaf));
+  return isLentThere ? url.replace(/[?#].*$/s, '') : url;
+}
 
 /** The same address on another host, like with "www." before it, or https. */
 const isTwin = (one: URL, other: URL) =>

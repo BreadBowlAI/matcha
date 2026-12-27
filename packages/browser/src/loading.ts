@@ -201,6 +201,8 @@ export class Loading {
   asked = false;
   /** It started to go to another page after it was quiet, like after "One moment". */
   movedOn = false;
+  /** Nobody has done anything on this page yet. What it does now, it does each time that it opens. */
+  isNew = false;
 
   constructor(
     page: Page,
@@ -233,7 +235,11 @@ export class Loading {
       this.#requests.add(request);
       if (ASKS.includes(type)) this.asked = true;
     });
-    page.on('response', (response) => arrived(response.request()));
+    page.on('response', (response) => {
+      const request = response.request();
+      if (this.#next === request) this.isNew = request.method() === 'GET';
+      arrived(request);
+    });
     const answered = (request: Request) => {
       arrived(request);
       if (this.#requests.delete(request)) this.#answered = Date.now();
@@ -328,6 +334,7 @@ export class Loading {
     this.#answered = 0;
     this.asked = false;
     this.movedOn = false;
+    this.isNew = false;
     this.#isInside = frame !== this.#page.mainFrame();
     // After a click or two on a tab behind another, Chromium draws it once a second from then on.
     await this.#page.bringToFront().catch(() => {});

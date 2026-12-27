@@ -7,11 +7,14 @@ import {
   filled,
   isAsking,
   isItsOwn,
+  isLent,
+  isLentThere,
   isNumber,
   numbersIn,
   type Shortcut,
   usageOf,
   wantedIn,
+  withAlong,
 } from '@matcha/manifest';
 import { finishAddress, type InputOf, MatchaError, type OutputOf } from '@matcha/protocol';
 import { namesIn } from './hide.ts';
@@ -44,14 +47,21 @@ export async function runShortcut(
   const fill = (step: Doing, read: Row): Doing => {
     const known = Object.entries(read).filter((one): one is [string, string] => one[1] !== null);
     const next = filled(step, { ...values, ...Object.fromEntries(known) });
-    return 'address' in next ? { ...next, address: whole(next.address, site, url) } : next;
+    if (!('address' in next)) return next;
+    const whole = (address: string) => wholeAddress(address, site, url);
+    const there = { ...next, address: whole(next.address) };
+    if (!isAsking(there)) return there;
+    // The pages that something is lent from are on this site too.
+    return withAlong(there, (one) =>
+      isLent(one) && 'page' in one ? { page: whole(one.page) } : one,
+    );
   };
   const ready = (step: Doing, read: Row): Doing => {
     for (const name of blanksIn(step)) {
       if (Object.hasOwn(read, name)) checkRead(step, name, read[name]);
     }
     const next = fill(step, read);
-    if (!('address' in next) || isItsOwn(site, next.address)) return next;
+    if (!('address' in next) || isItsOwn(site, next.address) || isLentThere(step)) return next;
     throw new Stuck(`That would go to ${next.address}, and the shortcut is for ${site}.`);
   };
   return take(runner, { tab: where, steps, site, fill, ready, isTidy: true, ...how });
@@ -76,8 +86,7 @@ function checkRead(step: Doing, name: string, value?: string | null): void {
 const inAddress = (step: Doing) => ('address' in step ? blanksOfText(step.address) : []);
 const inLists = (step: Doing) =>
   isAsking(step) ? wantedIn(step.fields).flatMap(blanksOfText) : [];
-const inNumbers = (step: Doing) =>
-  step.do === 'send' ? numbersIn(step.body).flatMap(blanksOfText) : [];
+const inNumbers = (step: Doing) => (isAsking(step) ? numbersIn(step).flatMap(blanksOfText) : []);
 
 export async function addressOf(runner: Runner, tab: string): Promise<string> {
   const info = (await runner.tabs()).find((one) => one.tab === tab);
@@ -194,7 +203,7 @@ export function checkValues(steps: Checked, values: Record<string, string>): voi
 }
 
 /** On the host where the agent is. But a shortcut for a whole site does not start on a part of it. */
-export function whole(address: string, site: string, url: string): string {
+export function wholeAddress(address: string, site: string, url: string): string {
   // Some data leads to other hosts like that.
   if (address.startsWith('//')) return `https:${address}`;
   if (!address.startsWith('/')) return address;

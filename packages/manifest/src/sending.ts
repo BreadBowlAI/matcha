@@ -4,125 +4,259 @@ import type { Path } from './fields.ts';
 export const methods = ['POST', 'PUT', 'PATCH', 'DELETE'] as const;
 export type Method = (typeof methods)[number];
 
-/** Always the same, or what is in a cookie. Many sites want to see one of theirs twice. */
-export type Header = string | { cookie: string };
+/**
+ * What only the browser can know, so that no manifest has it and no agent sees it: what a cookie of the
+ * site holds, or what a page of the site sends itself, in the same place of the same question.
+ */
+export type Lent = { cookie: string } | { page: string };
+/** Always the same, or lent. */
+export type Header = string | Lent;
 
 /**
- * What is sent, as plain data. A cookie is put in by the browser, and a number is written the way it was
- * given: many ids have more digits than a number in JavaScript can hold.
+ * What goes along, as plain data. A number is written the way it was given: many ids have more digits than
+ * a number in JavaScript can hold. And some sites want data as a text inside of other data.
  */
-export type Sent = Leaf | Sent[] | { all: Record<string, Sent> };
-export type Leaf = string | number | boolean | null | { cookie: string } | { number: string };
+export type Sent = Leaf | Sent[] | All | { written: Way; of: Sent };
+export type Leaf = string | number | boolean | null | Lent | { number: string };
+type All = { all: Record<string, Sent> };
+export type Way = 'form' | 'json';
+
+/** All that goes along with it. */
+export interface Along {
+  /** What comes behind the "?", when that is more than a text. */
+  query?: Record<string, Sent>;
+  headers: Record<string, Header>;
+  /** Most sites take JSON. Others want it the way that a form on a page sends it: written as a form. */
+  body?: Sent;
+}
+
+/** What both have: a question, and something to change. */
+interface Wanted extends Along {
+  address: string;
+  /** What to read from the answer, and where that is in there. */
+  fields: Record<string, Path>;
+}
+
+/**
+ * Asks the site for data, without a page. What it reads, the steps after it can use. It changes nothing,
+ * so it can be asked again. Some sites want a long question like something that is sent, with POST.
+ */
+export interface Asking extends Wanted {
+  do: 'get';
+  method?: 'POST';
+}
 
 /** Tells a site to change something, without a page. It is sent once, and never again by itself. */
-export interface Sending {
+export interface Sending extends Wanted {
   do: 'send';
   method: Method;
-  address: string;
-  body?: Sent;
-  /** Most sites take JSON. Others want it the way that a form on a page sends it. */
-  as?: 'form';
-  /** What to read from the answer. It can be nothing at all. */
-  fields: Record<string, Path>;
-  headers: Record<string, Header>;
+}
+
+/** Where something is in what goes along, like ['headers', 'x-key'] or ['body', 'tags', 0]. */
+export type Spot = (string | number)[];
+/** All that a page has sent with one question. */
+export interface Seen {
+  headers: Record<string, string>;
+  query: Record<string, Sent>;
+  body?: Sent | undefined;
 }
 
 const NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:e[+-]?\d+)?$/i;
 export const isNumber = (text: string): boolean => NUMBER.test(text);
 
-const isGroup = (sent: Sent): sent is { all: Record<string, Sent> } =>
+const isAll = (sent: Sent): sent is All =>
   typeof sent === 'object' && sent !== null && 'all' in sent;
+const isWritten = (sent: Sent): sent is { written: Way; of: Sent } =>
+  typeof sent === 'object' && sent !== null && 'written' in sent;
+export const isLent = (sent: Sent | undefined): sent is Lent =>
+  typeof sent === 'object' && sent !== null && ('cookie' in sent || 'page' in sent);
 
-function leavesOf(sent: Sent): Leaf[] {
-  if (Array.isArray(sent)) return sent.flatMap(leavesOf);
-  return isGroup(sent) ? Object.values(sent.all).flatMap(leavesOf) : [sent];
+/** The same, with something else for each value. */
+export function withLeaves(
+  sent: Sent,
+  put: (leaf: Leaf, spot: Spot) => Sent,
+  spot: Spot = [],
+): Sent {
+  if (Array.isArray(sent)) return sent.map((one, at) => withLeaves(one, put, [...spot, at]));
+  if (isWritten(sent)) return { ...sent, of: withLeaves(sent.of, put, spot) };
+  return isAll(sent) ? { all: withEach(sent.all, put, spot) } : put(sent, spot);
+}
+
+const withEach = (
+  all: Record<string, Sent>,
+  put: (leaf: Leaf, spot: Spot) => Sent,
+  spot: Spot,
+): Record<string, Sent> =>
+  Object.fromEntries(
+    Object.entries(all).map(([name, one]) => [name, withLeaves(one, put, [...spot, name])]),
+  );
+
+/** The same step, with something else for each value that goes along with it. */
+export function withAlong<T extends Along>(step: T, put: (leaf: Leaf, spot: Spot) => Sent): T {
+  const { query, headers, body } = step;
+  return {
+    ...step,
+    ...(query && { query: withEach(query, put, ['query']) }),
+    headers: withEach(headers, put, ['headers']) as Record<string, Header>,
+    ...(body !== undefined && { body: withLeaves(body, put, ['body']) }),
+  };
+}
+
+/** Every value that goes along with it, and where. */
+export function along(step: Along): { leaf: Leaf; spot: Spot }[] {
+  const all: { leaf: Leaf; spot: Spot }[] = [];
+  withAlong(step, (leaf, spot) => {
+    all.push({ leaf, spot });
+    return leaf;
+  });
+  return all;
+}
+
+/** The pages that something is lent from. */
+export const pagesIn = (step: Along): string[] => [
+  ...new Set(along(step).flatMap(({ leaf }) => (isLent(leaf) && 'page' in leaf ? leaf.page : []))),
+];
+
+/** What a page has sent in some place. Undefined when there was nothing, or more than one value. */
+export function seenAt(seen: Seen, [where, ...way]: Spot): string | undefined {
+  if (where === 'headers') return seen.headers[String(way[0]).toLowerCase()];
+  let here: Sent | undefined = where === 'query' ? { all: seen.query } : seen.body;
+  for (const part of way) {
+    while (here !== undefined && isWritten(here)) here = here.of;
+    if (here === undefined) return undefined;
+    if (Array.isArray(here)) here = typeof part === 'number' ? here[part] : undefined;
+    else here = isAll(here) && Object.hasOwn(here.all, part) ? here.all[part] : undefined;
+  }
+  if (here === undefined || Array.isArray(here) || isAll(here) || isLent(here)) return undefined;
+  return textOf(here);
 }
 
 /** The ones that have to be a number. */
-export const numbersIn = (sent: Sent = null): string[] =>
-  leavesOf(sent).flatMap((one) =>
-    typeof one === 'object' && one !== null && 'number' in one ? one.number : [],
+export const numbersIn = (step: Along): string[] =>
+  along(step).flatMap(({ leaf }) =>
+    typeof leaf === 'object' && leaf !== null && 'number' in leaf ? leaf.number : [],
   );
 
-/** Every text in there that can have blanks in it. */
-export const textsIn = (sent: Sent = null): string[] => [
-  ...leavesOf(sent).filter((one) => typeof one === 'string'),
-  ...numbersIn(sent),
-];
+/** Every text that goes along with it and can have blanks in it. */
+export const textsAlong = (step: Along): string[] =>
+  along(step).flatMap(({ leaf }) => {
+    if (typeof leaf === 'string') return leaf;
+    if (typeof leaf !== 'object' || leaf === null || 'cookie' in leaf) return [];
+    return 'page' in leaf ? leaf.page : leaf.number;
+  });
 
-/** The same, with something else for each value. */
-export function withLeaves(sent: Sent, put: (leaf: Leaf) => Sent): Sent {
-  if (Array.isArray(sent)) return sent.map((one) => withLeaves(one, put));
-  if (!isGroup(sent)) return put(sent);
-  const all = Object.entries(sent.all).map(([name, one]) => [name, withLeaves(one, put)] as const);
-  return { all: Object.fromEntries(all) };
-}
-
-/** The data that it stands for. Nobody has looked up the cookies. */
+/** The data that it stands for. Nobody has looked up what is lent. */
 export function plainOf(sent: Sent): unknown {
   if (Array.isArray(sent)) return sent.map(plainOf);
-  if (isGroup(sent)) {
+  if (isWritten(sent)) return plainOf(sent.of);
+  if (isAll(sent)) {
     return Object.fromEntries(Object.entries(sent.all).map(([name, one]) => [name, plainOf(one)]));
   }
   if (typeof sent !== 'object' || sent === null) return sent;
   return 'number' in sent ? sent.number : null;
 }
 
-type CookieOf = (name: string) => string;
+const notLent = (sent: Lent): never => {
+  throw new Error(`Nobody has looked up ${JSON.stringify(sent)}.`);
+};
 
-function jsonOf(sent: Sent, cookie: CookieOf): string {
-  if (Array.isArray(sent)) return `[${sent.map((one) => jsonOf(one, cookie)).join(',')}]`;
+function jsonOf(sent: Sent): string {
+  if (Array.isArray(sent)) return `[${sent.map(jsonOf).join(',')}]`;
   if (typeof sent !== 'object' || sent === null) return JSON.stringify(sent);
   if ('number' in sent) return sent.number;
-  if ('cookie' in sent) return JSON.stringify(cookie(sent.cookie));
+  if (isLent(sent)) return notLent(sent);
+  if (isWritten(sent)) return JSON.stringify(textOf(sent));
   const all = Object.entries(sent.all).map(
-    ([name, one]) => `${JSON.stringify(name)}:${jsonOf(one, cookie)}`,
+    ([name, one]) => `${JSON.stringify(name)}:${jsonOf(one)}`,
   );
   return `{${all.join(',')}}`;
 }
 
 /** A form has names, and only texts for them. One with a list is there a few times. */
-function formOf(sent: Sent, cookie: CookieOf): string {
-  const textOf = (one: Leaf): string => {
-    if (typeof one !== 'object' || one === null) return String(one ?? '');
-    return 'number' in one ? one.number : cookie(one.cookie);
-  };
-  const all = isGroup(sent) ? Object.entries(sent.all) : [];
-  const pairs = all.flatMap(([name, one]) =>
-    leavesOf(one).map((each): [string, string] => [name, textOf(each)]),
+export function formOf(all: Record<string, Sent>): string {
+  const pairs = Object.entries(all).flatMap(([name, one]) =>
+    (Array.isArray(one) ? one : [one]).map((each): [string, string] => [name, textOf(each)]),
   );
   return new URLSearchParams(pairs).toString();
 }
 
+/** As it stands in a text: in a form, in an address, or inside of other data. */
+function textOf(sent: Sent): string {
+  if (isWritten(sent)) {
+    return sent.written === 'form' && isAll(sent.of) ? formOf(sent.of.all) : jsonOf(sent.of);
+  }
+  if (typeof sent !== 'object' || sent === null) return String(sent ?? '');
+  if (isLent(sent)) return notLent(sent);
+  return 'number' in sent ? sent.number : jsonOf(sent);
+}
+
 /** What goes over the line, and what kind of thing that is. */
-export function writtenOut(
-  { body, as }: Pick<Sending, 'body' | 'as'>,
-  cookie: CookieOf,
-): { text: string; type: string } | undefined {
+export function writtenOut(body: Sent | undefined): { text: string; type: string } | undefined {
   if (body === undefined) return undefined;
-  return as === 'form'
-    ? { text: formOf(body, cookie), type: 'application/x-www-form-urlencoded;charset=UTF-8' }
-    : { text: jsonOf(body, cookie), type: 'application/json' };
+  if (!isWritten(body)) return { text: jsonOf(body), type: 'application/json' };
+  const isForm = body.written === 'form';
+  const type = isForm ? 'application/x-www-form-urlencoded;charset=UTF-8' : 'application/json';
+  return { text: textOf(body), type };
+}
+
+/** The whole address, with what comes behind the "?". */
+export function addressOf({ address, query }: Pick<Asking, 'address' | 'query'>): string {
+  if (!query) return address;
+  const [, before = '', place = ''] = /^([^#]*)(.*)$/s.exec(address) ?? [];
+  return `${before}${before.includes('?') ? '&' : '?'}${formOf(query)}${place}`;
 }
 
 /** What a page has sent, as what a manifest would say. Undefined when that can't say it. */
-export function sentFrom(text: string, type: string): Pick<Sending, 'body' | 'as'> | undefined {
+export function sentFrom(text: string, type: string): Sent | undefined {
   // Some say that their JSON is a form. Then the browser need not ask another site first if it may.
   if (/\bx-www-form-urlencoded\b/i.test(type) && !/^\s*[[{]/.test(text)) {
-    const all = new Map<string, string[]>();
-    for (const [name, value] of new URLSearchParams(text)) {
-      all.set(name, [...(all.get(name) ?? []), value]);
-    }
-    const pairs = [...all].map(([name, [first = '', ...others]]): [string, Sent] => [
+    return { written: 'form', of: { all: groupFrom(text) } };
+  }
+  return jsonFrom(text);
+}
+
+/** The names in a form, or behind the "?" of an address. */
+export function groupFrom(text: string): Record<string, Sent> {
+  const all = new Map<string, Sent[]>();
+  for (const [name, value] of new URLSearchParams(text)) {
+    all.set(name, [...(all.get(name) ?? []), unpacked(value)]);
+  }
+  return Object.fromEntries(
+    [...all].map(([name, [first = '', ...others]]) => [
       name,
       others.length > 0 ? [first, ...others] : first,
-    ]);
-    return { body: { all: Object.fromEntries(pairs) }, as: 'form' };
-  }
+    ]),
+  );
+}
+
+function jsonFrom(text: string): Sent | undefined {
   try {
-    return { body: JSON.parse(text, asSent) as Sent };
+    return JSON.parse(text, asSent) as Sent;
   } catch {
     return undefined;
+  }
+}
+
+/** Two names at least, or any text with a "=" in it would be a form. */
+const FORM = /^[\w.[\]*-]+=[^&=\s]*(?:&[\w.[\]*%-]+=[^&=\s]*)+$/;
+
+/** Data that is a text itself. Only when writing it again gives the same text. */
+function unpacked(text: string): Sent {
+  const isForm = FORM.test(text);
+  if (!isForm && !/^(?:\{.*\}|\[.*\])$/s.test(text)) return text;
+  const of = isForm ? { all: groupFrom(text) } : jsonFrom(text);
+  if (of === undefined) return text;
+  const packed: Sent = { written: isForm ? 'form' : 'json', of };
+  const same = (one: string) => (isForm ? decoded(one) : one.replaceAll(/\s/g, ''));
+  return same(textOf(packed)) === same(text) ? packed : text;
+}
+
+/** Some write a space as "+", and others as "%20". Both mean the same. */
+function decoded(text: string): string {
+  try {
+    return decodeURIComponent(text.replaceAll('+', ' '));
+  } catch {
+    return text;
   }
 }
 
@@ -131,6 +265,7 @@ export const isTooLong = (value: number) => Number.isInteger(value) && !Number.i
 
 function asSent(_: string, value: unknown, { source }: { source?: string } = {}): Sent {
   if (typeof value === 'number' && source && isTooLong(value)) return { number: source };
-  const isAll = typeof value === 'object' && value !== null && !Array.isArray(value);
-  return isAll ? { all: value as Record<string, Sent> } : (value as Sent);
+  if (typeof value === 'string') return unpacked(value);
+  const isGroup = typeof value === 'object' && value !== null && !Array.isArray(value);
+  return isGroup ? { all: value as Record<string, Sent> } : (value as Sent);
 }

@@ -10,7 +10,7 @@ import {
 } from '@matcha/protocol';
 import { isTab } from './names.ts';
 import type { Runner, SignedIn } from './ports.ts';
-import { addressOf, checkBlanks, checkValues, readBlanks, whole } from './shortcuts.ts';
+import { addressOf, checkBlanks, checkValues, readBlanks, wholeAddress } from './shortcuts.ts';
 import { checkPlace, type Login, take } from './steps.ts';
 
 /** Whoever waits for a page to sign someone in has some time. */
@@ -145,7 +145,7 @@ export async function walk(
 ) {
   const steps = (login.sent ? fromCode(way, site) : way.steps).map((step) => {
     const next = filled(step, values);
-    return 'address' in next ? { ...next, address: whole(next.address, site, url) } : next;
+    return 'address' in next ? { ...next, address: wholeAddress(next.address, site, url) } : next;
   });
   const done = await take(runner, { tab, steps, site, login, ...how });
   const last = steps.at(-1);

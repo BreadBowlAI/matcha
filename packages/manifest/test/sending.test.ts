@@ -1,14 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import {
+  type Asking,
+  addressOf,
   blanksOf,
   filled,
+  isLent,
   plainOf,
   readManifest,
   refusalIn,
+  type Seen,
   type Sending,
   type Sent,
+  seenAt,
   sentFrom,
   waysIn,
+  withAlong,
   withBlanksApart,
   writeAsking,
   writeManifest,
@@ -16,7 +22,7 @@ import {
 } from '../src/index.ts';
 
 const code = (steps: string) =>
-  `import { click, cookie, get, go, maybe, number, see, send, site } from 'matcha';
+  `import { click, cookie, form, get, go, json, maybe, number, page, see, send, site } from 'matcha';
    export default site('shop.example', { shortcuts: { tell: ${steps} } });`;
 const tell = (steps: string) => {
   const [shortcut] = readManifest(code(steps)).shortcuts;
@@ -24,9 +30,6 @@ const tell = (steps: string) => {
   return shortcut;
 };
 const only = (step: string) => tell(`[${step}]`).steps[0] as Sending;
-const noCookies = (name: string): string => {
-  throw new Error(`No ${name}`);
-};
 
 describe('sending something to a site', () => {
   const all = `[
@@ -34,7 +37,7 @@ describe('sending something to a site', () => {
       post: number('{post}'), text: 'Hi {name}, {text}', tags: ['a', '{tag}'], stars: -1.5,
       loud: false, 'reply-to': null, by: { token: cookie('csrf'), id: number('12345678901234567890') },
     }, { read: { id: 'comment.id' }, headers: { 'x-csrf': cookie('csrf'), 'x-app': 'web' } }),
-    send('PATCH /account', { about: '{text}', mail: ['a', 'b'] }, { as: 'form' }),
+    send('PATCH /account', form({ about: '{text}', mail: ['a', 'b'] })),
     send('DELETE https://api.shop.example/comments/{id}'),
     send('PUT /likes/{id}', null, { headers: { 'x-app': 'web' } }),
     get('/api/comments/{id}', { text: 'text' }),
@@ -60,8 +63,8 @@ describe('sending something to a site', () => {
         headers: { 'x-csrf': { cookie: 'csrf' }, 'x-app': 'web' },
       },
       {
-        ...{ do: 'send', method: 'PATCH', address: '/account', as: 'form' },
-        ...{ body: { all: { about: '{text}', mail: ['a', 'b'] } }, fields: {}, headers: {} },
+        ...{ do: 'send', method: 'PATCH', address: '/account', fields: {}, headers: {} },
+        body: { written: 'form', of: { all: { about: '{text}', mail: ['a', 'b'] } } },
       },
       {
         ...{ do: 'send', method: 'DELETE', address: 'https://api.shop.example/comments/{id}' },
@@ -78,7 +81,7 @@ describe('sending something to a site', () => {
   it('is written the way that it is read', () => {
     const manifest = readManifest(code(all));
     const written = writeManifest(manifest);
-    expect(written).toContain("import { cookie, get, number, send, site } from 'matcha';");
+    expect(written).toContain("import { cookie, form, get, number, send, site } from 'matcha';");
     expect(written).toContain("    send('DELETE https://api.shop.example/comments/{id}'),");
     expect(written).toContain(
       "    send('PUT /likes/{id}', null, { headers: { 'x-app': 'web' } }),",
@@ -92,7 +95,7 @@ describe('sending something to a site', () => {
   });
 
   it('needs a value for each blank, except for what an earlier step reads', () => {
-    expect(blanksOf(tell(all))).toEqual(['name', 'text', 'tag', 'post']);
+    expect(blanksOf(tell(all))).toEqual(['post', 'name', 'text', 'tag']);
   });
 
   it('puts values in what is sent, and never takes one for a part of it', () => {
@@ -101,7 +104,11 @@ describe('sending something to a site', () => {
     const values = { post: '007', name: '","admin":true,"x":"', text: '{tag}\n&a=b', tag: 'ü' };
     const { body, address } = filled(first, values) as Sending;
     expect(address).toBe('/api/comments');
-    const sent = writtenOut({ body: body as Sent }, () => 'c00kie"');
+    expect(() => writtenOut(body)).toThrow('Nobody has looked up {"cookie":"csrf"}');
+    const lent = withAlong({ headers: {}, ...(body && { body }) }, (one) =>
+      isLent(one) ? 'c00kie"' : one,
+    );
+    const sent = writtenOut(lent.body);
     expect(sent?.type).toBe('application/json');
     expect(sent?.text).toContain('"id":12345678901234567890');
     // Whoever fills it in looks if that is a number. This only writes it.
@@ -110,14 +117,14 @@ describe('sending something to a site', () => {
       ...{ text: 'Hi ","admin":true,"x":", {tag}\n&a=b', tags: ['a', 'ü'], stars: -1.5 },
       ...{ loud: false, 'reply-to': null, by: { token: 'c00kie"' } },
     });
-    const form = writtenOut(filled(second, values) as Sending, noCookies);
+    const form = writtenOut((filled(second, values) as Sending).body);
     expect(form?.type).toMatch(/^application\/x-www-form-urlencoded/);
     expect([...new URLSearchParams(form?.text)]).toEqual([
       ['about', '{tag}\n&a=b'],
       ['mail', 'a'],
       ['mail', 'b'],
     ]);
-    expect(writtenOut({}, noCookies)).toBeUndefined();
+    expect(writtenOut(undefined)).toBeUndefined();
   });
 
   it.each([
@@ -139,11 +146,22 @@ describe('sending something to a site', () => {
     [`send('POST /a', { a: number(1) })`, "Write it like: number('{count}')"],
     [`send('POST /a', {}, { read: {} })`, 'Say what to read from the answer'],
     [`send('POST /a', {}, { body: {} })`, 'There is no body here. There can be: { read:'],
-    [`send('POST /a', {}, 'form')`, 'Only this can come after what you send: { read:'],
-    [`send('POST /a', {}, { as: 'xml' })`, "It is sent as JSON, or as: 'form'"],
-    [`send('POST /a', 'a', { as: 'form' })`, 'A form has names with texts'],
-    [`send('POST /a', { a: { b: 'c' } }, { as: 'form' })`, 'A form has names with texts'],
-    [`send('POST /a', { a: [['b']] }, { as: 'form' })`, 'A form has names with texts'],
+    [`send('POST /a', {}, 'form')`, 'Only this can come after it: { read:'],
+    [`send('POST /a', form('a'))`, 'Write it like: form({'],
+    [`send('POST /a', form({ a: { b: 'c' } }))`, 'Data goes in one like: json({'],
+    [`send('POST /a', form({ a: [['b']] }))`, 'Data goes in one like: json({'],
+    [`send('POST /a', { a: json() })`, 'Write it like: json({'],
+    [
+      `send('POST /a', form({}), { headers: { 'content-type': 'a' } })`,
+      'says content-type already',
+    ],
+    [`send('POST /a', { a: page('search') })`, 'Say which page of this site sends it'],
+    [`get('/a', { b: 'c' }, { query: 'a' })`, 'Write it like: query: {'],
+    [
+      `get('/a', { b: 'c' }, { body: { a: 1 } })`,
+      'There is no body here. There can be: { headers:',
+    ],
+    [`get('PUT /a', { b: 'c' })`, 'get(…) changes nothing, and PUT does'],
     [`send('POST /a', {}, { headers: { cookie: 'a' } })`, 'decides by itself about cookie'],
     [`send('POST /a', {}, { headers: { origin: 'a' } })`, 'decides by itself about origin'],
     [
@@ -166,11 +184,10 @@ describe('sending something to a site', () => {
 
 describe('what a page has sent', () => {
   const step = (text: string, type: string) => {
-    const { body, as } = sentFrom(text, type) ?? {};
+    const body = sentFrom(text, type);
     return writeAsking({
       ...{ do: 'send', method: 'POST', address: '/a', fields: {}, headers: {} },
       ...(body !== undefined && { body }),
-      ...(as && { as }),
     });
   };
 
@@ -180,12 +197,10 @@ describe('what a page has sent', () => {
     expect(written).toBe(
       `send('POST /a', { id: number('12345678901234567890'), n: [1.5, -2, true, null], 'a b': { say: 'it\\'s\\n' } })`,
     );
-    expect(writtenOut(only(written), noCookies)?.text).toBe(json);
+    expect(writtenOut(only(written).body)?.text).toBe(json);
     const form = 'text=a+%26+b&tag=1&tag=2&__proto__=x';
     const said = step(form, 'application/x-www-form-urlencoded; charset=UTF-8');
-    expect(said).toBe(
-      `send('POST /a', { text: 'a & b', tag: ['1', '2'], __proto__: 'x' }, { as: 'form' })`,
-    );
+    expect(said).toBe(`send('POST /a', form({ text: 'a & b', tag: ['1', '2'], __proto__: 'x' }))`);
     // Whatever the page calls it.
     expect(step('{"a":1}', 'application/x-www-form-urlencoded')).toBe(`send('POST /a', { a: 1 })`);
     expect(sentFrom('hello', 'text/plain')).toBeUndefined();
@@ -193,18 +208,123 @@ describe('what a page has sent', () => {
   });
 
   it('has no blanks of its own', () => {
+    const apart = (body: Sent) => withBlanksApart({ headers: {}, body })?.body;
     const query = 'query($id: ID) {post(id: $id){id}}';
-    expect(withBlanksApart({ all: { query } })).toEqual({
+    expect(apart({ all: { query } })).toEqual({
       all: { query: 'query($id: ID) {post(id: $id){ id }}' },
     });
-    expect(withBlanksApart({ all: { text: 'Say {this} please' } })).toBeUndefined();
-    expect(withBlanksApart({ all: { text: '{this}' } })).toBeUndefined();
-    expect(withBlanksApart(['a', 1, { cookie: 'b' }])).toEqual(['a', 1, { cookie: 'b' }]);
+    expect(apart({ all: { text: 'Say {this} please' } })).toBeUndefined();
+    expect(apart({ all: { text: json('{this}') } })).toBeUndefined();
+    expect(apart(['a', 1, { cookie: 'b' }])).toEqual(['a', 1, { cookie: 'b' }]);
+    expect(withBlanksApart({ headers: { a: '{b}' } })).toBeUndefined();
+  });
+
+  it('can have data as a text inside of other data', () => {
+    // Like a search on many sites: a form, in JSON, and with JSON in it.
+    const params = new URLSearchParams({ query: 'tea', facets: '["a","b"]', page: '0' });
+    const text = JSON.stringify({ requests: [{ index: 'Shops', params: params.toString() }] });
+    const written = step(text, 'application/json');
+    expect(written).toBe(
+      `send('POST /a', { requests: [{ index: 'Shops', params: form({ query: 'tea', facets: json(['a', 'b']), page: '0' }) }] })`,
+    );
+    expect(writtenOut(only(written).body)?.text).toBe(text);
+    const filledIn = filled(only(written.replace("'tea'", "'{words}'")), { words: 'a&b="c"' });
+    const { requests } = JSON.parse(writtenOut((filledIn as Sending).body)?.text ?? '');
+    expect(new URLSearchParams(requests[0].params).get('query')).toBe('a&b="c"');
+    // Not everything with a sign in it is data. What can't be written the same way again stays a text.
+    for (const plain of [
+      'a=b',
+      '{x}',
+      'x = 1 & y = 2',
+      '[1,',
+      'https://a.example/?a=b&c=d',
+      '{}{}',
+    ]) {
+      expect(sentFrom(JSON.stringify({ plain }), 'application/json')).toEqual({ all: { plain } });
+    }
   });
 
   it('is plain data again', () => {
     const sent = { all: { a: [{ number: '1' }, { all: { b: { cookie: 'c' } } }], d: null } };
     expect(plainOf(sent)).toEqual({ a: ['1', { b: null }], d: null });
+  });
+});
+
+const json = (text: string): Sent => ({ written: 'json', of: text });
+
+describe('what only a page of the site has', () => {
+  const search = `get('POST https://api.search.example/1/find', { name: 'hits[].name' }, {
+    query: { key: page('/shops'), app: 'web', filter: json({ words: '{words}' }) },
+    headers: { 'x-id': page('/shops/{town}') }, body: form({ sort: 'new' }),
+  })`;
+
+  it('is lent by that page, wherever it goes, and never in the manifest', () => {
+    const { steps } = tell(`[${search}]`);
+    expect(steps).toEqual([
+      {
+        ...{ do: 'get', method: 'POST', address: 'https://api.search.example/1/find' },
+        fields: { name: ['hits', true, 'name'] },
+        query: {
+          ...{ key: { page: '/shops' }, app: 'web' },
+          filter: { written: 'json', of: { all: { words: '{words}' } } },
+        },
+        headers: { 'x-id': { page: '/shops/{town}' } },
+        body: { written: 'form', of: { all: { sort: 'new' } } },
+      },
+    ]);
+    const manifest = readManifest(code(`[${search}]`));
+    const again = writeManifest(manifest);
+    expect(again).toContain("import { form, get, json, page, site } from 'matcha';");
+    expect(readManifest(again)).toEqual(manifest);
+    expect(blanksOf(tell(`[${search}]`))).toEqual(['words', 'town']);
+    const step = filled(steps[0] as Asking, { words: 'a "b" & c', town: 'x/y' }) as Asking;
+    expect(step.headers).toEqual({ 'x-id': { page: '/shops/x%2Fy' } });
+    const lent = withAlong(step, (one) => (isLent(one) ? 'k3y' : one));
+    const { searchParams } = new URL(addressOf(lent));
+    expect(Object.fromEntries(searchParams)).toEqual({
+      ...{ key: 'k3y', app: 'web', filter: '{"words":"a \\"b\\" & c"}' },
+    });
+  });
+
+  it('is the only thing that opens the way to another host, and that one has to stand there', () => {
+    const to = (address: string, more: string) => () =>
+      tell(`[get('${address}', { a: 'b' }, ${more})]`);
+    const lent = "{ headers: { 'x-key': page('/shops') } }";
+    expect(to('https://api.search.example/a', lent)).not.toThrow();
+    expect(to('https://api.search.example/{a}?b={c}', lent)).not.toThrow();
+    const not = 'that is not on shop.example';
+    expect(to('https://api.search.example/a', "{ headers: { 'x-key': cookie('a') } }")).toThrow(
+      not,
+    );
+    expect(to('https://{a}.example/a', lent)).toThrow(not);
+    expect(to('https://api.example{a}/a', lent)).toThrow(not);
+    expect(to('https://{a}', lent)).toThrow(not);
+  });
+
+  it('is taken from the same place', () => {
+    const seen: Seen = {
+      headers: { 'x-key': 'k3y' },
+      query: { key: 'q', filter: { written: 'json', of: { all: { id: 7 } } } },
+      body: {
+        all: {
+          list: [{ number: '12' }, 'b'],
+          params: { written: 'form', of: { all: { a: 'c' } } },
+        },
+      },
+    };
+    expect(seenAt(seen, ['headers', 'X-Key'])).toBe('k3y');
+    expect(seenAt(seen, ['query', 'filter', 'id'])).toBe('7');
+    expect(seenAt(seen, ['body', 'list', 0])).toBe('12');
+    expect(seenAt(seen, ['body', 'params', 'a'])).toBe('c');
+    for (const spot of [
+      ['headers', 'x-id'],
+      ['body', 'list'],
+      ['body', 'list', 'b'],
+      ['body', 'params', 'constructor'],
+      ['body', 'nothing', 'here'],
+    ]) {
+      expect(seenAt(seen, spot)).toBeUndefined();
+    }
   });
 });
 

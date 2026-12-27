@@ -307,9 +307,14 @@ export default site('crates.io', {
   gives you that step too.
 - **The site wants a header?** `network --find` puts it in. When it repeats a cookie, it says so, and it keeps working for
   everyone: `{ headers: { 'x-csrf-token': cookie('csrf') } }`.
+- **A key that only the page has** stays hidden from you, and you can still use it: `{ headers: { 'x-api-key':
+  page('/search') } }`. Matcha opens that page once, out of sight, and takes the key from there. `network --find` puts that in
+  too. No page in this tab sends it by itself? Then open the one that does, and ask again.
 - **Another host of the same site** is written in full: `get('https://api.linkedin.com/…', …)`. For any other one, like
-  `api.other.com`, write a manifest for that site.
-- **It only reads.** What a page asks with POST is a [`send`](#send-a-change), also when it only wants to know something.
+  `api.other.com`, there has to be a `page('…')` in it, or a manifest for that site.
+- **Some sites want a question to be sent:** `get('POST /graphql', { … }, { body: { … } })`. A `get` changes nothing, so it
+  can be asked again. `network` writes `send` when it can't be sure of that. You know that it only asks? Then write `get`.
+- **Data in the address?** `{ query: { filter: json({ town: '{town}' }) } }` is easier to read than all those `%7B`.
 - **Nothing found?** Some sites write the words straight into the page. Then read the page, with `go` and `see`.
 - `see` and `get` can be in one shortcut. A page only opens when a step needs one.
 
@@ -363,7 +368,8 @@ export default site('linkedin.com', {
 | `number('{stars}')`                    | a blank that has to be a number. If it isn't one, nothing is sent              |
 | `{ read: { id: 'comment.id' } }`       | what to read from the answer. The next steps can use `{id}`                    |
 | `{ headers: { 'x-app': 'web' } }`      | what else the page sends along. `cookie('…')` works here, and in what you send |
-| `{ as: 'form' }`                       | sends it the way a form on a page does, and not as JSON                        |
+| `form({ text: '{text}' })`             | sends it the way a form on a page does, and not as JSON                        |
+| `json({ id: '{id}' })`                 | data as a text, inside of other data or of a form                              |
 
 **It is sent once, and never again by itself.** So look at what it says:
 
@@ -379,8 +385,8 @@ export default site('linkedin.com', {
   that, or two do, nothing is sent.
 - **The same header in every step?** Write it once, above `export default`: `const web = { headers: { 'x-app': 'web' } };`
   Then `send('POST /api/…', { … }, web)`.
-- **`Not for a shortcut`?** The page sends something that only the page has, like a key, or it sends a file. Take the steps
-  on the page: `click` and `fill`.
+- **`Not for a shortcut`?** It sends a file, or something hidden that no page sends by itself. Take the steps on the page:
+  `click` and `fill`.
 - **Does it cost money, or will others see it?** Then ask first, as you would on the page: `matcha ask yes "…"`.
 - It sends to its own site only, and never a password: no `[secret: …]` can go in it.
 

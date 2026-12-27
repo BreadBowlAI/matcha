@@ -1,5 +1,14 @@
 import { isList, type Path } from './fields.ts';
-import { type Header, type Leaf, type Sending, type Sent, textsIn, withLeaves } from './sending.ts';
+import {
+  type Along,
+  type Asking,
+  isLent,
+  type Leaf,
+  type Sending,
+  type Sent,
+  textsAlong,
+  withAlong,
+} from './sending.ts';
 
 /** One thing to do on a site. Most are the same ones that `matcha do` has. */
 export type Doing =
@@ -22,15 +31,6 @@ export type Doing =
 /** What a login has, or what is made for it. Whoever runs the steps never sees the secret ones. */
 export type Own = 'email' | 'username' | 'password' | 'code' | 'new password' | 'code from email';
 
-/** Asks the site for data, without a page. What it reads, the steps after it can use. */
-export interface Asking {
-  do: 'get';
-  address: string;
-  /** What to read from the answer, and where that is in there. */
-  fields: Record<string, Path>;
-  headers: Record<string, Header>;
-}
-
 /** A name for something that takes several steps. What is different each time is a blank, like {text}. */
 export interface Shortcut {
   name: string;
@@ -51,11 +51,7 @@ function textsOf(step: Doing): string[] {
   if (!isAsking(step)) {
     return Object.entries(step).flatMap(([key, text]) => (key === 'do' ? [] : [String(text)]));
   }
-  return [
-    step.address,
-    ...(step.do === 'send' ? textsIn(step.body) : []),
-    ...Object.values(step.fields).flatMap(textsOfPath),
-  ];
+  return [step.address, ...textsAlong(step), ...Object.values(step.fields).flatMap(textsOfPath)];
 }
 
 const textsOfPath = (path: Path): string[] =>
@@ -77,11 +73,11 @@ export const blanksOfText = (text: string): string[] =>
 const GRAPHQL = /^\s*(?:(?:query|mutation|subscription|fragment)\b|\{\s*\w+\s*[({])/;
 
 /** What someone has sent, so that nothing in it is taken for a blank. Undefined when that can't be. */
-export function withBlanksApart(sent: Sent): Sent | undefined {
-  const safe = withLeaves(sent, (one) =>
+export function withBlanksApart(sent: Along): Along | undefined {
+  const safe = withAlong(sent, (one) =>
     typeof one === 'string' && GRAPHQL.test(one) ? one.replaceAll(BLANK, '{ $1 }') : one,
   );
-  return textsIn(safe).some((text) => blanksOfText(text).length > 0) ? undefined : safe;
+  return textsAlong(safe).some((text) => blanksOfText(text).length > 0) ? undefined : safe;
 }
 
 export const blanksIn = (step: Doing): string[] => textsOf(step).flatMap(blanksOfText);
@@ -138,14 +134,12 @@ export function filled(step: Doing, values: Record<string, string>): Doing {
         address: put(step.address, inAddress),
         fields: Object.fromEntries(fields),
       };
-      if (step.do === 'get' || step.body === undefined) return { ...step, ...next };
       const inLeaf = (one: Leaf): Sent => {
         if (typeof one === 'string') return put(one);
-        return typeof one === 'object' && one !== null && 'number' in one
-          ? { number: put(one.number) }
-          : one;
+        if (typeof one !== 'object' || one === null || 'cookie' in one) return one;
+        return isLent(one) ? { page: put(one.page, inAddress) } : { number: put(one.number) };
       };
-      return { ...step, ...next, body: withLeaves(step.body, inLeaf) };
+      return { ...withAlong(step, inLeaf), ...next };
     }
     case 'click':
     case 'own':

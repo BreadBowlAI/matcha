@@ -12,7 +12,7 @@ const add = `add: [
 async function start(shortcuts: string) {
   const { matcha, browsers } = setup();
   await matcha.call(owner, 'manifest.set', {
-    code: `import { click, cookie, fill, get, go, number, see, send, site } from 'matcha';
+    code: `import { click, cookie, fill, form, get, go, number, see, send, site } from 'matcha';
       export default site('example.com', { shortcuts: { ${shortcuts} } });`,
   });
   await matcha.call(agent, 'open', { url: 'https://example.com' });
@@ -250,8 +250,8 @@ describe('a shortcut that sends something', () => {
   it('takes a page for an answer only when something after it shows that it worked', async () => {
     const page = { status: 200, instead: 'My notes' };
     const { browser, run, sends, gets } = await start(`
-      form: [send('POST /notes', { text: '{text}' }, { as: 'form' })],
-      sure: [send('POST /notes', { text: '{text}' }, { as: 'form' }), get('/api/notes', { a: 'a' })],
+      form: [send('POST /notes', form({ text: '{text}' }))],
+      sure: [send('POST /notes', form({ text: '{text}' })), get('/api/notes', { a: 'a' })],
       twice: [send('POST /notes'), send('POST /notes')],
       shown: [send('POST /notes'), go('/notes'), see('Milk')],
       old: [go('/notes'), send('POST /notes'), see('Milk')],

@@ -6,7 +6,8 @@ const LOAD_MS = 20_000;
 const [MOST, KEEP_MS] = [4, 60_000];
 
 interface Kept {
-  origin: string;
+  /** Where it is, and which other host it can ask. */
+  place: string;
   page: Page;
   timer: NodeJS.Timeout;
 }
@@ -25,9 +26,9 @@ export class BlankPages {
   }
 
   /** One page for one question at a time. After a problem it is not used again. */
-  async on<T>(address: string, work: (page: Page) => Promise<T>): Promise<T> {
-    const { origin } = new URL(address);
-    const page = this.#take(origin) ?? (await this.#make(address));
+  async on<T>(address: string, work: (page: Page) => Promise<T>, host?: string): Promise<T> {
+    const place = `${new URL(address).origin} ${host ?? ''}`;
+    const page = this.#take(place) ?? (await this.#make(address, host));
     const blank = page.url();
     let isGood = false;
     try {
@@ -35,15 +36,15 @@ export class BlankPages {
       isGood = page.url() === blank;
       return done;
     } finally {
-      if (isGood) this.#keep(origin, page);
+      if (isGood) this.#keep(place, page);
       else shut(page);
     }
   }
 
-  async #make(address: string): Promise<Page> {
+  async #make(address: string, host?: string): Promise<Page> {
     const page = await this.#context.newPage();
     try {
-      await openBlank(page, address, LOAD_MS);
+      await openBlank(page, address, LOAD_MS, host);
       return page;
     } catch (error) {
       shut(page);
@@ -51,15 +52,15 @@ export class BlankPages {
     }
   }
 
-  #take(origin: string): Page | undefined {
-    const at = this.#free.findLastIndex((kept) => kept.origin === origin && !kept.page.isClosed());
+  #take(place: string): Page | undefined {
+    const at = this.#free.findLastIndex((kept) => kept.place === place && !kept.page.isClosed());
     const [kept] = at < 0 ? [] : this.#free.splice(at, 1);
     clearTimeout(kept?.timer);
     return kept?.page;
   }
 
-  #keep(origin: string, page: Page): void {
-    const kept = { origin, page, timer: setTimeout(() => this.#drop(kept), KEEP_MS) };
+  #keep(place: string, page: Page): void {
+    const kept = { place, page, timer: setTimeout(() => this.#drop(kept), KEEP_MS) };
     kept.timer.unref();
     this.#free.push(kept);
     const [oldest] = this.#free;

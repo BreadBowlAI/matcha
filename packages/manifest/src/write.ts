@@ -1,7 +1,7 @@
 import { textOf } from './fields.ts';
 import type { Manifest, Rule } from './manifest.ts';
-import type { Header, Sending, Sent } from './sending.ts';
-import { type Asking, type Doing, isAsking, type Own, type Shortcut } from './shortcuts.ts';
+import type { Asking, Sending, Sent } from './sending.ts';
+import { type Doing, isAsking, type Own, type Shortcut } from './shortcuts.ts';
 
 /** On one line, whatever is in it. */
 const quoted = (text: string) =>
@@ -45,15 +45,14 @@ function groupOfAll<T>(all: Record<string, T>, write: (one: T) => string): strin
   return written.length > 0 ? `{ ${written.join(', ')} }` : '{}';
 }
 
-const headerOf = (value: Header) =>
-  typeof value === 'string' ? quoted(value) : `cookie(${quoted(value.cookie)})`;
-
 function sentOf(sent: Sent): string {
   if (typeof sent === 'string') return quoted(sent);
   if (Array.isArray(sent)) return `[${sent.map(sentOf).join(', ')}]`;
   if (typeof sent !== 'object' || sent === null) return String(sent);
-  if ('cookie' in sent) return headerOf(sent);
-  return 'number' in sent ? `number(${quoted(sent.number)})` : groupOfAll(sent.all, sentOf);
+  if ('all' in sent) return groupOfAll(sent.all, sentOf);
+  if ('written' in sent) return `${sent.written}(${sentOf(sent.of)})`;
+  const [[word, text] = ['', '']] = Object.entries(sent);
+  return `${word}(${quoted(text)})`;
 }
 
 /**
@@ -61,20 +60,19 @@ function sentOf(sent: Sent): string {
  * send('POST /api/comments', { text: 'Hi' }, { read: { id: 'id' } })
  */
 export function writeAsking(step: Asking | Sending): string {
-  const { address, fields, headers } = step;
+  const { method, address, query, fields, headers, body } = step;
   const read = groupOfAll(fields, (path) => quoted(textOf(path)));
   const isSending = step.do === 'send';
   const more = [
     ...(isSending && Object.keys(fields).length > 0 ? [`read: ${read}`] : []),
-    ...(Object.keys(headers).length > 0 ? [`headers: ${groupOfAll(headers, headerOf)}`] : []),
-    ...(isSending && step.as ? [`as: ${quoted(step.as)}`] : []),
+    ...(query ? [`query: ${groupOfAll(query, sentOf)}`] : []),
+    ...(Object.keys(headers).length > 0 ? [`headers: ${groupOfAll(headers, sentOf)}`] : []),
+    ...(!isSending && body !== undefined ? [`body: ${sentOf(body)}`] : []),
   ];
+  const to = quoted(method ? `${method} ${address}` : address);
   const given = isSending
-    ? [
-        quoted(`${step.method} ${address}`),
-        ...(step.body !== undefined || more.length > 0 ? [sentOf(step.body ?? null)] : []),
-      ]
-    : [quoted(address), read];
+    ? [to, ...(body !== undefined || more.length > 0 ? [sentOf(body ?? null)] : [])]
+    : [to, read];
   return `${step.do}(${[...given, ...(more.length > 0 ? [`{ ${more.join(', ')} }`] : [])].join(', ')})`;
 }
 
@@ -84,7 +82,8 @@ const wordsIn = (step: Doing): string[] => {
   if (isAsking(step)) {
     // What is in quotes is not a word of ours.
     const bare = code.replaceAll(/'(?:[^'\\]|\\.)*'/gs, '');
-    return [step.do, ...['cookie', 'number'].filter((word) => bare.includes(`${word}(`))];
+    const all = ['cookie', 'page', 'number', 'form', 'json'];
+    return [step.do, ...all.filter((word) => new RegExp(`\\b${word}\\(`).test(bare))];
   }
   const own = /, (my|password|code|passkey)\.[^']*\)$/.exec(code)?.[1];
   return [verbOf(step), ...(step.do === 'maybe' ? step.steps.flatMap(wordsIn) : own ? [own] : [])];
@@ -216,12 +215,13 @@ declare module 'matcha' {
    * get('/search.json?q={words}', { title: 'items[].title' }). Each field has its place in the answer: [] is
    * all of a list, and makes a row of each, [0] is the first one, and ..name is all that is called that,
    * wherever it is. What it reads can go in the blanks of the steps after it. "matcha network t1 --find
-   * <text>" says where a page has its words from.
+   * <text>" says where a page has its words from. Some sites want a long question to be sent, and it still
+   * changes nothing: get('POST /graphql', { … }, { body: { … } }).
    */
   export function get(
-    address: \`/\${string}\` | \`https://\${string}\` | \`{\${string}\`,
+    address: \`\${'' | 'POST '}\${\`/\${string}\` | \`https://\${string}\` | \`{\${string}\`}\`,
     fields: Record<string, string>,
-    more?: { headers: Record<string, string | Cookie> },
+    more?: Along & { body?: Sent },
   ): Step;
   /**
    * Tell the site to change something, the way its own pages do, and without a page:
@@ -233,25 +233,41 @@ declare module 'matcha' {
     to: \`\${'POST' | 'PUT' | 'PATCH' | 'DELETE'} \${\`/\${string}\` | \`https://\${string}\` | \`{\${string}\`}\`,
     /** What to send. With null it is nothing at all. */
     what?: Sent,
-    more?: {
+    more?: Along & {
       /** What to read from the answer. The steps after it can use it. */
       read?: Record<string, string>;
-      headers?: Record<string, string | Cookie>;
-      /** It is JSON, unless you say that it is what a form on a page sends. */
-      as?: 'form';
     },
   ): Step;
-  type Sent = string | number | boolean | null | Cookie | Count | Sent[] | { [name: string]: Sent };
+  interface Along {
+    headers?: Record<string, string | Lent>;
+    /** What comes behind the "?" of the address, when that is more than a text. */
+    query?: Record<string, Sent>;
+  }
+  type Sent = string | number | boolean | null | Lent | Count | Text | Sent[] | { [name: string]: Sent };
   interface Count {
     readonly count: true;
   }
+  interface Text {
+    readonly text: true;
+  }
+  /** Sends it the way that a form on a page does: send('POST /search', form({ q: '{words}' })). */
+  export function form(what: Record<string, Sent>): Text;
+  /** Data that a site wants as a text, inside of other data: { variables: json({ id: '{id}' }) }. */
+  export function json(what: Sent): Text;
   /** For a blank that the site wants as a number: { stars: number('{stars}') }. */
   export function number(blank: string): Count;
-  interface Cookie {
-    readonly cookie: true;
+  /** What only the browser knows. It is not in this file, and the agent never sees it. */
+  interface Lent {
+    readonly lent: true;
   }
   /** What this cookie of the site holds: { headers: { 'x-csrf-token': cookie('csrf') } }. */
-  export function cookie(name: string): Cookie;
+  export function cookie(name: string): Lent;
+  /**
+   * What this page of the site sends itself, in the same place: { headers: { 'x-api-key': page('/search') } }.
+   * Matcha opens the page once and remembers it. With one of these, it can also ask another host that the
+   * page asks: get('https://api.search.example/find?q={words}', …).
+   */
+  export function page(address: \`/\${string}\` | \`https://\${string}\`): Lent;
 
   /**
    * What an agent may not see of a site and of all that is below it, and shortcuts for what it does there.

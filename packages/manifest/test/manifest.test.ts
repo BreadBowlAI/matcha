@@ -470,7 +470,10 @@ describe('asking a site for its data', () => {
     [`[get('/a', { a: '' })]`, '"" does not say where a is'],
     [`[get('/a', { a: ['b'] })]`, 'This does not say where a is'],
     [`[get('/a', { 'a b': 'a' })]`, '"a b" is not a name for a field'],
-    [`[get('/a', { a: 'a' }, { method: 'POST' })]`, 'Only headers can come after that'],
+    [
+      `[get('/a', { a: 'a' }, { method: 'POST' })]`,
+      'There is no method here. There can be: { headers:',
+    ],
     [`[get('/a', { a: 'a' }, { headers: { cookie: 'a=b' } })]`, 'decides by itself about cookie'],
     [`[get('/a', { a: 'a' }, { headers: { 'Sec-Fetch-Site': 'x' } })]`, 'decides by itself about'],
     [`[get('/a', { a: 'a' }, { headers: { 'x y': 'b' } })]`, '"x y" is not the name of a header'],
@@ -575,7 +578,7 @@ it('gives an editor types that know what is right and what is wrong', async () =
     await writeFile(join(folder, 'good.ts'), linkedin);
     await writeFile(
       join(folder, 'bad.ts'),
-      `import { click, code, cookie, email, fill, get, go, image, maybe, my, number, passkey, password, press, see, send, site, via } from 'matcha';
+      `import { click, code, cookie, email, fill, form, get, go, image, json, maybe, my, number, page, passkey, password, press, see, send, site, via } from 'matcha';
 export const all = [
 ${wrong.map((code) => `  site('a.com', { everywhere: [${code}] }),`).join('\n')}
   site('a.com', { always: [] }),
@@ -607,14 +610,14 @@ ${wrong.map((code) => `  site('a.com', { everywhere: [${code}] }),`).join('\n')}
       tell: [
         send('POST /a', { n: number('{n}'), all: [true, null, { b: cookie('c') }] }, { read: { id: 'id' } }),
         send('DELETE https://a.com/{id}'),
-        send('PUT {next}', null, { headers: { a: cookie('b') }, as: 'form' }),
+        send('PUT {next}', form({ a: json({ b: 1 }) }), { headers: { a: page('/b') } }),
       ],
     },
   }),
   site('a.com', { shortcuts: { tell: [send('/a', {})] } }),
   site('a.com', { shortcuts: { tell: [send('GET /a')] } }),
   site('a.com', { shortcuts: { tell: [send('POST /a', { a: get })] } }),
-  site('a.com', { shortcuts: { tell: [send('POST /a', {}, { as: 'xml' })] } }),
+  site('a.com', { shortcuts: { tell: [get('PUT /a', { a: 'a' })] } }),
   site('a.com', { shortcuts: { tell: [send('POST /a', { n: number(3) })] } }),
 ];
 `,

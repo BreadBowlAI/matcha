@@ -55,16 +55,22 @@ export async function writeSession(file: string, session: Session): Promise<void
  * An empty page of our own on a site's origin, so none of the site's code runs next to ours. It can ask
  * nobody else for anything, also not when the site sends it on.
  */
-const BLANK = {
+const blankFor = (host: string) => ({
   'content-type': 'text/html',
-  'content-security-policy': "default-src 'self'; img-src data:",
-};
+  'content-security-policy': `default-src 'self' ${host}; img-src data:`,
+});
 
-export async function openBlank(page: Page, address: string, timeout: number): Promise<void> {
+/** With `host`, it can also ask that one. */
+export async function openBlank(
+  page: Page,
+  address: string,
+  timeout: number,
+  host = '',
+): Promise<void> {
   const blank = new URL('/__matcha_blank', address).href;
   // With an icon of its own, or the browser would ask the site for one.
   const body = '<!doctype html><link rel="icon" href="data:,">';
-  await page.route(blank, (route) => route.fulfill({ status: 200, headers: BLANK, body }));
+  await page.route(blank, (route) => route.fulfill({ status: 200, headers: blankFor(host), body }));
   await page.goto(blank, { timeout });
   await page.unroute(blank);
 }

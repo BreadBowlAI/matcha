@@ -58,9 +58,9 @@ export function sendingContract(name: string, makeHost: () => Promise<RunnerHost
       });
       const form: Partial<Wanted> = {
         method: 'PUT',
-        body: { all: { a: 'b & c', to: ['1', '2'] } },
+        body: { written: 'form', of: { all: { a: 'b & c', to: ['1', '2'] } } },
       };
-      expect(await send(runner, '/echo', { ...form, as: 'form', fields: all })).toMatchObject({
+      expect(await send(runner, '/echo', { ...form, fields: all })).toMatchObject({
         values: {
           ...{ asked: 'PUT /sending/echo', text: 'a=b+%26+c&to=1&to=2' },
           type: 'application/x-www-form-urlencoded;charset=UTF-8',
@@ -215,7 +215,7 @@ export function sendingContract(name: string, makeHost: () => Promise<RunnerHost
       const [keyed] = await sent('Add with a key', 'Water plants');
       expect(keyed).not.toHaveProperty('step');
       expect(keyed?.why_not).toMatch(
-        /only the page has that \(authorization: .*\[hidden h\d+: \d+ letters\]\)\. So take the steps/,
+        /no page here sends that when it opens \(authorization: .*\[hidden h\d+: \d+ letters\]\)\. So take the steps/,
       );
       // Nobody can look into this one, so nobody can say that something is in it.
       expect(await sent('Add as a file', 'Feed cat')).toEqual([]);
@@ -226,7 +226,7 @@ export function sendingContract(name: string, makeHost: () => Promise<RunnerHost
       expect(all.filter((one) => one.sent)).toMatchObject([
         {
           ...{ method: 'POST', status: 303, sent: [{ path: 'text', value: 'Pay rent & more' }] },
-          step: "send('POST /sending/form', { text: 'Pay rent & more', token: cookie('csrf'), to: ['a', 'b'] }, { as: 'form' })",
+          step: "send('POST /sending/form', form({ text: 'Pay rent & more', token: cookie('csrf'), to: ['a', 'b'] }))",
         },
       ]);
       // Its page is gone. Nobody should go there to do it again, only to see what it sent.

@@ -184,7 +184,8 @@ export function dataContract(name: string, makeHost: () => Promise<RunnerHost>):
       const [post] = await find('changes something');
       expect(post).toMatchObject({
         ...{ method: 'POST', found: [{ path: 'made' }] },
-        step: "send('POST /data/post', null, { read: { made: 'made' } })",
+        // The page does it each time that it opens, so it can't change much.
+        step: "get('POST /data/post', { made: 'made' })",
       });
       // Also on a page that asks for a lot more after that.
       const many = await runner.open(`${site.origin}/data/many`);

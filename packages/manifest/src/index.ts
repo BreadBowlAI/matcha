@@ -13,24 +13,35 @@ export {
   type RuleOf,
   rulesAt,
 } from './manifest.ts';
-export { mayBeSent, readManifest, siteCalled } from './read.ts';
+export { isLentThere, mayBeSent, readManifest, siteCalled } from './read.ts';
 export {
+  type Along,
+  type Asking,
+  addressOf,
+  along,
+  groupFrom,
   type Header,
+  isLent,
   isNumber,
   type Leaf,
+  type Lent,
   type Method,
   methods,
   numbersIn,
+  pagesIn,
   plainOf,
+  type Seen,
   type Sending,
   type Sent,
+  type Spot,
+  seenAt,
   sentFrom,
-  textsIn,
+  textsAlong,
+  withAlong,
   withLeaves,
   writtenOut,
 } from './sending.ts';
 export {
-  type Asking,
   blanksIn,
   blanksOf,
   blanksOfText,
