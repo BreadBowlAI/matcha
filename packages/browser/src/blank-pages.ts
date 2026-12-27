@@ -6,6 +6,7 @@ const LOAD_MS = 20_000;
 const [MOST, KEEP_MS] = [4, 60_000];
 
 interface Kept {
+  origin: string;
   page: Page;
   timer: NodeJS.Timeout;
 }
@@ -16,7 +17,8 @@ interface Kept {
  */
 export class BlankPages {
   readonly #context: BrowserContext;
-  readonly #free = new Map<string, Kept>();
+  /** The oldest first. */
+  readonly #free: Kept[] = [];
 
   constructor(context: BrowserContext) {
     this.#context = context;
@@ -33,7 +35,7 @@ export class BlankPages {
       isGood = page.url() === blank;
       return done;
     } finally {
-      if (isGood && !this.#free.has(origin)) this.#keep(origin, page);
+      if (isGood) this.#keep(origin, page);
       else shut(page);
     }
   }
@@ -50,23 +52,25 @@ export class BlankPages {
   }
 
   #take(origin: string): Page | undefined {
-    const kept = this.#free.get(origin);
-    if (!kept) return undefined;
-    clearTimeout(kept.timer);
-    this.#free.delete(origin);
-    return kept.page.isClosed() ? undefined : kept.page;
+    const at = this.#free.findLastIndex((kept) => kept.origin === origin && !kept.page.isClosed());
+    const [kept] = at < 0 ? [] : this.#free.splice(at, 1);
+    clearTimeout(kept?.timer);
+    return kept?.page;
   }
 
   #keep(origin: string, page: Page): void {
-    const timer = setTimeout(() => this.#drop(origin), KEEP_MS);
-    timer.unref();
-    this.#free.set(origin, { page, timer });
-    const [oldest] = this.#free.keys();
-    if (this.#free.size > MOST && oldest) this.#drop(oldest);
+    const kept = { origin, page, timer: setTimeout(() => this.#drop(kept), KEEP_MS) };
+    kept.timer.unref();
+    this.#free.push(kept);
+    const [oldest] = this.#free;
+    if (this.#free.length > MOST && oldest) this.#drop(oldest);
   }
 
-  #drop(origin: string): void {
-    const page = this.#take(origin);
-    if (page) shut(page);
+  #drop(kept: Kept): void {
+    const at = this.#free.indexOf(kept);
+    if (at < 0) return;
+    this.#free.splice(at, 1);
+    clearTimeout(kept.timer);
+    shut(kept.page);
   }
 }

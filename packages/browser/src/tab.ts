@@ -45,7 +45,16 @@ import type {
 import { behindBox, openBox } from './cover.ts';
 import { countDrawings } from './drawings.ts';
 import { ACT_MS } from './hands.ts';
-import { FRAME_MS, fileIn, frameOf, framesOf, Loading, outlineOf, soon } from './loading.ts';
+import {
+  FRAME_MS,
+  fileIn,
+  frameOf,
+  framesOf,
+  hasData,
+  Loading,
+  outlineOf,
+  soon,
+} from './loading.ts';
 import { PasskeyDevice } from './passkeys.ts';
 import { addressesOf, type Secrets } from './secrets.ts';
 import { unwrapped } from './session.ts';
@@ -153,7 +162,11 @@ export class Tab {
       const from = request.isNavigationRequest() ? request.url() : page.url();
       requests.push({ id: `r${nextRequest()}`, from, request });
       if (isPicture(request)) censor.sawImage(from, request.url());
-      if (requests.length > MOST_REQUESTS) requests.shift();
+      if (requests.length > MOST_REQUESTS) {
+        // Pictures and scripts are the first to go. The page and its data came before most of them.
+        const least = requests.findIndex((one) => !hasData(one.request));
+        requests.splice(Math.max(0, least), 1);
+      }
     };
     const answered = (response: Response) => {
       const request = response.request();
@@ -579,8 +592,7 @@ export class Tab {
 
   /** Where in an answer a text is. Never in what is hidden there, so nobody can find it by guessing. */
   async #placesIn({ id, request, response }: Asked, text: string): Promise<Place[]> {
-    if (!response?.ok() || !['document', 'xhr', 'fetch'].includes(request.resourceType()))
-      return [];
+    if (!response?.ok() || !hasData(request)) return [];
     if (whereIs(dataFrom(await response.text()), text).length === 0) return [];
     return whereIs(dataFrom(await this.body(id)), text).slice(0, MOST_PLACES);
   }

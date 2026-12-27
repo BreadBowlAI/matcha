@@ -295,7 +295,7 @@ export default site('crates.io', {
 | `'["a.b"].name'`       | a part with a dot or a bracket in its name                                |
 
 - **What one `get` reads, the next steps can use,** like `{name}` above. In a list it could be any of them, so read one:
-  `crates[0].name`.
+  `crates[0].name`. Those that need nothing from each other are asked at the same time.
 - **Many pages have their data in them.** Then `get` the page itself: `get('/results?q={words}', { … })`. `network --find`
   gives you that step too.
 - **The site wants a header?** `network --find` puts it in. When it repeats a cookie, it says so, and it keeps working for

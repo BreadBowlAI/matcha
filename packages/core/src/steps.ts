@@ -1,4 +1,4 @@
-import { type Asking, type Doing, isItsOwn } from '@matcha/manifest';
+import { type Asking, blanksIn, type Doing, isItsOwn } from '@matcha/manifest';
 import {
   type Action,
   type ForPage,
@@ -239,6 +239,8 @@ class Walk {
   readonly #way: Way;
   readonly #ms: number;
   readonly #max: number;
+  /** What was asked for already, in the order of the steps. */
+  readonly #asked: Promise<DataAnswer>[] = [];
   #isQuick = false;
 
   constructor(runner: Runner, way: Way) {
@@ -262,6 +264,15 @@ class Walk {
     this.url = look.url;
     this.notices.push(...look.notices);
     if (look.notices.includes(BOT_CHECK)) throw new Stuck(BOT_CHECK);
+  }
+
+  /** Asks for data that a later step wants. It changes nothing, so it need not wait for its turn. */
+  ask(step: Asking): void {
+    const { do: _, ...wanted } = step;
+    const answer = this.#runner.get(wanted);
+    // A problem with it counts when its turn comes.
+    answer.catch(() => {});
+    this.#asked.push(answer);
   }
 
   /** Says what is good to know: another name that the page has for it, or that nothing happened. */
@@ -306,9 +317,10 @@ class Walk {
     if (notices.includes(BOT_CHECK)) throw new Stuck(BOT_CHECK);
   }
 
-  async #get({ do: _, ...wanted }: Asking): Promise<undefined> {
-    const answer = await this.#runner.get(wanted);
-    checkAnswer(answer, Object.keys(wanted.fields).length);
+  async #get(step: Asking): Promise<undefined> {
+    if (this.#asked.length === 0) this.ask(step);
+    const answer = (await this.#asked.shift()) as DataAnswer;
+    checkAnswer(answer, Object.keys(step.fields).length);
     this.data.push(answer);
     this.notices.push(...Object.values(answer.missing));
   }
@@ -442,9 +454,16 @@ export async function take<S extends Step>(
   const walk = new Walk(runner, { where, ms: seconds * 1000, max, site });
   const did: string[] = [];
   let problem: { problem: string; next?: string | undefined } | undefined;
+  let asked = 0;
   for (const [at, one] of steps.entries()) {
     try {
       const step = ready(one, walk.read);
+      if (at >= asked) {
+        const group = togetherFrom(steps, at);
+        asked = at + group.length;
+        for (const step of group.length > 1 ? group : [])
+          walk.ask(ready(step, walk.read) as Asking);
+      }
       const note = await walk.take(step, steps[at + 1]);
       did.push(note ? `${say(step)} (${note})` : say(step));
     } catch (error) {
@@ -503,6 +522,18 @@ export async function take<S extends Step>(
 }
 
 const same = <T>(one: T): T => one;
+
+/** The questions from here on that need nothing from each other. All of them are asked at once. */
+function togetherFrom<S extends Step>(steps: S[], from: number): S[] {
+  const read = new Set<string>();
+  const group: S[] = [];
+  for (const step of steps.slice(from)) {
+    if (step.do !== 'get' || blanksIn(step).some((name) => read.has(name))) break;
+    for (const name of Object.keys(step.fields)) read.add(name);
+    group.push(step);
+  }
+  return group;
+}
 
 /** Whole rows, as many as fit. */
 function dataOf(all: DataAnswer[], max = START_OF_PAGE): NonNullable<OutputOf<'run'>['data']> {

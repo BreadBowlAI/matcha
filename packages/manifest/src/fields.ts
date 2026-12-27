@@ -136,9 +136,10 @@ export function pick(data: unknown, fields: Record<string, Path>): Picked {
   ];
   return {
     values: Object.fromEntries(single.map(({ name, value }) => [name, value ?? null])),
-    rows: Array.from({ length }, (_, at) =>
-      Object.fromEntries(columns.map(({ name, cells }) => [name, cells[at] ?? null])),
-    ),
+    // Two things can have the same name, and only one of them what we are after.
+    rows: Array.from({ length }, (_, at) => at)
+      .filter((at) => columns.some(({ cells }) => cells[at] !== undefined))
+      .map((at) => Object.fromEntries(columns.map(({ name, cells }) => [name, cells[at] ?? null]))),
     missing: Object.fromEntries(lost.map(({ name, path }) => [name, whyNot(data, path)])),
   };
 }

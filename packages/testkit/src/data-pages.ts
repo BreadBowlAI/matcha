@@ -37,6 +37,13 @@ export function answerData({ url, request, response, page, redirect, json }: Ask
          </script>`,
         { 'set-cookie': `csrf=${csrf.cookie}; Path=/` },
       );
+    // Asks for more than anyone wants to remember, after what matters.
+    case '/data/many':
+      return page(
+        'Many',
+        `<script id="shop-state" type="application/json">{"shop":{"name":"Paper Moon"}}</script>
+         ${Array.from({ length: 320 }, (_, at) => `<img src="/data/none?${at}">`).join('')}`,
+      );
     case '/data/books':
       return json(200, shop);
     case '/data/post':

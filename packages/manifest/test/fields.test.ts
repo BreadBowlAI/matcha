@@ -95,6 +95,15 @@ describe('reading data', () => {
     ]);
   });
 
+  it('has no row for something else with the same name', () => {
+    const page = { player: { film: { title: 'Alien', year: null } }, next: { film: { id: 2 } } };
+    expect(read(page, { title: '..film.title', year: '..film.year' }).rows).toEqual([
+      { title: 'Alien', year: null },
+    ]);
+    // Nothing said is not the same as not there.
+    expect(read([{ year: null }, {}], { year: '[].year' }).rows).toEqual([{ year: null }]);
+  });
+
   it('says what is there instead of what it did not find', () => {
     const missing = (path: string) => read(shop, { it: path }).missing.it;
     expect(missing('titel')).toBe('The answer has no titel. It has count, next, books[].');

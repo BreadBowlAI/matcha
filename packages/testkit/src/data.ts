@@ -171,6 +171,11 @@ export function dataContract(name: string, makeHost: () => Promise<RunnerHost>):
       const [post] = await find('changes something');
       expect(post).toMatchObject({ method: 'POST', found: [{ path: 'made' }] });
       expect(post).not.toHaveProperty('step');
+      // Also on a page that asks for a lot more after that.
+      const many = await runner.open(`${site.origin}/data/many`);
+      expect(await runner.requests(many.tab, 'Paper Moon')).toContainEqual(
+        expect.objectContaining({ type: 'document', found: [expect.anything()] }),
+      );
       // Nobody finds out by guessing.
       expect(await find('tok-87654321')).toEqual([]);
       expect(await find('tok-8')).toEqual([]);

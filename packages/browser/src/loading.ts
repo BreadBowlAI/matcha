@@ -6,6 +6,9 @@ import type { CDPSession, Frame, JSHandle, Page, Request } from 'playwright-core
 const ASKS = ['document', 'xhr', 'fetch'];
 const COUNTS = [...ASKS, 'script'];
 
+/** The page itself, and what it asks for. Not how it looks and works. */
+export const hasData = (request: Request) => ASKS.includes(request.resourceType());
+
 /** They count visitors, errors and ads. What a page says never waits for them. */
 const MEASURES =
   /(^|\.)(google-analytics|googletagmanager|googlesyndication|googleadservices|doubleclick|adsrvr|criteo|taboola|outbrain|scorecardresearch|quantserve|chartbeat|cloudflareinsights|connect\.facebook|bat\.bing|clarity|hotjar|segment|sentry|sentry-cdn|backtrace|bugsnag|browser-intake-datadoghq|nr-data|newrelic|amplitude|mixpanel|fullstory|hs-analytics|plausible|[mr]\.stripe)\.(com|net|io|org|ms|network)$/;

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { BOT_CHECK } from '../src/bots.ts';
 import type { DataAnswer, Target } from '../src/ports.ts';
 import { agent, owner, setup } from './setup.ts';
@@ -232,6 +232,40 @@ describe('a shortcut that asks for data', () => {
     for (const other of [browser.open, browser.look, browser.go]) {
       expect(other).not.toHaveBeenCalled();
     }
+  });
+
+  it('asks at once what does not need an earlier answer', async () => {
+    const { browser, run } = await start(`all: [
+      get('/a', { key: 'key' }), get('/b', { name: 'name' }), get('/{key}/c', { more: 'more' }),
+    ]`);
+    const [asked, open]: [string[], (() => void)[]] = [[], []];
+    browser.get.mockImplementation(async ({ address }) => {
+      asked.push(new URL(address).pathname);
+      await new Promise<void>((done) => open.push(done));
+      const values = { key: 'k', name: address.at(-1) ?? '', more: 'm' };
+      return answer({ values, status: address.endsWith('/b') && isBroken ? 500 : 200 });
+    });
+    let isBroken = false;
+    const running = run('example.com', 'all');
+    await vi.waitFor(() => expect(asked).toEqual(['/a', '/b']));
+    // The second one is first. It still has its own place in what is said.
+    open[1]?.();
+    open[0]?.();
+    await vi.waitFor(() => expect(asked).toEqual(['/a', '/b', '/k/c']));
+    open[2]?.();
+    const { did, data } = await running;
+    expect(did).toEqual(['/a', '/b', '/k/c'].map((path) => `get:https://example.com${path}`));
+    expect(data?.map(({ values }) => values.name)).toEqual(['a', 'b', 'c']);
+    // One that does not work counts when its turn comes.
+    isBroken = true;
+    const again = run('example.com', 'all');
+    await vi.waitFor(() => expect(asked).toHaveLength(5));
+    for (const done of open) done();
+    expect(await again).toMatchObject({
+      ...{ did: ['get:https://example.com/a'], data: [{ values: { key: 'k' } }] },
+      problems: [{ name: 'get:https://example.com/b', problem: 'example.com answered 500.' }],
+      not_done: ['get:https://example.com/b', 'get:https://example.com/k/c'],
+    });
   });
 
   it('goes together with steps on a page', async () => {
