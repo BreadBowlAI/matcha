@@ -108,7 +108,8 @@ page, picture or data ──► │ hides keys: always             │ ──►
 Both happen before anything leaves the runner.
 
 - **In a picture**, Matcha asks Chromium where each image is, paints over it, and leaves what is in front of it: menus,
-  buttons and names. A moving image is stopped for that moment.
+  buttons and names. An image that moves is stopped for that moment. One that the page keeps moving by itself can't be, so all
+  of the place that it moves in is covered, and the answer says so.
 - **`linksTo` is only about pictures.** The addresses of all images on that page are hidden, because the same photo can be
   in the data under another name.
 

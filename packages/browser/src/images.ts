@@ -11,6 +11,8 @@ export interface Image {
   isDrawing: boolean;
   /** Where someone can see it. In parts, when something else is in front of it. */
   boxes: Box[];
+  /** All of the place that it could move around in without going out of sight. */
+  room: Box;
 }
 
 /** Smaller ones only count visitors. */
@@ -37,6 +39,7 @@ export function imagesOf(page: Drawn): Image[] {
       id: String(nodes.backendNodeId?.[node]),
       link: linkOf(page, chain),
       isDrawing: name === 'CANVAS' && !isPainted,
+      room: seenPart(page, node, at, EVERYWHERE),
     };
     if (!page.isSeen(node)) return [{ ...image, boxes: [] }];
     // What is behind a whole page is behind all of the window, however small the page.
@@ -64,8 +67,8 @@ function linkOf(page: Drawn, chain: number[]): string | undefined {
 }
 
 /** What is left of it inside all that it is in. When in doubt, more. */
-function seenPart(page: Drawn, node: number, at: number): Box {
-  let box = page.boxAt(at);
+function seenPart(page: Drawn, node: number, at: number, all = page.boxAt(at)): Box {
+  let box = all;
   let position = page.styleOf(at, 'position');
   for (const parent of page.chainOf(node).slice(1)) {
     const its = page.atOf(parent);

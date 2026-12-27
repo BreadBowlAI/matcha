@@ -44,6 +44,19 @@ export function answerPeople({ url, response, page }: Asked) {
       return page('Dialog', `${STYLE}${FEED}<dialog>Sure?</dialog>${OPEN}`);
     case '/people/moving':
       return page('Moving', `${STYLE}${MOVING}`);
+    // The page moves it by itself, and it is never where anybody would think. Below it is something else.
+    case '/people/jumping':
+      return page(
+        'Jumping',
+        `${STYLE}<div class=room><img src="/people/pic/face"></div><div class=bar></div>
+         <style>.room { position: relative; height: 100px; overflow: hidden } .room img { position: absolute }</style>
+         <script>
+           const face = document.images[0];
+           let count = 0;
+           const jump = () => { face.style.left = (++count * 397) % 1100 + 'px'; };
+           setInterval(jump, ${Number(url.searchParams.get('every') ?? 7)}); jump();
+         </script>`,
+      );
     // The photo is on another website, and nothing in its address says that it is one.
     case '/people/far':
       return page('Far', `${STYLE}<a href="/x"><img src="${query}/people/pic/face"></a>`);

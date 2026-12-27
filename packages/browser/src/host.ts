@@ -59,7 +59,12 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
           viewport: screen ?? { width: 1280, height: 800 },
           executablePath,
           env,
-          args: [`--host-resolver-rules=${rules.join(', ')}`],
+          args: [
+            `--host-resolver-rules=${rules.join(', ')}`,
+            // Otherwise it draws what moves a frame further than where it says that it is, and then a
+            // cover in a picture is beside what it should hide.
+            '--disable-threaded-animation',
+          ],
           ...(locale && { locale }),
           ...(timezone && { timezoneId: timezone }),
         })

@@ -24,7 +24,7 @@ const DRAW_MS = 3_000;
 /** One that looks the same after this long is done. */
 const DRAWN_MS = 200;
 /** A secret has to stay in its place while the picture is taken. */
-const TRIES = 3;
+const TRIES = 4;
 /** Letters can stick out of their box a little. */
 const EDGE = 3;
 
@@ -61,8 +61,11 @@ export async function takePicture(
   const shoot = () => page.screenshot({ clip, scale: 'css', timeout: READ_MS });
   let letGo = async () => {};
   try {
-    if (tab.veil.hides('image')) letGo = await holdStill(lines);
     if (ref && isDrawing(ref)) await untilStill(shoot);
+    letGo = await holdStill(lines);
+    /** Images that moved, and for how many tries each has been still since then. */
+    const moving = new Map<string, number>();
+    let last: Image[] | undefined;
     for (let times = 0; times < TRIES; times++) {
       await Promise.all([secrets.rememberPasswords(page), tab.findSecrets()]);
       const list = await secrets.toHide();
@@ -74,8 +77,16 @@ export async function takePicture(
       const before = await look();
       const png = await shoot();
       const after = await look();
+      // One can be back in the same place by chance. So one that moved has to stay there twice.
+      for (const [id, still] of moving) still > 0 ? moving.delete(id) : moving.set(id, still + 1);
+      const moved = [last ?? before.images, after.images].flatMap((one) =>
+        movedIn(one, before.images),
+      );
+      for (const id of moved) moving.set(id, 0);
+      last = after.images;
       if (JSON.stringify(before.covers) !== JSON.stringify(after.covers)) continue;
-      const images = coversOfImages(before.images, after.images, veil);
+      const images = coversOfImages(before.images, after.images, veil, moving);
+      if (images.isMoving && times < TRIES - 1) continue;
       const covers = [...after.covers, ...images.covers.filter((one) => meets(one, clip))];
       const boxes = covers.map((one) => ({ ...one, x: one.x - clip.x, y: one.y - clip.y }));
       const names = covers.flatMap(({ name }) => name ?? []);
@@ -102,26 +113,19 @@ export async function takePicture(
 }
 
 /**
- * What Chromium moves by itself is a bit further than it says, so that has to wait for the picture. The
+ * What Chromium moves for a page has to wait for the picture. This stops the clock that all of it goes by.
+ * To stop each by itself, Chromium has to name them first, and on a slow computer that is too late. The
  * page is not told. Gives back what lets it all go on.
  */
 async function holdStill(lines: Lines): Promise<() => Promise<void>> {
-  const held = await Promise.all(
-    lines.map(async ({ line }) => {
-      const animations: string[] = [];
-      line.on('Animation.animationStarted', ({ animation: { id, playState } }) => {
-        // One that is done would start again.
-        if (playState === 'running') animations.push(id);
-      });
-      const pause = async (paused: boolean) => {
-        if (animations.length > 0) await line.send('Animation.setPaused', { animations, paused });
-      };
-      const hold = line.send('Animation.enable').then(() => pause(true));
-      await soon(hold, FRAME_MS, undefined).catch(() => {});
-      return () => soon(pause(false), FRAME_MS, undefined).catch(() => {});
-    }),
-  );
-  return async () => void (await Promise.all(held.map((letGo) => letGo())));
+  const run = async (playbackRate: number) => {
+    const sent = lines.map(({ line }) =>
+      soon(line.send('Animation.setPlaybackRate', { playbackRate }), FRAME_MS, undefined),
+    );
+    await Promise.allSettled(sent);
+  };
+  await run(0);
+  return () => run(1);
 }
 
 /** A chart that is only half there tells the wrong story. */
@@ -215,44 +219,51 @@ async function coversIn(page: Page, lines: Lines, list: ToHide[], veil: Veil): P
   };
 }
 
+/** Those that are not where they were, and those that came or went. */
+function movedIn(before: Image[], after: Image[]): string[] {
+  const placesIn = (all: Image[]) =>
+    new Map(all.map(({ id, boxes }) => [id, JSON.stringify(boxes)] as const));
+  const [then, now] = [placesIn(before), placesIn(after)];
+  const ids = new Set([...then.keys(), ...now.keys()]);
+  return [...ids].filter((id) => (then.get(id) ?? '[]') !== (now.get(id) ?? '[]'));
+}
+
 /**
- * Those that a manifest hides. They may move while the picture is taken: pages have many that do. Then
- * all the way from here to there is covered, and as much again on each side.
+ * Those that a manifest hides. One can move while the picture is taken, or come and go, when the page does
+ * that by itself. Then nobody can tell where it was in between, so all of its place is covered.
  */
 function coversOfImages(
   before: Image[],
   after: Image[],
   veil: Veil,
-): { covers: Cover[]; notices: string[] } {
+  moving: Map<string, number>,
+): { covers: Cover[]; isMoving: boolean; notices: string[] } {
   const last = new Map(after.map((one) => [one.id, one]));
   const joined = before.map((one) => {
     const now = last.get(one.id);
     last.delete(one.id);
-    const all = [...one.boxes, ...(now?.boxes ?? [])];
-    const isStill = !now || JSON.stringify(one.boxes) === JSON.stringify(now.boxes);
-    if (isStill || all.length === 0) return one;
-    const { x, y, width, height } = all.reduce(around);
-    const [first] = all as [Box];
-    const [across, down] = [width - first.width, height - first.height];
-    const box = {
-      x: x - across,
-      y: y - down,
-      width: width + 2 * across,
-      height: height + 2 * down,
-    };
-    return { ...one, boxes: [box] };
+    return { ...one, room: now ? around(one.room, now.room) : one.room };
   });
   const all = [...joined, ...last.values()];
   const images = all.filter((one) => !one.isDrawing);
   const { names, missing } = veil.images(images.map(({ link }) => link));
-  const covers = images.flatMap(({ boxes }, at) => {
+  const hidden = images.flatMap((one, at) => {
     const name = names[at];
-    return name === undefined ? [] : boxes.map((box) => ({ ...box, name }));
+    return name === undefined ? [] : [{ ...one, name }];
   });
+  const covers = hidden.flatMap(({ id, name, boxes, room }) =>
+    (moving.has(id) ? [room] : boxes).map((box) => ({ ...box, name })),
+  );
+  const isMoving = hidden.some(({ id }) => moving.has(id));
   const isDrawn = all.some((one) => one.isDrawing && one.boxes.length > 0);
   return {
-    covers,
+    ...{ covers, isMoving },
     notices: [
+      ...(isMoving
+        ? [
+            'An image that is hidden keeps moving here, so all of the place that it moves in is covered. To see something there, take only that: name it.',
+          ]
+        : []),
       ...missing.map(
         (name) =>
           `The manifest of ${veil.whose('image')} hides ${name}, and that is not on this page. So every image is covered.`,
@@ -286,8 +297,9 @@ function foundIn(seen: Seen, root: Place, list: ToHide[], veil: Veil): Found {
           ...covered(spotsIn(texts, list), whole),
           ...covered(names.size > 0 ? spotsIn(texts, personal).filter(isPersonal) : [], place),
         ],
-        images: images.map(({ boxes, ...image }) => ({
+        images: images.map(({ boxes, room, ...image }) => ({
           ...image,
+          room: inWindow(room, page, place, 1),
           boxes: boxes.map((box) => inWindow(box, page, place, 1)).filter(isThere),
         })),
       },

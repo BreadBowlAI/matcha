@@ -320,6 +320,16 @@ export function manifestsContract(name: string, makeHost: () => Promise<RunnerHo
         }
       });
 
+      it('covers all of the place that one jumps around in, and says so', async ({ runner }) => {
+        for (let times = 0; times < 3; times++) {
+          const { has, notices } = await shoot(runner, '/jumping');
+          expect(has).toMatchObject(none);
+          expect(notices.join()).toContain('keeps moving');
+          // Nothing else is covered.
+          expect(has.bar).toBeGreaterThan(70_000);
+        }
+      });
+
       it('covers them in a page inside the page', async ({ runner }) => {
         for (const from of [site.origin, site.named, other.origin]) {
           const { has } = await shoot(runner, `/frame?q=${from}/people`);
