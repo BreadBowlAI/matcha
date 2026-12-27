@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { BOT_CHECK } from '../src/bots.ts';
-import type { Target } from '../src/ports.ts';
+import type { DataAnswer, Target } from '../src/ports.ts';
 import { agent, owner, setup } from './setup.ts';
 
 const code = (inside: string, site = 'example.com') => `
-import { click, fill, go, image, press, see, site } from 'matcha';
+import { click, cookie, fill, get, go, image, press, see, site } from 'matcha';
 export default site('${site}', { ${inside} });
 `;
 const message = `message: [
@@ -46,7 +46,10 @@ describe('running a shortcut', () => {
       { do: 'press', key: 'Enter' },
     ]);
     expect(done).toMatchObject({ problems: [], not_done: [] });
-    expect(done.did).toEqual(['Message', 'Your words', 'Enter', 'see:Sent']);
+    expect(done.did).toEqual([
+      'go:https://example.com/in/jane%20doe',
+      ...['Message', 'Your words', 'Enter', 'see:Sent'],
+    ]);
     // What was written is nobody's business.
     expect(log.at(-1)).toMatchObject({ call: 'run', target: 'example.com message' });
   });
@@ -132,7 +135,7 @@ describe('running a shortcut', () => {
       'person=a',
       'text=Hi you',
     );
-    expect(did).toEqual([]);
+    expect(did).toEqual(['go:https://example.com/in/a']);
     expect(problems[0]?.problem).toContain('"Write to Jane"');
     expect(not_done).toEqual(['Message', 'Your words=Hi you', 'key:Enter', 'see:Sent']);
   });
@@ -180,6 +183,147 @@ describe('running a shortcut', () => {
     const page = await browser.look();
     browser.open.mockResolvedValue({ ...page, url: 'https://shop.example.com/' });
     expect((await open()).notices[0]).toContain('Shortcuts here: search, message, home.');
+  });
+});
+
+describe('a shortcut that asks for data', () => {
+  const search = `books: [
+    get('/search.json?q={words}', { key: 'docs[0].key', title: 'docs[0].title' }),
+    get('/books/{key}', { about: 'about', tag: 'tags[]' }, { headers: { 'x-csrf': cookie('csrf') } }),
+  ]`;
+  const answer = (more: Partial<DataAnswer> = {}): DataAnswer => ({
+    ...{ url: 'https://example.com/x', status: 200, values: {}, rows: [], missing: {} },
+    ...more,
+  });
+  const first = answer({ values: { key: 'a/1', title: 'Dune' } });
+
+  it('needs no page, and gives the next one what the first one read', async () => {
+    const { browser, run } = await start(search);
+    const rows = [{ tag: 'sand' }, { tag: 'spice' }];
+    browser.get
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce(answer({ values: { about: null }, rows }));
+    const done = await run('example.com', 'books', 'words=dune & co');
+    expect(browser.get.mock.calls).toEqual([
+      [
+        {
+          address: 'https://example.com/search.json?q=dune%20%26%20co',
+          fields: { key: ['docs', 0, 'key'], title: ['docs', 0, 'title'] },
+          headers: {},
+        },
+      ],
+      [
+        {
+          address: 'https://example.com/books/a%2F1',
+          fields: { about: ['about'], tag: ['tags', true] },
+          headers: { 'x-csrf': { cookie: 'csrf' } },
+        },
+      ],
+    ]);
+    expect(done).toMatchObject({
+      ...{ tab: '', problems: [], not_done: [], notices: [] },
+      did: ['get:https://example.com/search.json', 'get:https://example.com/books/a%2F1'],
+      data: [
+        { values: { key: 'a/1', title: 'Dune' }, left_out: 0 },
+        { values: { about: null }, rows, left_out: 0 },
+      ],
+    });
+    expect(done).not.toHaveProperty('page');
+    for (const other of [browser.open, browser.look, browser.go]) {
+      expect(other).not.toHaveBeenCalled();
+    }
+  });
+
+  it('goes together with steps on a page', async () => {
+    const { browser, run, acts } = await start(`tell: [
+      get('/find?q={who}', { id: 'people[0].id', name: 'people[0].name' }),
+      go('/in/{id}'), click('Message {name}'), fill('Your words', 'Hi {name}'),
+    ]`);
+    browser.get.mockResolvedValue(answer({ values: { id: '7', name: 'Ada' } }));
+    const done = await run('t1', 'tell', 'who=ada');
+    expect(browser.go.mock.calls).toEqual([['t1', 'https://www.example.com/in/7']]);
+    expect(browser.find).toHaveBeenCalledWith('t1', 'Message Ada', 'click', 0);
+    expect(acts().at(-1)).toMatchObject({ do: 'type', text: 'Hi Ada' });
+    expect(done).toMatchObject({ tab: 't1', problems: [], data: [{ values: { name: 'Ada' } }] });
+  });
+
+  it('stays on the site, wherever the data leads', async () => {
+    const { browser, run } = await start(`next: [
+      get('/first', { next: 'next' }), get('{next}', { name: 'name' }),
+    ]`);
+    const lead = async (next: string | null) => {
+      browser.get.mockClear();
+      browser.get.mockResolvedValueOnce(answer({ values: { next } }));
+      const { problems, not_done } = await run('example.com', 'next');
+      return { problem: problems[0]?.problem, not_done, asked: browser.get.mock.calls.length };
+    };
+    expect(await lead('https://api.example.com/two')).toMatchObject({ not_done: [], asked: 2 });
+    expect(await lead('/two')).toMatchObject({ not_done: [], asked: 2 });
+    for (const away of ['https://evil.test/two', '//evil.test/two', 'http://evil.test', 'two']) {
+      const { problem, asked } = await lead(away);
+      expect(asked).toBe(1);
+      expect(problem).toMatch(/^That would go to .*and the shortcut is for example.com.$/);
+    }
+    expect(await lead(null)).toEqual({
+      ...{ problem: 'There is no next, and the next step needs one.', asked: 1 },
+      not_done: ['get:{next}'],
+    });
+    expect((await lead('[hidden h1: 40 letters]')).problem).toContain('next is hidden');
+    expect((await lead('..')).problem).toContain('leads nowhere');
+  });
+
+  it.each([
+    [{ status: 401, instead: 'Sign in' }, 'LOGIN_EXPIRED', 'wants a login for this. It says: Sign'],
+    [{ status: 429, instead: '' }, 'SITE_CHANGED', 'had too many questions. Wait a while.'],
+    [{ status: 404, instead: 'No' }, 'SITE_CHANGED', 'example.com answered 404. It says: No'],
+    [{ instead: 'Welcome!' }, 'SITE_CHANGED', 'did not answer with data. It says: Welcome!'],
+    [{ instead: 'Just a moment...' }, 'NOT_ALLOWED', BOT_CHECK],
+    [
+      { values: { name: null }, missing: { name: 'The answer has no name. It has title.' } },
+      ...['SITE_CHANGED', 'Nothing was where it should be. The answer has no name. It has title.'],
+    ],
+  ] as [Partial<DataAnswer>, string, string][])(
+    'says why there is none: %o',
+    async (more, code, problem) => {
+      const { browser, run } = await start(`one: [get('/one', { name: 'name' })]`);
+      browser.get.mockResolvedValueOnce(answer(more));
+      await expect(run('example.com', 'one')).rejects.toMatchObject({
+        ...{ code, message: expect.stringContaining(problem) },
+      });
+    },
+  );
+
+  it('shows what it has, when only a part of it is missing or a later step fails', async () => {
+    const { browser, run } = await start(search);
+    const missing = { title: 'docs[0] has no title. It has key, name.' };
+    browser.get
+      .mockResolvedValueOnce(answer({ values: { key: 'a', title: null }, missing }))
+      .mockResolvedValueOnce(answer({ status: 500, instead: 'Oh no' }));
+    const done = await run('example.com', 'books', 'words=dune');
+    expect(done).toMatchObject({
+      ...{ tab: '', notices: [missing.title], data: [{ values: { key: 'a' } }] },
+      problems: [{ problem: 'example.com answered 500. It says: Oh no' }],
+      not_done: ['get:https://example.com/books/a'],
+    });
+  });
+
+  it('gives whole rows, and says how many did not fit', async () => {
+    const { browser, matcha } = await start(`all: [get('/all', { name: '[].name' })]`);
+    const rows = Array.from({ length: 50 }, (_, at) => ({ name: `Number ${at}` }));
+    browser.get.mockResolvedValue(answer({ rows }));
+    const all = (max?: number) =>
+      matcha.call(agent, 'run', {
+        ...{ tab: 'example.com', name: 'all', blanks: [], seconds: 0 },
+        ...(max !== undefined && { max }),
+      });
+    expect((await all()).data).toMatchObject([{ rows, left_out: 0 }]);
+    const [some] = (await all(200)).data ?? [];
+    expect(some?.rows?.length).toBeGreaterThan(5);
+    expect((some?.rows?.length ?? 0) + (some?.left_out ?? 0)).toBe(50);
+    // One that is too long for that is better than none.
+    const long = [{ name: 'x'.repeat(300) }, { name: 'y' }];
+    browser.get.mockResolvedValue(answer({ rows: long }));
+    expect((await all(200)).data).toMatchObject([{ rows: long.slice(0, 1), left_out: 1 }]);
   });
 });
 

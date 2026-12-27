@@ -7,8 +7,9 @@ import {
   things,
 } from '@matcha/protocol';
 import { type AnyNode, type Comment, type Expression, type Pattern, parse } from 'acorn';
+import { type Path, pathOf } from './fields.ts';
 import { isOn, type Manifest, type Page, problemIn, type Rule } from './manifest.ts';
-import type { Doing, Shortcut } from './shortcuts.ts';
+import { type Asking, type Doing, type Header, type Shortcut, unclearIn } from './shortcuts.ts';
 
 /** What stands for a part of a page, before and after it says what to do with it. */
 class Part {
@@ -30,7 +31,16 @@ class Step {
   }
 }
 
-/** The verbs, and how each is written. */
+/** What a cookie of the site holds, as something to send along. */
+class Cookie {
+  readonly name: string;
+
+  constructor(name: string) {
+    this.name = name;
+  }
+}
+
+/** The verbs that take only texts, and how each is written. */
 const verbs = {
   go: ["go('/orders')", ([address = '']): Doing => ({ do: 'go', address })],
   click: ["click('Send')", ([name = '']): Doing => ({ do: 'click', name })],
@@ -41,16 +51,19 @@ const verbs = {
   press: ["press('Enter')", ([key = '']): Doing => ({ do: 'key', key })],
   see: ["see('Sent')", ([text = '']): Doing => ({ do: 'see', text })],
 } satisfies Record<string, [example: string, make: (given: string[]) => Doing]>;
+type Word = keyof typeof verbs | 'get' | 'cookie';
+const words = [...Object.keys(verbs), 'get', 'cookie'] as Word[];
 class Verb {
-  readonly name: keyof typeof verbs;
+  readonly name: Word;
 
-  constructor(name: keyof typeof verbs) {
+  constructor(name: Word) {
     this.name = name;
   }
 }
+const GET = "get('/search.json?q={words}', { title: 'items[].title' })";
 
 /** What the code can hold. Nothing else exists in there: no internet, no files, no clock. */
-type Value = string | Part | Step | Verb | Value[] | Group | typeof SITE | Manifest;
+type Value = string | Part | Step | Verb | Cookie | Value[] | Group | typeof SITE | Manifest;
 class Group {
   readonly all = new Map<string, Value>();
   /** Where each one is written. */
@@ -68,7 +81,7 @@ const [MOST_LETTERS, MOST_VALUES] = [50_000, 1_000];
 
 const FILE = /^[\w./~-]+\.[jt]s$/;
 
-const CAN = `It can use: site, ${things.join(', ')}, .hide(), .linksTo(), ${Object.keys(verbs).join(', ')}.`;
+const CAN = `It can use: site, ${things.join(', ')}, .hide(), .linksTo(), ${words.join(', ')}.`;
 
 /**
  * Reads a manifest. It looks like code, and so an editor can help to write it, but nobody runs it: this
@@ -145,8 +158,12 @@ class Reader {
     if (++this.#count > MOST_VALUES) throw wrong(node, 'This is too much for a manifest.');
     switch (node.type) {
       case 'Literal':
-        if (typeof node.value === 'string') return node.value;
-        break;
+        if (typeof node.value !== 'string') break;
+        // From something that Matcha has shown. What it stands for is not in there.
+        if (/\[(?:hidden|secret)\b[^\]]*\]/.test(node.value)) {
+          throw wrong(node, `${node.value} stands for a secret, and a manifest can't have one.`);
+        }
+        return node.value;
       case 'TemplateLiteral':
         return this.#text(node.quasis, node.expressions);
       case 'Identifier': {
@@ -238,14 +255,18 @@ class Reader {
     } else if (callee.type !== 'Super') {
       const called = this.#value(callee);
       if (called === SITE) return siteFrom(node, given, (one) => this.#above(one));
-      if (called instanceof Verb) return new Step(doingFrom(node, called.name, given));
+      if (called instanceof Verb) {
+        if (called.name === 'cookie') return cookieFrom(node, given);
+        if (called.name === 'get') return new Step(askingFrom(node, given));
+        return new Step(doingFrom(node, called.name, given));
+      }
     }
     throw wrong(node, `A manifest can't do this. ${CAN}`);
   }
 }
 
 const isThing = (name: string): name is Thing => things.includes(name as Thing);
-const isVerb = (name: string): name is keyof typeof verbs => Object.hasOwn(verbs, name);
+const isVerb = (name: string): name is Word => words.includes(name as Word);
 const wordFor = (name: string): Value | undefined => {
   if (name === 'site') return SITE;
   if (isVerb(name)) return new Verb(name);
@@ -289,13 +310,72 @@ function doingFrom(node: AnyNode, verb: keyof typeof verbs, given: Value[]): Doi
   if (doing.do === 'key' && !keyName.safeParse(doing.key).success) {
     throw wrong(node, `${doing.key} is not a key. Use one like Enter, Escape or ArrowDown.`);
   }
-  if (doing.do === 'go' && !/^(?:\/(?!\/)|https:\/\/)/.test(doing.address)) {
-    throw wrong(
-      node,
-      `"${doing.address}" is not an address of this site. Write it like: ${example}`,
-    );
-  }
+  if (doing.do === 'go') checkAddress(node, doing.address, example);
   return doing;
+}
+
+/** It can also begin with a blank, when the site itself says where to go. */
+function checkAddress(node: AnyNode, address: string, example: string): void {
+  if (/^(?:\/(?!\/)|https:\/\/|\{[a-z]\w*\})/i.test(address)) return;
+  throw wrong(node, `"${address}" is not an address of this site. Write it like: ${example}`);
+}
+
+/** get('/search.json?q={words}', { title: 'items[].title' }, { headers: { … } }) */
+function askingFrom(node: AnyNode, [address, fields, more, ...others]: Value[]): Asking {
+  if (typeof address !== 'string' || others.length > 0) throw wrong(node, `Write it like: ${GET}`);
+  checkAddress(node, address, GET);
+  if (!(fields instanceof Group) || fields.all.size === 0) {
+    throw wrong(node, `Say what to read from the answer. Write it like: ${GET}`);
+  }
+  const read = [...fields.all].map(([name, where]): [string, Path] => {
+    const place = fields.places.get(name) ?? node;
+    if (!/^[a-z]\w*$/i.test(name)) {
+      throw wrong(place, `"${name}" is not a name for a field. Use one like title.`);
+    }
+    const path = typeof where === 'string' ? pathOf(where) : undefined;
+    if (path) return [name, path];
+    const said = typeof where === 'string' ? `"${where}"` : 'This';
+    throw wrong(
+      place,
+      `${said} does not say where ${name} is. Write it like: ${name}: 'items[].${name}'. [] is all of a list, and [0] is the first.`,
+    );
+  });
+  return {
+    ...{ do: 'get', address, fields: Object.fromEntries(read) },
+    headers: more === undefined ? {} : headersFrom(node, more),
+  };
+}
+
+/** The browser decides about these by itself, so what a manifest says would be left out in silence. */
+const NOT_YOURS =
+  /^(?:accept-(?:charset|encoding)|access-control-.*|connection|content-length|cookie2?|date|dnt|expect|host|keep-alive|origin|permissions-policy|proxy-.*|referer|sec-.*|set-cookie|te|trailer|transfer-encoding|upgrade|user-agent|via)$/i;
+
+/** Can a manifest say this header? */
+export const mayBeSent = (header: string) => !NOT_YOURS.test(header);
+
+function headersFrom(node: AnyNode, more: Value): Record<string, Header> {
+  const headers =
+    more instanceof Group && more.all.size === 1 ? more.all.get('headers') : undefined;
+  if (!(headers instanceof Group)) {
+    throw wrong(node, `Only headers can come after that: { headers: { 'x-app': 'web' } }`);
+  }
+  const all = [...headers.all].map(([name, value]): [string, Header] => {
+    const place = headers.places.get(name) ?? node;
+    if (!/^[\w-]+$/.test(name)) throw wrong(place, `"${name}" is not the name of a header.`);
+    if (!mayBeSent(name)) throw wrong(place, `The browser decides by itself about ${name}.`);
+    if (value instanceof Cookie) return [name, { cookie: value.name }];
+    if (typeof value === 'string' && /^[ -~]*$/.test(value)) return [name, value];
+    throw wrong(place, `Give ${name} a text, or a cookie: cookie('session')`);
+  });
+  return Object.fromEntries(all);
+}
+
+/** cookie('csrf') */
+function cookieFrom(node: AnyNode, [name, ...others]: Value[]): Cookie {
+  if (typeof name === 'string' && /^[^\s;=]+$/.test(name) && others.length === 0) {
+    return new Cookie(name);
+  }
+  throw wrong(node, "Write it like: headers: { 'x-csrf-token': cookie('csrf') }");
 }
 
 /** A name that can be typed without quotes, and is not taken for a flag. */
@@ -321,20 +401,25 @@ function shortcutsFrom(
       );
     }
     const about = above(here);
-    return {
-      name,
-      ...(about && { about }),
-      steps: steps.map((one, at) => {
-        if (!(one instanceof Step)) {
-          throw wrong(here, `Number ${at + 1} in ${name} is not a step, like click('Send').`);
-        }
-        const { doing } = one;
-        if (doing.do === 'go' && !doing.address.startsWith('/') && !isOn(site, doing.address)) {
-          throw wrong(here, `${name} goes to ${doing.address}, and that is not on ${site}.`);
-        }
-        return doing;
-      }),
-    };
+    const taken = steps.map((one, at) => {
+      if (!(one instanceof Step)) {
+        throw wrong(here, `Number ${at + 1} in ${name} is not a step, like click('Send').`);
+      }
+      const { doing } = one;
+      const address = 'address' in doing ? doing.address : '/';
+      if (address.startsWith('https:') && !isOn(site, address)) {
+        throw wrong(here, `${name} goes to ${address}, and that is not on ${site}.`);
+      }
+      return doing;
+    });
+    const unclear = unclearIn(taken);
+    if (unclear) {
+      throw wrong(
+        here,
+        `${name} reads a list for ${unclear}, so {${unclear}} could be any of them. Read one, like items[0].${unclear}.`,
+      );
+    }
+    return { name, ...(about && { about }), steps: taken };
   });
 }
 

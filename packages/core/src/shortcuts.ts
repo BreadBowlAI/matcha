@@ -1,11 +1,19 @@
 import { valuesIn } from '@matcha/blanks';
-import { blanksOf, type Doing, filled, type Shortcut, usageOf } from '@matcha/manifest';
+import {
+  blanksIn,
+  blanksOf,
+  type Doing,
+  filled,
+  isItsOwn,
+  type Shortcut,
+  usageOf,
+} from '@matcha/manifest';
 import { finishAddress, type InputOf, MatchaError, type OutputOf } from '@matcha/protocol';
 import { namesIn } from './hide.ts';
 import { checkNamed, isTab, noTab } from './names.ts';
 import { NO_CHANGE } from './outline.ts';
 import type { Runner } from './ports.ts';
-import { checkPlace, take } from './steps.ts';
+import { checkPlace, Stuck, take } from './steps.ts';
 
 /** A shortcut, and the site that it is for. */
 export type ShortcutOf = Shortcut & { site: string };
@@ -26,16 +34,31 @@ export async function runShortcut(
   }
   if (name === undefined) return { ...nothingDone(where, url), shortcuts: all.map(helpOf) };
   const shortcut = pick(all, name, where);
-  const steps = filled(shortcut, valuesFor(shortcut, readBlanks(blanks), where, url)).map((step) =>
-    step.do === 'go' ? { ...step, address: whole(step.address, shortcut.site, url) } : step,
-  );
-  const { site } = shortcut;
-  const [first, ...rest] = steps;
-  // No need to see the front page of a site before going to another one there.
-  if (!isTab(where) && first?.do === 'go') {
-    return take(runner, { tab: first.address, steps: rest, site, ...how });
+  const { site, steps } = shortcut;
+  const values = valuesFor(shortcut, readBlanks(blanks), where, url);
+  const fill = (step: Doing, read: Row): Doing => {
+    const known = Object.entries(read).filter((one): one is [string, string] => one[1] !== null);
+    const next = filled(step, { ...values, ...Object.fromEntries(known) });
+    return 'address' in next ? { ...next, address: whole(next.address, site, url) } : next;
+  };
+  const ready = (step: Doing, read: Row): Doing => {
+    for (const name of blanksIn(step)) if (Object.hasOwn(read, name)) checkRead(name, read[name]);
+    const next = fill(step, read);
+    if (!('address' in next) || isItsOwn(site, next.address)) return next;
+    throw new Stuck(`That would go to ${next.address}, and the shortcut is for ${site}.`);
+  };
+  return take(runner, { tab: where, steps, site, fill, ready, ...how });
+}
+
+type Row = Record<string, string | null>;
+
+/** Can what a step read go in a blank of the next one? */
+function checkRead(name: string, value?: string | null): void {
+  if (!value) throw new Stuck(`There is no ${name}, and the next step needs one.`);
+  if (/^\.+$/.test(value)) throw new Stuck(`${name} is only "${value}", and that leads nowhere.`);
+  if (/\[(?:hidden|secret)\b/.test(value)) {
+    throw new Stuck(`${name} is hidden, so the next step can't use it.`);
   }
-  return take(runner, { tab: where, steps, site, ...how });
 }
 
 async function addressOf(runner: Runner, tab: string): Promise<string> {
@@ -102,17 +125,19 @@ function valuesFor(
   if (missing.length > 0) {
     throw new MatchaError('BAD_INPUT', `${shortcut.name} needs ${missing.join(' and ')}: ${usage}`);
   }
-  const inAddress = blanksOf({ ...shortcut, steps: shortcut.steps.filter(isGo) });
+  const inAddress = shortcut.steps
+    .flatMap((step) => ('address' in step ? blanksIn(step) : []))
+    .filter((name) => Object.hasOwn(values, name));
   // "." and ".." would lead to another page.
   const odd = inAddress.find((name) => /^\.*$/.test(values[name] ?? ''));
   if (odd) throw new MatchaError('BAD_INPUT', `${odd} can't be "${values[odd]}" in an address.`);
   return values;
 }
 
-const isGo = (step: Doing) => step.do === 'go';
-
 /** On the host where the agent is. But a shortcut for a whole site does not start on a part of it. */
 function whole(address: string, site: string, url: string): string {
+  // Some data leads to other hosts like that.
+  if (address.startsWith('//')) return `https:${address}`;
   if (!address.startsWith('/')) return address;
   const { origin, host, hostname } = new URL(url);
   const isHere = [host, hostname].some((one) => one === site || one === `www.${site}`);

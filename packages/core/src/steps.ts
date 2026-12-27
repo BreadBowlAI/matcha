@@ -1,4 +1,4 @@
-import { type Doing, isItsOwn } from '@matcha/manifest';
+import { type Asking, type Doing, isItsOwn } from '@matcha/manifest';
 import {
   type Action,
   type ForPage,
@@ -8,11 +8,11 @@ import {
   type OutputOf,
   parseAddress,
 } from '@matcha/protocol';
-import { BOT_CHECK } from './bots.ts';
+import { BOT_CHECK, isBotCheck } from './bots.ts';
 import { namesIn } from './hide.ts';
 import { checkNamed, isRef, isTab, type Use } from './names.ts';
 import { brief, compare, fitting, NO_CHANGE, narrow, START_OF_PAGE, startOf } from './outline.ts';
-import type { Change, Kind, Look, Runner, Target } from './ports.ts';
+import type { Change, DataAnswer, Kind, Look, Runner, Target } from './ports.ts';
 
 /** One word after "do", and what it asks for. */
 type Step = Doing | { do: 'give'; name: string; file: ForPage };
@@ -72,12 +72,13 @@ export function readSteps(words: string[], given: ForPage[] = []): Step[] {
 function say(step: Step): string {
   if (step.do === 'key') return step.key;
   if (step.do === 'see') return `see:${step.text}`;
-  return step.do === 'go' ? `go:${step.address.replace(/[?#].*/s, '')}` : step.name;
+  const isPlace = step.do === 'go' || step.do === 'get';
+  return isPlace ? `${step.do}:${step.address.replace(/[?#].*/s, '')}` : step.name;
 }
 
 /** What someone would type for it after "do". */
 function wordOf(step: Step): string {
-  if (step.do === 'go') return `go:${step.address}`;
+  if (step.do === 'go' || step.do === 'get') return `${step.do}:${step.address}`;
   if (step.do === 'key') return `key:${step.key}`;
   if (step.do === 'give') return `file:${step.name}=${step.file.name}`;
   return step.do === 'set' ? `${step.name}=${step.value}` : say(step);
@@ -213,32 +214,75 @@ export async function seenAs(runner: Runner, tab: string, name: string): Promise
   throw new MatchaError('NOT_FOUND', message, { next: `look ${tab}` });
 }
 
+interface Way {
+  /** A tab, or an address to open. */
+  where: string;
+  ms: number;
+  max?: number | undefined;
+  /** It goes no further once it is somewhere else. */
+  site?: string | undefined;
+}
+
 /** Does steps one after the other, and stops at the first that does not work. */
 class Walk {
   readonly seen: string[] = [];
   readonly notices: string[] = [];
+  readonly data: DataAnswer[] = [];
+  /** The page before the first step on it. Not every step needs one. */
+  before: Look | undefined;
   /** It went to another page on the way. */
   isElsewhere = false;
   /** Where it is. A click can open another tab, and then the next step is for that one. */
-  tab: string;
-  url: string;
+  tab = '';
+  url = '';
   readonly #runner: Runner;
+  readonly #way: Way;
   readonly #ms: number;
   readonly #max: number;
   #isQuick = false;
 
-  constructor(runner: Runner, { tab, url }: Look, ms: number, max = START_OF_PAGE) {
+  constructor(runner: Runner, way: Way) {
     this.#runner = runner;
-    this.#max = max;
-    this.tab = tab;
-    this.url = url;
-    this.#ms = ms;
+    this.#way = way;
+    this.#ms = way.ms;
+    this.#max = way.max ?? START_OF_PAGE;
+  }
+
+  /** What was read on the way, by name. The last one counts. */
+  get read(): Read {
+    return Object.assign({}, ...this.data.map(({ values }) => values));
+  }
+
+  async #start(address = this.#way.where): Promise<void> {
+    const look = isTab(address)
+      ? await this.#runner.look(address)
+      : await this.#runner.open(address);
+    this.before = look;
+    this.tab = look.tab;
+    this.url = look.url;
+    this.notices.push(...look.notices);
+    if (look.notices.includes(BOT_CHECK)) throw new Stuck(BOT_CHECK);
   }
 
   /** Says what is good to know: another name that the page has for it, or that nothing happened. */
   async take(step: Step, next?: Step): Promise<string | undefined> {
+    if (step.do === 'get') return this.#get(step);
+    const { where, site } = this.#way;
+    if (!this.before) {
+      // No need to see the front page of a site before going to another one there.
+      if (site && step.do === 'go' && !isTab(where)) {
+        this.isElsewhere = true;
+        await this.#start(step.address);
+        return undefined;
+      }
+      await this.#start();
+    }
+    if (site && step.do !== 'go' && !isItsOwn(site, this.url)) {
+      const { host } = new URL(this.url);
+      throw new Stuck(`This is ${host || 'an empty page'} now, and the shortcut is for ${site}.`);
+    }
     // The next step waits for what it needs. But what is read next could still be the old answer.
-    this.#isQuick = next !== undefined && next.do !== 'see';
+    this.#isQuick = next !== undefined && next.do !== 'see' && next.do !== 'get';
     if (step.do === 'click') return this.#click(step.name);
     if (step.do === 'go') return this.#go(step.address);
     if (step.do === 'set') return this.#set(step.name, step.value);
@@ -260,6 +304,13 @@ class Walk {
     this.url = url;
     this.notices.push(...notices);
     if (notices.includes(BOT_CHECK)) throw new Stuck(BOT_CHECK);
+  }
+
+  async #get({ do: _, ...wanted }: Asking): Promise<undefined> {
+    const answer = await this.#runner.get(wanted);
+    checkAnswer(answer, Object.keys(wanted.fields).length);
+    this.data.push(answer);
+    this.notices.push(...Object.values(answer.missing));
   }
 
   /** Says if anything on the page is different now. */
@@ -351,43 +402,78 @@ export async function doSteps(
   return { ...done, what: done.did.join(', ') };
 }
 
-/** With a site, it goes no further once it is somewhere else. */
-export async function take(
+/** Why this is not what was asked for. */
+function checkAnswer({ url, status, instead, missing }: DataAnswer, fields: number): void {
+  const { host } = new URL(url);
+  const said = instead ? ` It says: ${instead}` : '';
+  if (instead && isBotCheck(instead)) throw new MatchaError('NOT_ALLOWED', BOT_CHECK);
+  if (status === 401) {
+    const problem = `${host} wants a login for this.${said}`;
+    throw new MatchaError('LOGIN_EXPIRED', problem, { next: 'secrets' });
+  }
+  const problem =
+    status === 429
+      ? `${host} had too many questions. Wait a while.${said}`
+      : status >= 400
+        ? `${host} answered ${status}.${said}`
+        : instead !== undefined
+          ? `${host} did not answer with data.${said}`
+          : Object.keys(missing).length === fields
+            ? `Nothing was where it should be. ${Object.values(missing).join(' ')}`
+            : undefined;
+  if (problem) throw new MatchaError('SITE_CHANGED', problem);
+}
+
+type Read = Record<string, string | null>;
+interface Taking<S extends Step> extends Omit<Way, 'where' | 'ms'> {
+  tab: string;
+  steps: S[];
+  seconds: number;
+  /** Puts in what is known by now, also from what a step before it read. */
+  fill?: (step: S, read: Read) => S;
+  /** The same for a step that is next. Throws when something is not known. */
+  ready?: (step: S, read: Read) => S;
+}
+
+export async function take<S extends Step>(
   runner: Runner,
-  {
-    tab: where,
-    steps,
-    seconds,
-    max,
-    site,
-  }: { tab: string; steps: Step[]; seconds: number; max?: number | undefined; site?: string },
-): Promise<OutputOf<'do'>> {
-  const before: Look = isTab(where) ? await runner.look(where) : await runner.open(where);
-  const walk = new Walk(runner, before, seconds * 1000, max);
+  { tab: where, steps, seconds, max, site, fill = same, ready = same }: Taking<S>,
+): Promise<OutputOf<'run'>> {
+  const walk = new Walk(runner, { where, ms: seconds * 1000, max, site });
   const did: string[] = [];
   let problem: { problem: string; next?: string | undefined } | undefined;
-  const isStopped = before.notices.includes(BOT_CHECK);
-  for (const [at, step] of steps.entries()) {
-    if (isStopped) {
-      problem = { problem: BOT_CHECK };
-      break;
-    }
-    let note: string | undefined;
+  for (const [at, one] of steps.entries()) {
     try {
-      if (site && step.do !== 'go' && !isItsOwn(site, walk.url)) {
-        const { host } = new URL(walk.url);
-        throw new Stuck(`This is ${host || 'an empty page'} now, and the shortcut is for ${site}.`);
-      }
-      note = await walk.take(step, steps[at + 1]);
+      const step = ready(one, walk.read);
+      const note = await walk.take(step, steps[at + 1]);
+      did.push(note ? `${say(step)} (${note})` : say(step));
     } catch (error) {
       if (!(error instanceof Stuck || error instanceof MatchaError)) throw error;
-      const next = error instanceof MatchaError ? error.next : undefined;
-      problem = { problem: error.message, next };
+      // Then there is nothing to show either.
+      if (error instanceof MatchaError && !walk.before && did.length === 0) throw error;
+      problem = {
+        problem: error.message,
+        next: error instanceof MatchaError ? error.next : undefined,
+      };
       break;
     }
-    did.push(note ? `${say(step)} (${note})` : say(step));
   }
 
+  const { before } = walk;
+  const data = dataOf(walk.data, max);
+  const left = steps.slice(did.length).map((step) => fill(step, walk.read));
+  const [failed] = left;
+  const ended = {
+    ...{ did, ...(data.length > 0 && { data }) },
+    problems: problem && failed ? [{ name: say(failed), problem: problem.problem }] : [],
+    not_done: left.map(wordOf),
+    ...(problem?.next && { next: problem.next }),
+  };
+  if (!before) {
+    const url = walk.data.at(-1)?.url ?? '';
+    const nothing = { tab: '', url, title: '', hidden: [], seen: [], ...NO_CHANGE, left_out: 0 };
+    return { ...nothing, notices: [...new Set(walk.notices)], ...ended };
+  }
   const after = await runner.look(walk.tab).catch(() => undefined);
   const { lines = [], ...info } = after ?? { ...before, lines: [], hidden: [], notices: [] };
   const change = compare(before.lines, lines);
@@ -406,16 +492,34 @@ export async function take(
   const text = isNew ? page.text : part.now;
   const shown = new Set(text.split('\n').map((line) => line.replace(/^\+/, '').trim()));
   const isShown = (part: string) => part.split('\n').every((line) => shown.has(line.trim()));
-  const failed = steps[did.length];
   return {
     ...info,
-    notices: [...new Set([...before.notices, ...walk.notices, ...info.notices])],
-    did,
+    notices: [...new Set([...walk.notices, ...info.notices])],
     // Not twice.
     seen: walk.seen.filter((part) => !isShown(part)),
     ...(isNew ? { page: page.text, left_out: page.left_out, ...NO_CHANGE } : part),
-    problems: problem && failed ? [{ name: say(failed), problem: problem.problem }] : [],
-    not_done: steps.slice(did.length).map(wordOf),
-    ...(problem?.next && { next: problem.next }),
+    ...ended,
   };
+}
+
+const same = <T>(one: T): T => one;
+
+/** Whole rows, as many as fit. */
+function dataOf(all: DataAnswer[], max = START_OF_PAGE): NonNullable<OutputOf<'run'>['data']> {
+  let left = max;
+  return all.map(({ url, values, rows }) => {
+    const size = (row: Record<string, string | null>) => JSON.stringify(row).length;
+    left -= size(values);
+    const end = rows.findIndex((row) => {
+      left -= size(row);
+      return left < 0;
+    });
+    // One row always, or nobody could tell what is in there.
+    const shown = end < 0 ? rows : rows.slice(0, Math.max(1, end));
+    const isShort = rows.length > shown.length;
+    return {
+      ...{ url, values, ...(rows.length > 0 && { rows: shown }) },
+      left_out: isShort ? rows.length - shown.length : 0,
+    };
+  });
 }

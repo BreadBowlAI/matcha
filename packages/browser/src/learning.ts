@@ -150,7 +150,7 @@ export class Learning {
     const size = ({ data }: (typeof all)[number]) => Object.keys(data.blanks).length;
     const [best] = all.toSorted((a, b) => size(b) - size(a));
     if (!best) return undefined;
-    const again = await this.#reader.data(page.address, best.address);
+    const again = await this.#reader.data(best.address).catch(() => undefined);
     const names = Object.keys(best.data.blanks);
     const reading = again && readBlanks(again, best.data.blanks, names);
     const isSame =

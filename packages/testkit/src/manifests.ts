@@ -109,6 +109,12 @@ export function manifestsContract(name: string, makeHost: () => Promise<RunnerHo
           ...{ name: 'Jane', id: 123456789012, photo: '[hidden: image]' },
           ...{ email: '[hidden: email]', phoneNumber: '[hidden: phone]' },
         });
+        // And nobody finds out by looking for it.
+        for (const guess of [jane.email, String(jane.number), 'Jane']) {
+          const found = await runner.requests(look.tab, guess);
+          expect(found.some(({ found }) => found)).toBe(guess === 'Jane');
+          expectNothing(found);
+        }
         const picture = requests.find(({ url }) => url === '[hidden: image]');
         const letters = await runner.body(look.tab, picture?.request ?? '').catch(String);
         expect(letters).not.toContain('PNG');
@@ -120,6 +126,21 @@ export function manifestsContract(name: string, makeHost: () => Promise<RunnerHo
         expectNothing(await ask('/people/api'));
         expect((await ask('/people/api')).body).toContain('"name":"Jane"');
         expect((await ask('/people/pic/face')).body).toBe('[hidden: image]');
+        const fields = { name: ['name'], mail: ['email'], call: ['phoneNumber'], photo: ['photo'] };
+        const get = (fields: Record<string, string[]>) =>
+          runner.get({ address: `${site.origin}/people/api`, fields, headers: {} });
+        expect((await get(fields)).values).toEqual({
+          ...{ name: 'Jane', mail: '[hidden: email]', call: '[hidden: phone]' },
+          photo: '[hidden: image]',
+        });
+        // Also not in what it says when something is not there.
+        const lost = await get({
+          mail: ['email', 'a'],
+          call: ['phoneNumber', 'a'],
+          name: ['name'],
+        });
+        expect(Object.keys(lost.missing)).toEqual(['mail', 'call']);
+        expectNothing(lost);
         const glance = await runner.glance(`${site.origin}/people`, []);
         expectNothing(glance);
         expect(JSON.stringify(glance)).toContain('Jane Doe');

@@ -1,8 +1,10 @@
 import { type PageKind, type SiteMap, type Step, say } from '@matcha/blanks';
+import type { Asking } from '@matcha/manifest';
 import { MatchaError } from '@matcha/protocol';
 import { vi } from 'vitest';
 import {
   type Change,
+  type DataAnswer,
   type Downloaded,
   type Environment,
   type Found,
@@ -190,6 +192,11 @@ export function setup(readings: Found[] = [], more: Partial<Parts> = {}, map?: S
         async (): Promise<SignedIn> => ({ ...(await look()), signed_in: true, did: [] }),
       ),
       request: vi.fn(async () => ({ status: 200, type: 'text/plain', headers: {}, body: 'hi' })),
+      get: vi.fn(
+        async ({ address }: Omit<Asking, 'do'>): Promise<DataAnswer> => ({
+          ...{ url: address, status: 200, values: {}, rows: [], missing: {} },
+        }),
+      ),
       sites: vi.fn(async () => [{ site: 'example.com', cookies: 2, storage: true }]),
       close: vi.fn(async () => {}),
       requests: vi.fn(async () =>

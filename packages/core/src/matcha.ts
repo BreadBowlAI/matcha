@@ -13,6 +13,7 @@ import {
   operations,
   originOf,
   parseAddress,
+  type RequestInfo,
   type RequestOf,
   type SecretInfo,
   sameSite,
@@ -325,11 +326,14 @@ export class Matcha {
         const body = await runner.body(tab, request);
         return { requests: [], body: body.slice(0, max), left_out: Math.max(0, body.length - max) };
       }
-      const requests = (await runner.requests(tab)).filter(
-        ({ type, url }) =>
-          (all || ['document', 'xhr', 'fetch'].includes(type)) &&
-          (!find || url.toLowerCase().includes(find.toLowerCase())),
+      const every = (await runner.requests(tab, find)).filter(
+        ({ type }) => all || ['document', 'xhr', 'fetch'].includes(type),
       );
+      // Data with the words in it is a better answer than an address that has them too.
+      const isIt = every.some(({ found }) => found)
+        ? ({ found }: RequestInfo) => found !== undefined
+        : ({ url }: RequestInfo) => url.toLowerCase().includes((find ?? '').toLowerCase());
+      const requests = every.filter(isIt);
       return { requests: requests.slice(-100), left_out: Math.max(0, requests.length - 100) };
     },
 

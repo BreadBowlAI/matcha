@@ -26,15 +26,19 @@ import {
   type Visit,
 } from '@matcha/core';
 import { checkAddress } from '@matcha/courier';
+import type { Header } from '@matcha/manifest';
 import { MatchaError, sameSite } from '@matcha/protocol';
-import type { BrowserContext, ElementHandle, Page } from 'playwright-core';
+import type { BrowserContext, ElementHandle, Page, Request } from 'playwright-core';
+import { BlankPages } from './blank-pages.ts';
 import { fileIn, Loading, outlineOf } from './loading.ts';
 import { type Taken, takePieces } from './pieces.ts';
 import type { Secrets } from './secrets.ts';
-import { openBlank } from './session.ts';
+import { shut, unwrapped } from './session.ts';
 import { isDownload } from './tab.ts';
 
 const LOAD_MS = 20_000;
+/** From http to https, from example.com to www.example.com, and one more. */
+const MOST_HOPS = 4;
 /** Longer than for an agent's own tab: nobody is looking, so half a page would pass for all of it. */
 const SETTLE_MS = 10_000;
 /** Something is not there, so give the page more time to bring it. */
@@ -62,9 +66,11 @@ interface Options {
 /** Reads blanks, in pages of its own that the agent never sees. */
 export class Reader {
   readonly #options: Options;
+  readonly #blank: BlankPages;
 
   constructor(options: Options) {
     this.#options = options;
+    this.#blank = new BlankPages(options.context);
   }
 
   /** Turns a page that is open into pieces. */
@@ -125,19 +131,21 @@ export class Reader {
    * it, then the page as the browser draws it. The last one always counts.
    */
   async read(visit: Visit): Promise<Found> {
-    return this.#inPage(async (page) => {
-      const [kind] = visit.kinds;
-      const isForm = visit.names.some((name) => {
-        const blank = kind?.blanks[name];
-        return blank && isFilledIn(blank);
-      });
-      if (isForm) return this.#drawn(page, visit);
-      const quick = kind && (await this.#fromData(page, kind, visit).catch(() => undefined));
-      if (quick) return quick;
-      const sent =
-        kind?.finished && (await this.#fromSent(page, kind, visit).catch(() => undefined));
-      return sent || this.#drawn(page, visit);
+    const [kind] = visit.kinds;
+    const isForm = visit.names.some((name) => {
+      const blank = kind?.blanks[name];
+      return blank && isFilledIn(blank);
     });
+    const quick = kind && !isForm && (await this.#quickly(kind, visit));
+    return quick || this.#inPage((page) => this.#drawn(page, visit));
+  }
+
+  async #quickly(kind: PageKind, visit: Visit): Promise<Found | undefined> {
+    const found = await this.#fromData(kind, visit).catch(() => undefined);
+    if (found || !kind.finished) return found;
+    return this.#blank
+      .on(visit.address, (page) => this.#fromSent(page, kind, visit))
+      .catch(() => undefined);
   }
 
   /** Looks at a page that nothing is known about. */
@@ -184,18 +192,64 @@ export class Reader {
 
   /** Is what a page says also in what the site sends? For learning which way is quickest. */
   async sent(address: string, check: (page: Pieces) => boolean): Promise<boolean> {
-    return this.#inPage(async (page) => {
-      await openBlank(page, address, LOAD_MS);
-      const { found } = await this.#fetchPage(page, address);
-      return found !== undefined && check(found);
-    }).catch(() => false);
+    return this.#blank
+      .on(address, async (page) => {
+        const { found } = await this.#fetchPage(page, address);
+        return found !== undefined && check(found);
+      })
+      .catch(() => false);
   }
 
-  async data(from: string, address: string): Promise<Pieces | undefined> {
-    return this.#inPage(async (page) => {
-      await openBlank(page, from, LOAD_MS);
-      return this.#fetchData(page, address);
-    }).catch(() => undefined);
+  /** What a site's data says, asked from an empty page on the same host. */
+  async data(address: string): Promise<Pieces | undefined> {
+    const place = this.#check(address);
+    const answer = await this.#blank.on(place, (page) => this.#fetch(page, place));
+    return answer?.status === 200 ? this.readData(address, answer.text) : undefined;
+  }
+
+  /**
+   * Asks for data the way the site's own pages do, with its cookies. It comes from an empty page on the
+   * same host, so no other site has to allow it, and no code of the site is there to see it.
+   */
+  async ask(address: string, headers: Record<string, Header>) {
+    const place = this.#check(address);
+    const { host } = new URL(place);
+    // Many sites send you on from example.com to www.example.com, and a question can't follow there.
+    let next: string | undefined = place;
+    for (let hops = 0; next && hops < MOST_HOPS; hops++) {
+      const at: string = next;
+      next = undefined;
+      const all = await this.#headersFor(at, headers);
+      const answer = await this.#blank.on(at, async (page) => {
+        // Nothing else is asked from there, so another place is where the site sends the question.
+        const { origin } = new URL(at);
+        const follow = (request: Request) => {
+          if (new URL(request.url()).origin !== origin) next = request.url();
+        };
+        page.on('request', follow);
+        return this.#fetch(page, at, all).finally(() => page.off('request', follow));
+      });
+      if (answer) return answer;
+      if (next && !sameSite(new URL(next).host, host)) {
+        throw new MatchaError('SITE_CHANGED', `${host} sends this on to ${new URL(next).host}.`);
+      }
+      next = next && this.#check(next);
+    }
+    throw new MatchaError('SITE_CHANGED', `${host} did not answer.`);
+  }
+
+  async #headersFor(address: string, headers: Record<string, Header>) {
+    const cookies = await this.#options.context.cookies(address);
+    const all = Object.entries(headers).map(([name, value]): [string, string] => {
+      if (typeof value === 'string') return [name, value];
+      const { cookie } = value;
+      const found = cookies.find((one) => one.name === cookie)?.value;
+      if (found) return [name, unwrapped(found)];
+      const { host } = new URL(address);
+      const problem = `${host} has no cookie ${cookie} here yet. It may come with signing in, or with opening the site.`;
+      throw new MatchaError('NOT_FOUND', problem, { next: `open ${host}` });
+    });
+    return Object.fromEntries(all);
   }
 
   /** Looks up known answers, to find where a new design put them. */
@@ -221,14 +275,13 @@ export class Reader {
     });
   }
 
-  async #fromData(page: Page, kind: PageKind, visit: Visit): Promise<Found | undefined> {
+  async #fromData(kind: PageKind, visit: Visit): Promise<Found | undefined> {
     const { data } = kind;
     if (!data || !visit.names.every((name) => isConfirmed(data.blanks[name]))) return undefined;
     const place = fillIn(data.address, visit.values);
     const { protocol, host } = new URL(visit.address);
     if (!place || (data.host && !sameSite(data.host, host))) return undefined;
-    await openBlank(page, visit.address, LOAD_MS);
-    const found = await this.#fetchData(page, `${protocol}//${data.host ?? host}${place}`);
+    const found = await this.data(`${protocol}//${data.host ?? host}${place}`);
     const reading = found && readBlanks(found, data.blanks, visit.names);
     if (!reading || !isWhole(reading) || reading.apart.length > 0) return undefined;
     // Data doesn't say if there are more pages, so a long list has to come from the pages.
@@ -239,7 +292,6 @@ export class Reader {
   }
 
   async #fromSent(page: Page, kind: PageKind, visit: Visit): Promise<Found | undefined> {
-    await openBlank(page, visit.address, LOAD_MS);
     const get = async (address: string) => (await this.#fetchPage(page, address)).found;
     const { found, moved } = await this.#fetchPage(page, this.#check(visit.address));
     const first = found ?? moved;
@@ -355,19 +407,24 @@ export class Reader {
     return got.pathname === wanted.pathname ? { found: pieces } : { moved: pieces };
   }
 
-  async #fetchData(page: Page, address: string): Promise<Pieces | undefined> {
-    const body = await page.evaluate(
-      async ({ address, timeout, biggest }) => {
+  /** Nothing when there was no answer, or one that leads to another host. */
+  async #fetch(page: Page, address: string, headers: Record<string, string> = {}) {
+    const answer = await page.evaluate(
+      async ({ address, headers: more, timeout }) => {
         const signal = AbortSignal.timeout(timeout);
-        const headers = { accept: 'application/json, text/plain, */*' };
-        const options = { headers, credentials: 'include', cache: 'no-store', signal } as const;
-        const response = await fetch(address, options);
-        const text = response.ok ? await response.text() : '';
-        return text.length > biggest ? '' : text;
+        const headers = new Headers({ accept: 'application/json, text/plain, */*' });
+        for (const [name, value] of Object.entries(more)) headers.set(name, value);
+        // The empty page itself is nothing that the site knows.
+        const from = { referrer: '/', credentials: 'include' } as const;
+        const options = { headers, ...from, cache: 'no-store', signal } as const;
+        const response = await fetch(address, options).catch(() => undefined);
+        if (!response) return undefined;
+        return { url: response.url, status: response.status, text: await response.text() };
       },
-      { address: this.#check(address), timeout: LOAD_MS, biggest: BIGGEST_BODY },
+      { address, headers, timeout: LOAD_MS },
     );
-    return body ? this.readData(address, body) : undefined;
+    if (!answer || answer.text.length <= BIGGEST_BODY) return answer;
+    throw new MatchaError('NOT_SUPPORTED', 'The answer was too big.');
   }
 
   async readData(address: string, body: string): Promise<Pieces | undefined> {
@@ -402,7 +459,7 @@ export class Reader {
     try {
       return await work(page);
     } finally {
-      await page.close().catch(() => {});
+      shut(page);
     }
   }
 }

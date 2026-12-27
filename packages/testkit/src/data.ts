@@ -1,0 +1,179 @@
+import type { Runner, RunnerHost } from '@matcha/core';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { startTestSite, type TestSite } from './site.ts';
+
+/** Every RunnerHost must pass these too: asking a site for its own data, without a page. */
+export function dataContract(name: string, makeHost: () => Promise<RunnerHost>): void {
+  describe.concurrent(`${name} asks for data`, () => {
+    let site: TestSite;
+    let other: TestSite;
+    let host: RunnerHost;
+    let count = 0;
+
+    beforeAll(async () => {
+      [site, other, host] = await Promise.all([startTestSite(), startTestSite(), makeHost()]);
+    });
+    afterAll(() => Promise.all([site?.close(), other?.close()]));
+
+    const it = test
+      // biome-ignore lint/correctness/noEmptyPattern: Vitest wants to see the braces.
+      .extend('runner', async ({}, { onCleanup }) => {
+        const runner = await host.start({
+          environment: { tenant: 'local', id: `data-${++count}`, settings: {} },
+          secrets: async () => [],
+          toHide: async () => [],
+          keep: async () => {},
+          manifests: async () => [],
+        });
+        onCleanup(() => runner.stop());
+        return runner;
+      });
+
+    type Wanted = Parameters<Runner['get']>[0];
+    const ask = (runner: Runner, path: string, fields: Wanted['fields'], headers = {}) =>
+      runner.get({ address: `${site.origin}/data${path}`, fields, headers });
+    const title: Wanted['fields'] = { title: ['books', true, 'title'] };
+
+    it('gives the fields, and opens nothing', async ({ runner }) => {
+      const fields: Wanted['fields'] = {
+        ...{ ...title, author: ['books', true, 'author'], total: ['total'] },
+        ...{ first: ['books', 0, 'id'], price: ['books', 0, 'price'] },
+      };
+      expect(await ask(runner, '/books', fields)).toEqual({
+        ...{ url: `${site.origin}/data/books`, status: 200 },
+        values: { total: '2', first: 'b1', price: null },
+        rows: [
+          { title: 'Good Omens', author: 'Pratchett, Gaiman' },
+          { title: 'Mort & more', author: 'Pratchett' },
+        ],
+        missing: { price: 'books[0] has no price. It has id, title, author[].' },
+      });
+      expect(await runner.tabs()).toEqual([]);
+      // Several at once, and one after the other.
+      const many = await Promise.all([1, 2, 3].map(() => ask(runner, '/books', title)));
+      expect(new Set(many.map((one) => JSON.stringify(one.rows))).size).toBe(1);
+      expect((await runner.open(site.origin)).tab).toBe('t1');
+    });
+
+    it('asks as whoever is signed in, the way that a page of the site does', async ({ runner }) => {
+      const mine = (): ReturnType<Runner['get']> =>
+        runner.get({
+          address: `${site.origin}/api/private`,
+          fields: { name: ['results', true, 'name'] },
+          headers: {},
+        });
+      expect(await mine()).toMatchObject({ status: 401, rows: [] });
+      const { tab, lines } = await runner.open(`${site.origin}/login`);
+      const ref = (label: string) =>
+        new RegExp(`"${label}"[^\\n]*?\\[(e\\d+)\\]`).exec(lines.join('\n'))?.[1] ?? '';
+      const type = (to: string, text: string, enter: boolean) =>
+        runner.act(tab, { do: 'type', ref: ref(to), text, enter });
+      await type('Username', 'sam', false);
+      await type('Password', 'correct horse', true);
+      expect(await mine()).toMatchObject({ status: 200, rows: [{ name: 'Only for you' }] });
+
+      const headers = { 'x-app': 'web', accept: 'text/x-books' };
+      const { values } = await ask(
+        runner,
+        '/echo?q=a%20b',
+        {
+          asked: ['asked'],
+          app: ['headers', 'x-app'],
+          accept: ['headers', 'accept'],
+          from: ['headers', 'referer'],
+          site: ['headers', 'sec-fetch-site'],
+          mode: ['headers', 'sec-fetch-mode'],
+        },
+        headers,
+      );
+      expect(values).toMatchObject({
+        ...{ asked: 'GET /data/echo?q=a%20b', app: 'web', accept: 'text/x-books' },
+        ...{ from: `${site.origin}/`, site: 'same-origin' },
+      });
+    });
+
+    it('repeats a cookie, and says when there is none', async ({ runner }) => {
+      const guarded = () => ask(runner, '/guarded', title, { 'x-csrf': { cookie: 'csrf' } });
+      await expect(guarded()).rejects.toMatchObject({
+        code: 'NOT_FOUND',
+        message: expect.stringContaining(`${site.host} has no cookie csrf here yet`),
+        next: `open ${site.host}`,
+      });
+      await runner.open(`${site.origin}/data`);
+      expect((await guarded()).rows).toHaveLength(2);
+      // Without it the site says no.
+      expect(await ask(runner, '/guarded', title)).toMatchObject({
+        ...{ status: 403, rows: [], instead: '{"error":"Where are you from?"}' },
+      });
+    });
+
+    it('goes along to another part of the site, and never to another site', async ({ runner }) => {
+      const { port } = new URL(site.origin);
+      const get = (address: string) =>
+        runner.get({ address, fields: { host: ['host'], total: ['total'] }, headers: {} });
+      expect(await get(`http://tea.localhost:${port}/data/www`)).toMatchObject({
+        ...{ url: `http://www.tea.localhost:${port}/data/www`, values: { host: 'www' } },
+      });
+      expect(await get(`${site.origin}/data/moved?q=/data/books`)).toMatchObject({
+        ...{ url: `${site.origin}/data/books`, values: { total: '2' } },
+      });
+      await expect(get(`${site.origin}/data/moved?q=${other.origin}/data/books`)).rejects.toThrow(
+        `${site.host} sends this on to ${other.host}.`,
+      );
+      expect(other.seen).toEqual([]);
+    });
+
+    it('reads what a page has with it, and says when there is nothing', async ({ runner }) => {
+      const name: Wanted['fields'] = { name: ['shop-state', 'shop', 'name'] };
+      expect((await ask(runner, '', name)).values).toEqual({ name: 'Paper Moon' });
+      const instead = async (path: string) => {
+        const { status, values, rows, instead } = await ask(runner, path, name);
+        expect([values, rows]).toEqual([{}, []]);
+        return [status, instead];
+      };
+      expect(await instead('/words')).toEqual([200, 'Our books']);
+      expect(await instead('/robots')).toEqual([200, 'Just a moment...']);
+      expect(await instead('/nowhere')).toEqual([404, '']);
+      const broken = await instead('/broken');
+      expect(broken).toEqual([500, expect.stringContaining('"error":"Oh no"')]);
+      expect(String(broken)).not.toContain('tok-55667788');
+    });
+
+    it('shows no key, also not when it says what is wrong', async ({ runner }) => {
+      const secret = 'tok-87654321';
+      const { values } = await ask(runner, '/books', { key: ['access_token'] });
+      expect(values.key).toMatch(/^\[hidden h\d+: 12 letters\]$/);
+      const wrong = await ask(runner, '/books', { key: ['access_token', 'id'], it: ['id'] });
+      expect(wrong.missing).toEqual({
+        key: 'access_token is only a text.',
+        it: 'The answer has no id. It has total, books[], access_token.',
+      });
+      expect(JSON.stringify(wrong)).not.toContain(secret);
+    });
+
+    it('says where a page has its words from, and how to ask for it', async ({ runner }) => {
+      const { tab, lines } = await runner.open(`${site.origin}/data`);
+      expect(lines.join()).toContain('Good Omens');
+      const find = async (text: string) =>
+        (await runner.requests(tab, text)).filter(({ found }) => found);
+      const [books, ...more] = await find('good omens');
+      expect(more).toEqual([]);
+      expect(books?.found).toEqual([
+        { path: 'books[].title', value: 'Good Omens', beside: 'id, title, author[]' },
+      ]);
+      expect(books?.step).toBe(
+        "get('/data/guarded?q=omens', { title: 'books[].title' }, { headers: { 'x-csrf': cookie('csrf'), 'x-app': 'web' } })",
+      );
+      // Also in the page itself. And how to ask for what is asked with POST, nobody can say yet.
+      expect(await find('Paper Moon')).toMatchObject([
+        { type: 'document', step: "get('/data', { name: 'shop-state.shop.name' })" },
+      ]);
+      const [post] = await find('changes something');
+      expect(post).toMatchObject({ method: 'POST', found: [{ path: 'made' }] });
+      expect(post).not.toHaveProperty('step');
+      // Nobody finds out by guessing.
+      expect(await find('tok-87654321')).toEqual([]);
+      expect(await find('tok-8')).toEqual([]);
+    });
+  });
+}

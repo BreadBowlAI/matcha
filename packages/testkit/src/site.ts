@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net';
 import { type CodeSeed, codeAt } from '@matcha/core';
 import { answerDesk, type Desk, newDesk } from './blank-pages.ts';
+import { answerData } from './data-pages.ts';
 import { answerFiles } from './file-pages.ts';
 import { answerPeople } from './people-pages.ts';
 
@@ -160,6 +161,9 @@ async function respond(
   }
   if (url.pathname.startsWith('/files')) return answerFiles({ url, method, response, page });
   if (/^\/people(?:\/|$)/.test(url.pathname)) return answerPeople({ url, response, page });
+  if (/^\/data(?:\/|$)/.test(url.pathname)) {
+    return answerData({ url, request, response, page, redirect, json });
+  }
 
   switch (url.pathname) {
     case '/login': {

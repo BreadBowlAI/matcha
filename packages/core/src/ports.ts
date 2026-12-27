@@ -1,4 +1,5 @@
 import type { PageKind, Reading, SiteMap, Step } from '@matcha/blanks';
+import type { Asking, Picked } from '@matcha/manifest';
 import type {
   Action,
   Box,
@@ -290,6 +291,14 @@ export interface WebAnswer {
   body: string;
 }
 
+/** What a site's own data said. */
+export interface DataAnswer extends Picked {
+  url: string;
+  status: number;
+  /** What came in place of data: how it begins, or the title of a page. */
+  instead?: string | undefined;
+}
+
 /** A page to read blanks from. */
 export interface Visit {
   address: string;
@@ -473,10 +482,16 @@ export interface Runner {
   ): Promise<TabInfo & { picture: string; hidden: string[]; notices: string[] }>;
   /** Must check a secret's allowed sites against the address, and follow no one elsewhere. */
   request(wanted: WebRequest): Promise<WebAnswer>;
+  /**
+   * Asks a site for its data from inside the browser, as whoever is signed in there. Never goes along to
+   * another site. Only the fields come back.
+   */
+  get(wanted: Omit<Asking, 'do'>): Promise<DataAnswer>;
   /** What websites keep in this environment. Never the values. */
   sites(): Promise<EnvInfo['sites']>;
   html(tab: string, ref: string): Promise<{ inside: string[]; html: string }>;
-  requests(tab: string): Promise<RequestInfo[]>;
+  /** With a text: also says in which answers it is, and where. */
+  requests(tab: string, find?: string): Promise<RequestInfo[]>;
   body(tab: string, request: string): Promise<string>;
   /** Reads blanks the quickest way it knows, without touching the agent's tabs. */
   read(visit: Visit): Promise<Found>;

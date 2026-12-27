@@ -51,13 +51,35 @@ export async function writeSession(file: string, session: Session): Promise<void
   await rename(`${file}.new`, file);
 }
 
-/** An empty page of our own on a site's origin, so none of the site's code runs next to ours. */
+/**
+ * An empty page of our own on a site's origin, so none of the site's code runs next to ours. It can ask
+ * nobody else for anything, also not when the site sends it on.
+ */
+const BLANK = {
+  'content-type': 'text/html',
+  'content-security-policy': "default-src 'self'; img-src data:",
+};
+
 export async function openBlank(page: Page, address: string, timeout: number): Promise<void> {
   const blank = new URL('/__matcha_blank', address).href;
-  await page.route(blank, (route) =>
-    route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html>' }),
-  );
+  // With an icon of its own, or the browser would ask the site for one.
+  const body = '<!doctype html><link rel="icon" href="data:,">';
+  await page.route(blank, (route) => route.fulfill({ status: 200, headers: BLANK, body }));
   await page.goto(blank, { timeout });
+  await page.unroute(blank);
+}
+
+/** Nobody waits for it: Chromium can forget to answer when a page has just arrived somewhere. */
+export const shut = (page: Page): void => void page.close().catch(() => {});
+
+/** What a site's own code gets when it reads its cookie. */
+export function unwrapped(cookie: string): string {
+  const value = cookie.replace(/^"(.*)"$/s, '$1');
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
 }
 
 /** Some sites keep your login in the tab itself, and Chromium forgets that on restart. */

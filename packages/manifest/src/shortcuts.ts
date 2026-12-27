@@ -1,11 +1,25 @@
-/** One thing to do on a site. These are the same ones that `matcha do` has. */
+import { isList, type Path } from './fields.ts';
+
+/** One thing to do on a site. Most are the same ones that `matcha do` has. */
 export type Doing =
   | { do: 'go'; address: string }
   | { do: 'click'; name: string }
   /** Fills in a field, picks from a list, or turns a switch on or off. */
   | { do: 'set'; name: string; value: string }
   | { do: 'key'; key: string }
-  | { do: 'see'; text: string };
+  | { do: 'see'; text: string }
+  | Asking;
+
+/** Asks the site for data, without a page. What it reads, the steps after it can use. */
+export interface Asking {
+  do: 'get';
+  address: string;
+  /** What to read from the answer, and where that is in there. */
+  fields: Record<string, Path>;
+  headers: Record<string, Header>;
+}
+/** Always the same, or what is in a cookie. Many sites want to see one of theirs twice. */
+export type Header = string | { cookie: string };
 
 /** A name for something that takes several steps. What is different each time is a blank, like {text}. */
 export interface Shortcut {
@@ -17,35 +31,79 @@ export interface Shortcut {
 
 const BLANK = /\{([a-z]\w*)\}/gi;
 
-const textsOf = (step: Doing): string[] =>
-  Object.entries(step).flatMap(([key, text]) => (key === 'do' ? [] : [text]));
+/** Every text in a step that can have blanks in it. */
+function textsOf(step: Doing): string[] {
+  if (step.do !== 'get') {
+    return Object.entries(step).flatMap(([key, text]) => (key === 'do' ? [] : [text]));
+  }
+  const parts = Object.values(step.fields).flat();
+  return [
+    step.address,
+    ...parts.flatMap((part) => (typeof part === 'object' ? part.any : part)),
+  ].filter((text) => typeof text === 'string');
+}
 
-/** The names of its blanks, in the order in which they are needed. */
-export const blanksOf = ({ steps }: Pick<Shortcut, 'steps'>): string[] => [
-  ...new Set(
-    steps
-      .flatMap(textsOf)
-      .flatMap((text) => [...text.matchAll(BLANK)].map(([, name = '']) => name)),
-  ),
-];
+export const blanksIn = (step: Doing): string[] =>
+  textsOf(step).flatMap((text) => [...text.matchAll(BLANK)].map(([, name = '']) => name));
+
+/** The names of its blanks, in the order in which they are needed. Not those that a step before reads. */
+export function blanksOf({ steps }: Pick<Shortcut, 'steps'>): string[] {
+  const read = new Set<string>();
+  const blanks = new Set<string>();
+  for (const step of steps) {
+    for (const name of blanksIn(step)) if (!read.has(name)) blanks.add(name);
+    if (step.do === 'get') for (const name of Object.keys(step.fields)) read.add(name);
+  }
+  return [...blanks];
+}
+
+/** A blank that a list was read for, so that nobody can say what goes in there. */
+export function unclearIn(steps: Doing[]): string | undefined {
+  const lists = new Map<string, boolean>();
+  for (const step of steps) {
+    const unclear = blanksIn(step).find((name) => lists.get(name));
+    if (unclear) return unclear;
+    if (step.do !== 'get') continue;
+    for (const [name, path] of Object.entries(step.fields)) lists.set(name, isList(path));
+  }
+  return undefined;
+}
 
 /** The way to type it: "message person=… text=…". */
 export const usageOf = (shortcut: Shortcut): string =>
   [shortcut.name, ...blanksOf(shortcut).map((blank) => `${blank}=…`)].join(' ');
 
 /** Puts values in the blanks. What is put in is never looked at again, so it can hold no blank itself. */
-export function filled({ steps }: Shortcut, values: Record<string, string>): Doing[] {
-  const put = (text: string, isAddress: boolean) =>
-    text.replaceAll(BLANK, (all, name: string) => {
-      const value = Object.hasOwn(values, name) ? values[name] : undefined;
-      if (value === undefined) return all;
-      return isAddress ? encodeURIComponent(value) : value;
-    });
-  return steps.map((step) => {
-    const parts = Object.entries(step).map(([key, text]) => [
-      key,
-      key === 'do' ? text : put(text, key === 'address'),
-    ]);
-    return Object.fromEntries(parts) as Doing;
-  });
+export function filled(step: Doing, values: Record<string, string>): Doing {
+  const put = (text: string, say = (value: string, _at: number) => value) =>
+    text.replaceAll(BLANK, (all, name: string, at: number) =>
+      Object.hasOwn(values, name) ? say(values[name] ?? '', at) : all,
+    );
+  // What an address begins with is an address itself. After that it is one part of it.
+  const inAddress = (value: string, at: number) => (at === 0 ? value : encodeURIComponent(value));
+  switch (step.do) {
+    case 'go':
+      return { ...step, address: put(step.address, inAddress) };
+    case 'get': {
+      const fill = (path: Path) =>
+        path.map((part) => {
+          if (typeof part === 'object') return { any: put(part.any) };
+          return typeof part === 'string' ? put(part) : part;
+        });
+      const fields = Object.entries(step.fields).map(([name, path]) => [name, fill(path)]);
+      return {
+        ...step,
+        address: put(step.address, inAddress),
+        fields: Object.fromEntries(fields),
+      };
+    }
+    case 'click':
+      return { ...step, name: put(step.name) };
+    case 'set':
+      return { ...step, name: put(step.name), value: put(step.value) };
+    case 'key':
+      return { ...step, key: put(step.key) };
+    case 'see':
+      return { ...step, text: put(step.text) };
+  }
 }

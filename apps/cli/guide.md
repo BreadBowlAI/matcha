@@ -140,7 +140,7 @@ matcha en.wikipedia.org words="green tea" title --limit 50    # reads on, to the
 | `matcha docs person`       | Only a person can do it: a code, a CAPTCHA, a payment |
 | `matcha docs files`        | You want to save or give files, or see a picture      |
 | `matcha docs learning`     | You read or change the same kind of page often        |
-| `matcha docs shortcuts`    | You take the same steps on a site often               |
+| `matcha docs shortcuts`    | You do the same, or ask the same, on a site often     |
 | `matcha docs hiding`       | You should not see the photos or emails of a site     |
 | `matcha docs environments` | Two accounts must not mix                             |
 | `matcha docs only-me`      | Secrets that the person has to unlock first           |
@@ -223,13 +223,14 @@ export default site('linkedin.com', {
 });
 ```
 
-| Step                     | What it does                                                                   |
-| ------------------------ | ------------------------------------------------------------------------------ |
-| `go('/in/{person}')`     | goes to a page of this site                                                    |
-| `click('Message')`       | presses what the page calls that. `'Tea pot > Buy'` works too                  |
-| `fill('Size', '{size}')` | fills in, or picks from a list or a group. `'on'` and `'off'` are for switches |
-| `press('Enter')`         | presses a key                                                                  |
-| `see('Sent')`            | waits for that text, and shows the lines around it                             |
+| Step                     | What it does                                                                     |
+| ------------------------ | -------------------------------------------------------------------------------- |
+| `go('/in/{person}')`     | goes to a page of this site                                                      |
+| `click('Message')`       | presses what the page calls that. `'Tea pot > Buy'` works too                    |
+| `fill('Size', '{size}')` | fills in, or picks from a list or a group. `'on'` and `'off'` are for switches   |
+| `press('Enter')`         | presses a key                                                                    |
+| `see('Sent')`            | waits for that text, and shows the lines around it                               |
+| `get('/api/…', { … })`   | asks the site for its data, without a page. [The fastest one](#ask-for-the-data) |
 
 - `{text}` is a blank. Whoever runs it says what goes there: `text="Hi Jane"`. In an address it is only one part, so
   write `/{owner}/{repo}`, and not `/{repo}` with a `/` in the value.
@@ -245,6 +246,65 @@ export default site('linkedin.com', {
 - **Add to what is there.** `matcha manifest linkedin.com` shows the whole file. Give all of it back, with your part in it.
 - No passwords in it, and no steps for signing in. That is what `sign-in` is for.
 - One that you got from somebody else? Read it before you use it. It presses things as the person who is signed in.
+
+### Ask for the data
+
+Most sites have what their pages show as data too. `get` asks for that, as whoever is signed in, and gives you only the
+fields that you want. No page has to load, so it takes about as long as the site needs to answer. Often that is less than
+half a second.
+
+**1. Do it once on the page,** and ask where something that you see there came from:
+
+```sh
+matcha open "crates.io/search?q=reqwest"
+matcha network t1 --find "higher level HTTP"   # where it is in the data, what is beside it, and the step to ask for it
+```
+
+**2. Write that step down.** Put blanks in the address, and take what you need of what is beside it:
+
+```ts
+import { get, site } from 'matcha';
+
+export default site('crates.io', {
+  shortcuts: {
+    // words: what it should be good for.
+    find: [
+      get('/api/v1/crates?q={words}&per_page=10', {
+        name: 'crates[].name',
+        about: 'crates[].description',
+        downloads: 'crates[].downloads',
+      }),
+    ],
+    // Who makes the best one for that. words: the same.
+    makers: [
+      get('/api/v1/crates?q={words}&per_page=1', { name: 'crates[0].name' }),
+      get('/api/v1/crates/{name}/owners', { owner: 'users[].login' }),
+    ],
+  },
+});
+```
+
+**3. Run it:** `matcha run crates.io find words="http client"`. A wrong path? The answer says what is there instead.
+
+| Path                   | What it gives                                                             |
+| ---------------------- | ------------------------------------------------------------------------- |
+| `'name'`, `'a.b.name'` | one value                                                                 |
+| `'docs[].title'`       | one of each in the list. Fields of the same list come in rows             |
+| `'docs[0].title'`      | the one of the first. `[-1]` is the last                                  |
+| `'..video.title'`      | the title of every `video`, however deep it is. Short, and it breaks less |
+| `'["a.b"].name'`       | a part with a dot or a bracket in its name                                |
+
+- **What one `get` reads, the next steps can use,** like `{name}` above. In a list it could be any of them, so read one:
+  `crates[0].name`.
+- **Many pages have their data in them.** Then `get` the page itself: `get('/results?q={words}', { … })`. `network --find`
+  gives you that step too.
+- **The site wants a header?** `network --find` puts it in. When it repeats a cookie, it says so, and it keeps working for
+  everyone: `{ headers: { 'x-csrf-token': cookie('csrf') } }`.
+- **Another host of the same site** is written in full: `get('https://api.linkedin.com/…', …)`. For any other one, like
+  `api.other.com`, write a manifest for that site.
+- **It only reads.** For what a page asks with POST there is no step yet: use the page.
+- **Nothing found?** Some sites write the words straight into the page. Then read the page, with `go` and `see`.
+- `see` and `get` can be in one shortcut. A page only opens when a step needs one.
 
 ## Hiding things on a site
 

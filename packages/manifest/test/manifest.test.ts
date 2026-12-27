@@ -124,7 +124,8 @@ export default site('a.com', { everywhere: [
     const text = readFileSync(resolve(import.meta.dirname, '../../..', file), 'utf8');
     const examples = [...text.matchAll(/^```ts\n(.*?)^```$/gms)].map(([, code = '']) => code);
     expect(examples.length).toBeGreaterThan(0);
-    for (const code of examples) expect(readManifest(code).site).toBe('linkedin.com');
+    const sites = new Set(examples.map((code) => readManifest(code).site));
+    expect([...sites].sort()).toEqual(['crates.io', 'linkedin.com']);
   });
 
   it('is done with a hostile one in no time', () => {
@@ -256,16 +257,106 @@ export default site('shop.example', {
   });
 
   it('take a value as it is, and never as a part of the steps', () => {
-    const all = filled(buy, { what: 'tea & {name}/../x?', name: '{what}' });
-    expect(all.slice(0, 3)).toEqual([
+    const values = { what: 'tea & {name}/../x?', name: '{what}' };
+    expect(steps.slice(0, 3).map((step) => filled(step, values))).toEqual([
       { do: 'go', address: '/find?q=tea%20%26%20%7Bname%7D%2F..%2Fx%3F' },
       { do: 'click', name: 'tea & {name}/../x? > Add to cart' },
       { do: 'set', name: "Buyer's name", value: '{what}' },
     ]);
     // Other brackets are only text.
-    const odd = { name: 'odd', steps: [{ do: 'see', text: '{} {1} { a }' }] satisfies Doing[] };
-    expect(blanksOf(odd)).toEqual([]);
-    expect(filled(odd, {})).toEqual(odd.steps);
+    const odd: Doing = { do: 'see', text: '{} {1} { a }' };
+    expect(blanksOf({ steps: [odd] })).toEqual([]);
+    expect(filled(odd, {})).toEqual(odd);
+  });
+});
+
+describe('asking a site for its data', () => {
+  const code = (steps: string) =>
+    `import { click, cookie, get, go, see, site } from 'matcha';
+     export default site('shop.example', { shortcuts: { find: ${steps} } });`;
+  const find = (steps: string) => {
+    const [shortcut] = readManifest(code(steps)).shortcuts;
+    if (!shortcut) throw new Error('There is none.');
+    return shortcut;
+  };
+  const all = `[
+    get('/search.json?q={words}', { key: 'items[0].key', "count": 'total' }),
+    get('https://api.shop.example/{key}', { name: '..{words}.name', 'price': 'prices[-1]["a.b"]' }, {
+      headers: { 'x-csrf-token': cookie('csrf'), accept: 'text/x-tea' },
+    }),
+  ]`;
+
+  it('says where to ask, what to read from the answer, and what to send along', () => {
+    const steps: Doing[] = [
+      {
+        ...{ do: 'get', address: '/search.json?q={words}', headers: {} },
+        fields: { key: ['items', 0, 'key'], count: ['total'] },
+      },
+      {
+        ...{ do: 'get', address: 'https://api.shop.example/{key}' },
+        fields: { name: [{ any: '{words}' }, 'name'], price: ['prices', -1, 'a.b'] },
+        headers: { 'x-csrf-token': { cookie: 'csrf' }, accept: 'text/x-tea' },
+      },
+    ];
+    const shortcut = find(all);
+    expect(shortcut.steps).toEqual(steps);
+    const manifest = { site: 'shop.example', everywhere: [], pages: [], shortcuts: [shortcut] };
+    const written = writeManifest(manifest);
+    expect(written).toContain("import { cookie, get, site } from 'matcha';");
+    expect(readManifest(written)).toEqual(manifest);
+  });
+
+  it('needs no value for what an earlier one reads', () => {
+    expect(blanksOf(find(all))).toEqual(['words']);
+    // In the other order nobody has read it yet.
+    const other = `[get('/{key}', { name: 'name' }), get('/a', { key: 'key' }), go('/{key}/{name}')]`;
+    expect(blanksOf(find(other))).toEqual(['key']);
+  });
+
+  it('puts values in the address, and in the way to what it reads', () => {
+    const [, second] = find(all).steps;
+    if (!second) throw new Error('There is none.');
+    expect(filled(second, { key: 'a/b', words: 'tea.x' })).toMatchObject({
+      address: 'https://api.shop.example/a%2Fb',
+      fields: { name: [{ any: 'tea.x' }, 'name'], price: ['prices', -1, 'a.b'] },
+    });
+    // What an address begins with is one itself.
+    const [step] = find(`[get('{next}&n={n}', { name: 'name' })]`).steps;
+    const values = { next: 'https://shop.example/a?b=1', n: '&' };
+    expect(step && filled(step, values)).toMatchObject({
+      address: 'https://shop.example/a?b=1&n=%26',
+    });
+  });
+
+  it.each([
+    [`[get('/a')]`, 'Say what to read from the answer. Write it like: get('],
+    [`[get('/a', {})]`, 'Say what to read from the answer'],
+    [`[get('/a', 'title')]`, 'Say what to read from the answer'],
+    [`[get('a', { a: 'a' })]`, '"a" is not an address of this site. Write it like: get('],
+    [`[get('https://evil.example/', { a: 'a' })]`, 'and that is not on shop.example'],
+    [`[get('/a', { a: 'items.[].a' })]`, '"items.[].a" does not say where a is'],
+    [`[get('/a', { a: '' })]`, '"" does not say where a is'],
+    [`[get('/a', { a: ['b'] })]`, 'This does not say where a is'],
+    [`[get('/a', { 'a b': 'a' })]`, '"a b" is not a name for a field'],
+    [`[get('/a', { a: 'a' }, { method: 'POST' })]`, 'Only headers can come after that'],
+    [`[get('/a', { a: 'a' }, { headers: { cookie: 'a=b' } })]`, 'decides by itself about cookie'],
+    [`[get('/a', { a: 'a' }, { headers: { 'Sec-Fetch-Site': 'x' } })]`, 'decides by itself about'],
+    [`[get('/a', { a: 'a' }, { headers: { 'x y': 'b' } })]`, '"x y" is not the name of a header'],
+    [`[get('/a', { a: 'a' }, { headers: { x: 'a\\nb' } })]`, 'Give x a text, or a cookie'],
+    [`[get('/a', { a: 'a' }, { headers: { x: cookie() } })]`, "'x-csrf-token': cookie('csrf')"],
+    [`[get('/a', { a: 'a' }, { headers: { x: cookie } })]`, 'Give x a text, or a cookie'],
+    [
+      `[get('/a', { a: 'a' }, { headers: { x: '[hidden h1: 40 letters]' } })]`,
+      'stands for a secret',
+    ],
+    [`[get('/a', { a: cookie('b') })]`, 'This does not say where a is'],
+    [`[cookie('b')]`, 'Number 1 in find is not a step'],
+    [
+      `[get('/a', { id: 'items[].id' }), go('/{id}')]`,
+      'could be any of them. Read one, like items[0].id',
+    ],
+  ])('says what is wrong with %s', (wrong, problem) => {
+    expect(() => readManifest(code(wrong))).toThrow(problem);
   });
 });
 
@@ -352,7 +443,7 @@ it('gives an editor types that know what is right and what is wrong', async () =
     await writeFile(join(folder, 'good.ts'), linkedin);
     await writeFile(
       join(folder, 'bad.ts'),
-      `import { click, email, fill, go, image, press, site } from 'matcha';
+      `import { click, cookie, email, fill, get, go, image, press, site } from 'matcha';
 export const all = [
 ${wrong.map((code) => `  site('a.com', { everywhere: [${code}] }),`).join('\n')}
   site('a.com', { always: [] }),
@@ -361,6 +452,10 @@ ${wrong.map((code) => `  site('a.com', { everywhere: [${code}] }),`).join('\n')}
   site('a.com', { shortcuts: { buy: [go('cart')] } }),
   site('a.com', { shortcuts: { buy: click('Pay') } }),
   site('a.com', { shortcuts: { buy: [email.hide()] } }),
+  site('a.com', { shortcuts: { buy: [get('/a.json')] } }),
+  site('a.com', { shortcuts: { buy: [get('a.json', { a: 'a' })] } }),
+  site('a.com', { shortcuts: { buy: [get('/a.json', { a: 'a' }, { headers: { a: get } })] } }),
+  site('a.com', { shortcuts: { buy: [get('{a}', { a: 'a[].b' }, { headers: { a: cookie('a'), b: 'c' } })] } }),
   site('a.com', { shortcuts: { buy: [go('/cart'), fill('Name', '{name}'), press('Enter')] } }),
 ];
 `,
@@ -377,7 +472,7 @@ ${wrong.map((code) => `  site('a.com', { everywhere: [${code}] }),`).join('\n')}
       line,
     ]);
     expect(new Set(lines.map(String))).toEqual(
-      new Set([3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].map((line) => `bad,${line}`)),
+      new Set([3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].map((line) => `bad,${line}`)),
     );
   } finally {
     await rm(folder, { recursive: true, force: true });

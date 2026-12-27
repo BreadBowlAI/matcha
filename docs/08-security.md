@@ -62,8 +62,8 @@ Please read this part.
   The same goes for [manifests](12-manifests.md): they are files that you can change, and so can that agent.
   **For a real wall**, run Matcha as another user, in a container or on another machine, and give the agent
   only `MATCHA_URL` and `MATCHA_KEY`.
-- **A shortcut from somebody else.** It can't run code, see a secret or leave its site. But it presses what it says, as the
-  person who is signed in there. And your agents see its comments. So read it first, like anything that you run.
+- **A shortcut from somebody else.** It can't run code, see a secret or leave its site. But it presses what it says, and asks
+  the site for what it says, as the person who is signed in there. And your agents see its comments. So read it first, like anything that you run.
 - **A copied environment is a signed-in browser.** `--from main` without `--site` copies every login. Copy
   what the job needs, and use `--temporary`.
 - **What a program does with its access.** A program started with `exec` gets a key's name, not the key. But while it

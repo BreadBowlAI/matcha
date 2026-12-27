@@ -22,6 +22,16 @@ import {
   withExtras,
   withoutImages,
 } from '@matcha/core';
+import {
+  dataFrom,
+  type Header,
+  mayBeSent,
+  type Path,
+  type Place,
+  textOf,
+  whereIs,
+  writeAsking,
+} from '@matcha/manifest';
 import { commandIn, MatchaError, type RequestInfo, sameSite, type TabInfo } from '@matcha/protocol';
 import type {
   ElementHandle,
@@ -38,6 +48,7 @@ import { ACT_MS } from './hands.ts';
 import { FRAME_MS, fileIn, frameOf, framesOf, Loading, outlineOf, soon } from './loading.ts';
 import { PasskeyDevice } from './passkeys.ts';
 import { addressesOf, type Secrets } from './secrets.ts';
+import { unwrapped } from './session.ts';
 import { Trail } from './trail.ts';
 import type { Shown } from './unnamed.ts';
 import { shownFields } from './uploading.ts';
@@ -48,6 +59,11 @@ const SETTLE_MS = 3_000;
 /** A page where nothing moved for this long will not bring what is missing any more. */
 export const STILL_MS = 1_500;
 const MOST_REQUESTS = 300;
+/** Where a text is in one answer. The first ones are the best ones. */
+const MOST_PLACES = 3;
+/** Headers that a browser sends along with everything, so nobody has to say them. */
+const USUAL =
+  /^(?:accept|accept-language|cache-control|content-type|if-.*|pragma|priority|purpose|range|upgrade-insecure-requests|device-memory|downlink|dpr|ect|rtt|save-data|viewport-width|x-client-data|:.*)$/;
 /** A page can have many texts that look like a key. The first ones are enough to say what to do. */
 const MOST_TOLD = 5;
 
@@ -64,6 +80,15 @@ interface Options {
   early?: Request[];
 }
 
+interface Asked {
+  /** Like r12. */
+  id: string;
+  /** The page that made it. */
+  from: string;
+  request: Request;
+  response?: Response;
+}
+
 /** One tab: its page, what the agent saw of it, and what was done there. */
 export class Tab {
   readonly id: string;
@@ -72,8 +97,7 @@ export class Tab {
   readonly loading: Loading;
   readonly trail = new Trail();
   readonly device: Promise<PasskeyDevice>;
-  /** `from` is the page that made it. */
-  readonly requests: { id: string; from: string; request: Request; response?: Response }[] = [];
+  readonly requests: Asked[] = [];
   /** What the agent last saw, and which page that was. */
   seen: { page: JSHandle; lines: string[]; at: string } | undefined;
   /** What the page kept for itself when it was last saved. */
@@ -522,7 +546,7 @@ export class Tab {
     return { ...found, html };
   }
 
-  async network(): Promise<RequestInfo[]> {
+  async network(find?: string): Promise<RequestInfo[]> {
     const list = await this.#secrets.toHide();
     const safe = (address: string, from: string, isPicture: boolean) => {
       try {
@@ -534,13 +558,57 @@ export class Tab {
         return '[hidden]';
       }
     };
-    return this.requests.map(({ id, from, request, response }) => ({
-      request: id,
-      method: request.method(),
-      url: safe(request.url(), from, isPicture(request)),
-      type: request.resourceType(),
-      status: response?.status() ?? 0,
-    }));
+    return Promise.all(
+      this.requests.map(async (made) => {
+        const { id, from, request, response } = made;
+        const info = {
+          request: id,
+          method: request.method(),
+          url: safe(request.url(), from, isPicture(request)),
+          type: request.resourceType(),
+          status: response?.status() ?? 0,
+        };
+        const found = find ? await this.#placesIn(made, find).catch(() => []) : [];
+        if (found.length === 0) return info;
+        const places = found.map(({ path, ...place }) => ({ path: textOf(path), ...place }));
+        const step = await this.#stepFor(made, info.url, found);
+        return { ...info, found: places, ...(step && { step }) };
+      }),
+    );
+  }
+
+  /** Where in an answer a text is. Never in what is hidden there, so nobody can find it by guessing. */
+  async #placesIn({ id, request, response }: Asked, text: string): Promise<Place[]> {
+    if (!response?.ok() || !['document', 'xhr', 'fetch'].includes(request.resourceType()))
+      return [];
+    if (whereIs(dataFrom(await response.text()), text).length === 0) return [];
+    return whereIs(dataFrom(await this.body(id)), text).slice(0, MOST_PLACES);
+  }
+
+  /** What to write in a manifest to ask for the same. What the page sent along may be needed too. */
+  async #stepFor(
+    { from, request }: Asked,
+    url: string,
+    places: Place[],
+  ): Promise<string | undefined> {
+    if (request.method() !== 'GET') return undefined;
+    const cookies = await this.page.context().cookies(request.url());
+    const own = Object.entries(request.headers()).filter(
+      ([name]) => mayBeSent(name) && !USUAL.test(name),
+    );
+    const headers = own.map(([name, value]): [string, Header] => {
+      const cookie = cookies.find((one) => value !== '' && unwrapped(one.value) === value)?.name;
+      return [name, cookie ? { cookie } : this.#secrets.quiet(value)];
+    });
+    const fields = places.slice(0, 1).map(({ path }): [string, Path] => {
+      const name = path.findLast((part) => typeof part === 'string') ?? '';
+      return [/^[a-z]\w*$/i.test(name) ? name : 'value', path];
+    });
+    const { origin } = new URL(from);
+    return writeAsking({
+      ...{ do: 'get', address: url.startsWith(`${origin}/`) ? url.slice(origin.length) : url },
+      ...{ fields: Object.fromEntries(fields), headers: Object.fromEntries(headers) },
+    });
   }
 
   /** What the site answered. */

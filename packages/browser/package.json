@@ -22,6 +22,7 @@
   "dependencies": {
     "@matcha/core": "workspace:*",
     "@matcha/courier": "workspace:*",
+    "@matcha/manifest": "workspace:*",
     "@matcha/protocol": "workspace:*",
     "@matcha/blanks": "workspace:*",
     "playwright-core": "catalog:"

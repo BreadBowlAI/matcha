@@ -319,6 +319,32 @@ describe('matcha, from end to end', () => {
     await rm(join(home, 'manifests', `${site.host}.ts`));
   });
 
+  it('finds out where a page has its data from, and asks for that without the page', async () => {
+    const opened = await matcha('open', `${site.origin}/data`);
+    const [tab = ''] = /^t\d+/.exec(opened) ?? [];
+    const where = await matcha('network', tab, '--find', 'Good Omens');
+    expect(where).toContain('books[].title: Good Omens');
+    const [, step = ''] = /For a shortcut: (get\(.*\))$/m.exec(where) ?? [];
+    await matcha('close', tab);
+    // As it is, only with a blank in it.
+    const written = await run(['manifest', 'set', '-'], {
+      input: `import { cookie, get, site } from 'matcha';
+              export default site('${site.host}', { shortcuts: { books: [
+                ${step.replace('q=omens', 'q={words}')},
+              ] } });`,
+    });
+    expect(written).toMatchObject({ code: 0, err: '' });
+    const before = site.seen.length;
+    const books = await matcha('run', site.host, 'books', 'words=good omens');
+    expect(books).toContain('1. title: Good Omens\n2. title: Mort & more');
+    expect(site.seen.slice(before)).toEqual(['GET /data/guarded?q=good%20omens']);
+    expect(await matcha('status')).not.toContain('/data');
+    // One of several jobs at once, like any other command.
+    const input = ['one', 'two'].map((q) => `run ${site.host} books words=${q}`).join('\n');
+    expect((await run(['all'], { input })).out).toContain('=== 2 of 2 done');
+    await rm(join(home, 'manifests', `${site.host}.ts`));
+  });
+
   it('shows the person what is theirs', async () => {
     const page = await visit(await matcha('ask', 'show', 'Your login', '--name', 'site'));
     await expect.poll(() => page.getByLabel('User name', { exact: true }).inputValue()).toBe('sam');

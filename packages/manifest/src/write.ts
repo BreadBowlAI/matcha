@@ -1,21 +1,48 @@
+import { textOf } from './fields.ts';
 import type { Manifest, Rule } from './manifest.ts';
-import type { Doing } from './shortcuts.ts';
+import type { Asking, Doing } from './shortcuts.ts';
 
 const quoted = (text: string) => `'${text.replaceAll(/['\\]/g, '\\$&')}'`;
 
 const codeOf = ({ hide, linksTo }: Rule) =>
   `${hide}${linksTo === undefined ? '' : `.linksTo(${quoted(linksTo)})`}.hide()`;
 
-const verbs = { go: 'go', click: 'click', set: 'fill', key: 'press', see: 'see' } as const;
-const stepOf = ({ do: verb, ...given }: Doing) =>
-  `${verbs[verb]}(${Object.values(given).map(quoted).join(', ')})`;
+/** Two are called something else by whoever writes one. */
+const verbOf = ({ do: verb }: Doing) => (verb === 'set' ? 'fill' : verb === 'key' ? 'press' : verb);
+const named = (one: string) => (/^[a-z_]\w*$/i.test(one) ? one : quoted(one));
+
+function stepOf(step: Doing): string {
+  if (step.do === 'get') return writeAsking(step);
+  const { do: _, ...given } = step;
+  return `${verbOf(step)}(${Object.values(given).map(quoted).join(', ')})`;
+}
+
+/** get('/search.json?q=tea', { title: 'items[].title' }) */
+export function writeAsking({ address, fields, headers }: Asking): string {
+  const group = (all: [string, string][]) =>
+    `{ ${all.map(([name, code]) => `${named(name)}: ${code}`).join(', ')} }`;
+  const read = Object.entries(fields).map(([name, path]): [string, string] => [
+    name,
+    quoted(textOf(path)),
+  ]);
+  const sent = Object.entries(headers).map(([name, value]): [string, string] => [
+    name,
+    typeof value === 'string' ? quoted(value) : `cookie(${quoted(value.cookie)})`,
+  ]);
+  const more = sent.length > 0 ? `, { headers: ${group(sent)} }` : '';
+  return `get(${quoted(address)}, ${group(read)}${more})`;
+}
+
+const wordsIn = (step: Doing): string[] => {
+  const cookies = step.do === 'get' ? Object.values(step.headers) : [];
+  return [verbOf(step), ...(cookies.some((one) => typeof one !== 'string') ? ['cookie'] : [])];
+};
 
 /** The code for a manifest, the way that people would write it. */
 export function writeManifest({ site, everywhere, pages, shortcuts }: Manifest): string {
   const all = [...everywhere, ...pages.flatMap(({ rules }) => rules)].map(({ hide }) => hide);
-  const steps = shortcuts.flatMap((one) => one.steps.map((step) => verbs[step.do]));
+  const steps = shortcuts.flatMap((one) => one.steps.flatMap(wordsIn));
   const used = [...new Set([...all, ...steps, 'site'])].sort();
-  const name = (one: string) => (/^[a-z_]\w*$/i.test(one) ? one : quoted(one));
   return [
     `import { ${used.join(', ')} } from 'matcha';`,
     '',
@@ -26,7 +53,7 @@ export function writeManifest({ site, everywhere, pages, shortcuts }: Manifest):
           '  pages: {',
           ...pages.flatMap(({ address, rules }) => [
             `    ${quoted(address)}: {`,
-            ...rules.map((rule) => `      ${name(rule.name ?? rule.hide)}: ${codeOf(rule)},`),
+            ...rules.map((rule) => `      ${named(rule.name ?? rule.hide)}: ${codeOf(rule)},`),
             '    },',
           ]),
           '  },',
@@ -37,7 +64,7 @@ export function writeManifest({ site, everywhere, pages, shortcuts }: Manifest):
           '  shortcuts: {',
           ...shortcuts.flatMap((one) => [
             ...(one.about?.split('\n').map((line) => `    // ${line}`) ?? []),
-            `    ${name(one.name)}: [`,
+            `    ${named(one.name)}: [`,
             ...one.steps.map((step) => `      ${stepOf(step)},`),
             '    ],',
           ]),
@@ -93,6 +120,24 @@ declare module 'matcha' {
   export function press(key: string): Step;
   /** Wait until this text is there, and show the agent the lines around it: see('Total'). */
   export function see(text: string): Step;
+
+  /**
+   * Ask the site for its own data, as the one who is signed in, and without a page:
+   * get('/search.json?q={words}', { title: 'items[].title' }). Each field has its place in the answer: [] is
+   * all of a list, and makes a row of each, [0] is the first one, and ..name is all that is called that,
+   * wherever it is. What it reads can go in the blanks of the steps after it. "matcha network t1 --find
+   * <text>" says where a page has its words from.
+   */
+  export function get(
+    address: \`/\${string}\` | \`https://\${string}\` | \`{\${string}\`,
+    fields: Record<string, string>,
+    more?: { headers: Record<string, string | Cookie> },
+  ): Step;
+  interface Cookie {
+    readonly cookie: true;
+  }
+  /** What this cookie of the site holds, for a header: { headers: { 'x-csrf-token': cookie('csrf') } }. */
+  export function cookie(name: string): Cookie;
 
   /**
    * What an agent may not see of a site and of all that is below it, and shortcuts for what it does there.

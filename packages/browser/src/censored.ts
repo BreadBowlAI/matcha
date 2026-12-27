@@ -148,9 +148,15 @@ export function censored(
         },
         [wanted.url, ...wanted.headers, wanted.body].join('\n'),
       ),
+    get: (wanted) =>
+      door(
+        (done) => [wanted.address, done?.url],
+        () => runner.get(wanted),
+        wanted.address,
+      ),
     sites: () => runner.sites(),
     html: (tab, ref) => inTab(tab, () => runner.html(tab, ref)),
-    requests: (tab) => inTab(tab, () => runner.requests(tab)),
+    requests: (tab, find) => inTab(tab, () => runner.requests(tab, find)),
     body: (tab, request) => inTab(tab, () => runner.body(tab, request)),
     read: (visit) =>
       door(

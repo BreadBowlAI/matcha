@@ -290,6 +290,9 @@ importers:
       '@matcha/courier':
         specifier: workspace:*
         version: link:../courier
+      '@matcha/manifest':
+        specifier: workspace:*
+        version: link:../manifest
       '@matcha/protocol':
         specifier: workspace:*
         version: link:../protocol

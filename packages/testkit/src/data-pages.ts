@@ -1,0 +1,69 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+
+const shop = {
+  total: 2,
+  books: [
+    { id: 'b1', title: 'Good <b>Omens</b>', author: ['Pratchett', 'Gaiman'] },
+    { id: 'b2', title: 'Mort &amp; more', author: ['Pratchett'] },
+  ],
+  access_token: 'tok-87654321',
+};
+
+/** What the site puts in a cookie, and what its own pages make of that. */
+const csrf = { cookie: '"a%2Bb%3D"', value: 'a+b=' };
+
+interface Asked {
+  url: URL;
+  request: IncomingMessage;
+  response: ServerResponse;
+  page: (title: string, body: string, headers?: object) => void;
+  redirect: (location: string) => void;
+  json: (status: number, data: object) => void;
+}
+
+/** A shop that keeps its books apart from its pages, like most sites do. */
+export function answerData({ url, request, response, page, redirect, json }: Asked) {
+  const query = url.searchParams.get('q') ?? '';
+  switch (url.pathname) {
+    case '/data':
+      return page(
+        'Books',
+        `<p id=list></p><script id="shop-state" type="application/json">{"shop":{"name":"Paper Moon"}}</script>
+         <script>
+           const headers = { 'x-app': 'web', 'x-csrf': '${csrf.value}' };
+           fetch('/data/guarded?q=omens', { headers }).then((answer) => answer.json())
+             .then(({ books }) => { list.innerHTML = books[0].title; });
+           fetch('/data/post', { method: 'POST' });
+         </script>`,
+        { 'set-cookie': `csrf=${csrf.cookie}; Path=/` },
+      );
+    case '/data/books':
+      return json(200, shop);
+    case '/data/post':
+      return json(200, { made: 'by a question that changes something' });
+    // Wants to see its cookie twice, so that no other site can ask.
+    case '/data/guarded': {
+      const isOurs = request.headers['x-csrf'] === csrf.value;
+      return isOurs ? json(200, shop) : json(403, { error: 'Where are you from?' });
+    }
+    // Says what it got.
+    case '/data/echo': {
+      const { host: _, ...headers } = request.headers;
+      return json(200, { asked: `${request.method} ${request.url}`, headers });
+    }
+    case '/data/moved':
+      return redirect(query);
+    case '/data/www':
+      return request.headers.host?.startsWith('www.')
+        ? json(200, { host: 'www' })
+        : redirect(`http://www.${request.headers.host}${request.url}`);
+    case '/data/robots':
+      return page('Just a moment...', '<script type="application/json">{"a":1}</script>');
+    case '/data/words':
+      return page('Our books', '<script>let a = 1;</script><p>Nothing to read</p>');
+    case '/data/broken':
+      return json(500, { error: 'Oh no', token: 'tok-55667788' });
+  }
+  response.writeHead(404);
+  response.end();
+}

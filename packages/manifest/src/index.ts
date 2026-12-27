@@ -1,3 +1,5 @@
+export { dataFrom, type Place, whereIs } from './data.ts';
+export { type Path, type Picked, partsOf, pick, textOf } from './fields.ts';
 export {
   fits,
   type Hides,
@@ -11,6 +13,15 @@ export {
   type RuleOf,
   rulesAt,
 } from './manifest.ts';
-export { readManifest, siteCalled } from './read.ts';
-export { blanksOf, type Doing, filled, type Shortcut, usageOf } from './shortcuts.ts';
-export { types, writeManifest } from './write.ts';
+export { mayBeSent, readManifest, siteCalled } from './read.ts';
+export {
+  type Asking,
+  blanksIn,
+  blanksOf,
+  type Doing,
+  filled,
+  type Header,
+  type Shortcut,
+  usageOf,
+} from './shortcuts.ts';
+export { types, writeAsking, writeManifest } from './write.ts';

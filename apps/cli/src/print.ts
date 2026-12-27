@@ -129,7 +129,7 @@ const printers: Printers = {
   run: ({ shortcuts, ...output }, here) =>
     shortcuts
       ? shortcutLines(shortcuts, output.tab || new URL(output.url).host, here.say)
-      : walked(output, here),
+      : ran(output, here),
   click: changed,
   type: changed,
   choose: changed,
@@ -161,11 +161,15 @@ const printers: Printers = {
   network: ({ requests, body, left_out }) =>
     body === undefined
       ? [
-          ...requests.map(
-            ({ request, method, status, type, url }) =>
-              `${request}  ${method} ${status || 'no answer'}  ${type}  ${url}`,
-          ),
-          requests.length === 0 && 'No requests. Try --all, or do something on the page first.',
+          ...requests.flatMap(({ request, method, status, type, url, found, step }) => [
+            `${request}  ${method} ${status || 'no answer'}  ${type}  ${url}`,
+            ...(found ?? []).map(({ path, value }) => `    ${path}: ${value}`),
+            found?.[0]?.beside ? `    Beside the first: ${found[0].beside}` : undefined,
+            step && `    For a shortcut: ${step}`,
+            found && !step && `    It is asked with ${method}, and a shortcut can't do that yet.`,
+          ]),
+          requests.length === 0 &&
+            'None. Do something on the page first, like a search. Or the site wrote it straight into the page: then read that.',
           left_out > 0 && `--- ${left_out} older ones. Narrow it with --find "text" ---`,
         ]
       : [
@@ -413,6 +417,22 @@ const envLines = ({ sites, secrets, locale, timezone, notices }: EnvInfo) => [
   ...secrets.map((secret) => `  ${secretLine(secret)}`),
 ];
 
+/** A shortcut that only asks for data has no page to show, and did nothing worth saying. */
+function ran({ data = [], ...output }: OutputOf<'run'>, here: Here): Lines {
+  const said = [
+    ...(data.length > 0 ? [pageStarts] : []),
+    ...data.flatMap(({ values, rows, left_out }) => [
+      ...Object.entries(values).map(([name, value]) => `${name}: ${value ?? '-'}`),
+      ...table(rows ?? []),
+      left_out > 0 && `--- ${left_out} more rows. Use --max to see more ---`,
+      rows === undefined && Object.keys(values).length === 0 && 'Nothing found.',
+    ]),
+  ];
+  const isDone = output.tab === '' && output.problems.length === 0;
+  if (isDone) return [...news(output.notices), ...said];
+  return [...said, data.length > 0 && '---', ...walked(output, here)];
+}
+
 function walked(
   { did, seen, problems, not_done, next: command, ...rest }: OutputOf<'do'>,
   here: Here,
@@ -434,6 +454,8 @@ function changed(
 ): Lines {
   const { page, now, gone, more_gone, left_out, notices, hidden: _, ...tab } = output;
   if (page !== undefined) return opened({ ...output, page }, here);
+  // Some steps need no page.
+  if (tab.tab === '') return news(notices);
   return [
     tab.url !== '' && tabLine(tab, here.where),
     ...news(notices),

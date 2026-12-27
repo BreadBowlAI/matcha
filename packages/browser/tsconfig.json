@@ -18,6 +18,9 @@
     },
     {
       "path": "../courier"
+    },
+    {
+      "path": "../manifest"
     }
   ]
 }

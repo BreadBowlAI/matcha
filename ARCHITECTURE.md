@@ -89,7 +89,8 @@ be sure that the page is done.
   `packages/core/src/censor.ts`. `censored.ts` in `packages/browser` is a door around the whole runner, so no answer can go
   past it. See [manifests](docs/12-manifests.md).
 - **A shortcut** (`matcha run`) comes from the same file. `packages/core/src/shortcuts.ts` puts the values in its blanks, and
-  from there on it is a `do`: `steps.ts` takes the steps of both.
+  from there on it is a `do`: `steps.ts` takes the steps of both. A `get` needs no page: `reader.ts` in `packages/browser` asks
+  from an empty one (`blank-pages.ts`), and `fields.ts` in `packages/manifest` picks the fields from the answer.
 - **Signing in** (`matcha sign-in`) is `packages/browser/src/signing-in.ts`. It asks `fields.ts` what the page
   wants, fills that in, and looks again. Passkeys are in `passkeys.ts`.
 - **A program with keys** (`matcha exec`) starts in `apps/cli/src/exec.ts`. Its requests come in through

@@ -22,10 +22,11 @@ export default site('linkedin.com', {
 });
 ```
 
-| Part                     | What it is for                                  | More                    |
-| ------------------------ | ----------------------------------------------- | ----------------------- |
-| `everywhere` and `pages` | Hides things. The agent can still use them      | [Hiding](#hiding)       |
-| `shortcuts`              | Steps that someone worked out once, with a name | [Shortcuts](#shortcuts) |
+| Part                     | What it is for                                  | More                                |
+| ------------------------ | ----------------------------------------------- | ----------------------------------- |
+| `everywhere` and `pages` | Hides things. The agent can still use them      | [Hiding](#hiding)                   |
+| `shortcuts`              | Steps that someone worked out once, with a name | [Shortcuts](#shortcuts)             |
+| `get` in a shortcut      | Asks for the data of a site, without a page     | [Asking for data](#asking-for-data) |
 
 Agents write these files, and Matcha sees to it that they hold. They can be this short because Matcha knows the big words:
 what an image is, what an email looks like, how to find a button by its name, and when a page is done.
@@ -151,7 +152,7 @@ matcha run t1 message text="Hi Jane"                            # in this tab. I
 An agent doesn't have to know that there are any. `matcha docs`, which it reads first, ends with the ones that are there.
 When it opens the site, the answer names them too. And a comment above a shortcut is shown to whoever uses it.
 
-**There are five steps:** `go`, `click`, `fill`, `press` and `see`. They are the steps of `matcha do`, so what works there
+**Five steps use the page:** `go`, `click`, `fill`, `press` and `see`. They are the steps of `matcha do`, so what works there
 can be written down as it is. They call things by the name that people see. So a shortcut stays true when the site is built in
 another way, as long as the button is still called "Send".
 
@@ -167,10 +168,79 @@ another way, as long as the button is still called "Send".
 | The site wants a login                  | Stops, and says so. `matcha sign-in` is not a step, and nor is a secret |
 | It is run twice                         | Does it twice. Two messages are what was asked for                      |
 
+## Asking for data
+
+A page is made for eyes. Most sites have the same as data too, for their own pages. The sixth step asks for that:
+
+```ts
+import { get, site } from 'matcha';
+
+export default site('crates.io', {
+  shortcuts: {
+    // words: what it should be good for.
+    find: [
+      get('/api/v1/crates?q={words}&per_page=10', {
+        name: 'crates[].name',
+        about: 'crates[].description',
+      }),
+    ],
+  },
+});
+```
+
+```
+  with a page                                  with get
+┌───────────────────────────────────┐        ┌───────────────────────────────────┐
+│ the page, its styles, its scripts │        │ one question                      │
+│ its pictures, then its data       │        │ the two fields that you named     │
+│ then read what is on it           │        │                                   │
+│ seconds                           │        │ as long as the site needs         │
+└───────────────────────────────────┘        └───────────────────────────────────┘
+```
+
+**Nobody has to know a site's API.** An agent looks at a page once, and asks where something on it came from:
+
+```
+$ matcha network t1 --find "higher level HTTP"
+r71  GET 200  fetch  https://crates.io/api/v1/crates?page=1&per_page=10&q=reqwest
+    crates[].description: higher level HTTP client library
+    Beside the first: id, name, updated_at, versions, keywords, downloads, description, …
+    For a shortcut: get('/api/v1/crates?page=1&per_page=10&q=reqwest', { description: 'crates[].description' })
+```
+
+It puts a blank in that line, and that is the shortcut.
+
+### How it asks
+
+The question comes from inside the browser, from an empty page on the site's own address. So it has the login of that
+environment, and no key or cookie is ever in the file. The site gets the question that its own pages ask.
+
+| What                                    | What Matcha does                                                                     |
+| --------------------------------------- | ------------------------------------------------------------------------------------ |
+| The site sends the question on          | Goes along to another part of the site, and never to another site                    |
+| The site wants a header                 | The manifest can say it. `cookie('csrf')` repeats a cookie that the site gets anyway |
+| The answer is a page                    | Looks for the data that the page has in it                                           |
+| A path is wrong                         | Says what is there instead                                                           |
+| The site changed, or says no            | Stops, and says what the site said                                                   |
+| The answer has a key, or a hidden email | Hides it, like everywhere else                                                       |
+| The next step needs what this one read  | Puts it in the blank with the same name                                              |
+
+Only the fields that the manifest names come back. The rest of the answer never reaches the agent.
+
+### Where a field is
+
+| Path                   | What it gives                                                 |
+| ---------------------- | ------------------------------------------------------------- |
+| `'name'`, `'a.b.name'` | One value                                                     |
+| `'docs[].title'`       | One of each in the list. Fields of the same list come in rows |
+| `'docs[0].title'`      | The one of the first. `[-1]` is the last                      |
+| `'..video.title'`      | The title of every `video`, however deep it is                |
+| `'["a.b"].name'`       | A part with a dot or a bracket in its name                    |
+
 ## It looks like code, and nobody runs it
 
-A manifest is read, line by line, by something that knows only these words. It can't loop, load anything or reach the
-internet. So one from somebody else can hide things, and take steps on its own site that you can read in the file. It can't do
+A manifest is read, line by line, by something that knows only these words. It can't loop, load anything or reach another
+site. So one from somebody else can hide things, and take steps on its own site that you can read in the file. It can't do
 more than that. Still, read the steps first: they are taken as the person who is signed in.
 
 - Allowed: `import … from 'matcha'`, `const`, and `export default site(…)`.
@@ -179,6 +249,8 @@ more than that. Still, read the steps first: they are taken as the person who is
 ## What it can't do
 
 - **A shortcut has no "if".** It is one way from start to end. For everything else there is an agent.
+- **`get` only reads.** What a site changes with POST, a shortcut does on the page.
+- **A site can say no to a question**, and yes to a page. Then `go` and `see` do the job.
 - **Without a manifest, only keys are hidden.** Images show in screenshots, and emails and phone numbers in the text.
 - **There is no "all but this one".** On GitHub, a link to a person looks like a link to an organization. So hiding the
   photos of people there also hides the logo of theirs.
@@ -192,4 +264,4 @@ more than that. Still, read the steps first: they are taken as the person who is
 
 ## Later
 
-The same file can also say where a site has its data. Then a shortcut can ask for that, and needs no page at all.
+Changing something the same way: one question, and then a look whether it worked.

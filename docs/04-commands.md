@@ -75,7 +75,8 @@ password and a code on three different pages. With `fill` and `click`, that took
 everything else: `matcha do t1 "First name=Ada" Country=Norway Continue` is a whole form.
 
 And what it does again and again on a site gets a name: `matcha run linkedin.com message person=jane-doe text=Hi`. Those
-are [shortcuts](12-manifests.md#shortcuts).
+are [shortcuts](12-manifests.md#shortcuts). One that only reads can ask the site for its data, and then no page has to load.
+`matcha network t1 --find "Green tea"` says where a page has its words from, and how to ask for the same.
 
 **Nothing is left out in silence.** When not everything with the word after `see:` fits, the answer says how many letters
 are missing, and `--max` shows more. What it showed already is not shown twice, and in its place it says `(shown above)`.

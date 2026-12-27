@@ -2,6 +2,7 @@ import { rm } from 'node:fs/promises';
 import type { PageKind, SiteMap, Step } from '@matcha/blanks';
 import type {
   Change,
+  DataAnswer,
   Downloaded,
   Found,
   Glance,
@@ -21,8 +22,9 @@ import type {
   WebAnswer,
   WebRequest,
 } from '@matcha/core';
-import { Censor, hideTokens, isTab, noTab } from '@matcha/core';
+import { Censor, hideTokens, isBotCheck, isTab, noTab } from '@matcha/core';
 import { askApi, checkAddress } from '@matcha/courier';
+import { type Asking, dataFrom, partsOf, pick } from '@matcha/manifest';
 import {
   type Action,
   commandIn,
@@ -57,6 +59,9 @@ import {
 } from './session.ts';
 import { explain, type Progress, signIn } from './signing-in.ts';
 import { opens, Tab } from './tab.ts';
+
+/** Enough to tell what went wrong. */
+const start = (text: string) => (text.length > 300 ? `${text.slice(0, 300)}…` : text);
 
 /** Requests of tabs that are not there yet. Most tabs take one, or a few that follow each other. */
 const MOST_EARLY = 50;
@@ -329,6 +334,34 @@ export class ChromiumRunner implements Runner {
     return { ...answer, body: await this.#secrets.hideIn(answer.body, [url]) };
   }
 
+  async get({ address, fields, headers }: Omit<Asking, 'do'>): Promise<DataAnswer> {
+    this.#secrets.knows(address);
+    const { text, ...answer } = await this.#reader.ask(address, headers);
+    const from = [answer.url];
+    const safe = async (one: string) =>
+      this.#secrets.censored(await this.#secrets.hideIn(one, from), from);
+    const data = dataFrom(text);
+    const title = /<title[^>]*>([^<]+)/i.exec(text.slice(0, 20_000))?.[1];
+    if (data === undefined || answer.status >= 400 || isBotCheck(title ?? '')) {
+      const words =
+        title ?? text.replaceAll(/<!--.*?-->|<(script|style)\b.*?<\/\1>|<[^>]*>/gis, ' ');
+      const instead = (await safe(words)).replaceAll(/\s+/g, ' ').trim();
+      return { ...answer, values: {}, rows: [], missing: {}, instead: start(instead) };
+    }
+    // Only what was asked for, but with the names that it has there: those help to tell what it is.
+    const asked = JSON.stringify(partsOf(data, Object.values(fields)));
+    const rest = dataFrom(await safe(asked));
+    if (rest === undefined) {
+      const problem =
+        'Something in the answer had to be hidden, and the rest makes no sense without it.';
+      throw new MatchaError('NOT_SUPPORTED', problem);
+    }
+    const { values, rows } = pick(rest, fields);
+    const lost = Object.entries(pick(data, fields).missing);
+    const missing = await Promise.all(lost.map(async ([name, why]) => [name, await safe(why)]));
+    return { ...answer, values, rows, missing: Object.fromEntries(missing) };
+  }
+
   async sites(): Promise<EnvInfo['sites']> {
     return countState(this.#context, this.#session);
   }
@@ -350,8 +383,8 @@ export class ChromiumRunner implements Runner {
     return this.#tab(id).html(ref);
   }
 
-  async requests(id: string): Promise<RequestInfo[]> {
-    return this.#tab(id).network();
+  async requests(id: string, find?: string): Promise<RequestInfo[]> {
+    return this.#tab(id).network(find);
   }
 
   async body(id: string, request: string): Promise<string> {

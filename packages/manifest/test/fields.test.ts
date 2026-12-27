@@ -1,0 +1,235 @@
+import { describe, expect, it } from 'vitest';
+import { dataFrom, whereIs } from '../src/data.ts';
+import { type Path, partsOf, pathOf, pick, textOf } from '../src/fields.ts';
+
+/** Reads the paths the way that a manifest does. */
+const paths = (fields: Record<string, string>) =>
+  Object.fromEntries(
+    Object.entries(fields).map(([name, text]): [string, Path] => {
+      const path = pathOf(text);
+      if (!path) throw new Error(`${text} is not a path.`);
+      return [name, path];
+    }),
+  );
+const read = (data: unknown, fields: Record<string, string>) => pick(data, paths(fields));
+
+const shop = {
+  count: 2,
+  next: null,
+  books: [
+    { title: 'Good <b>Omens</b>', author: ['Pratchett', 'Gaiman'], price: { net: 9.5 } },
+    { title: 'Mort &amp; more', author: ['Pratchett'], price: {} },
+  ],
+};
+
+describe('a path', () => {
+  it.each([
+    ['title', ['title']],
+    ['a.b-c.d_e', ['a', 'b-c', 'd_e']],
+    ['docs[].title', ['docs', true, 'title']],
+    ['[].id', [true, 'id']],
+    ['[0][-1]', [0, -1]],
+    ['..book.title', [{ any: 'book' }, 'title']],
+    ['page..book[0]', ['page', { any: 'book' }, 0]],
+    ['a.two words.c', ['a', 'two words', 'c']],
+    ['["odd.name"].x', ['odd.name', 'x']],
+    ['a["b[0]"]', ['a', 'b[0]']],
+  ] satisfies [string, Path][])('%s is read, and written the same way', (text, path) => {
+    expect(pathOf(text)).toEqual(path);
+    expect(textOf(path)).toBe(text);
+  });
+
+  it.each(['', '.', '.a', 'a.', 'a...b', 'a[', 'a[x]', 'a]', 'a[]b', ' a', 'a. b', '[""]'])(
+    '"%s" is not one',
+    (text) => expect(pathOf(text)).toBeUndefined(),
+  );
+});
+
+describe('reading data', () => {
+  it('gives values, and a row for each thing in a list', () => {
+    const fields = {
+      count: 'count',
+      first: 'books[0].title',
+      last: 'books[-1].title',
+      title: 'books[].title',
+      author: 'books[].author',
+      net: 'books[].price.net',
+    };
+    expect(read(shop, fields)).toEqual({
+      values: { count: '2', first: 'Good Omens', last: 'Mort & more' },
+      rows: [
+        { title: 'Good Omens', author: 'Pratchett, Gaiman', net: '9.5' },
+        { title: 'Mort & more', author: 'Pratchett', net: null },
+      ],
+      missing: {},
+    });
+  });
+
+  it('takes a list inside of a list as one value, however it is written', () => {
+    const { rows } = read(shop, { title: 'books[].title', author: 'books[].author[]' });
+    expect(rows.map(({ author }) => author)).toEqual(['Pratchett, Gaiman', 'Pratchett']);
+    // But alone it is a list of its own.
+    expect(read(shop, { author: 'books[].author[]' }).rows).toHaveLength(3);
+  });
+
+  it('reads lists that lie side by side, side by side', () => {
+    const days = { daily: { time: ['Mon', 'Tue', 'Wed'], max: [3, null, 5] } };
+    expect(read(days, { day: 'daily.time[]', max: 'daily.max[]' }).rows).toEqual([
+      { day: 'Mon', max: '3' },
+      { day: 'Tue', max: null },
+      { day: 'Wed', max: '5' },
+    ]);
+  });
+
+  it('finds a name wherever it is, and keeps what belongs together in one row', () => {
+    const page = {
+      parts: [
+        { ad: { text: 'Buy!' } },
+        { row: { video: { id: 'a', title: { text: 'One' }, inside: { video: { id: 'no' } } } } },
+        { deep: [{ video: { id: 'b' } }] },
+      ],
+    };
+    expect(read(page, { id: '..video.id', title: '..video.title.text' }).rows).toEqual([
+      { id: 'a', title: 'One' },
+      { id: 'b', title: null },
+    ]);
+  });
+
+  it('says what is there instead of what it did not find', () => {
+    const missing = (path: string) => read(shop, { it: path }).missing.it;
+    expect(missing('titel')).toBe('The answer has no titel. It has count, next, books[].');
+    expect(missing('books.title')).toBe(
+      'books is a list. Write books[].title, or books[0].title for the first one.',
+    );
+    expect(missing('books[].name')).toBe('books[] has no name. It has title, author[], price.');
+    expect(missing('books[7].title')).toBe('books has only 2 in it.');
+    expect(missing('count[]')).toBe('count is only a number.');
+    expect(missing('books[].title.en')).toBe('books[].title is only a text.');
+    expect(missing('next.page')).toBe('next is only null.');
+    expect(missing('books[0].price')).toBe('books[0].price is more than one value. It has net.');
+    expect(missing('books')).toContain('is a list of more than values. Its first one has title');
+    expect(missing('..isbn')).toBe('Nothing in the answer is called isbn.');
+    expect(read(shop.books, { it: 'title' }).missing.it).toContain('Write [].title, or [0].title');
+  });
+
+  it('knows nothing from not there', () => {
+    // The data says that there is no next one, and that there are none.
+    expect(read(shop, { next: 'next' })).toEqual({ values: { next: null }, rows: [], missing: {} });
+    expect(read({ books: [] }, { title: 'books[].title' })).toEqual({
+      ...{ values: {}, rows: [], missing: {} },
+    });
+    // Names that every object has by itself are not in the data.
+    expect(read({}, { it: 'constructor.name' }).missing.it).toContain('has no constructor');
+    expect(read({}, { it: '..toString' }).missing.it).toContain('Nothing in the answer');
+  });
+});
+
+describe('only the parts that are asked for', () => {
+  const parts = (data: unknown, ...texts: string[]) =>
+    partsOf(data, Object.values(paths(Object.fromEntries(texts.map((one) => [one, one])))));
+
+  it('keeps their shape, so that they read the same', () => {
+    const all = { count: 'count', title: 'books[].title', net: 'books[0].price.net' };
+    const some = parts(shop, ...Object.values(all));
+    expect(some).toEqual({
+      count: 2,
+      books: [{ title: 'Good <b>Omens</b>', price: { net: 9.5 } }, { title: 'Mort &amp; more' }],
+    });
+    expect(read(some, all)).toEqual(read(shop, all));
+  });
+
+  it('keeps the place of the one that is meant', () => {
+    expect(parts(shop, 'books[-1].title')).toEqual({ books: [null, { title: 'Mort &amp; more' }] });
+    expect(parts(shop, 'books[1].title')).toEqual({ books: [null, { title: 'Mort &amp; more' }] });
+  });
+
+  it('finds what can be anywhere, and leaves out what is on no way there', () => {
+    const page = {
+      a: { b: [{ video: { id: 1, key: 'x' } }, { key: 'y' }] },
+      c: { key: 'z' },
+      d: 1,
+    };
+    expect(parts(page, '..video.id')).toEqual({ a: { b: [{ video: { id: 1 } }, {}] } });
+  });
+});
+
+describe('data from what a site sends', () => {
+  it('is what it says, also with something around it against other sites', () => {
+    expect(dataFrom('{"a":1}')).toEqual({ a: 1 });
+    expect(dataFrom(`)]}'\n[{"a":1}]`)).toEqual([{ a: 1 }]);
+    expect(dataFrom('for (;;);{"a":1}')).toEqual({ a: 1 });
+    expect(dataFrom('callback_1({"a":1});')).toEqual({ a: 1 });
+    expect(dataFrom('0')).toBe(0);
+    for (const none of ['', 'Not found', '{"a":', '<p>Hi</p>', '<script>let a = 1;</script>']) {
+      expect(dataFrom(none)).toBeUndefined();
+    }
+  });
+
+  it('can be in a page, under the name that it has there', () => {
+    const page = `<!doctype html>
+      <script id="__NEXT_DATA__" type="application/json">{"props":{"name":"Tea"}}</script>
+      <script type="application/json" data-target="react-app.embeddedData">{"issues":[1]}</script>
+      <script type="application/json">{"first":true}</script>
+      <script type="application/json">{"first":false}</script>
+      <script>window.__STATE__ = {"text":"a } and a \\" in it"}; start({"other":1});</script>
+      <script>var ytData = [1,2];</script>
+      <script type="application/ld+json">{"@type":"Product","name":"Green"}</script>
+      <script type="application/ld+json">{"@graph":[{"@type":["Person","Thing"],"name":"Ada"},{"no":1}]}</script>
+      <script type="application/json" id="broken">{"a":</script>
+      <div data-page="{&quot;user&quot;:&quot;A &amp;amp; B&quot;}" data-x='{"y":2}' title="{not data}"></div>`;
+    expect(dataFrom(page)).toEqual({
+      __NEXT_DATA__: { props: { name: 'Tea' } },
+      'react-app-embeddedData': { issues: [1] },
+      data: { first: true },
+      data2: { first: false },
+      __STATE__: { text: 'a } and a " in it' },
+      ytData: [1, 2],
+      Product: { '@type': 'Product', name: 'Green' },
+      Person: { '@type': ['Person', 'Thing'], name: 'Ada' },
+      'data-page': { user: 'A &amp; B' },
+      'data-x': { y: 2 },
+    });
+  });
+});
+
+describe('where words are in data', () => {
+  const places = (data: unknown, text: string) =>
+    whereIs(data, text).map(({ path, value, beside }) => [textOf(path), value, beside]);
+
+  it('says the way, and what is next to it', () => {
+    expect(places(shop, 'good omens')).toEqual([
+      ['books[].title', 'Good Omens', 'title, author[], price'],
+    ]);
+    expect(places(shop, '9.5')).toEqual([['books[].price.net', '9.5', 'net']]);
+    expect(places(shop, 'nowhere')).toEqual([]);
+    expect(places(shop, ' ')).toEqual([]);
+  });
+
+  it('puts what says just that before what has it in a longer text', () => {
+    const data = {
+      text: 'All about tea',
+      name: 'Tea',
+      list: [{ name: 'Tea bag' }, { name: 'tea' }],
+    };
+    expect(places(data, 'tea').map(([way, value]) => [way, value])).toEqual([
+      ['name', 'Tea'],
+      ['list[].name', 'tea'],
+      ['text', 'All about tea'],
+    ]);
+  });
+
+  it('gives a short way to what lies deep, but only when it leads to the same', () => {
+    const deep = (more: object) => ({
+      a: {
+        b: { c: [{ video: { title: { text: 'One' } } }, { video: { title: { text: 'Two' } } }] },
+      },
+      ...more,
+    });
+    expect(places(deep({}), 'two')[0]?.[0]).toBe('..video.title.text');
+    const page = { data: { page: { books: [{ id: 'b1' }] }, more: [{ id: 'b2' }] } };
+    expect(places(page, 'b1')[0]?.[0]).toBe('..books[].id');
+    const other = { video: { title: { text: 'Something else' } } };
+    expect(places(deep({ other }), 'two')[0]?.[0]).toBe('..c[].video.title.text');
+    expect(places(deep({ other, c: [other] }), 'two')[0]?.[0]).toBe('a.b.c[].video.title.text');
+  });
+});

@@ -1,0 +1,114 @@
+import { allAt, isGroup, namesOf, type Path, plain, short, textOf, unescaped } from './fields.ts';
+
+/** What some sites put around their data, so that other sites can't load it. */
+const AROUND = /^\s*(?:\)\]\}'?,?|for\s*\(;;\);|while\s*\(1\);)|^\s*[\w$.]+\((?=[[{])|\);?\s*$/g;
+
+function parsed(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Reads what a site sent. Undefined when there is no data in it. */
+export const dataFrom = (text: string): unknown =>
+  parsed(text) ?? (/^\s*</.test(text) ? dataInPage(text) : parsed(text.replaceAll(AROUND, '')));
+
+const SCRIPT = /<script\b([^>]*)>(.*?)<\/script>/gis;
+/** window.__STATE__ = { … }; */
+const GIVEN_NAME =
+  /^\s*(?:(?:var|let|const)\s+|window\.|window\[['"])?([\w$]+)(?:['"]\])?\s*=\s*(?=[[{])/;
+const BRACKETS = /"[^"\\]*(?:\\.[^"\\]*)*"|[[\]{}]/gs;
+const IN_ELEMENT = /\s([\w-]+)=(?:"(\{&quot;[^"]*)"|'(\{"[^']*)')/g;
+
+/** Many pages carry their data with them. It has a name there, or says what it is, like Product. */
+function dataInPage(html: string): Record<string, unknown> | undefined {
+  const all: Record<string, unknown> = {};
+  const add = (name: string, data: unknown) => {
+    if (typeof data !== 'object' || data === null) return;
+    const plainName = name.replaceAll(/[.[\]\s"]+/g, '-');
+    let [free, count] = [plainName, 1];
+    // The first one is mostly the one that the page is about.
+    while (Object.hasOwn(all, free)) free = plainName + ++count;
+    all[free] = data;
+  };
+  for (const [, how = '', code = ''] of html.matchAll(SCRIPT)) {
+    const given = GIVEN_NAME.exec(code);
+    if (given) add(given[1] ?? '', parsed(firstIn(code.slice(given[0].length))));
+    if (!/\btype=["']?application\/(?:ld\+)?json/i.test(how)) continue;
+    const data = parsed(code);
+    const id = /\b(?:id|data-target)=["']?([^"'\s>]+)/i.exec(how)?.[1];
+    if (id) add(id, data);
+    else if (!/ld\+json/i.test(how)) add('data', data);
+    else for (const one of saidIn(data)) add(String([one['@type']].flat()[0]), one);
+  }
+  for (const [, name = '', inTwo, inOne] of html.matchAll(IN_ELEMENT)) {
+    add(name, parsed(unescaped(inTwo ?? inOne ?? '')));
+  }
+  return Object.keys(all).length > 0 ? all : undefined;
+}
+
+/** Up to where its first bracket closes. More code can come after that. */
+function firstIn(code: string): string {
+  let depth = 0;
+  for (const { 0: sign, index } of code.matchAll(BRACKETS)) {
+    if (sign === '{' || sign === '[') depth++;
+    else if ((sign === '}' || sign === ']') && --depth === 0) return code.slice(0, index + 1);
+  }
+  return code;
+}
+
+/** What a page tells search engines about itself: one thing, or a few. */
+function saidIn(data: unknown): Record<string, unknown>[] {
+  const all = isGroup(data) && Array.isArray(data['@graph']) ? data['@graph'] : [data].flat();
+  return all.filter(isGroup).filter((one) => '@type' in one);
+}
+
+export interface Place {
+  path: Path;
+  value: string;
+  /** What else is there, next to it. */
+  beside: string;
+}
+
+/** Finds the places in data where a text is. What says just that comes first. */
+export function whereIs(data: unknown, text: string): Place[] {
+  const wanted = plain(text).toLowerCase();
+  const found = new Map<string, Place & { isExact: boolean }>();
+  const walk = (value: unknown, path: Path, around: unknown): void => {
+    if (Array.isArray(value)) for (const one of value) walk(one, [...path, true], value);
+    else if (isGroup(value)) {
+      for (const [name, one] of Object.entries(value)) walk(one, [...path, name], value);
+    } else if (value !== null && wanted) {
+      const says = plain(String(value));
+      const isExact = says.toLowerCase() === wanted;
+      if (!isExact && !says.toLowerCase().includes(wanted)) return;
+      const way = textOf(path);
+      if (found.get(way)?.isExact || (found.has(way) && !isExact)) return;
+      const beside = isGroup(around) ? namesOf(around) : '';
+      found.set(way, { path, value: short(says, 80), beside, isExact });
+    }
+  };
+  walk(data, [], undefined);
+  return [...found.values()]
+    .sort((a, b) => Number(b.isExact) - Number(a.isExact) || a.path.length - b.path.length)
+    .map(({ isExact: _, path, ...place }) => ({ ...place, path: shorter(data, path) }));
+}
+
+const LONG = 4;
+
+/** Leaves out the way to a list deep inside, when a name in it or its own name is enough to find it. */
+function shorter(data: unknown, path: Path): Path {
+  if (path.length <= LONG) return path;
+  const says = (way: Path) => JSON.stringify(allAt(data, way));
+  const inList = path.findLastIndex((_, at) => path[at - 1] === true && at < path.length - 1);
+  const ofList = path.lastIndexOf(true) - 1;
+  for (const start of [inList, ofList]) {
+    const [first, ...rest] = path.slice(Math.max(0, start));
+    if (start < 1 || typeof first !== 'string') continue;
+    const short: Path = [{ any: first }, ...rest];
+    if (says(short) === says(path)) return short;
+  }
+  return path;
+}
