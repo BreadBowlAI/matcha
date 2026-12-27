@@ -68,6 +68,9 @@ export const LOAD_MS = 20_000;
 const SETTLE_MS = 3_000;
 /** A page where nothing moved for this long will not bring what is missing any more. */
 export const STILL_MS = 1_500;
+/** How long a page has to send what it was sending, when its tab is closed. */
+const SEND_MS = 5_000;
+const LEAVE_MS = 300;
 const MOST_REQUESTS = 300;
 /** Where a text is in one answer. The first ones are the best ones. */
 const MOST_PLACES = 3;
@@ -84,6 +87,7 @@ interface Options {
   page: Page;
   secrets: Secrets;
   censor: Censor;
+  from?: Tab | undefined;
   /** Requests have a number of their own in the whole environment. */
   nextRequest: () => number;
   /** What a new tab asked its site for before anyone could listen. */
@@ -112,6 +116,8 @@ export class Tab {
   seen: { page: JSHandle; lines: string[]; at: string } | undefined;
   /** What the page kept for itself when it was last saved. */
   storage: Record<string, string> | undefined;
+  /** The tab that opened this one, if one did. */
+  readonly from: Tab | undefined;
   /** A tab that this one opened, and that nobody looked at yet. */
   opened: Tab | undefined;
   /** The page asked for a file since the last time that someone did something there. */
@@ -129,10 +135,11 @@ export class Tab {
   /** The last one that it told us. */
   #title = '';
 
-  constructor({ name, id, page, secrets, censor, nextRequest, early = [] }: Options) {
+  constructor({ name, id, page, from, secrets, censor, nextRequest, early = [] }: Options) {
     this.#name = name;
     this.id = id;
     this.page = page;
+    this.from = from;
     this.#secrets = secrets;
     this.#censor = censor;
     const { notices, requests } = this;
@@ -192,6 +199,17 @@ export class Tab {
     });
   }
 
+  /** Waits until its site has what the page was sending. Asking for something can't be cut short. */
+  async sent(): Promise<void> {
+    const isSending = () =>
+      this.requests.some(
+        ({ request, response }) => !response && !request.failure() && request.method() !== 'GET',
+      );
+    // Some pages send in another way, that nobody can see.
+    await sleep(LEAVE_MS);
+    for (const end = Date.now() + SEND_MS; isSending() && Date.now() < end; ) await sleep(LEAVE_MS);
+  }
+
   /** Of its page, and of those inside it. */
   get addresses(): string[] {
     return framesOf(this.page).map((frame) => frame.url());
@@ -229,17 +247,11 @@ export class Tab {
       FRAME_MS,
       this.#title,
     );
-    const url = this.page.url();
-    const seen = { url: this.quietAddress(), title: hideTokens(this.#secrets.quiet(this.#title)) };
-    const safe = await this.#secrets.censored(seen, [url]).catch(() => ({
-      // Nobody can read its manifest, and a list of all tabs should still tell that it is there.
-      ...{ url: URL.parse(url)?.origin ?? '', title: '' },
-    }));
-    return {
-      tab: this.id,
-      ...safe,
-      ...(this.#status !== undefined && { status: this.#status }),
-    };
+    const status = this.#status;
+    return this.#secrets.about({
+      ...{ tab: this.id, url: this.page.url(), title: this.#title },
+      ...(status !== undefined && { status }),
+    });
   }
 
   async visit(address: string): Promise<void> {
@@ -507,7 +519,7 @@ export class Tab {
   }
 
   quietAddress(url = this.page.url()): string {
-    return hideTokens(hide(url, this.#secrets.unnamed.toHide()).value);
+    return this.#secrets.quietAddress(url);
   }
 
   /** What happened since the last time. Pages write a part of it, so each is only one line. */

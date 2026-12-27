@@ -47,7 +47,7 @@ export async function runShortcut(
     if (!('address' in next) || isItsOwn(site, next.address)) return next;
     throw new Stuck(`That would go to ${next.address}, and the shortcut is for ${site}.`);
   };
-  return take(runner, { tab: where, steps, site, fill, ready, ...how });
+  return take(runner, { tab: where, steps, site, fill, ready, isTidy: true, ...how });
 }
 
 type Row = Record<string, string | null>;

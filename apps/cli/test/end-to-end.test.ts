@@ -305,9 +305,13 @@ describe('matcha, from end to end', () => {
     expect(written).toMatchObject({ code: 0, err: '' });
     const names = await matcha('run', site.host);
     expect(names).toContain(`matcha run ${site.host} save name=… size=…`);
+    const before = await matcha('status');
     const done = await matcha('run', site.host, 'save', 'name=Ada Lovelace', 'size=Large');
-    expect(done).toContain('Saved');
-    const [, tab = ''] = /\b(t\d+)\b/.exec(done) ?? [];
+    expect(done).toMatch(/Did: .*Save, see:Saved\.[\s\S]*Saved/);
+    // It has its answer, so nothing stays behind.
+    expect(await matcha('status')).toBe(before);
+    const [tab = ''] = /^t\d+/.exec(await matcha('open', `${site.origin}/list`)) ?? [];
+    await matcha('run', tab, 'save', 'name=Ada Lovelace', 'size=Large');
     expect(await matcha('look', tab)).toMatch(/Ada Lovelace[\s\S]*Large/);
     // Whoever opens the site hears of it.
     expect(await matcha('go', tab, '/list')).toContain('Shortcuts here: save.');

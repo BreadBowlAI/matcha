@@ -145,7 +145,7 @@ Every command costs an agent seconds of thinking. A shortcut needs one, and noth
 
 ```sh
 matcha run linkedin.com                                         # which ones there are, and what they need
-matcha run linkedin.com message person=jane-doe text="Hi Jane"  # opens a tab for it
+matcha run linkedin.com message person=jane-doe text="Hi Jane"  # opens a tab for it, and closes it when it is done
 matcha run t1 message text="Hi Jane"                            # in this tab. Its address says who it is
 ```
 

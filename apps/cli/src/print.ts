@@ -428,7 +428,7 @@ function ran({ data = [], ...output }: OutputOf<'run'>, here: Here): Lines {
       rows === undefined && Object.keys(values).length === 0 && 'Nothing found.',
     ]),
   ];
-  const isDone = output.tab === '' && output.problems.length === 0;
+  const isDone = output.tab === '' && output.problems.length + output.seen.length === 0;
   if (isDone) return [...news(output.notices), ...said];
   return [...said, data.length > 0 && '---', ...walked(output, here)];
 }

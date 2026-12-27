@@ -7,7 +7,7 @@ import {
   toHideOf,
 } from '@matcha/core';
 import { type Action, MOST_BYTES } from '@matcha/protocol';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { newPair } from './file-pages.ts';
 import {
   accountId,
@@ -466,7 +466,42 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         expect(await second.tabs()).toMatchObject([
           { tab, url: `${site.origin}/account`, title: 'Your account' },
         ]);
+        expect((await second.look(tab)).lines.join()).toContain('Welcome back');
         expect((await second.open(site.origin)).tab).not.toBe(tab);
+      });
+
+      it('lets a page send what it was sending when its tab is closed', async ({ runner }) => {
+        const { tab, ref } = await visit(runner, `${site.origin}/hasty`);
+        await runner.act(tab, click(ref('Send')));
+        await runner.close(tab);
+        // Gone at once for everyone else.
+        expect(await runner.tabs()).toEqual([]);
+        await expect(runner.look(tab)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+        await vi.waitUntil(() => site.arrived.includes('/hasty/send'), { timeout: 5000 });
+      });
+
+      it('loads a tab from before a restart only when someone needs it', async ({ start }) => {
+        const first = await start('asleep');
+        const { tab } = await first.open(`${site.origin}/list`);
+        const other = (await first.open(`${site.origin}/later`)).tab;
+        await first.stop();
+
+        const visits = () => site.seen.filter((one) => one === 'GET /list').length;
+        const before = visits();
+        const second = await start('asleep');
+        expect(await second.tabs()).toMatchObject([{ tab, title: 'List' }, { tab: other }]);
+        expect(visits()).toBe(before);
+        // Two at once are still one visit.
+        const [one, two] = await Promise.all([second.look(tab), second.find(tab, 'x', 'click', 0)]);
+        expect(one).toMatchObject({ tab, title: 'List' });
+        expect('ref' in two).toBe(false);
+        expect(visits()).toBe(before + 1);
+        await second.close(other);
+        await expect(second.look(other)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+        await second.stop();
+
+        // Also one that nobody touched is still there after the next one.
+        expect(await (await start('asleep')).tabs()).toMatchObject([{ tab, title: 'List' }]);
       });
     });
 

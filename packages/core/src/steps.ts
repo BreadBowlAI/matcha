@@ -11,7 +11,16 @@ import {
 import { BOT_CHECK, isBotCheck } from './bots.ts';
 import { namesIn } from './hide.ts';
 import { checkNamed, isRef, isTab, type Use } from './names.ts';
-import { brief, compare, fitting, NO_CHANGE, narrow, START_OF_PAGE, startOf } from './outline.ts';
+import {
+  brief,
+  compare,
+  fitting,
+  NO_CHANGE,
+  narrow,
+  START_OF_PAGE,
+  startOf,
+  withoutRefs,
+} from './outline.ts';
 import type { Change, DataAnswer, Kind, Look, Runner, Target } from './ports.ts';
 
 /** One word after "do", and what it asks for. */
@@ -232,6 +241,10 @@ class Walk {
   before: Look | undefined;
   /** It went to another page on the way. */
   isElsewhere = false;
+  /** The tabs that it has for itself, when it was given an address. */
+  readonly own = new Set<string>();
+  /** Not all of what a step should show did fit. */
+  isCut = false;
   /** Where it is. A click can open another tab, and then the next step is for that one. */
   tab = '';
   url = '';
@@ -261,6 +274,7 @@ class Walk {
       : await this.#runner.open(address);
     this.before = look;
     this.tab = look.tab;
+    if (!isTab(address)) this.own.add(look.tab);
     this.url = look.url;
     this.notices.push(...look.notices);
     if (look.notices.includes(BOT_CHECK)) throw new Stuck(BOT_CHECK);
@@ -331,6 +345,7 @@ class Walk {
     this.url = change.url;
     this.isElsewhere ||= change.lines !== undefined;
     if (change.lines) this.tab = change.tab;
+    if (this.own.size > 0) this.own.add(this.tab);
     this.notices.push(...change.notices);
     // A filter is often only in the address, like "#/active".
     const isElsewhere = change.lines !== undefined || change.url !== from;
@@ -356,6 +371,7 @@ class Walk {
     const part = fitting(narrow(lines, { find: text }), this.#max);
     this.seen.push(part.text);
     if (part.left_out > 0) {
+      this.isCut = true;
       this.notices.push(
         `There is more with "${text}" than fits here: ${part.left_out} letters are left out. "look" with --find shows them, and --max shows more next time.`,
       );
@@ -445,11 +461,13 @@ interface Taking<S extends Step> extends Omit<Way, 'where' | 'ms'> {
   fill?: (step: S, read: Read) => S;
   /** The same for a step that is next. Throws when something is not known. */
   ready?: (step: S, read: Read) => S;
+  /** With the answer in hand, nobody needs the tab that was opened for it. */
+  isTidy?: boolean;
 }
 
 export async function take<S extends Step>(
   runner: Runner,
-  { tab: where, steps, seconds, max, site, fill = same, ready = same }: Taking<S>,
+  { tab: where, steps, seconds, max, site, fill = same, ready = same, isTidy }: Taking<S>,
 ): Promise<OutputOf<'run'>> {
   const walk = new Walk(runner, { where, ms: seconds * 1000, max, site });
   const did: string[] = [];
@@ -488,10 +506,15 @@ export async function take<S extends Step>(
     not_done: left.map(wordOf),
     ...(problem?.next && { next: problem.next }),
   };
-  if (!before) {
-    const url = walk.data.at(-1)?.url ?? '';
-    const nothing = { tab: '', url, title: '', hidden: [], seen: [], ...NO_CHANGE, left_out: 0 };
-    return { ...nothing, notices: [...new Set(walk.notices)], ...ended };
+  const last = steps.at(-1)?.do;
+  const isAnswered = !problem && !walk.isCut && (last === 'see' || last === 'get');
+  if (!before || (isTidy && isAnswered && walk.own.size > 0)) {
+    // It ends with an answer. One that ends with a press leads somewhere, and that stays open.
+    await Promise.all([...walk.own].map((tab) => runner.close(tab).catch(() => {})));
+    const url = before ? walk.url : (walk.data.at(-1)?.url ?? '');
+    const nothing = { tab: '', url, title: '', hidden: [], ...NO_CHANGE, left_out: 0 };
+    const seen = walk.seen.map(withoutRefs);
+    return { ...nothing, seen, notices: [...new Set(walk.notices)], ...ended };
   }
   const after = await runner.look(walk.tab).catch(() => undefined);
   const { lines = [], ...info } = after ?? { ...before, lines: [], hidden: [], notices: [] };

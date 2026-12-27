@@ -54,6 +54,30 @@ describe('running a shortcut', () => {
     expect(log.at(-1)).toMatchObject({ call: 'run', target: 'example.com message' });
   });
 
+  it('closes the tab that it opened when it has the answer, and no other', async () => {
+    const all = `${message}, write: [go('/in/{person}'), click('Message')]`;
+    const { browser, run } = await start(all);
+    browser.look.mockResolvedValue({
+      ...{ tab: 't1', url: 'https://example.com/in/jane', title: 'Jane', hidden: [], notices: [] },
+      lines: ['paragraph "Sent today"', 'button "Undo sent" [e9]'],
+    });
+    const done = await run('example.com', 'message', 'person=jane', 'text=Hi');
+    expect(browser.close.mock.calls).toEqual([['t1']]);
+    // What can't be pressed any more has no ref.
+    expect(done).toMatchObject({ tab: '', problems: [], seen: [expect.any(String)] });
+    expect(done.seen[0]).toContain('Undo sent');
+    expect(JSON.stringify(done)).not.toMatch(/e9|"page"/);
+    // It ends on a page, so someone goes on from there.
+    expect(await run('example.com', 'write', 'person=jane')).toMatchObject({ tab: 't1' });
+    // It is somebody's tab.
+    expect(await run('t1', 'message', 'text=Hi')).toMatchObject({ tab: 't1' });
+    // It did not work, so someone has to look.
+    browser.wait.mockResolvedValue({ tab: 't1', url: '', title: '', found: false });
+    const stuck = await run('example.com', 'message', 'person=jane', 'text=Hi');
+    expect(stuck).toMatchObject({ tab: 't1', not_done: ['see:Sent'] });
+    expect(browser.close).toHaveBeenCalledTimes(1);
+  });
+
   it('works in a tab too, and takes from its address what that says', async () => {
     const { browser, run } = await start();
     const done = await run('t1', 'message', 'text=Hi');

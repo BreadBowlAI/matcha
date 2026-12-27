@@ -25,7 +25,14 @@ import {
   type Unhidden,
   withShapeIn,
 } from '@matcha/core';
-import { commandIn, MatchaError, type SecretInfo, siteCovers, siteOf } from '@matcha/protocol';
+import {
+  commandIn,
+  MatchaError,
+  type SecretInfo,
+  siteCovers,
+  siteOf,
+  type TabInfo,
+} from '@matcha/protocol';
 import type { BrowserContext, ElementHandle, Frame, Page } from 'playwright-core';
 import { findAsked } from './fields.ts';
 import { ACT_MS } from './hands.ts';
@@ -194,6 +201,18 @@ export class Secrets {
     if (veil.rules.length === 0) return data;
     // Of a secret with an email address in it, nothing may be left over. So secrets go first.
     return veil.hide(hide(data, await this.toHide()).value).value;
+  }
+
+  quietAddress = (url: string) => hideTokens(hide(url, this.unnamed.toHide()).value);
+
+  /** What a list of tabs says of one. */
+  async about({ url, title, ...rest }: TabInfo): Promise<TabInfo> {
+    const seen = { url: this.quietAddress(url), title: hideTokens(this.quiet(title)) };
+    const safe = await this.censored(seen, [url]).catch(() => ({
+      // Nobody can read its manifest, and the list should still tell that it is there.
+      ...{ url: URL.parse(url)?.origin ?? '', title: '' },
+    }));
+    return { ...rest, ...safe };
   }
 
   /** Hides the secrets in what a site answered. `from` is like in `Shown`. */

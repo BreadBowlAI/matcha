@@ -1,6 +1,7 @@
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { type CodeSeed, codeAt } from '@matcha/core';
 import { answerDesk, type Desk, newDesk } from './blank-pages.ts';
 import { answerData } from './data-pages.ts';
@@ -43,6 +44,8 @@ export interface TestSite {
   seen: string[];
   /** Tickets that can be changed, and a switch that makes them look different. */
   desk: Desk;
+  /** Messages that nobody cut short. */
+  arrived: string[];
   close(): Promise<void>;
 }
 
@@ -52,7 +55,7 @@ export interface TestSite {
  */
 export async function startTestSite(): Promise<TestSite> {
   const seen: string[] = [];
-  const known: Known = { passkeys: new Map(), usedCodes: new Set(), desk: newDesk() };
+  const known: Known = { passkeys: new Map(), usedCodes: new Set(), desk: newDesk(), arrived: [] };
   const server = createServer((request, response) => {
     seen.push(`${request.method} ${request.url}`);
     respond(request, response, known).catch(() => response.destroy());
@@ -66,6 +69,7 @@ export async function startTestSite(): Promise<TestSite> {
     named: `http://localhost:${port}`,
     seen,
     desk: known.desk,
+    arrived: known.arrived,
     close: () =>
       new Promise((resolve) => {
         server.closeAllConnections();
@@ -79,6 +83,7 @@ interface Known {
   passkeys: Map<string, { key: Buffer; count: number }>;
   usedCodes: Set<string>;
   desk: Desk;
+  arrived: string[];
 }
 
 /** Checks a passkey the way a real site does: the signature, and that the counter went up. */
@@ -462,6 +467,16 @@ async function respond(
     // Opens the next page in a tab of its own.
     case '/new-tab':
       return page('Rooms', `<button onclick="window.open('/later')">Book</button>`);
+    // It says that it is done, and its message is still on the way.
+    case '/hasty':
+      return page(
+        'Write',
+        `<button onclick="say.textContent = 'Sent'; fetch('/hasty/send', { method: 'POST' })">Send</button><p id="say"></p>`,
+      );
+    case '/hasty/send':
+      await sleep(700);
+      if (!request.socket.destroyed) known.arrived.push(url.pathname);
+      return json(200, {});
     // The rows are the same after a click, but in another order.
     case '/sort':
       return page(

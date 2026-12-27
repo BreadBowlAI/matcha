@@ -198,7 +198,7 @@ Do you take the same steps on a site again and again? Write them down once. From
 
 ```sh
 matcha run linkedin.com                                         # which ones there are, and what they need
-matcha run linkedin.com message person=jane-doe text="Hi Jane"  # opens a tab for it
+matcha run linkedin.com message person=jane-doe text="Hi Jane"  # opens a tab for it, and closes it when it is done
 matcha run t1 message text="Hi Jane"                            # in this tab. Its address says who it is
 ```
 
@@ -241,6 +241,7 @@ export default site('linkedin.com', {
 - **Try the steps with `do` first.** It has the same ones: `matcha do linkedin.com go:/in/jane-doe Message`.
 - **End with `see`,** for something that only shows when it worked, or that you want to read. Pick words that are always
   there, and not a date. Capitals don't matter. A long list? Run it with `--max 20000`.
+- **Its tab stays open** when something did not work, or when it ends on a page and not with `see` or `get`.
 - **It stops at the first step that does not work,** and says what is not done. Carry on from there with `do`. Don't run
   it again: that would do the first steps twice.
 - **Add to what is there.** `matcha manifest linkedin.com` shows the whole file. Give all of it back, with your part in it.

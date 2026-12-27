@@ -54,6 +54,7 @@ import {
   putStorage,
   readStorage,
   type Session,
+  shut,
   takeState,
   writeSession,
 } from './session.ts';
@@ -98,6 +99,11 @@ export class ChromiumRunner implements Runner {
   readonly #options: Options;
   readonly #context: BrowserContext;
   readonly #tabs = new Map<string, Tab>();
+  /** Tabs from before a restart. Loading them all would keep everyone waiting for pages nobody needs. */
+  readonly #asleep = new Map<string, Session['tabs'][number]>();
+  readonly #waking = new Map<string, Promise<Tab>>();
+  /** Pages of closed tabs that are still sending something. */
+  readonly #leaving = new Set<Promise<void>>();
   readonly #secrets: Secrets;
   readonly #censor: Censor;
   readonly #reader: Reader;
@@ -117,6 +123,7 @@ export class ChromiumRunner implements Runner {
     this.#options = options;
     this.#context = context;
     this.#session = options.session;
+    for (const tab of options.session.tabs) this.#asleep.set(tab.id, tab);
     const nextHidden = () => `h${this.#session.nextHidden++}`;
     const censor = options.censor ?? new Censor();
     this.#censor = censor;
@@ -153,16 +160,42 @@ export class ChromiumRunner implements Runner {
 
   /** Those of a tab and of the pages in it, or none when it is gone. */
   addressesIn(id: string): string[] {
-    return this.#tabs.get(id)?.addresses ?? [];
+    const asleep = this.#asleep.get(id);
+    return this.#tabs.get(id)?.addresses ?? (asleep ? [asleep.url] : []);
   }
 
   async tabs(): Promise<TabInfo[]> {
-    return Promise.all([...this.#tabs.values()].map((tab) => tab.info()));
+    const asleep = [...this.#asleep.values()].filter(({ id }) => !this.#tabs.has(id));
+    const all = await Promise.all([
+      ...asleep.map(({ id, url, title = '' }) => this.#secrets.about({ tab: id, url, title })),
+      ...[...this.#tabs.values()].map((tab) => tab.info()),
+    ]);
+    const number = ({ tab }: TabInfo) => Number(tab.slice(1));
+    return all.sort((one, other) => number(one) - number(other));
   }
 
-  #tab(id: string): Tab {
+  async #tab(id: string): Promise<Tab> {
+    const isWaking = this.#waking.get(id);
+    if (isWaking) return isWaking;
     const tab = this.#tabs.get(id);
-    if (!tab) throw noTab(id);
+    if (tab) return tab;
+    const asleep = this.#asleep.get(id);
+    if (!asleep) throw noTab(id);
+    const waking = this.#wake(asleep).finally(() => this.#waking.delete(id));
+    this.#waking.set(id, waking);
+    return waking;
+  }
+
+  async #wake({ id, url, storage }: Session['tabs'][number]): Promise<Tab> {
+    const page = await this.#context.newPage();
+    if (storage) await putStorage(page, url, storage).catch(() => {});
+    const tab = this.#adopt(page, id);
+    try {
+      await tab.visit(url);
+      this.#asleep.delete(id);
+    } catch {
+      tab.notices.push(`Could not reopen ${hideTokens(url)}`);
+    }
     return tab;
   }
 
@@ -189,7 +222,7 @@ export class ChromiumRunner implements Runner {
   }
 
   async go(id: string, url?: string): Promise<Look> {
-    const tab = this.#tab(id);
+    const tab = await this.#tab(id);
     if (url === undefined) {
       tab.trail.end();
       await tab.again();
@@ -214,30 +247,51 @@ export class ChromiumRunner implements Runner {
   }
 
   async back(id: string): Promise<Look> {
-    const tab = this.#tab(id);
+    const tab = await this.#tab(id);
     tab.trail.end();
     await tab.back();
     return tab.look();
   }
 
   async close(id: string): Promise<void> {
-    await this.#tab(id).page.close();
+    await this.#waking.get(id)?.catch(() => {});
+    const wasAsleep = this.#asleep.delete(id);
+    const tab = this.#tabs.get(id);
+    if (!tab && !wasAsleep) throw noTab(id);
+    if (!tab) return;
+    this.#leave(tab);
+    // Nobody has to wait for that. But a message that is on its way should arrive.
+    const leaving = tab.sent().then(() => shut(tab.page));
+    this.#leaving.add(leaving);
+    void leaving.finally(() => this.#leaving.delete(leaving));
+  }
+
+  /** It is not in the list any more, whether its page is still there or not. */
+  #leave(tab: Tab): void {
+    if (this.#tabs.get(tab.id) !== tab) return;
+    const { id, from } = tab;
+    this.#tabs.delete(id);
+    this.#files.leave(tab, from);
+    if (from?.opened !== tab) return;
+    // Nobody has looked at it yet, and now there is nothing to see.
+    from.opened = undefined;
+    from.unsay(opens(id));
   }
 
   async look(id: string): Promise<Look> {
-    return this.#tab(id).look();
+    return (await this.#tab(id)).look();
   }
 
   async wait(id: string, text: string, ms: number): Promise<TabInfo & { found: boolean }> {
-    return this.#tab(id).wait(text, ms);
+    return (await this.#tab(id)).wait(text, ms);
   }
 
   async find(id: string, name: string, use: Use, ms: number): Promise<Target> {
-    return this.#tab(id).find(name, use, ms);
+    return (await this.#tab(id)).find(name, use, ms);
   }
 
   async act(id: string, action: Action, more: Parameters<Runner['act']>[2] = {}): Promise<Change> {
-    return this.#acting.act(this.#tab(id), action, more);
+    return this.#acting.act(await this.#tab(id), action, more);
   }
 
   async fill(
@@ -246,7 +300,7 @@ export class ChromiumRunner implements Runner {
     name: string,
     more: { user?: string | undefined; enter?: boolean; code?: boolean } = {},
   ): Promise<Change> {
-    return this.#acting.fill(this.#tab(id), ref, name, more);
+    return this.#acting.fill(await this.#tab(id), ref, name, more);
   }
 
   async signIn(name: string, given?: string): Promise<SignedIn> {
@@ -263,7 +317,7 @@ export class ChromiumRunner implements Runner {
         { next: `open ${login.sites[0]}` },
       );
     }
-    const tab = this.#tab(given ?? (await this.open(login.page ?? '')).tab);
+    const tab = await this.#tab(given ?? (await this.open(login.page ?? '')).tab);
     const { page, loading } = tab;
     const start = page.url();
     checkUse(login, [start]);
@@ -303,7 +357,7 @@ export class ChromiumRunner implements Runner {
     ref: string,
     how: Parameters<Runner['save']>[2],
   ): Promise<SecretInfo & { letters: number }> {
-    const tab = id === undefined ? undefined : this.#tab(id);
+    const tab = id === undefined ? undefined : await this.#tab(id);
     return this.#secrets.save(tab, ref, how);
   }
 
@@ -312,16 +366,16 @@ export class ChromiumRunner implements Runner {
   }
 
   async upload(id: string, place: string, files: ForPage[]): Promise<Change> {
-    return this.#files.give(this.#tab(id), place, files);
+    return this.#files.give(await this.#tab(id), place, files);
   }
 
   async download(from: string, how: Parameters<Runner['download']>[1]): Promise<Downloaded> {
-    if (isTab(from)) return this.#files.take(this.#tab(from), how);
+    if (isTab(from)) return this.#files.take(await this.#tab(from), how);
     return this.#inNew(from, (tab, address) => this.#files.get(tab, address, how));
   }
 
   async screenshot(id: string, ref?: string) {
-    const tab = this.#tab(id);
+    const tab = await this.#tab(id);
     const taken = await takePicture(tab, this.#secrets, ref);
     return { ...(await tab.info()), ...taken, notices: [...taken.notices, ...tab.news()] };
   }
@@ -380,15 +434,15 @@ export class ChromiumRunner implements Runner {
   }
 
   async html(id: string, ref: string): Promise<{ inside: string[]; html: string }> {
-    return this.#tab(id).html(ref);
+    return (await this.#tab(id)).html(ref);
   }
 
   async requests(id: string, find?: string): Promise<RequestInfo[]> {
-    return this.#tab(id).network(find);
+    return (await this.#tab(id)).network(find);
   }
 
   async body(id: string, request: string): Promise<string> {
-    return this.#tab(id).body(request);
+    return (await this.#tab(id)).body(request);
   }
 
   async glance(url: string, words: string[]): Promise<Glance> {
@@ -407,20 +461,20 @@ export class ChromiumRunner implements Runner {
   }
 
   async teach(id: string, map: SiteMap, told: Record<string, string[]>): Promise<Taught> {
-    return this.#learning.teach(this.#tab(id), map, told);
+    return this.#learning.teach(await this.#tab(id), map, told);
   }
 
   async watch(id: string, map: SiteMap): Promise<Watched | undefined> {
-    return this.#learning.watch(this.#tab(id), map);
+    return this.#learning.watch(await this.#tab(id), map);
   }
 
   async perform(id: string, steps: Step[]): Promise<{ did: string[]; problem?: string }> {
     this.#secrets.knows(steps.map((step) => ('text' in step ? step.text : '')).join('\n'));
-    return this.#learning.perform(this.#tab(id), steps);
+    return this.#learning.perform(await this.#tab(id), steps);
   }
 
   async picture(id: string): Promise<Picture> {
-    const tab = this.#tab(id);
+    const tab = await this.#tab(id);
     await tab.ready();
     const image = await tab.page.screenshot({
       type: 'jpeg',
@@ -434,7 +488,7 @@ export class ChromiumRunner implements Runner {
   }
 
   async hand(id: string, input: Hand): Promise<void> {
-    const { page, trail } = this.#tab(id);
+    const { page, trail } = await this.#tab(id);
     trail.end();
     await page.bringToFront().catch(() => {});
     switch (input.do) {
@@ -455,32 +509,22 @@ export class ChromiumRunner implements Runner {
     await this.#secrets.rememberPasswords(page);
   }
 
-  /** Brings back what Chromium forgets: cookies without an end date, and open tabs. */
+  /** Brings back the cookies without an end date. Chromium forgets those. */
   async restore(): Promise<void> {
-    const { arrived, cookies, tabs } = this.#session;
+    const { arrived, cookies } = this.#session;
     if (arrived) {
       await this.#context.setStorageState(arrived);
       delete this.#session.arrived;
       await this.#save();
     }
     await this.#context.addCookies(cookies);
-    // Tabs keep their names, or an agent could come back and act on the wrong one.
-    await Promise.all(
-      tabs.map(async ({ id, url, storage }) => {
-        const page = await this.#context.newPage();
-        if (storage) await putStorage(page, url, storage).catch(() => {});
-        const tab = this.#adopt(page, id);
-        await tab.visit(url).catch(() => {
-          tab.notices.push(`Could not reopen ${hideTokens(url)}`);
-        });
-      }),
-    );
   }
 
   stop(): Promise<void> {
     this.#stopping ??= (async () => {
       try {
         await this.#save();
+        await Promise.all(this.#leaving);
       } finally {
         await this.#context.close();
         await rm(this.#options.files, { recursive: true, force: true }).catch(() => {});
@@ -499,10 +543,16 @@ export class ChromiumRunner implements Runner {
         open.map(async (tab) => {
           tab.storage = await soon(readStorage(tab.page), FRAME_MS, tab.storage);
           const { id, page, storage } = tab;
-          return { id, url: page.url(), ...(storage && { storage }) };
+          const url = page.url();
+          // It can close meanwhile.
+          const { title = '' } = (await tab.info().catch(() => undefined)) ?? {};
+          return { id, url, title, ...(storage && { storage }) };
         }),
       );
-      await writeSession(this.#options.sessionFile, { ...this.#session, cookies, tabs });
+      const awake = new Set(tabs.map(({ id }) => id));
+      const asleep = [...this.#asleep.values()].filter(({ id }) => !awake.has(id));
+      const session = { ...this.#session, cookies, tabs: [...asleep, ...tabs] };
+      await writeSession(this.#options.sessionFile, session);
     };
     this.#saving = this.#saving.catch(() => {}).then(save);
     return this.#saving;
@@ -517,16 +567,9 @@ export class ChromiumRunner implements Runner {
     const early = this.#early.filter((request) => frameOf(request) === page.mainFrame());
     this.#early = this.#early.filter((request) => !early.includes(request));
     const shared = { secrets: this.#secrets, censor: this.#censor, nextRequest };
-    const tab = new Tab({ name, id, page, ...shared, early });
+    const tab = new Tab({ name, id, page, from, ...shared, early });
     this.#tabs.set(id, tab);
-    page.on('close', () => {
-      this.#tabs.delete(id);
-      this.#files.leave(tab, from);
-      if (from?.opened !== tab) return;
-      // Nobody has looked at it yet, and now there is nothing to see.
-      from.opened = undefined;
-      from.unsay(opens(id));
-    });
+    page.on('close', () => this.#leave(tab));
     page.on('framenavigated', (frame) => {
       const { origin } = new URL(frame.url());
       if (frame !== page.mainFrame() || !origin.startsWith('http')) return;

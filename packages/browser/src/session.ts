@@ -15,7 +15,7 @@ export interface Session {
   format: typeof FORMAT;
   /** Only cookies without an end date. Chromium keeps the others itself. */
   cookies: State['cookies'];
-  tabs: { id: string; url: string; storage?: Record<string, string> }[];
+  tabs: { id: string; url: string; title?: string; storage?: Record<string, string> }[];
   nextTab: number;
   /** The number for the next hidden secret. An old number never means another one. */
   nextHidden: number;
