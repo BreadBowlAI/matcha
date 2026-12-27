@@ -35,3 +35,11 @@ it('knows when a newer Matcha saved something', () => {
   for (const found of [1, undefined])
     expect(() => checkFormat(found, 1, 'this file')).not.toThrow();
 });
+
+it("takes a secret's name also the way that other text has it", () => {
+  const nameIn = (secret: string) =>
+    operations.fill.input.parse({ tab: 't1', ref: 'e1', secret }).secret;
+  expect(nameIn('github')).toBe('github');
+  expect(nameIn('[secret: github]')).toBe('github');
+  expect(operations['sign-in'].input.parse({ secret: '[secret: github]' }).secret).toBe('github');
+});

@@ -7,7 +7,9 @@ const ASKS = ['document', 'xhr', 'fetch'];
 const COUNTS = [...ASKS, 'script'];
 
 /** The page itself, and what it asks for. Not how it looks and works. */
-export const hasData = (request: Request) => ASKS.includes(request.resourceType());
+export const hasData = (request: Request) =>
+  // What a page asks for ahead of time has no kind yet.
+  [...ASKS, 'other'].includes(request.resourceType());
 
 /** They count visitors, errors and ads. What a page says never waits for them. */
 const MEASURES =

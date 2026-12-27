@@ -34,6 +34,7 @@ import { fileIn, Loading, outlineOf } from './loading.ts';
 import { type Taken, takePieces } from './pieces.ts';
 import type { Secrets } from './secrets.ts';
 import { shut, unwrapped } from './session.ts';
+import { steady } from './steady.ts';
 import { isDownload } from './tab.ts';
 
 const LOAD_MS = 20_000;
@@ -409,7 +410,30 @@ export class Reader {
 
   /** Nothing when there was no answer, or one that leads to another host. */
   async #fetch(page: Page, address: string, headers: Record<string, string> = {}) {
-    const answer = await page.evaluate(
+    // The page only knows that it failed, and the browser also why.
+    let why: string | undefined;
+    const failed = (request: Request) => {
+      why = request.failure()?.errorText;
+    };
+    page.on('requestfailed', failed);
+    const ask = async () => {
+      why = undefined;
+      const answer = await this.#askFrom(page, address, headers);
+      if (!answer && why) throw new Error(why);
+      return answer;
+    };
+    const answer = await steady(ask)
+      .catch((error: unknown) => {
+        if (!why) throw error;
+        return undefined;
+      })
+      .finally(() => page.off('requestfailed', failed));
+    if (!answer || answer.text.length <= BIGGEST_BODY) return answer;
+    throw new MatchaError('NOT_SUPPORTED', 'The answer was too big.');
+  }
+
+  async #askFrom(page: Page, address: string, headers: Record<string, string>) {
+    return page.evaluate(
       async ({ address, headers: more, timeout }) => {
         const signal = AbortSignal.timeout(timeout);
         const headers = new Headers({ accept: 'application/json, text/plain, */*' });
@@ -417,14 +441,15 @@ export class Reader {
         // The empty page itself is nothing that the site knows.
         const from = { referrer: '/', credentials: 'include' } as const;
         const options = { headers, ...from, cache: 'no-store', signal } as const;
-        const response = await fetch(address, options).catch(() => undefined);
-        if (!response) return undefined;
-        return { url: response.url, status: response.status, text: await response.text() };
+        try {
+          const response = await fetch(address, options);
+          return { url: response.url, status: response.status, text: await response.text() };
+        } catch {
+          return undefined;
+        }
       },
       { address, headers, timeout: LOAD_MS },
     );
-    if (!answer || answer.text.length <= BIGGEST_BODY) return answer;
-    throw new MatchaError('NOT_SUPPORTED', 'The answer was too big.');
   }
 
   async readData(address: string, body: string): Promise<Pieces | undefined> {
@@ -445,11 +470,12 @@ export class Reader {
       new MatchaError('NOT_SUPPORTED', 'That is a file, and not a page to read.', {
         next: `download ${address}`,
       });
-    const answer = await page
-      .goto(this.#check(address), { waitUntil: 'domcontentloaded', timeout: LOAD_MS })
-      .catch((error: unknown) => {
-        throw isDownload(error) ? isFile() : error;
-      });
+    const place = this.#check(address);
+    const answer = await steady(() =>
+      page.goto(place, { waitUntil: 'domcontentloaded', timeout: LOAD_MS }),
+    ).catch((error: unknown) => {
+      throw isDownload(error) ? isFile() : error;
+    });
     if ((await fileIn(page))?.hasText === false) throw isFile();
     return answer;
   }

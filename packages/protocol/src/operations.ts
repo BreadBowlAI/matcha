@@ -19,6 +19,12 @@ const ref = z
 const why = z.string().max(200).optional().describe('Your reason, in a few words, for the log');
 const enter = z.boolean().default(false).describe('Press Enter afterwards');
 const site = z.string().describe('A host, like en.wikipedia.org');
+/** Its name, also when it is written the way that other text has it: [secret: github]. */
+const secret = (about: string) =>
+  z
+    .string()
+    .transform((text) => /^\[secret: ([^\]]+)\]$/.exec(text)?.[1] ?? text)
+    .describe(about);
 export const secretName = z
   .string()
   .regex(/^[a-z0-9][a-z0-9-]{0,62}$/, 'Use small letters, numbers and dashes.');
@@ -745,7 +751,7 @@ export const operations = {
     kind: 'write',
     input: z.object({
       env,
-      secret: z.string().describe("The login's name"),
+      secret: secret("The login's name"),
       tab: z.string().optional().describe('A tab that shows the sign-in page, like t1'),
     }),
     output: looked.extend({
@@ -763,7 +769,7 @@ export const operations = {
       env,
       tab,
       ref,
-      secret: z.string().describe("The secret's name"),
+      secret: secret("The secret's name"),
       user: z.string().optional().describe('The ref of the field for its user name, if any'),
       code: z.boolean().default(false).describe('Fill in its one-time code, not its password'),
       enter,

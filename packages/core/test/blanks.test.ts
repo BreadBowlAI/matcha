@@ -1,6 +1,7 @@
 import type { Move, PageKind, SiteMap } from '@matcha/blanks';
 import type { RequestOf } from '@matcha/protocol';
 import { describe, expect, it, vi } from 'vitest';
+import { isBotCheck } from '../src/bots.ts';
 import { agent, found, owner, setup, theirPassword } from './setup.ts';
 
 const blank = (more = {}) => ({
@@ -166,6 +167,16 @@ describe('reading blanks', () => {
     await expect(asked).rejects.toMatchObject({ code, message: expect.stringMatching(message) });
     expect(browsers[0]?.open).not.toHaveBeenCalled();
     expect(browsers[0]?.findAgain).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Verify you are human', true],
+    ['Verifying you are human. This may take a few seconds.', true],
+    ['Just a moment...', true],
+    ['Verify your email', false],
+    ['Verify your new address', false],
+  ])('knows a check for robots by its title: %s', (title, isCheck) => {
+    expect(isBotCheck(title)).toBe(isCheck);
   });
 
   it('does not take a check for robots for the page', async () => {

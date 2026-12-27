@@ -210,6 +210,8 @@ describe('where words are in data', () => {
       ['books[].title', 'Good Omens', 'title, author[], price'],
     ]);
     expect(places(shop, '9.5')).toEqual([['books[].price.net', '9.5', 'net']]);
+    // The way that a page shows a number.
+    expect(places({ closed: 18843 }, '18,843')).toEqual([['closed', '18843', 'closed']]);
     expect(places(shop, 'nowhere')).toEqual([]);
     expect(places(shop, ' ')).toEqual([]);
   });

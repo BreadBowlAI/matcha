@@ -12,6 +12,9 @@ const shop = {
 /** What the site puts in a cookie, and what its own pages make of that. */
 const csrf = { cookie: '"a%2Bb%3D"', value: 'a+b=' };
 
+/** How often each question lost its connection. */
+const lostFor = new Map<string, number>();
+
 interface Asked {
   url: URL;
   request: IncomingMessage;
@@ -46,6 +49,26 @@ export function answerData({ url, request, response, page, redirect, json }: Ask
       );
     case '/data/books':
       return json(200, shop);
+    // Loses the connection twice, like a computer that changes to another network.
+    case '/data/shaky': {
+      const lost = (lostFor.get(query) ?? 0) + 1;
+      lostFor.set(query, lost);
+      return lost > 2 ? json(200, shop) : void request.socket.resetAndDestroy();
+    }
+    // Asks for its data ahead of time.
+    case '/data/ahead':
+      return page(
+        'Ahead',
+        `<link rel="preload" as="fetch" crossorigin href="/data/count">
+         <p id=count></p><script>
+           setTimeout(async () => {
+             const answer = await fetch('/data/count');
+             count.innerHTML = (await answer.json()).closed.toLocaleString('en');
+           }, 100);
+         </script>`,
+      );
+    case '/data/count':
+      return json(200, { open: 7, closed: 18843 });
     case '/data/post':
       return json(200, { made: 'by a question that changes something' });
     // Wants to see its cookie twice, so that no other site can ask.

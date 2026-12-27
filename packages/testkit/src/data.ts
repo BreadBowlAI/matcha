@@ -1,5 +1,5 @@
 import type { Runner, RunnerHost } from '@matcha/core';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { startTestSite, type TestSite } from './site.ts';
 
 /** Every RunnerHost must pass these too: asking a site for its own data, without a page. */
@@ -123,6 +123,12 @@ export function dataContract(name: string, makeHost: () => Promise<RunnerHost>):
       expect(other.seen).toEqual([]);
     });
 
+    it('asks again when the connection was lost on the way', async ({ runner }) => {
+      expect(await ask(runner, '/shaky?q=data', title)).toMatchObject({ status: 200 });
+      const { lines } = await runner.open(`${site.origin}/data/shaky?q=page`);
+      expect(lines.join()).toContain('Omens');
+    });
+
     it('reads what a page has with it, and says when there is nothing', async ({ runner }) => {
       const name: Wanted['fields'] = { name: ['shop-state', 'shop', 'name'] };
       expect((await ask(runner, '', name)).values).toEqual({ name: 'Paper Moon' });
@@ -175,6 +181,13 @@ export function dataContract(name: string, makeHost: () => Promise<RunnerHost>):
       const many = await runner.open(`${site.origin}/data/many`);
       expect(await runner.requests(many.tab, 'Paper Moon')).toContainEqual(
         expect.objectContaining({ type: 'document', found: [expect.anything()] }),
+      );
+      // Also what it asked for ahead of time, and a number the way that the page shows it.
+      const ahead = await runner.open(`${site.origin}/data/ahead`);
+      const count = async () =>
+        (await runner.requests(ahead.tab, '18,843')).find(({ type }) => type === 'other')?.step;
+      expect(await vi.waitUntil(count, { timeout: 5000 })).toBe(
+        "get('/data/count', { closed: 'closed' })",
       );
       // Nobody finds out by guessing.
       expect(await find('tok-87654321')).toEqual([]);

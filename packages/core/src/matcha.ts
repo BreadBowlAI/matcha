@@ -327,7 +327,7 @@ export class Matcha {
         return { requests: [], body: body.slice(0, max), left_out: Math.max(0, body.length - max) };
       }
       const every = (await runner.requests(tab, find)).filter(
-        ({ type }) => all || ['document', 'xhr', 'fetch'].includes(type),
+        ({ type, found }) => all || found || ['document', 'xhr', 'fetch'].includes(type),
       );
       // Data with the words in it is a better answer than an address that has them too.
       const isIt = every.some(({ found }) => found)

@@ -58,6 +58,7 @@ import {
 import { PasskeyDevice } from './passkeys.ts';
 import { addressesOf, type Secrets } from './secrets.ts';
 import { unwrapped } from './session.ts';
+import { steady } from './steady.ts';
 import { Trail } from './trail.ts';
 import type { Shown } from './unnamed.ts';
 import { shownFields } from './uploading.ts';
@@ -281,7 +282,7 @@ export class Tab {
     await this.device.catch(() => {});
     let isPage = true;
     try {
-      await work({ waitUntil: 'domcontentloaded', timeout: LOAD_MS });
+      await steady(() => work({ waitUntil: 'domcontentloaded', timeout: LOAD_MS }));
     } catch (error) {
       // The tab stays where it was, and has the file.
       isPage = !isDownload(error);

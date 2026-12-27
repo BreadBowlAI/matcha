@@ -75,6 +75,10 @@ export interface Place {
 /** Finds the places in data where a text is. What says just that comes first. */
 export function whereIs(data: unknown, text: string): Place[] {
   const wanted = plain(text).toLowerCase();
+  // A page shows 18,843 for what is 18843 in the data.
+  const number = /^\d{1,3}(?:[,.' ]\d{3})+$/.test(wanted)
+    ? wanted.replaceAll(/\D/g, '')
+    : undefined;
   const found = new Map<string, Place & { isExact: boolean }>();
   const walk = (value: unknown, path: Path, around: unknown): void => {
     if (Array.isArray(value)) for (const one of value) walk(one, [...path, true], value);
@@ -82,7 +86,7 @@ export function whereIs(data: unknown, text: string): Place[] {
       for (const [name, one] of Object.entries(value)) walk(one, [...path, name], value);
     } else if (value !== null && wanted) {
       const says = plain(String(value));
-      const isExact = says.toLowerCase() === wanted;
+      const isExact = says.toLowerCase() === wanted || says === number;
       if (!isExact && !says.toLowerCase().includes(wanted)) return;
       const way = textOf(path);
       if (found.get(way)?.isExact || (found.has(way) && !isExact)) return;

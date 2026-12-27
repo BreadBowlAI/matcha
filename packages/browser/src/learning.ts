@@ -19,6 +19,7 @@ import { type Action, MatchaError, sameSite } from '@matcha/protocol';
 import type { Locator, Page } from 'playwright-core';
 import { ACT_MS, click, hearKey, press, pressEnter } from './hands.ts';
 import { plainAddress, type Reader } from './reader.ts';
+import { steady } from './steady.ts';
 import { firstLine, LOAD_MS, type Tab } from './tab.ts';
 import type { Trail } from './trail.ts';
 
@@ -232,7 +233,7 @@ export class Learning {
       const url = new URL(step.to, page.url());
       if (url.host !== host) throw new Error('That is another site.');
       const address = checkAddress(url.href, this.#options.allowPrivate);
-      await page.goto(address, { waitUntil: 'domcontentloaded', timeout: LOAD_MS });
+      await steady(() => page.goto(address, { waitUntil: 'domcontentloaded', timeout: LOAD_MS }));
       return;
     }
     let found = await this.#findControl(page, step.on);
