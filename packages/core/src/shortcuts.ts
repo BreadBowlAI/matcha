@@ -67,7 +67,7 @@ export async function runShortcut(
   return take(runner, { tab: where, steps, site, fill, ready, isTidy: true, ...how });
 }
 
-type Row = Record<string, string | null>;
+export type Row = Record<string, string | null>;
 
 /** Can what a step read go in a blank of the next one? */
 function checkRead(step: Doing, name: string, value?: string | null): void {

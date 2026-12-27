@@ -1,0 +1,531 @@
+import { allAt, isGroup, type Path, type Picked, pick, plain, textOf } from './fields.ts';
+import { type Asking, isNumber, type Leaf, type Sending, type Sent, withAlong } from './sending.ts';
+import { filled } from './shortcuts.ts';
+import { type ShownParts, shownIn } from './shown.ts';
+import type { PageWords } from './words.ts';
+
+/** Something that a page asked or sent, as the step that does the same, and what came back. */
+export interface Once {
+  /** Like r12. */
+  request: string;
+  step: Asking | Sending;
+  data?: unknown;
+}
+
+/** Steps for a shortcut, worked out from what a page did when someone used it. */
+export interface WayFound {
+  requests: string[];
+  steps: (Asking | Sending)[];
+  /** How much of what came back the page shows. For something that was sent it is nothing. */
+  score: number;
+  /** What else is there, beside what the page shows. */
+  others: string[];
+  /** What the last one said on the page, to see if it says the same again. */
+  sample: Pick<Picked, 'values' | 'rows'>;
+}
+
+export interface WaysFound {
+  /** The best one first. */
+  ways: WayFound[];
+  /** Why it is not sure about some value, in words. */
+  unclear: string[];
+  /** Questions with all of the values in them, but the page shows nothing of the data that came back. */
+  silent: string[];
+}
+
+/** Marks a blank while it is put in, so that nothing in a text can be taken for one. */
+const [OPEN, CLOSE] = ['\u{E000}', '\u{E001}'];
+const MARKED = new RegExp(`${OPEN}(\\w+)${CLOSE}`, 'g');
+const mark = (name: string) => OPEN + name + CLOSE;
+const written = (text: string) => text.replaceAll(MARKED, '{$1}');
+const isOnly = (text: string) => new RegExp(`^${OPEN}\\w+${CLOSE}$`).test(text);
+
+const small = (text: string) => plain(text).toLowerCase();
+/** "1" or "en" can be there for any reason. */
+const isShort = (value: string) => value.length < 3;
+/** Code, or data in a way of its own. Another value in there could change what it means. */
+const isCode = (text: string) => /["'{}()[\]\\]/.test(text) || text.length > 300;
+
+/** One value in what was sent, and what the site calls it there. */
+interface Spot {
+  called: string;
+  text: string;
+}
+
+/** The same step, with something else for each value in it. Undefined leaves it as it is. */
+function withValues(
+  step: Asking | Sending,
+  put: (spot: Spot) => string | undefined,
+  /** What someone typed. */
+  asked: string[] = [],
+): Asking | Sending {
+  const next = withAlong(step, (leaf: Leaf, way): Sent => {
+    const isCounted = typeof leaf === 'object' && leaf !== null && 'number' in leaf;
+    if (typeof leaf === 'object' && leaf !== null && 'page' in leaf) {
+      // What a page lends does not depend on what someone was looking for there.
+      const [page = '', search] = leaf.page.split('?');
+      const isAsked = search !== undefined && asked.some((one) => says(search, one));
+      return isAsked ? { page } : leaf;
+    }
+    if (typeof leaf !== 'string' && typeof leaf !== 'number' && !isCounted) return leaf;
+    const text = isCounted ? leaf.number : String(leaf);
+    const called = String(way.findLast((part) => typeof part === 'string') ?? '');
+    const changed = put({ called, text });
+    if (changed === undefined) return leaf;
+    if (typeof leaf === 'string') return changed;
+    // A number stays a number.
+    return isOnly(changed) ? { number: changed } : leaf;
+  });
+  const [, path = '', query, place = ''] = /^([^?#]*)(?:\?([^#]*))?(.*)$/s.exec(step.address) ?? [];
+  const [, host = '', ways = ''] = /^(https?:\/\/[^/]*)?(.*)$/s.exec(path) ?? [];
+  const inPath = ways.split('/').map((part) => {
+    const changed = part && put({ called: '', text: decoded(part) });
+    return changed ? encoded(changed) : part;
+  });
+  const inQuery = query?.split('&').map((pair) => {
+    const at = pair.indexOf('=');
+    if (at < 0) return pair;
+    const text = decoded(pair.slice(at + 1).replaceAll('+', ' '));
+    const changed = text && put({ called: decoded(pair.slice(0, at)), text });
+    return changed ? `${pair.slice(0, at)}=${encoded(changed)}` : pair;
+  });
+  const address = `${host}${inPath.join('/')}${inQuery ? `?${inQuery.join('&')}` : ''}${place}`;
+  return { ...next, address };
+}
+
+const says = (search: string, value: string) =>
+  small(decoded(search.replaceAll('+', ' '))).includes(small(value));
+
+const encoded = (text: string) =>
+  text
+    .split(new RegExp(`(${OPEN}\\w+${CLOSE})`))
+    .map((part, at) =>
+      at % 2 ? part : encodeURIComponent(part).replaceAll(/%(3A|2C|40)/g, decodeURIComponent),
+    )
+    .join('');
+
+function decoded(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
+const literally = (text: string) => text.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+interface Put {
+  step: Asking | Sending;
+  /** The names of those that are in it now. */
+  has: string[];
+  unclear: string[];
+}
+
+/** Puts blanks where these values are. With `isAsIs`, a page that lends something stays that very page. */
+function withBlanks(step: Asking | Sending, values: Record<string, string>, isAsIs = false): Put {
+  const names = Object.keys(values)
+    .filter((name) => small(values[name] ?? ''))
+    .sort((a, b) => (values[b] ?? '').length - (values[a] ?? '').length);
+  const spots: Spot[] = [];
+  withValues(step, (spot) => void spots.push(spot));
+  const unclear: string[] = [];
+  for (const name of names) {
+    const value = values[name] ?? '';
+    if (!value.includes('/') || !decoded(step.address).includes(value)) continue;
+    const parts = value.split('/').map((part, at) => `${name}${at + 1}=${part}`);
+    unclear.push(
+      `"${value}" is more than one part of the address. Give each a blank of its own, like ${parts.join(' ')}.`,
+    );
+  }
+  /** For a short one: only what the site calls the same. */
+  const only = new Map<string, string>();
+  for (const name of names) {
+    const value = small(values[name] ?? '');
+    const same = spots.filter(({ text }) => small(text) === value);
+    if (!isShort(value) || same.length < 2) continue;
+    const called = same.filter((spot) => small(spot.called) === small(name));
+    if (called.length === 1) only.set(name, called[0]?.called ?? '');
+    else {
+      const all = same.map((spot) => spot.called || 'the address').join(', ');
+      unclear.push(
+        `"${value}" is there ${same.length} times: ${all}. Call the blank the same as the right one.`,
+      );
+    }
+  }
+  const has = new Set<string>();
+  const put = ({ called, text }: Spot) => {
+    let changed = text;
+    for (const name of names) {
+      const value = small(values[name] ?? '');
+      if (only.has(name) && only.get(name) !== called) continue;
+      if (small(text) === value) {
+        has.add(name);
+        return mark(name);
+      }
+      if (isShort(value) || isCode(text)) continue;
+      const inside = new RegExp(
+        `(?<![\\p{L}\\p{N}${OPEN}])${literally(value)}(?![\\p{L}\\p{N}${CLOSE}])`,
+        'giu',
+      );
+      if (!inside.test(changed)) continue;
+      has.add(name);
+      changed = changed.replaceAll(inside, mark(name));
+    }
+    return changed === text ? undefined : changed;
+  };
+  return {
+    step: withValues(step, put, isAsIs ? [] : Object.values(values)),
+    has: [...has],
+    unclear,
+  };
+}
+
+/** Takes the marks out again. */
+function finished(step: Asking | Sending): Asking | Sending {
+  const next = withAlong(step, (leaf): Sent => {
+    if (typeof leaf === 'string') return written(leaf);
+    const isCounted = typeof leaf === 'object' && leaf !== null && 'number' in leaf;
+    return isCounted ? { number: written(leaf.number) } : leaf;
+  });
+  const inPath = (path: Path): Path =>
+    path.map((part) =>
+      typeof part === 'object' && 'is' in part ? { ...part, is: written(part.is) } : part,
+    );
+  const fields = Object.entries(step.fields).map(([name, path]) => [name, inPath(path)]);
+  return { ...next, address: written(next.address), fields: Object.fromEntries(fields) };
+}
+
+/** Something that a site made up for one thing, and not a word like "all" that can be anywhere. */
+const isId = (text: string) =>
+  (/\d/.test(text) ? text.length > 2 : text.length > 5) && !/\s/.test(text) && text.length < 200;
+
+interface Leading {
+  path: Path;
+  /** What it is one of, for when nobody can say which one to take next time. */
+  unclear?: string;
+}
+
+/** Where each value in some data is. */
+type Places = Map<string, Path[]>;
+const MOST_ALIKE = 20;
+function placesIn(data: unknown): Places {
+  const places: Places = new Map();
+  const walk = (value: unknown, path: Path): void => {
+    if (Array.isArray(value)) for (const [at, one] of value.entries()) walk(one, [...path, at]);
+    else if (isGroup(value)) {
+      for (const [name, one] of Object.entries(value)) walk(one, [...path, name]);
+    } else if (value !== null && isId(String(value))) {
+      const there = places.get(String(value));
+      if (!there) places.set(String(value), [path]);
+      else if (there.length < MOST_ALIKE) there.push(path);
+    }
+  };
+  walk(data, []);
+  return places;
+}
+
+/** The way to one of these. In a list it is the first one, or the one that says what was given. */
+function wayTo(data: unknown, places: Path[], values: Record<string, string>): Leading | undefined {
+  const found = places.map((place): Leading => {
+    const path: Path = [];
+    let here = data;
+    let unclear: string | undefined;
+    for (const part of place) {
+      const next = allAt(here, [part])[0];
+      const its = typeof part === 'number' ? whichOne(here as unknown[], next, values) : undefined;
+      if (typeof part === 'number' && part > 0 && !its) {
+        unclear ??= `It is number ${part + 1} of ${textOf(path) || 'the answer'}.`;
+      }
+      path.push(its ?? part);
+      here = next;
+    }
+    return { path, ...(unclear && { unclear }) };
+  });
+  // The one that says why it is that one, and otherwise the first and shortest.
+  const rank = ({ path, unclear }: Leading) =>
+    (unclear ? 100 : 0) + (path.some((part) => typeof part === 'object') ? 0 : 10) + path.length;
+  return found.toSorted((a, b) => rank(a) - rank(b))[0];
+}
+
+/** What tells this one of a list from all the others: a part of it that says one of the values. */
+function whichOne(list: unknown[], one: unknown, values: Record<string, string>) {
+  if (!isGroup(one)) return undefined;
+  const says = (other: unknown, name: string) =>
+    isGroup(other) && ['string', 'number'].includes(typeof other[name])
+      ? small(String(other[name]))
+      : undefined;
+  for (const [blank, value] of Object.entries(values)) {
+    for (const name of Object.keys(one)) {
+      if (says(one, name) !== small(value) || /[[\]="\s]/.test(name)) continue;
+      if (list.filter((other) => says(other, name) === small(value)).length === 1) {
+        return { its: [name], is: mark(blank) };
+      }
+    }
+  }
+  return undefined;
+}
+
+const has = (put: Put, names: string[]) => names.every((name) => put.has.includes(name));
+
+/** The name of what is read, and not one that is a blank already. */
+function nameFor(path: Path, taken: string[]): string {
+  const last = String(path.findLast((part) => typeof part === 'string') ?? '').replaceAll(
+    /\W+/g,
+    '_',
+  );
+  let name = /^[a-z]\w*$/i.test(last) ? last : 'found';
+  while (taken.includes(name)) name = `its_${name}`;
+  return name;
+}
+
+interface Chain {
+  first: Once;
+  steps: (Asking | Sending)[];
+  /** Why nobody can say which one to take next time. */
+  unclear?: string | undefined;
+}
+
+/**
+ * The way from values to something that a page did: a question before it had them, and something in the
+ * answer to that one was in the next.
+ */
+function chained(
+  last: Once,
+  before: Once[],
+  values: Record<string, string>,
+  placesOf: (one: Once) => Places,
+): Chain | undefined {
+  const names = Object.keys(values);
+  const own = withBlanks(last.step, values);
+  for (const first of before.toReversed()) {
+    if (first.step.do !== 'get' || typeof first.data !== 'object') continue;
+    const asked = withBlanks(first.step, values);
+    const read = new Map<string, { name: string; lead: Leading }>();
+    const next = withValues(own.step, ({ text }) => {
+      if (!isId(text) || text.includes(OPEN)) return undefined;
+      const known = read.get(text);
+      const lead = known?.lead ?? wayTo(first.data, placesOf(first).get(text) ?? [], values);
+      if (!lead) return undefined;
+      const taken = [...names, ...[...read.values()].map(({ name }) => name)];
+      const name = known?.name ?? nameFor(lead.path, taken);
+      read.set(text, { name, lead });
+      return mark(name);
+    });
+    if (read.size === 0) continue;
+    const leads = [...read.values()];
+    // Which one of a list it is can say it as well.
+    const said = leads.flatMap(({ lead }) =>
+      lead.path.flatMap((part) => (typeof part === 'object' && 'is' in part ? part.is : [])),
+    );
+    const isAll = names.every(
+      (name) => own.has.includes(name) || asked.has.includes(name) || said.includes(mark(name)),
+    );
+    if (!isAll) continue;
+    const fields = Object.fromEntries(leads.map(({ name, lead }) => [name, lead.path]));
+    const unclear = leads.find(({ lead }) => lead.unclear)?.lead.unclear;
+    return { first, steps: [{ ...asked.step, fields }, next], unclear };
+  }
+  return undefined;
+}
+
+/** Of two that show as much, one question is better than two. */
+const SIMPLER = 3;
+const SAMPLE = 5;
+/** Asking them all again would be a lot for one site. */
+const MOST_AGAIN = 6;
+
+/** Something that nobody has, and that a site has nothing for. */
+const nonsense = (values: Record<string, string>): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(values).map(([name, value]) => [
+      name,
+      isNumber(value) ? String(Number(value) + 1) : 'zqxvkj',
+    ]),
+  );
+
+/**
+ * Another one of the same kind, that the page leads to: beside /gems/rails that can be /gems/rake. For
+ * what a site has a page of its own for, it has nothing to say about nonsense.
+ */
+function another({ url, links }: PageWords, values: Record<string, string>) {
+  const names = Object.keys(values);
+  const partsOf = (address: string) =>
+    address
+      .replace(/\/?(?:[?#].*)?$/s, '')
+      .split('/')
+      .map(decoded);
+  const here = partsOf(url ?? '');
+  const isIt = (part: string, name: string) => small(part) === small(values[name] ?? '');
+  const places = names.map((name) => here.findIndex((part, at) => at > 2 && isIt(part, name)));
+  if (names.length === 0 || places.includes(-1)) return undefined;
+  for (const { to } of links) {
+    const there = partsOf(to);
+    const isLike =
+      there.length === here.length &&
+      there.every((part, at) => (places.includes(at) ? part !== '' : part === here[at]));
+    const others = names.map((name, at) => [name, there[places[at] ?? 0] ?? ''] as const);
+    if (isLike && others.every(([name, other]) => !isIt(other, name)))
+      return Object.fromEntries(others);
+  }
+  return undefined;
+}
+
+/** Is the page itself about one thing, like /gems/rails, and not a search, like /search/rails? */
+function isAboutOne({ url }: PageWords, asked: string[]): boolean {
+  const parts = (url ?? '')
+    .replace(/\/?(?:[?#].*)?$/s, '')
+    .split('/')
+    .slice(3);
+  const [before = '', last = ''] = parts.slice(-2);
+  const isSearch = /^(?:s|q|search|find|results?|tags?|topics?|categor(?:y|ies))$/i.test(before);
+  return parts.length > 1 && !isSearch && asked.some((one) => small(decoded(last)) === small(one));
+}
+
+/**
+ * Works out how to get from what someone typed to what a page shows, or to what they changed there: which
+ * of all that the page asked and sent was it, where in that are the values, and which parts of the answer
+ * does the page show?
+ *
+ * `ask` asks a question once more, about nonsense. What is there for that too is a menu or a setting, and
+ * not the answer. It gives nothing when the site has nothing for it.
+ */
+export async function waysFrom(
+  all: Once[],
+  page: PageWords,
+  values: Record<string, string>,
+  ask: (step: Asking, request: string) => Promise<unknown>,
+): Promise<WaysFound> {
+  const names = Object.keys(values);
+  const asked = Object.values(values);
+  const isOne = isAboutOne(page, asked);
+  const [ways, unclear]: [(WayFound & { rank: number })[], Set<string>] = [[], new Set()];
+  const silent: string[] = [];
+  const seen = new Set<string>();
+  const add = (steps: WayFound['steps'], more: Omit<WayFound, 'steps'>, rank: number) => {
+    // A page can ask the same twice.
+    const code = JSON.stringify(steps.map(({ fields: _, ...step }) => step));
+    if (seen.has(code)) return;
+    seen.add(code);
+    ways.push({ ...more, steps: steps.map(finished), rank });
+  };
+  const addShown = (
+    steps: WayFound['steps'],
+    requests: string[],
+    { data }: Once,
+    shown: ShownParts,
+    more = 1,
+  ) => {
+    const { missing: _, values, rows } = pick(data, shown.fields);
+    const { fields, score, others } = shown;
+    const last = steps.at(-1);
+    if (!last) return;
+    const sample = { values, rows: rows.slice(0, SAMPLE) };
+    add(
+      [...steps.slice(0, -1), { ...last, fields }],
+      { requests, score, others, sample },
+      score * more,
+    );
+  };
+
+  const looked = new Map<Once, Places>();
+  const placesOf = (one: Once) => {
+    const places = looked.get(one) ?? placesIn(one.data);
+    looked.set(one, places);
+    return places;
+  };
+  const direct: { one: Once; step: Asking; shown: ShownParts }[] = [];
+  const chains: { one: Once; chain: Chain; shown?: ShownParts | undefined }[] = [];
+  for (const [at, one] of [...all.entries()].toReversed()) {
+    const put = withBlanks(one.step, values);
+    const isDirect = has(put, names);
+    if (put.step.do === 'send') {
+      const more = {
+        requests: [one.request],
+        score: 0,
+        others: [],
+        sample: { values: {}, rows: [] },
+      };
+      for (const problem of put.unclear) unclear.add(problem);
+      if (isDirect && put.unclear.length === 0) add([put.step], more, 1);
+      else linkUp(one, at);
+      continue;
+    }
+    const shown = shownIn(one.data, page, { asked, isOne });
+    if (!shown) {
+      if (names.length > 0 && isDirect) silent.push(one.request);
+      continue;
+    }
+    for (const problem of put.unclear) unclear.add(problem);
+    if (!isDirect) linkUp(one, at, shown);
+    else if (put.unclear.length === 0) direct.push({ one, step: put.step, shown });
+  }
+
+  function linkUp(one: Once, at: number, shown?: ShownParts) {
+    const chain = chained(one, all.slice(0, at), values, placesOf);
+    if (chain) chains.push({ one, chain, shown });
+  }
+
+  const asks = new Map<string, Promise<{ other: unknown; instead: string[] } | undefined>>();
+  /** What comes back for something else. Undefined when nobody could ask that. */
+  const askAbout = (step: Asking, { request }: Once, others: Record<string, string>) => {
+    const question = filled(finished(step), others) as Asking;
+    const { fields: _, ...what } = question;
+    const code = JSON.stringify(what);
+    const known = asks.get(code);
+    if (known) return known;
+    if (asks.size >= MOST_AGAIN) return Promise.resolve(undefined);
+    const answer = ask(question, request).then(
+      (other) => ({ other, instead: Object.values(others) }),
+      () => undefined,
+    );
+    asks.set(code, answer);
+    return answer;
+  };
+  const beside = another(page, values);
+  const compare = async (step: Asking, one: Once) => {
+    const again = await askAbout(step, one, nonsense(values));
+    const isNothing = again !== undefined && again.other === undefined;
+    return (isNothing && beside && (await askAbout(step, one, beside))) || again;
+  };
+
+  async function addChained({ one, chain, shown }: (typeof chains)[number]) {
+    const step = chain.steps[0] as Asking;
+    const again = await askAbout(step, chain.first, nonsense(values));
+    if (!again) return;
+    // What is there for nonsense too did not come from what someone was looking for.
+    const read = (data: unknown, given: Record<string, string>) =>
+      pick(data, (filled(finished(step), given) as Asking).fields).values;
+    const [then, now] = [read(chain.first.data, values), read(again.other, nonsense(values))];
+    if (Object.entries(then).some(([name, value]) => now[name] === value)) return;
+    if (chain.unclear) {
+      unclear.add(
+        `${one.request} used something from the answer to ${chain.first.request}. ${chain.unclear} What it says there tells which one to take next time, so give that as a blank too.`,
+      );
+      return;
+    }
+    const requests = [chain.first.request, one.request];
+    const nothing = { score: 0, others: [], sample: { values: {}, rows: [] } };
+    if (shown) addShown(chain.steps, requests, one, shown);
+    else add(chain.steps, { requests, ...nothing }, 0.5);
+  }
+
+  const most = (a: { shown?: ShownParts | undefined }, b: typeof a) =>
+    (b.shown?.score ?? 0) - (a.shown?.score ?? 0);
+  await Promise.all([
+    ...direct.toSorted(most).map(async ({ one, step, shown }) => {
+      if (names.length === 0) return addShown([step], [one.request], one, shown, SIMPLER);
+      // Some pages only have what they lend when someone looks for something there.
+      const asIs = withBlanks(one.step, values, true).step as Asking;
+      const isOther = JSON.stringify(asIs) !== JSON.stringify(step);
+      const first = await compare(step, one);
+      const again = first ?? (isOther ? await compare(asIs, one) : undefined);
+      // When nobody can tell what is always there, it could be all of it.
+      const left = again && shownIn(one.data, page, { asked, isOne, ...again });
+      if (left) addShown([first ? step : asIs], [one.request], one, left, SIMPLER);
+      else silent.push(one.request);
+    }),
+    ...chains.toSorted(most).map(addChained),
+  ]);
+  const ranked = ways.toSorted((a, b) => b.rank - a.rank);
+  return { ways: ranked.map(({ rank: _, ...way }) => way), unclear: [...unclear], silent };
+}

@@ -20,10 +20,27 @@ import {
   tidy,
   type Use,
   type Veil,
+  type WorkedOut,
   withExtras,
   withoutImages,
 } from '@matcha/core';
-import { dataFrom, methods, type Place, textOf, waysIn, whereIs } from '@matcha/manifest';
+import {
+  type Asking,
+  dataFrom,
+  isLent,
+  isLentThere,
+  isPage,
+  methods,
+  type Once,
+  PageWords,
+  type Place,
+  textOf,
+  waysFrom,
+  waysIn,
+  whereIs,
+  withAlong,
+  writeAsking,
+} from '@matcha/manifest';
 import { commandIn, MatchaError, type RequestInfo, sameSite, type TabInfo } from '@matcha/protocol';
 import type {
   ElementHandle,
@@ -43,6 +60,7 @@ import {
   frameOf,
   framesOf,
   hasData,
+  isMeasure,
   Loading,
   outlineOf,
   soon,
@@ -66,6 +84,14 @@ const LEAVE_MS = 300;
 const MOST_REQUESTS = 300;
 /** Where a text is in one answer. The first ones are the best ones. */
 const MOST_PLACES = 3;
+/** Only the last things that a page did can be what someone just did there. */
+const MOST_LOOKED = 80;
+/** Bigger answers are not what a page shows. */
+const MOST_DATA = 5_000_000;
+/** Some answers never end: the site keeps them open, to say more when there is news. */
+const [STREAM_MS, PAGE_MS] = [3_000, 10_000];
+/** A page is not worth much as a question when it takes longer than that. */
+const AGAIN_MS = 20_000;
 /** Enough to see what is in an answer. */
 const MOST_WAYS = 20;
 /** A page can have many texts that look like a key. The first ones are enough to say what to do. */
@@ -86,6 +112,13 @@ interface Options {
 }
 
 type ToHide = Awaited<ReturnType<Secrets['toHide']>>;
+
+/** What it takes to ask something again, without the page. */
+interface Again {
+  ask: (step: Asking) => Promise<{ status: number; text: string; url: string }>;
+  /** What a page says in words, as data. */
+  elements: (html: string, url: string) => Promise<object>;
+}
 
 interface Asked {
   /** Like r12. */
@@ -579,7 +612,8 @@ export class Tab {
     return { ...found, html };
   }
 
-  async network(find?: string): Promise<RequestInfo[]> {
+  /** `elements` makes data of a page that has none. */
+  async network(find?: string, elements?: Again['elements']): Promise<RequestInfo[]> {
     const list = await this.#secrets.toHide();
     return Promise.all(
       this.requests.map(async (made) => {
@@ -588,7 +622,7 @@ export class Tab {
         const { id, request } = made;
         const hide = (data: string) => this.#hideIn(data, made);
         const [found, sent] = await Promise.all([
-          this.#placesIn(made, find).catch(() => []),
+          this.#placesIn(made, find, elements).catch(() => []),
           hasData(request) ? sentPlaces(request, find, { hide }).catch(() => []) : [],
         ]);
         // A like sends no words. Only its address says what it is.
@@ -604,7 +638,7 @@ export class Tab {
           ...(sent.length > 0 && { sent: written(sent) }),
           // What it sends says how to do it. What comes back is then good to know too.
           ...((sent.length > 0 || isIt) && { gave: await this.#gaveBack(id) }),
-          ...(await this.#stepFor(made, found)),
+          ...inCode(await this.#stepFor(made, found)),
         };
       }),
     );
@@ -615,7 +649,82 @@ export class Tab {
     const body = await this.body(id);
     const made = this.#requestCalled(id);
     const info = this.#infoOf(made, await this.#secrets.toHide());
-    return { ...info, ...(isSent(made.request) && (await this.#stepFor(made))), body };
+    return { ...info, ...(isSent(made.request) && inCode(await this.#stepFor(made))), body };
+  }
+
+  /**
+   * Works out how a site can be asked for what this page shows, or told what was changed here, from what
+   * someone typed for it.
+   */
+  async workOut(values: Record<string, string>, { ask, elements }: Again): Promise<WorkedOut> {
+    const { url, lines, notices } = await this.look();
+    const { host } = new URL(url);
+    const made = this.requests.filter(({ request, response, byItself }) => {
+      const status = response?.status() ?? 0;
+      // A question that was sent on to another address is answered there.
+      const isOver = isSent(request) || !request.redirectedTo();
+      const isDone = status > 0 && status < 400 && isOver;
+      // What the page sent when it opened is not something that anyone did there.
+      const isDoing = isSent(request) && !byItself && request.resourceType() !== 'ping';
+      return isDone && (hasData(request) || isDoing) && !isMeasure(request.url());
+    });
+    const allIn = async (text: string, url: string) => {
+      const data = dataFrom(text);
+      if (!isPage(text)) return data;
+      return { ...(await elements(text, url).catch(() => ({}))), ...(data as object) };
+    };
+    const refused: WorkedOut['refused'] = this.requests.flatMap(({ id, request, response }) => {
+      const status = response?.status() ?? 0;
+      if (status < 400 || !hasData(request) || !says(request, values)) return [];
+      return [{ request: id, why: `The site answered ${status}.` }];
+    });
+    const all = await Promise.all(
+      made.slice(-MOST_LOOKED).map(async (one): Promise<Once | undefined> => {
+        const { id, request } = one;
+        const told = await this.#stepFor(this.#beginOf(one));
+        const step = 'step' in told ? told.step : undefined;
+        const isHere = sameSite(hostOf(request.url()), host) || (step && isLentThere(step));
+        if (!step || !isHere) {
+          const why = 'why_not' in told ? told.why_not : `It is for ${hostOf(request.url())}.`;
+          if (says(request, values)) refused.push({ request: id, why });
+          return undefined;
+        }
+        if (step.do === 'send') return { request: id, step };
+        const { 'content-length': size = 0 } = one.response?.headers() ?? {};
+        const body = this.body(id).catch(() => '');
+        const ms = request.resourceType() === 'document' ? PAGE_MS : STREAM_MS;
+        const text = Number(size) > MOST_DATA ? '' : await soon(body, ms, '');
+        return { request: id, step, data: await allIn(text, request.url()) };
+      }),
+    );
+    const found = all.filter((one) => one !== undefined);
+    const again = async (step: Asking, request: string) => {
+      const made = this.#requestCalled(request);
+      const whole = (address: string) => new URL(address, made.from).href;
+      const asked = ask({
+        ...withAlong(step, (one) =>
+          isLent(one) && 'page' in one ? { page: whole(one.page) } : one,
+        ),
+        address: whole(step.address),
+      });
+      const late = { status: 504, text: '', url: '' };
+      const { status, text, url } = await soon(asked, AGAIN_MS, late);
+      if (status === 504) throw new MatchaError('SITE_CHANGED', 'It does not answer in time.');
+      return status < 400 ? allIn(await this.#hideIn(text, made), url) : undefined;
+    };
+    const ways = await waysFrom(found, new PageWords(lines, { url }), values, again);
+    return { url, notices, refused, ...ways };
+  }
+
+  /** What was asked at first, when a site has sent someone on to another address. */
+  #beginOf(made: Asked): Asked {
+    let first = made;
+    for (let from = made.request.redirectedFrom(); from; from = from.redirectedFrom()) {
+      const before = this.requests.find(({ request }) => request === from);
+      if (before && !isSent(from) && sameSite(hostOf(from.url()), hostOf(made.request.url())))
+        first = before;
+    }
+    return first;
   }
 
   #infoOf({ id, from, request, response }: Asked, list: ToHide): RequestInfo {
@@ -647,10 +756,18 @@ export class Tab {
   }
 
   /** Where in an answer a text is. Never in what is hidden there, so nobody can find it by guessing. */
-  async #placesIn({ id, request, response }: Asked, text: string): Promise<Place[]> {
+  async #placesIn(
+    { id, request, response }: Asked,
+    text: string,
+    elements?: Again['elements'],
+  ): Promise<Place[]> {
     if (!response?.ok() || !hasData(request)) return [];
-    if (whereIs(dataFrom(await response.text()), text).length === 0) return [];
-    return whereIs(dataFrom(await this.body(id)), text);
+    const whole = await response.text();
+    if (whereIs(dataFrom(whole), text).length > 0) {
+      return whereIs(dataFrom(await this.body(id)), text);
+    }
+    if (!elements || request.resourceType() !== 'document' || !isPage(whole)) return [];
+    return whereIs(await elements(await this.body(id), response.url()), text);
   }
 
   /** The ways to what is in an answer, to read some of it. */
@@ -712,6 +829,19 @@ export class Tab {
 }
 
 export const opens = (tab: string) => `A new tab opened: ${tab}`;
+
+/** The step the way that a manifest has it. */
+const inCode = (told: Awaited<ReturnType<typeof stepFor>>) =>
+  'step' in told ? { step: writeAsking(told.step) } : told;
+
+/** Is all of this somewhere in what was asked or sent? */
+function says(request: Request, values: Record<string, string>): boolean {
+  const all = Object.values(values);
+  const sent = `${request.url()}\n${request.postData() ?? ''}`.replaceAll('+', ' ').toLowerCase();
+  const isIn = (text: string) =>
+    [text, encodeURIComponent(text)].some((one) => sent.includes(one.toLowerCase()));
+  return all.length > 0 && all.every(isIn);
+}
 
 /** What is left of a picture or a packed file, when it is read as text. */
 const NO_TEXT = /[\0\ufffd]/;

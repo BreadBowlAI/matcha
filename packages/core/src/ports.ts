@@ -1,5 +1,5 @@
 import type { PageKind, Reading, SiteMap, Step } from '@matcha/blanks';
-import type { Asking, Picked, Sending } from '@matcha/manifest';
+import type { Asking, Picked, Sending, WaysFound } from '@matcha/manifest';
 import type {
   Action,
   Box,
@@ -304,6 +304,13 @@ export interface DataAnswer extends Picked {
   instead?: string | undefined;
 }
 
+export interface WorkedOut extends WaysFound {
+  url: string;
+  notices: string[];
+  /** Those that have all of the values, but can't be asked again without the page. */
+  refused: { request: string; why: string }[];
+}
+
 /** What came of something that was sent to a site. */
 export interface SendAnswer extends DataAnswer {
   /** Why nobody can tell if it got there. Then it must not be sent again before someone has looked. */
@@ -522,6 +529,11 @@ export interface Runner {
   html(tab: string, ref: string): Promise<{ inside: string[]; html: string }>;
   /** With a text: also says in which answers it is, and where. */
   requests(tab: string, find?: string): Promise<RequestInfo[]>;
+  /**
+   * Works out the steps from these values to what a tab shows now, or to what was changed there. Nothing
+   * of it was tried.
+   */
+  workOut(tab: string, values: Record<string, string>): Promise<WorkedOut>;
   /** One of them, with what came back for it. */
   requestOf(tab: string, request: string): Promise<RequestInfo & { body: string }>;
   /** Reads blanks the quickest way it knows, without touching the agent's tabs. */

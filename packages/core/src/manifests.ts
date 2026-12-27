@@ -4,10 +4,12 @@ import {
   lostIn,
   type Manifest,
   readManifest,
+  type Shortcut,
   siteCalled,
+  withShortcut,
   writeManifest,
 } from '@matcha/manifest';
-import { MatchaError, type OutputOf, type Thing } from '@matcha/protocol';
+import { MatchaError, type OutputOf, siteOf, type Thing } from '@matcha/protocol';
 import { type Ruling, type Unreadable, unreadable } from './censor.ts';
 import type { ManifestStore, Written } from './ports.ts';
 import { helpOf, type ShortcutOf } from './shortcuts.ts';
@@ -124,6 +126,30 @@ export class Manifests {
       await this.#store.write(tenant, site, writeManifest({ ...rest, site, everywhere: hides }));
     }
     return this.#infoFor(tenant, site);
+  }
+
+  /** Where a shortcut for this address goes: the manifest that is there, or a new one. */
+  async siteFor(tenant: string, address: string, asks: string[]): Promise<string> {
+    const [known] = await this.#at(tenant, address);
+    const { host } = new URL(address);
+    const all = [known?.site, siteCalled(host), siteOf(host)].filter((one) => one !== undefined);
+    // An API can be beside the page: api.example.com, for app.example.com.
+    return all.find((site) => asks.every((one) => isItsOwn(site, one))) ?? siteCalled(host);
+  }
+
+  /** The shortcut with this name, when there is one. */
+  async shortcutCalled(tenant: string, site: string, name: string): Promise<Shortcut | undefined> {
+    const old = await this.#find(tenant, site);
+    return old && this.#mustRead(old).shortcuts.find((one) => one.name === name);
+  }
+
+  /** Puts one shortcut in, and leaves the rest as it is. */
+  async keep(tenant: string, site: string, shortcut: Shortcut): Promise<void> {
+    const old = await this.#find(tenant, site);
+    const code = old
+      ? withShortcut(old.code, this.#mustRead(old), shortcut)
+      : writeManifest({ ...empty, site, shortcuts: [shortcut] });
+    await this.#store.write(tenant, readManifest(code).site, code);
   }
 
   /** A whole new one. It has to hide at least as much as the one before. */

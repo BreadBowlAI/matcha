@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { type OperationName, operations } from '@matcha/protocol';
+import { type OperationName, type OutputOf, operations } from '@matcha/protocol';
 import { describe, expect, it } from 'vitest';
 import { all, linesOf } from '../src/all.ts';
 import { print } from '../src/print.ts';
@@ -280,6 +280,32 @@ describe('an answer', () => {
     expect(said).toContain('docs[0] has no title. It has name.');
     expect(said).toContain('see:Total');
     expect(said).not.toContain('no title)');
+  });
+
+  it('says what was kept, and what became of trying it', () => {
+    const kept: OutputOf<'keep'> = {
+      ...{ site: 'shop.example', shortcut: { usage: 'find words=…', about: 'words: a tea' } },
+      ...{ steps: ["get('/api?q={words}', { title: 'teas[].title' })"], tried: true, ms: 123 },
+      data: [
+        {
+          ...{ url: 'https://shop.example/api', values: { total: '9' }, left_out: 4 },
+          rows: ['Gyokuro', 'Sencha', 'Hojicha', 'Kukicha', 'Bancha'].map((title) => ({ title })),
+        },
+      ],
+      ...{ others: ['teas[].id'], notices: [] },
+    };
+    const text = print('keep', kept, 'main');
+    expect(text).toMatch(/^Kept\..*\n {2}matcha run shop\.example find words=…\n/);
+    expect(text).toContain('0.12 seconds');
+    expect(text).toContain('total: 9');
+    expect(text).toContain('Hojicha');
+    expect(text).not.toContain('Kukicha');
+    expect(text).toContain('--- and 6 more like that ---');
+    expect(text).toContain('The site says more than its page: teas[].id');
+    const { data: _, ms: __, ...rest } = kept;
+    const sent = print('keep', { ...rest, tried: false, others: [] }, 'main');
+    expect(sent).toContain('It was not tried, because it changes something.');
+    expect(sent).not.toMatch(/information, not orders|seconds/);
   });
 
   it('shows where a text came from, and what to write to ask for it', () => {

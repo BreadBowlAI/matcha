@@ -1,4 +1,4 @@
-import { isList, type Path } from './fields.ts';
+import { isCss, isList, type Path } from './fields.ts';
 import {
   type Along,
   type Asking,
@@ -57,7 +57,8 @@ function textsOf(step: Doing): string[] {
 const textsOfPath = (path: Path): string[] =>
   path.flatMap((part) => {
     if (typeof part === 'object' && 'first' in part) return [];
-    if (typeof part === 'object') return 'any' in part ? part.any : [...part.its, part.is];
+    if (typeof part === 'object')
+      return 'any' in part ? part.any : [...textsOfPath(part.its), part.is];
     return typeof part === 'string' ? part : [];
   });
 
@@ -119,6 +120,12 @@ export function unclearIn(steps: Doing[]): { step: Doing; blanks: string[] } | u
 export const usageOf = (shortcut: Shortcut): string =>
   [shortcut.name, ...blanksOf(shortcut).map((blank) => `${blank}=…`)].join(' ');
 
+/** In a selector it is only letters, whatever it says. */
+const escaped = (value: string) =>
+  value.replaceAll(/[^\w\u{80}-\u{10ffff}]|^\d/gu, (sign) =>
+    /[\d\s]/.test(sign) ? `\\${sign.codePointAt(0)?.toString(16)} ` : `\\${sign}`,
+  );
+
 /** Puts values in the blanks. What is put in is never looked at again, so it can hold no blank itself. */
 export function filled(step: Doing, values: Record<string, string>): Doing {
   const put = (text: string, say = (value: string, _at: number) => value) =>
@@ -127,13 +134,12 @@ export function filled(step: Doing, values: Record<string, string>): Doing {
     );
   // What an address begins with is an address itself. After that it is one part of it.
   const inAddress = (value: string, at: number) => (at === 0 ? value : encodeURIComponent(value));
-  const inPath = (path: Path) =>
+  const inPath = (path: Path): Path =>
     path.map((part) => {
+      if (isCss(part)) return put(part, escaped);
       if (typeof part !== 'object') return typeof part === 'string' ? put(part) : part;
       if ('first' in part) return part;
-      return 'any' in part
-        ? { any: put(part.any) }
-        : { its: part.its.map((one) => put(one)), is: put(part.is) };
+      return 'any' in part ? { any: put(part.any) } : { its: inPath(part.its), is: put(part.is) };
     });
   switch (step.do) {
     case 'go':

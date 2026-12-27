@@ -43,8 +43,8 @@ export function lentBy(request: Request, { method, url }: Question, spot: Spot) 
   if (spot[0] !== 'headers' && !isIt) return undefined;
   const text = spot[0] === 'body' ? request.postData() : undefined;
   const seen: Seen = {
-    headers: request.headers(),
-    query: groupFrom(asked.search),
+    headers: spot[0] === 'headers' ? request.headers() : {},
+    query: spot[0] === 'query' ? groupFrom(asked.search) : {},
     ...(text && { body: sentFrom(text, typeOf(request)) }),
   };
   return seenAt(seen, spot) || undefined;

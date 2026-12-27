@@ -7,6 +7,7 @@ import { answerDesk, type Desk, newDesk } from './blank-pages.ts';
 import { answerClub, type Club, newClub } from './club-pages.ts';
 import { answerData } from './data-pages.ts';
 import { answerFiles } from './file-pages.ts';
+import { answerKeeping } from './keeping-pages.ts';
 import { answerLending } from './lending-pages.ts';
 import { answerPeople } from './people-pages.ts';
 import { answerSent } from './sending-pages.ts';
@@ -182,6 +183,9 @@ async function respond(
   if (/^\/people(?:\/|$)/.test(url.pathname)) return answerPeople({ url, response, page });
   if (/^\/data(?:\/|$)/.test(url.pathname)) {
     return answerData({ url, request, response, page, redirect, json });
+  }
+  if (url.pathname.startsWith('/keeping')) {
+    return answerKeeping({ url, request, response, page, json });
   }
   if (url.pathname.startsWith('/lending/')) {
     return answerLending({ url, method, request, response, sent, page, redirect });

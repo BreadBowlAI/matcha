@@ -398,6 +398,9 @@ importers:
       '@matcha/core':
         specifier: workspace:*
         version: link:../core
+      '@matcha/manifest':
+        specifier: workspace:*
+        version: link:../manifest
       '@matcha/protocol':
         specifier: workspace:*
         version: link:../protocol

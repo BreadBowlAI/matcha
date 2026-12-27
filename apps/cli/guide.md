@@ -33,6 +33,13 @@ matcha github.com/nodejs/node/issues/58000 title state
 matcha pub.dev/packages/{http,path,dio} version likes points    # reads 4 at a time, leaves no tabs
 ```
 
+**4. Will you do it again? Keep it.** Say what you typed there. From then on it is one command:
+
+```sh
+matcha keep t1 find words="green tea"
+matcha run shop.example.com find words=coffee    # often 0.1 seconds, and no page
+```
+
 Do this from your first command on. You don't have to look at a page first: if a name is not there, nothing
 is pressed, and the answer shows what is.
 
@@ -94,7 +101,6 @@ matcha screenshot t1 d1                # its first chart or map. Without d1, the
 - **It never guesses.** If nothing or more than one thing has that name, it stops, says what is there, and
   what is not done yet. Carry on from that step, and don't repeat the ones before it.
 - The words before a field are its name too, and so is the head of its column: `Brand=Acme` filters a table.
-  Pressing the head sorts it.
 - **A part of an option is enough**, if only one has it: `"Size=33.8 oz"` picks "33.8 oz $49.00 (5 left)".
 
 ## Lines for `all`
@@ -103,8 +109,7 @@ matcha screenshot t1 d1                # its first chart or map. Without d1, the
 - Lines about the same tab wait for each other: `click t1 Next`, and below it `look t1 --find price`. When one
   does not work, the next ones in that tab are not done.
 - All answers together are at most 28,000 letters. **Read the last lines:** they say which commands were not done.
-  The exit code is 0 as long as one of them worked.
-- A line can't use what another line finds out. That takes a second `matcha all`, again with a line for each job.
+- A line can't use what another line finds out. That takes a second `matcha all`.
 
 ## A page is a form with blanks in it
 
@@ -116,10 +121,10 @@ matcha en.wikipedia.org words="green tea" title link          # fills in the sea
 matcha en.wikipedia.org words="green tea" title --limit 50    # reads on, to the next pages
 ```
 
-- **Is it so already?** Then nothing is pressed. You can say it twice, and nothing happens twice.
+- **Is it so already?** Then nothing is pressed.
 - **Exit code 0** means that everything is as you asked, and that what you wanted to read is in the answer.
-- Reading works everywhere at once. To get only the values, or to change them this way, Matcha has to learn the
-  site first. The answer says how, and `matcha docs learning` tells more. It pays off for a site you use often.
+- Reading works everywhere at once. To get only the values, or to change them, Matcha has to learn the site
+  first. The answer says how.
 
 ## Good to know
 
@@ -140,7 +145,8 @@ matcha en.wikipedia.org words="green tea" title --limit 50    # reads on, to the
 | `matcha docs person`       | Only a person can do it: a CAPTCHA, a payment  |
 | `matcha docs files`        | You save or give files, or need a picture      |
 | `matcha docs learning`     | You read or change the same kind of page often |
-| `matcha docs shortcuts`    | You do or ask the same on a site often         |
+| `matcha docs keep`         | You did something, and will do it again        |
+| `matcha docs shortcuts`    | You write such a command yourself              |
 | `matcha docs hiding`       | You should not see photos or emails of a site  |
 | `matcha docs environments` | Two accounts must not mix                      |
 | `matcha docs only-me`      | Secrets that the person has to unlock first    |
@@ -192,9 +198,43 @@ matcha learn t1 price=                                   # forgets it, for when 
 - **The site looks different now?** Matcha finds the blanks again by itself.
 - A change that did not work is never tried again by itself. Look at the tab first.
 
+## Keep what you did
+
+Do it once on the page. Then say what to call it, and what you typed there. Matcha works out the rest:
+
+```sh
+matcha open "crates.io/search?q=reqwest"
+matcha keep t1 find words=reqwest --about "words: what it should be good for"
+matcha run crates.io find words="http client"       # from now on, for you and for every agent after you
+```
+
+**What it does:** it looks for your words in all that the page asked its site. It asks that once more about nonsense, to see
+what is on every page there. What is left is about your words, and what the page shows of that is what you get. Then it
+tries it without the page. **Only when the same comes back, it is kept.** The answer shows the first rows and the steps.
+
+| You did this                              | Then type                                    |
+| ----------------------------------------- | -------------------------------------------- |
+| Searched for something                    | `matcha keep t1 find words="green tea"`      |
+| Picked two things, like a town and a size | `matcha keep t1 rooms town=Lisbon size=2`    |
+| Opened the page of one thing              | `matcha keep t1 crate name=serde`            |
+| Opened a list that is the same for all    | `matcha keep t1 top`                         |
+| Wrote or changed something                | `matcha keep t1 comment text="Nice work"`    |
+| Opened a page for two things, like a repo | `matcha keep t1 repo owner=nodejs name=node` |
+
+- **Say the values the way that the page has them,** and say what each of them is: `town=Lisbon`, and not only `Lisbon`.
+- **Something that you wrote or changed is not tried,** because that would do it twice. Look at the steps, and run it first
+  where it does no harm.
+- **It is not sure?** Then nothing is kept, and it says why. `--request r12` says which one you mean, when there are two.
+- **It keeps too little, or too much?** "The site says more than its page" shows what else there is. Change the fields in the
+  manifest: `matcha manifest crates.io`. How they are written is in `matcha docs shortcuts`.
+- **Another one with the same name?** `--replace` puts the new one in its place.
+- Some pages have all of it already, and ask nobody when you search there. Then there is nothing to keep. Write down the
+  steps that you took: `matcha docs shortcuts`.
+
 ## Shortcuts
 
-Do you take the same steps on a site again and again? Write them down once. From then on they are one command:
+`keep` writes most of them for you: `matcha docs keep`. This is how to write one yourself, or to change one. It has
+the steps that you take again and again on a site, and from then on they are one command:
 
 ```sh
 matcha run linkedin.com                                         # which ones there are, and what they need
@@ -255,6 +295,8 @@ Most sites have what their pages show as data too. `get` asks for that, as whoev
 fields that you want. No page has to load, so it takes about as long as the site needs to answer. Often that is less than
 half a second.
 
+`keep` does all of this by itself. To do it by hand:
+
 **1. Do it once on the page,** and ask where something that you see there came from:
 
 ```sh
@@ -297,6 +339,8 @@ export default site('crates.io', {
 | `'docs[title=Tea].id'` | the one of the only thing with that title. None, or two of them? Then it stops and says so |
 | `'..video.title'`      | the title of every `video`, however deep it is. Short, and it breaks less                  |
 | `'["a.b"].name'`       | a part with a dot or a bracket in its name                                                 |
+| `'(h1)'`               | on a page without data: what is written there. In the brackets is a CSS selector           |
+| `'(li.tea)[](h3)'`     | the same for each row. `(a)@href` is where its link goes, `(tr)[(th)=License](td)` a fact  |
 
 - **What one `get` reads, the next steps can use,** like `{name}` above. Steps that need nothing from each other are asked at
   the same time.
@@ -319,7 +363,9 @@ export default site('crates.io', {
 - **Some sites want a question to be sent:** `get('POST /graphql', { … }, { body: { … } })`. A `get` changes nothing, so it
   can be asked again. `network` writes `send` when it can't be sure of that. You know that it only asks? Then write `get`.
 - **Data in the address?** `{ query: { filter: json({ town: '{town}' }) } }` is easier to read than all those `%7B`.
-- **Nothing found?** Some sites write the words straight into the page. Then read the page, with `go` and `see`.
+- **Is it only written on the page?** Then name the place: `{ name: '(li.tea)[](h3)', link: '(li.tea)[](a)@href' }`. It is
+  read without opening the page, and `network --find` says where the words are. When the page looks different one day, it says
+  what is gone, and never that there is nothing.
 - `see` and `get` can be in one shortcut. A page only opens when a step needs one.
 
 ### Send a change

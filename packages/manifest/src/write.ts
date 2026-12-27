@@ -13,7 +13,7 @@ const codeOf = ({ hide, linksTo }: Rule) =>
 /** Some are called something else by whoever writes one. */
 const verbOf = ({ do: verb }: Doing) =>
   verb === 'set' || verb === 'own' ? 'fill' : verb === 'key' ? 'press' : verb;
-const named = (one: string) => (/^[a-z_]\w*$/i.test(one) ? one : quoted(one));
+export const named = (one: string) => (/^[a-z_]\w*$/i.test(one) ? one : quoted(one));
 
 const owns: Record<Own, string> = {
   email: 'my.email',
@@ -77,7 +77,7 @@ export function writeAsking(step: Asking | Sending): string {
 }
 
 /** The words that a step needs from Matcha. */
-const wordsIn = (step: Doing): string[] => {
+export const wordsIn = (step: Doing): string[] => {
   const code = stepOf(step);
   if (isAsking(step)) {
     // What is in quotes is not a word of ours.
@@ -89,11 +89,33 @@ const wordsIn = (step: Doing): string[] => {
   return [verbOf(step), ...(step.do === 'maybe' ? step.steps.flatMap(wordsIn) : own ? [own] : [])];
 };
 
+const WIDE = 100;
+/** Code that is too long for one line, with each part between its brackets on a line of its own. */
+function laidOut(code: string, space: string): string[] {
+  const all = [space + code];
+  if (space.length + code.length <= WIDE) return all;
+  const commas: number[] = [];
+  let [depth, open] = [0, -1];
+  for (const { 0: sign, index } of code.matchAll(/'(?:[^'\\]|\\.)*'|[([{}\]),]/gs)) {
+    if (sign === ',' && depth === 1) commas.push(index);
+    if (/^[([{]$/.test(sign) && depth++ === 0) open = index;
+    if (!/^[)\]}]$/.test(sign) || --depth > 0) continue;
+    const starts = [open, ...commas].map((at) => at + 1);
+    const parts = starts.map((from, at) => code.slice(from, commas[at] ?? index).trim());
+    return [
+      space + code.slice(0, open + 1),
+      ...parts.flatMap((part) => laidOut(`${part},`, `${space}  `)),
+      space + code.slice(index),
+    ];
+  }
+  return all;
+}
+
 /** One of them, with what to call it before. */
-const listOf = (called: string, { about, steps }: Shortcut, space: string) => [
+export const listOf = (called: string, { about, steps }: Shortcut, space: string): string[] => [
   ...(about?.split('\n').map((line) => `${space}// ${line}`) ?? []),
   `${space}${called}: [`,
-  ...steps.map((step) => `${space}  ${stepOf(step)},`),
+  ...steps.flatMap((step) => laidOut(`${stepOf(step)},`, `${space}  `)),
   `${space}],`,
 ];
 
@@ -104,14 +126,16 @@ function groupOf(called: string, all: Shortcut[]): string[] {
   return [`  ${called}: {`, ...all.flatMap((one) => listOf(named(one.name), one, '    ')), '  },'];
 }
 
+export const importOf = (words: string[]): string =>
+  `import { ${[...new Set(words)].sort().join(', ')} } from 'matcha';`;
+
 /** The code for a manifest, the way that people would write it. */
 export function writeManifest(manifest: Manifest): string {
   const { site, everywhere, pages, signIn, signUp, shortcuts } = manifest;
   const all = [...everywhere, ...pages.flatMap(({ rules }) => rules)].map(({ hide }) => hide);
   const steps = [...signIn, ...signUp, ...shortcuts].flatMap((one) => one.steps.flatMap(wordsIn));
-  const used = [...new Set([...all, ...steps, 'site'])].sort();
   return [
-    `import { ${used.join(', ')} } from 'matcha';`,
+    importOf([...all, ...steps, 'site']),
     '',
     `export default site(${quoted(site)}, {`,
     ...(everywhere.length > 0 ? [`  everywhere: [${everywhere.map(codeOf).join(', ')}],`] : []),
@@ -214,9 +238,11 @@ declare module 'matcha' {
    * Ask the site for its own data, as the one who is signed in, and without a page:
    * get('/search.json?q={words}', { title: 'items[].title' }). Each field has its place in the answer: [] is
    * all of a list, and makes a row of each, [0] is the first one, and ..name is all that is called that,
-   * wherever it is. What it reads can go in the blanks of the steps after it. "matcha network t1 --find
-   * <text>" says where a page has its words from. Some sites want a long question to be sent, and it still
-   * changes nothing: get('POST /graphql', { … }, { body: { … } }).
+   * wherever it is. When the answer is a page, a selector in brackets is a name too:
+   * { title: '(li.tea)[](h3)', link: '(li.tea)[](a)@href' }. What it reads can go in the blanks of the steps
+   * after it. "matcha keep" writes all of this for you, from what you did in a tab, and "matcha network t1
+   * --find <text>" says where a page has its words from. Some sites want a long question to be sent, and it
+   * still changes nothing: get('POST /graphql', { … }, { body: { … } }).
    */
   export function get(
     address: \`\${'' | 'POST '}\${\`/\${string}\` | \`https://\${string}\` | \`{\${string}\`}\`,

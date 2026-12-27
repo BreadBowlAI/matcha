@@ -154,6 +154,51 @@ matcha run t1 message text="Hi Jane"                            # in this tab. I
 An agent doesn't have to know that there are any. `matcha docs`, which it reads first, ends with the ones that are there.
 When it opens the site, the answer names them too. And a comment above a shortcut is shown to whoever uses it.
 
+### Kept from what you did
+
+Nobody has to write one. An agent does it once on the page, and then says what to call it and what it typed there:
+
+```
+$ matcha keep t1 find words=reqwest --about "words: what it should be good for"
+Kept. From now on this is one command:
+  matcha run crates.io find words=…
+      words: what it should be good for
+Tried it once, without the page: 0.44 seconds, and it says the same.
+1. name: reqwest
+   description: higher level HTTP client library
+   …
+```
+
+**It is worked out, and not guessed.** Three questions have to come out right, or nothing is kept:
+
+```
+ ┌───────────────────────────┐    ┌────────────────────────────┐    ┌──────────────────────────┐
+ │ 1. Where do the words go? │    │ 2. What is about them?     │    │ 3. Does it work alone?   │
+ │                           │    │                            │    │                          │
+ │ "reqwest" is in one of    │ ─► │ It asks once more, about   │ ─► │ It asks without the page.│
+ │ the things that the page  │    │ nonsense. What comes back  │    │ The same rows come back? │
+ │ asked its site            │    │ for that too is a menu     │    │ Then it is kept          │
+ └───────────────────────────┘    └────────────────────────────┘    └──────────────────────────┘
+```
+
+What the page shows of the answer is what somebody went there for. So those are the fields. The rest is only named:
+"The site says more than its page: …".
+
+| What is there                                                | What Matcha does                                                                             |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| The site has it as data                                      | Asks for the data. That stays the same when the site looks different                         |
+| It is only written on the page                               | Reads it [from the page](#what-is-only-written-on-a-page), without opening that              |
+| The page is about one thing, like a crate                    | Takes its facts, and a list beside them. It compares with another one that the page links to |
+| It took two questions: first who that is, then what they did | Makes two steps, and says how the first one finds the right one                              |
+| Something was sent, like a comment                           | Writes the step, and doesn't try it. That would do it twice                                  |
+| Two things could be meant                                    | Keeps nothing, and names them                                                                |
+| The same comes back for nonsense                             | Keeps nothing. It can't tell what is about the words                                         |
+| There is a manifest already                                  | Adds to it, and leaves every line and every note in it as it was                             |
+
+What a page sends by itself when it opens, like "somebody was here", never counts as something that was done.
+
+### The steps
+
 **Five steps use the page:** `go`, `click`, `fill`, `press` and `see`. They are the steps of `matcha do`, so what works there
 can be written down as it is. They call things by the name that people see. So a shortcut stays true when the site is built in
 another way, as long as the button is still called "Send".
@@ -241,6 +286,37 @@ Only the fields that the manifest names come back. The rest of the answer never 
 | `'docs[title=Tea].id'` | The one of the only thing in the list with that title         |
 | `'..video.title'`      | The title of every `video`, however deep it is                |
 | `'["a.b"].name'`       | A part with a dot or a bracket in its name                    |
+
+### What is only written on a page
+
+Many sites have no data for a page. It is just written there. Then a CSS selector in brackets is a name like any other, and
+the rest stays the same:
+
+```ts
+import { get, site } from 'matcha';
+
+export default site('linkedin.com', {
+  shortcuts: {
+    // words: what the post is about.
+    posts: [get('/blog?q={words}', { title: '(li.post)[](h3)', link: '(li.post)[](h3 > a)@href' })],
+  },
+});
+```
+
+| Path                       | What it gives                                                         |
+| -------------------------- | --------------------------------------------------------------------- |
+| `'(h1)'`                   | What is written there, in the first one                               |
+| `'(li.post)[](h3)'`        | The same for each row. A row without it has nothing there, and stays  |
+| `'(li.post)[:10](h3)'`     | The first ten                                                         |
+| `'(a)@href'`               | What an element says about itself. A link is always its whole address |
+| `'(h3)@own'`               | Only its own words, without those of what is inside of it             |
+| `'(tr)[(th)=License](td)'` | The one in the row that says "License"                                |
+
+The page is not opened for that. Matcha asks for it and reads it, and nothing in it runs. That takes one question, where the
+whole page takes a hundred.
+
+**A page can look different next week.** Then nothing is where the selector says. The answer is "Nothing on the page is
+(li.post)", and never "there are none". So nobody takes a new look for an empty list.
 
 ### One question for each
 
@@ -554,6 +630,8 @@ more than that. Still, read the steps first: they are taken as the person who is
 - **`send` needs all that the page sends.** Some pages have a key that is only in the page. Matcha hides those, and says so.
   Files can't be sent like this either. Then the shortcut takes the steps on the page, with `click` and `fill`.
 - **A site can say no to a question**, and yes to a page. Then `go` and `see` do the job.
+- **`keep` needs a question to look at.** Some pages have everything already, and look through that by themselves. Then
+  nothing was asked, and there is nothing to keep.
 - **Without a manifest, only keys are hidden.** Images show in screenshots, and emails and phone numbers in the text.
 - **There is no "all but this one".** On GitHub, a link to a person looks like a link to an organization. So hiding the
   photos of people there also hides the logo of theirs.

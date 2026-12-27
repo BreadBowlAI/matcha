@@ -1,10 +1,13 @@
 import {
   type Along,
+  type Asking,
   along,
   groupFrom,
+  isCss,
   type Leaf,
   mayBeSent,
   methods,
+  nameInPage,
   type Path,
   type Place,
   plainOf,
@@ -80,7 +83,7 @@ export async function stepFor(
   made: Made,
   places: Place[],
   { cookies, hide, quiet, others }: Helpers,
-): Promise<{ step: string } | { why_not: string }> {
+): Promise<{ step: Asking | Sending } | { why_not: string }> {
   const { request, from, byItself } = made;
   const method = request.method();
   if (![...methods, 'GET'].includes(method)) return no(`It is asked with ${method}`);
@@ -131,7 +134,7 @@ export async function stepFor(
   const pageWith = (spot: Spot): string | undefined => {
     const value = lentBy(request, question, spot);
     const lender = others.find(
-      (one) => !isHidden(quiet(one.from)) && value && lentBy(one.request, question, spot) === value,
+      (one) => value && lentBy(one.request, question, spot) === value && !isHidden(quiet(one.from)),
     );
     return lender && shortOf(quiet(lender.from).replace(/#.*/s, ''), from);
   };
@@ -149,8 +152,9 @@ export async function stepFor(
   }
   const apart = withBlanksApart(filled);
   if (!apart) return no('It sends words in brackets, like {this}, and those would be blanks');
-  const fields = places.slice(0, 1).map(({ path }): [string, Path] => {
-    const name = path.findLast((part) => typeof part === 'string') ?? '';
+  const fields = places.slice(0, 1).map(({ path, value }): [string, Path] => {
+    const last = path.findLast((part) => typeof part === 'string') ?? '';
+    const name = path.some(isCss) ? nameInPage(path, [value]) : last;
     return [/^[a-z]\w*$/i.test(name) ? name : 'value', path];
   });
   if (!isPlain) url.search = '';
@@ -159,12 +163,11 @@ export async function stepFor(
     ...apart,
   };
   const isAsking = method === 'GET' || (method === 'POST' && (byItself || onlyAsks(what.body)));
-  const step = writeAsking(
-    isAsking
-      ? { do: 'get', ...(method === 'POST' && { method }), ...asking }
-      : { do: 'send', method: method as Sending['method'], ...asking },
-  );
-  return step.length > LONGEST ? no(`What it sends is ${step.length} letters long`) : { step };
+  const step: Asking | Sending = isAsking
+    ? { do: 'get', ...(method === 'POST' && { method }), ...asking }
+    : { do: 'send', method: method as Sending['method'], ...asking };
+  const { length } = writeAsking(step);
+  return length > LONGEST ? no(`What it sends is ${length} letters long`) : { step };
 }
 
 const no = (why: string) => ({ why_not: `${why}. So take the steps on the page instead.` });

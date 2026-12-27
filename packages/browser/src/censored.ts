@@ -166,6 +166,8 @@ export function censored(
     sites: () => runner.sites(),
     html: (tab, ref) => inTab(tab, () => runner.html(tab, ref)),
     requests: (tab, find) => inTab(tab, () => runner.requests(tab, find)),
+    workOut: (tab, values) =>
+      inTab(tab, () => runner.workOut(tab, values), Object.values(values).join('\n')),
     requestOf: (tab, request) => inTab(tab, () => runner.requestOf(tab, request)),
     read: (visit) =>
       door(

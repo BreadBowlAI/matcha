@@ -1,0 +1,88 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+
+const teas = [
+  { id: 'gyokuro', name: 'Gyokuro of spring', from: 'Uji, Kyoto', price: 24.5, sold: 18843 },
+  { id: 'sencha', name: 'Sencha of summer', from: 'Shizuoka', price: 9, sold: 1204 },
+  { id: 'hojicha', name: 'Hojicha of autumn', from: 'Kaga', price: 7.25, sold: 77 },
+  { id: 'kukicha', name: 'Kukicha of winter', from: 'Uji, Kyoto', price: 6, sold: 312 },
+];
+
+interface Asked {
+  url: URL;
+  request: IncomingMessage;
+  response: ServerResponse;
+  page: (title: string, body: string) => void;
+  json: (status: number, data: object) => void;
+}
+
+const menu = `<nav><a href="/keeping/shops">All our shops</a> <a href="/keeping/about">About the tea house</a></nav>`;
+const foot = `<footer><p class="hours">We are open from nine to five</p></footer>`;
+
+/** A tea house that has its teas in two ways: written on its pages, and as data. */
+export function answerKeeping({ url, response, page, json }: Asked) {
+  const words = (url.searchParams.get('q') ?? '').toLowerCase();
+  const found = teas.filter(({ name }) => name.toLowerCase().includes(words));
+  const path = url.pathname.replace('/keeping', '');
+  switch (path) {
+    case '/written':
+      return page(
+        'Teas',
+        `${menu}<h2>Teas with "${words.replaceAll(/\W/g, '')}"</h2>
+         <select><option>Cheapest first<option>Newest first</select>
+         <ul>${found
+           .map(
+             ({ id, name, from, price, sold }, at) => `<li class="tea css-1x${at}9">
+               <h3><a href="tea/${id}">${name.replace(' of ', ' <em>of</em> ')}</a></h3>
+               <span class="tea-price">€ ${price.toFixed(2)}</span> <i>from</i>
+               <span class="place mt-2">${from}</span>
+               <time datetime="2026-0${at + 1}-02">${at + 1} months ago</time>
+               <script>document.title = 'It ran'</script><b>${sold.toLocaleString('en')} sold</b></li>`,
+           )
+           .join('')}</ul>
+         <p class="key">Our key is AKIA${'3EXAMPLE7QWERTYZ'}</p>${foot}`,
+      );
+    // Its page has only code, and asks for the rest.
+    case '/app':
+      return page(
+        'Teas',
+        `<input id="note" aria-label="Note"><button id="say">Say it</button><ul id="list"></ul><p id="told"></p>
+         <script>
+           fetch('/keeping/api/menu').then((answer) => answer.json());
+           fetch('/keeping/collect', { method: 'POST', body: '{"seen":"${words}"}' });
+           fetch('/keeping/api/teas?n=20&q=${encodeURIComponent(words)}').then((answer) => answer.json())
+             .then(({ teas }) => { list.innerHTML = teas.map((tea) =>
+               '<li>' + tea.name + ' ' + tea.sold.toLocaleString('en') + ' sold</li>').join(''); });
+           say.onclick = async () => {
+             const body = JSON.stringify({ note: note.value, loud: false });
+             const headers = { 'content-type': 'application/json' };
+             await fetch('/keeping/api/say', { method: 'POST', headers, body });
+             told.textContent = 'Said ' + note.value;
+           };
+         </script>`,
+      );
+    case '/api/teas':
+      return json(200, { teas: found, took: 3, all: ['All our shops', 'About the tea house'] });
+    case '/api/menu':
+      return json(200, { all: ['All our shops', 'About the tea house'] });
+    case '/collect':
+    case '/api/say':
+      return json(200, { ok: true });
+    case '/busy':
+      response.writeHead(429, { 'content-type': 'text/html' });
+      return void response.end('<p>Too many questions</p>');
+  }
+  const tea = teas.find(({ id }) => path === `/tea/${id}`);
+  if (tea) {
+    const others = teas.filter((one) => one !== tea);
+    return page(
+      tea.name,
+      `${menu}<h1>${tea.name}</h1><table>
+         <tr><th>Comes from</th><td>${tea.from}</td></tr>
+         <tr><th>Costs:</th><td>€ ${tea.price.toFixed(2)}</td></tr>
+         <tr><th>Cup</th><td>A small one</td></tr></table>
+       ${others.map(({ id, name }) => `<a href="${id}">${name}</a>`).join(' ')}${foot}`,
+    );
+  }
+  response.writeHead(404, { 'content-type': 'text/html' });
+  response.end(`${menu}<h1>Nothing here</h1>`);
+}

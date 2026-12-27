@@ -183,7 +183,7 @@ const parts: [title: string, commands: OperationName[]][] = [
   ['In one command', ['at', 'read', 'map', 'learn']],
   ['Tabs', ['open', 'go', 'back', 'close']],
   ['See', ['look', 'screenshot', 'wait', 'network', 'html']],
-  ['Do', ['do', 'run', 'click', 'type', 'choose', 'press', 'scroll']],
+  ['Do', ['do', 'run', 'keep', 'click', 'type', 'choose', 'press', 'scroll']],
   ['Files', ['download', 'upload']],
   ['Sign in', ['sign-in', 'sign-up', 'secrets', 'fill']],
   ['Keep secrets', ['secret.new', 'secret.save', 'secret.share', 'show']],

@@ -52,6 +52,9 @@ const sizeOf = (bytes: number) =>
       ? `${Math.round(bytes / 1000)} KB`
       : `${(bytes / 1e6).toFixed(1)} MB`;
 
+/** Enough to see that it is the right thing. */
+const MOST_ROWS = 3;
+
 /** A page, or its start. `more` says how to see the rest. */
 const pageLines = (page: string, left_out: number, more: string) => [
   pageStarts,
@@ -130,6 +133,29 @@ const printers: Printers = {
     shortcuts
       ? shortcutLines(shortcuts, output.tab || new URL(output.url).host, here.say)
       : ran(output, here),
+  keep: ({ site, shortcut, steps, tried, ms = 0, data = [], others, notices }, { say }) => [
+    'Kept. From now on this is one command:',
+    ...shortcutLines([shortcut], site, say).map((line) => `  ${line}`),
+    ...news(notices),
+    ...(tried
+      ? [
+          `Tried it once, without the page: ${(ms / 1000).toFixed(2)} seconds, and it says the same.`,
+          pageStarts,
+          ...data.flatMap(({ values, rows = [], left_out }, at) => [
+            ...Object.entries(values).map(([name, value]) => `${name}: ${value ?? '-'}`),
+            ...table(at === data.length - 1 ? rows.slice(0, MOST_ROWS) : rows.slice(0, 1)),
+            rows.length + left_out > MOST_ROWS &&
+              `--- and ${rows.length + left_out - MOST_ROWS} more like that ---`,
+          ]),
+          others.length > 0 && `The site says more than its page: ${others.join(', ')}`,
+          '---',
+        ]
+      : [
+          'It was not tried, because it changes something. So run it with something that does no harm.',
+        ]),
+    ...steps.map((step) => `  ${step}`),
+    `Something to change? It is in the manifest: ${say(`manifest ${site}`)}`,
+  ],
   click: changed,
   type: changed,
   choose: changed,

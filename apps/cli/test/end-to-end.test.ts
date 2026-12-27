@@ -354,6 +354,30 @@ describe('matcha, from end to end', () => {
     await rm(join(home, 'manifests', `${site.host}.ts`));
   });
 
+  it('makes one command of what was just done, and tries it', async () => {
+    const done = await matcha('open', `${site.host}/keeping/written?q=of`);
+    const [tab = ''] = /^t\d+/m.exec(done) ?? [];
+    const kept = await matcha('keep', tab, 'teas', 'words=of', '--about', 'words: like spring');
+    expect(kept).toMatch(
+      /^Kept\. From now on this is one command:\n {2}matcha run \S+ teas words=…\n/,
+    );
+    expect(kept).toContain('without the page');
+    expect(kept).toContain('price: € 24.50');
+    expect(kept).toContain('--- and 1 more like that ---');
+    // It is there for whoever comes next, and works for other words.
+    expect(await matcha('docs')).toContain('words: like spring');
+    const spring = await matcha('run', site.host, 'teas', 'words=spring');
+    expect(spring).toContain('Gyokuro of spring');
+    expect(spring).not.toContain('Sencha');
+    const again = await run(['keep', tab, 'teas', 'words=of']);
+    expect(again.err).toContain('has a shortcut called teas already');
+    const nothing = await run(['keep', tab, 'other', 'words=coffee']);
+    expect(nothing).toMatchObject({ code: 1, out: '' });
+    expect(nothing.err).toContain('Nothing that this tab asked or sent has "coffee" in it.');
+    expect(nothing.err).toContain(`Next: matcha network ${tab}`);
+    await matcha('close', tab);
+  });
+
   it('finds out what a page has sent, and sends that without the page', async () => {
     const opened = await matcha('open', `${site.origin}/sending/notes`);
     const [tab = ''] = /^t\d+/.exec(opened) ?? [];

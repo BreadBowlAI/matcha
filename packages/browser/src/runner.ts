@@ -22,12 +22,14 @@ import type {
   Watched,
   WebAnswer,
   WebRequest,
+  WorkedOut,
 } from '@matcha/core';
 import { Censor, hideTokens, isBotCheck, isTab, noTab } from '@matcha/core';
 import { askApi, checkAddress } from '@matcha/courier';
 import {
   type Asking,
   dataFrom,
+  isPage,
   type Picked,
   pagesIn,
   partsOf,
@@ -35,6 +37,7 @@ import {
   refusalIn,
   type Sending,
   textsAlong,
+  wantedOf,
   whyMissing,
 } from '@matcha/manifest';
 import {
@@ -434,11 +437,20 @@ export class ChromiumRunner implements Runner {
     this.#secrets.knows([wanted.address, ...textsAlong(wanted)].join('\n'));
     const { text, ...answer } = await this.#reader.ask(wanted);
     const from = [answer.url, ...pagesIn(wanted)];
-    const data = dataFrom(text);
-    if (data === undefined || answer.status >= 400 || isBotCheck(titleIn(text) ?? '')) {
+    const isNo = answer.status >= 400 || isBotCheck(titleIn(text) ?? '');
+    const data = isNo ? undefined : await this.#dataIn(text, answer.url, fields);
+    if (data === undefined) {
       return { ...answer, ...NO_DATA, instead: await this.#wordsIn(text, from) };
     }
     return { ...answer, ...(await this.#pick(data, fields, from)) };
+  }
+
+  /** The data in an answer, and what a page says in words, when someone wants that. */
+  async #dataIn(text: string, url: string, fields: Asking['fields']): Promise<unknown> {
+    const data = dataFrom(text);
+    const wanted = wantedOf(fields);
+    if (!wanted || !isPage(text)) return data;
+    return { ...(data as object), ...(await this.#reader.elements(text, url, wanted)) };
   }
 
   async send({ fields, ...wanted }: Omit<Sending, 'do'>): Promise<SendAnswer> {
@@ -447,18 +459,18 @@ export class ChromiumRunner implements Runner {
     const from = [answer.url, ...pagesIn(wanted)];
     // It is sent now. So from here on nothing may sound as if it was not.
     try {
-      const isPage = /^\s*</.test(text);
-      const data = dataFrom(text);
+      const isWritten = isPage(text);
+      const data = await this.#dataIn(text, answer.url, fields);
       const wants = Object.keys(fields).length > 0;
       const isSaid = answer.status >= 400 || isBotCheck(titleIn(text) ?? '');
-      if (isSaid || (isPage && !(wants && data !== undefined))) {
+      if (isSaid || (isWritten && !(wants && data !== undefined))) {
         return { ...answer, ...NO_DATA, instead: await this.#wordsIn(text, from) };
       }
       if (data === undefined) {
         const says = await this.#wordsIn(text, from);
         return { ...answer, ...NO_DATA, ...(says && { says }), ...(wants && { instead: says }) };
       }
-      const refused = isPage ? undefined : refusalIn(data);
+      const refused = isWritten ? undefined : refusalIn(data);
       const picked = wants ? await this.#pick(data, fields, from) : NO_DATA;
       // Half a secret is not recognised, so nothing is cut before this.
       const words = refused && start(await this.#safeFrom(from)(refused));
@@ -496,6 +508,8 @@ export class ChromiumRunner implements Runner {
     return { values, rows, missing: Object.fromEntries(missing) };
   }
 
+  #elements = (html: string, url: string) => this.#reader.elements(html, url);
+
   async sites(): Promise<EnvInfo['sites']> {
     return countState(this.#context, this.#session);
   }
@@ -518,11 +532,18 @@ export class ChromiumRunner implements Runner {
   }
 
   async requests(id: string, find?: string): Promise<RequestInfo[]> {
-    return (await this.#tab(id)).network(find);
+    return (await this.#tab(id)).network(find, this.#elements);
   }
 
   async requestOf(id: string, request: string): Promise<RequestInfo & { body: string }> {
     return (await this.#tab(id)).requestOf(request);
+  }
+
+  async workOut(id: string, values: Record<string, string>): Promise<WorkedOut> {
+    return (await this.#tab(id)).workOut(values, {
+      ask: (step) => this.#reader.ask(step),
+      elements: this.#elements,
+    });
   }
 
   async glance(url: string, words: string[]): Promise<Glance> {

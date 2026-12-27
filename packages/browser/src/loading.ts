@@ -15,6 +15,9 @@ export const hasData = (request: Request) =>
 const MEASURES =
   /(^|\.)(google-analytics|googletagmanager|googlesyndication|googleadservices|doubleclick|adsrvr|criteo|taboola|outbrain|scorecardresearch|quantserve|chartbeat|cloudflareinsights|connect\.facebook|bat\.bing|clarity|hotjar|segment|sentry|sentry-cdn|backtrace|bugsnag|browser-intake-datadoghq|nr-data|newrelic|amplitude|mixpanel|fullstory|hs-analytics|plausible|[mr]\.stripe)\.(com|net|io|org|ms|network)$/;
 
+/** Does it only count visitors, or something like that? */
+export const isMeasure = (address: string): boolean => MEASURES.test(new URL(address).hostname);
+
 /**
  * Without a new element for this long, a page is done. Measured on 25 real sites: longer finds
  * nothing more, and with half of it two of them were not finished.
@@ -432,8 +435,7 @@ export class Loading {
 
   /** Not what counts visitors, and not what another site's box on this page does for itself. */
   #isPart(request: Request): boolean {
-    const { hostname } = new URL(request.url());
-    if (MEASURES.test(hostname)) return false;
+    if (isMeasure(request.url())) return false;
     if (this.#isInside || request.isNavigationRequest()) return true;
     try {
       const frame = request.frame();

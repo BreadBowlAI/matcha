@@ -26,6 +26,7 @@ import {
   type Vault,
   type VaultDesk,
   type Visit,
+  type WorkedOut,
 } from '../src/index.ts';
 
 export const agent: Principal = {
@@ -223,6 +224,11 @@ export function setup(readings: Found[] = [], more: Partial<Parts> = {}, map?: S
         ...{ request, method: 'GET', url: 'https://www.example.com/fetch', type: 'fetch' },
         ...{ status: 200, body: 'x'.repeat(1000) },
       })),
+      workOut: vi.fn(
+        async (_tab: string, _values: Record<string, string>): Promise<WorkedOut> => ({
+          ...{ url: tab.url, notices: [], refused: [], ways: [], unclear: [], silent: [] },
+        }),
+      ),
       read: vi.fn(async (_visit: Visit) => readings.shift() ?? found({})),
       findAgain: vi.fn(async (): Promise<PageKind | undefined> => undefined),
       teach: vi.fn(async (): Promise<Taught> => {

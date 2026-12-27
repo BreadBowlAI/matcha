@@ -1,0 +1,161 @@
+import type { Runner, RunnerHost } from '@matcha/core';
+import { type Asking, writeAsking } from '@matcha/manifest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
+import { startTestSite, type TestSite } from './site.ts';
+
+/** Every RunnerHost must pass these too: reading what is written on a page, and keeping how it was done. */
+export function keepingContract(name: string, makeHost: () => Promise<RunnerHost>): void {
+  describe.concurrent(`${name} keeps what was done`, () => {
+    let site: TestSite;
+    let host: RunnerHost;
+    let count = 0;
+
+    beforeAll(async () => {
+      [site, host] = await Promise.all([startTestSite(), makeHost()]);
+    });
+    afterAll(() => site?.close());
+
+    const it = test
+      // biome-ignore lint/correctness/noEmptyPattern: Vitest wants to see the braces.
+      .extend('runner', async ({}, { onCleanup }) => {
+        const runner = await host.start({
+          environment: { tenant: 'local', id: `keeping-${++count}`, settings: {} },
+          secrets: async () => [],
+          toHide: async () => [],
+          keep: async () => {},
+          manifests: async () => [],
+        });
+        onCleanup(() => runner.stop());
+        return runner;
+      });
+
+    type Fields = Asking['fields'];
+    const ask = (runner: Runner, path: string, fields: Fields) =>
+      runner.get({ address: `${site.origin}/keeping${path}`, fields, headers: {} });
+    const row = (...way: Fields[string]): Fields[string] => ['(li.tea)', true, ...way];
+    /** The steps that it found, the best first. */
+    const stepsFor = async (runner: Runner, path: string, values: Record<string, string>) => {
+      const { tab } = await runner.open(`${site.origin}/keeping${path}`);
+      const worked = await runner.workOut(tab, values);
+      const steps = worked.ways.map(({ steps }) =>
+        steps.map((step) =>
+          step.do === 'get' ? writeAsking(step) : `${step.method} ${step.address}`,
+        ),
+      );
+      return { ...worked, tab, steps };
+    };
+
+    it('reads what is written on a page, without opening it', async ({ runner }) => {
+      const answer = await ask(runner, '/written?q=of', {
+        name: row('(h3)', 0, '@text'),
+        link: row('(h3 > a)', 0, '@href'),
+        price: row('(.tea-price)', 0, '@text'),
+        since: row('(time)', 0, '@datetime'),
+        first: ['(li.tea)', 0, '(h3 > a)', 0, '@own'],
+        cup: ['(li.tea)', 0, '(.cup)', 0, '@text'],
+      });
+      expect(answer.rows[0]).toEqual({
+        ...{ name: 'Gyokuro of spring', link: `${site.origin}/keeping/tea/gyokuro` },
+        ...{ price: '€ 24.50', since: '2026-01-02' },
+      });
+      expect(answer.rows).toHaveLength(4);
+      expect(answer.values).toEqual({ first: 'Gyokuro spring', cup: null });
+      expect(answer.missing.cup).toContain('(.cup)');
+      expect(await runner.tabs()).toEqual([]);
+    });
+
+    it('says when a part of the page is not there, or can not be', async ({ runner }) => {
+      const gone = await ask(runner, '/written?q=of', { name: ['(.sold-out)', true, '@text'] });
+      expect(gone).toMatchObject({
+        rows: [],
+        missing: { name: 'Nothing on the page is (.sold-out).' },
+      });
+      const data = await ask(runner, '/api/teas', { name: ['(h1)', 0, '@text'] });
+      expect(data.missing.name).toContain('The answer is data, and not a page');
+      await expect(ask(runner, '/written', { name: ['(li..tea)', 0, '@text'] })).rejects.toThrow(
+        '(li..tea) is not a CSS selector.',
+      );
+    });
+
+    it('shows no key that is written there', async ({ runner }) => {
+      const { values } = await ask(runner, '/written?q=of', { key: ['(p.key)', 0, '@text'] });
+      expect(values.key).toMatch(/^Our key is \[hidden/);
+    });
+
+    it('says which part of a page has some words, and how to ask for it', async ({ runner }) => {
+      const { tab } = await runner.open(`${site.origin}/keeping/written?q=of`);
+      const [page] = (await runner.requests(tab, 'sencha of summer')).filter(({ found }) => found);
+      expect(page?.found?.[0]).toMatchObject({ path: '(li.tea)[](h3 > a)' });
+      expect(page?.step).toMatch(
+        /^get\('\/keeping\/written\?q=of', \{ \w+: '\(li\.tea\)\[\]\(h3 > a\)' \}\)$/,
+      );
+    });
+
+    it('finds the question behind what a page shows', async ({ runner }) => {
+      const { steps, ways, tab } = await stepsFor(runner, '/app?q=Of', { words: 'of' });
+      expect(steps[0]).toEqual([
+        "get('/keeping/api/teas?n=20&q={words}', { name: 'teas[].name', sold: 'teas[].sold' })",
+      ]);
+      expect(ways[0]?.sample.rows[0]).toEqual({ name: 'Gyokuro of spring', sold: '18843' });
+      // It asked once more, about nonsense. And what a page sends by itself is nothing that anyone did.
+      expect(
+        site.seen.filter((one) => one.includes('/api/teas') && one.includes('zqxvkj')),
+      ).toHaveLength(1);
+      expect(steps.flat().join()).not.toContain('collect');
+      expect(await runner.tabs()).toMatchObject([{ tab }]);
+    });
+
+    it('takes what is written when there is no data', async ({ runner }) => {
+      const { steps, ways } = await stepsFor(runner, '/written?q=of', { words: 'of' });
+      expect(steps).toHaveLength(1);
+      const [step = ''] = steps[0] ?? [];
+      expect(step).toMatch(/^get\('\/keeping\/written\?q=\{words\}', /);
+      expect(step).toContain("link: '(li.tea)[](h3 > a)@href'");
+      expect(step).toContain("price: '(li.tea)[](span.tea-price)'");
+      expect(step).toContain("place: '(li.tea)[](span.place)'");
+      // Not the names that change with each new version, and nothing that is on every page.
+      expect(step).not.toMatch(/css-|mt-2|nav|foot|select/);
+      expect(ways[0]?.sample.rows[1]).toMatchObject({ price: '€ 9.00', place: 'Shizuoka' });
+    });
+
+    it('takes the facts from a page about one thing, by what they are called', async ({
+      runner,
+    }) => {
+      const { steps, ways } = await stepsFor(runner, '/tea/sencha', { tea: 'sencha' });
+      expect(steps[0]?.[0]).toMatch(/^get\('\/keeping\/tea\/\{tea\}', /);
+      expect(steps[0]?.[0]).toContain(
+        "comes_from: '(table > tbody > tr)[(> th)=Comes from](> td)'",
+      );
+      const [{ sample: { values = {} } = {} } = {}] = ways;
+      expect(values).toMatchObject({ comes_from: 'Shizuoka', costs: '€ 9.00' });
+      // That is the same for every tea, so it says nothing about this one.
+      expect(Object.values(values)).not.toContain('A small one');
+      expect(Object.values(values)).not.toContain('We are open from nine to five');
+    });
+
+    it('finds what someone sent, and does not send it again', async ({ runner }) => {
+      const { tab, lines } = await runner.open(`${site.origin}/keeping/app?q=of`);
+      const ref = (label: string) =>
+        new RegExp(`"${label}"[^\\n]*?\\[(e\\d+)\\]`).exec(lines.join('\n'))?.[1] ?? '';
+      await runner.act(tab, { do: 'type', ref: ref('Note'), text: 'Hello tea', enter: false });
+      await runner.act(tab, { do: 'click', ref: ref('Say it') });
+      const said = () => site.seen.filter((one) => one.includes('/api/say')).length;
+      await vi.waitUntil(() => said() === 1);
+      const { ways } = await runner.workOut(tab, { text: 'Hello tea' });
+      expect(ways).toHaveLength(1);
+      expect(ways[0]?.steps).toMatchObject([
+        {
+          ...{ do: 'send', method: 'POST', address: '/keeping/api/say' },
+          body: { all: { note: '{text}', loud: false } },
+        },
+      ]);
+      expect(said()).toBe(1);
+    });
+
+    it('says that a site was too busy', async ({ runner }) => {
+      const { ways, refused } = await stepsFor(runner, '/busy?q=matcha', { words: 'matcha' });
+      expect(ways).toEqual([]);
+      expect(refused).toMatchObject([{ why: 'The site answered 429.' }]);
+    });
+  });
+}

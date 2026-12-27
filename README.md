@@ -63,8 +63,11 @@ matcha github.com/me/shop/issues/7 state=Closed            # give it a value to 
   link. You help, and it carries on.
 - **You say what agents may see.** `matcha censor linkedin.com image email` hides photos and email addresses there: on
   pages, in screenshots and in data. The agent can still click on them. [How that works](docs/12-manifests.md).
-- **Shortcuts.** An agent works out once how to do something on a site, and writes down the steps. After that it is one
-  command for every agent: `matcha run linkedin.com message person=jane-doe text="Hi"`. Many need no page at all: they
+- **Do it once, and it is one command.** An agent searches a site, and types `matcha keep t1 find words=tea`. Matcha works
+  out how the site was asked, tries that without the page, and from then on every agent has
+  `matcha run shop.example.com find words=coffee`. No code to write. [How it is sure](docs/12-manifests.md#kept-from-what-you-did).
+- **Shortcuts.** That works for steps too: `matcha run linkedin.com message person=jane-doe text="Hi"`. Many need no page at
+  all: they
   [ask the site for its data](docs/12-manifests.md#asking-for-data), or [send it a change](docs/12-manifests.md#sending-a-change).
 - **Some things are only yours.** Put your bank login in the vault as _only me_. An agent has to ask, and you unlock it
   for that one job.

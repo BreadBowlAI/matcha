@@ -1,0 +1,184 @@
+import type { Asking, Sending, WayFound } from '@matcha/manifest';
+import { describe, expect, it } from 'vitest';
+import type { DataAnswer, WorkedOut } from '../src/ports.ts';
+import { agent, owner, setup } from './setup.ts';
+
+const rows = [
+  { title: 'Gyokuro', sold: '18843' },
+  { title: 'Sencha', sold: '1204' },
+];
+const search: Asking = {
+  ...{ do: 'get', address: '/api/teas?q={words}', headers: {} },
+  fields: { title: ['teas', true, 'title'], sold: ['teas', true, 'sold'] },
+};
+const way = (step: Asking | Sending, request = 'r2'): WayFound => ({
+  ...{ requests: [request], steps: [step], score: 9, others: ['teas[].id'] },
+  sample: { values: {}, rows },
+});
+const say = (address: string, body = '{text}'): Sending => ({
+  ...{ do: 'send', method: 'POST', address, headers: {}, fields: {}, body: { all: { body } } },
+});
+
+async function start(worked: Partial<WorkedOut>, answer: Partial<DataAnswer> = { rows }) {
+  const made = setup();
+  const { matcha, browsers } = made;
+  await matcha.call(agent, 'open', { url: 'https://example.com' });
+  const [browser] = browsers;
+  if (!browser) throw new Error('There is no browser.');
+  browser.tabs.mockResolvedValue([{ tab: 't1', url: 'https://example.com/', title: 'Teas' }]);
+  browser.workOut.mockResolvedValue({
+    ...{ url: 'https://example.com/', notices: [], refused: [], unclear: [], silent: [] },
+    ...{ ways: [], ...worked },
+  });
+  browser.get.mockImplementation(async ({ address }) => ({
+    ...{ url: address, status: 200, values: {}, rows: [], missing: {}, ...answer },
+  }));
+  const keep = (name: string, blanks: string[], more: object = {}) =>
+    matcha.call(owner, 'keep', { tab: 't1', name, blanks, ...more });
+  return { ...made, browser, keep };
+}
+
+describe('keeping what was just done', () => {
+  it('tries it without the page, and then it is one command', async () => {
+    const { browser, keep, manifests, matcha } = await start({ ways: [way(search)] });
+    const kept = await keep('find', ['words=green tea'], { about: 'words: like green tea' });
+    expect(browser.workOut).toHaveBeenCalledWith('t1', { words: 'green tea' });
+    expect(kept).toMatchObject({
+      ...{ site: 'example.com', tried: true, others: ['teas[].id'], data: [{ rows }] },
+      shortcut: { usage: 'find words=…', about: 'words: like green tea' },
+      steps: ["get('/api/teas?q={words}', { title: 'teas[].title', sold: 'teas[].sold' })"],
+    });
+    expect(manifests.get('example.com')).toBe(`import { get, site } from 'matcha';
+
+export default site('example.com', {
+  shortcuts: {
+    // words: like green tea
+    find: [
+      get('/api/teas?q={words}', { title: 'teas[].title', sold: 'teas[].sold' }),
+    ],
+  },
+});
+`);
+    const run = { tab: 'example.com', name: 'find', blanks: ['words=hojicha'] };
+    await matcha.call(agent, 'run', run);
+    expect(browser.get.mock.calls.map(([{ address }]) => address)).toEqual([
+      ...['https://example.com/api/teas?q=green%20tea', 'https://example.com/api/teas?q=hojicha'],
+    ]);
+  });
+
+  it('leaves the manifest that is there as it is, and hides as much as before', async () => {
+    const { keep, manifests, matcha } = await start({ ways: [way(search)] });
+    const code = `import { email, site } from 'matcha';
+
+// Our own.
+export default site('example.com', { everywhere: [email.hide()] });
+`;
+    await matcha.call(owner, 'manifest.set', { code });
+    await keep('find', ['words=tea']);
+    expect(manifests.get('example.com')).toContain('// Our own.');
+    expect(manifests.get('example.com')).toContain('everywhere: [email.hide()]');
+    // The same name is not taken twice, unless someone says so.
+    await expect(keep('find', ['words=tea'])).rejects.toMatchObject({
+      message: expect.stringContaining('example.com has a shortcut called find already.'),
+    });
+    expect(await keep('find', ['words=tea'], { replace: true })).toMatchObject({ tried: true });
+  });
+
+  it('keeps nothing when it is not the same without the page', async () => {
+    for (const answer of [
+      { rows: [{ title: 'Something else', sold: '2' }] },
+      { rows: [], missing: { title: 'The answer has no teas.' } },
+      { status: 403, rows: [], instead: 'Who are you?' },
+    ]) {
+      const { keep, manifests } = await start({ ways: [way(search)] }, answer);
+      await expect(keep('find', ['words=tea'])).rejects.toMatchObject({
+        ...{ code: 'NOT_DONE', next: 'network t1 r2' },
+        message: expect.stringContaining('so nothing was kept. r2: '),
+      });
+      expect(manifests.size).toBe(0);
+    }
+    // What counts something can be higher by now.
+    const { keep } = await start(
+      { ways: [way(search)] },
+      { rows: rows.map((row) => ({ ...row, sold: '20000' })) },
+    );
+    expect(await keep('find', ['words=tea'])).toMatchObject({ tried: true });
+  });
+
+  it('never tries what changes something, and says so', async () => {
+    const { browser, keep } = await start({ ways: [way(say('/api/say'))] });
+    expect(await keep('tell', ['text=Hi'])).toMatchObject({
+      ...{ tried: false, steps: ["send('POST /api/say', { body: '{text}' })"] },
+    });
+    expect([browser.send.mock.calls, browser.get.mock.calls]).toEqual([[], []]);
+  });
+
+  it('asks which one when it could be more than one', async () => {
+    const ways = [way(say('/api/say'), 'r3'), way(say('/api/log'), 'r4')];
+    const { keep, manifests } = await start({ ways });
+    await expect(keep('tell', ['text=Hi'])).rejects.toThrow(
+      'The page sent this in 2 ways, and it could be any of them. Say which one, with --request:\n  r3  POST /api/say\n  r4  POST /api/log',
+    );
+    expect(manifests.size).toBe(0);
+    expect(await keep('tell', ['text=Hi'], { request: 'r4' })).toMatchObject({
+      steps: ["send('POST /api/log', { body: '{text}' })"],
+    });
+    await expect(keep('other', ['text=Hi'], { request: 'r9' })).rejects.toThrow(
+      'These are: r3, r4.',
+    );
+    // It was asked for too, so maybe nobody wanted to change anything.
+    const unsure = await start({ ways: [way(say('/api/log'))], silent: ['r1'] });
+    await expect(unsure.keep('find', ['words=tea'])).rejects.toThrow('So nothing was kept.');
+  });
+
+  it.each([
+    [{}, 'Nothing that this tab asked or sent has "tea" in it.', 'network t1'],
+    [{ unclear: ['"tea" is there 2 times.'] }, '"tea" is there 2 times.', undefined],
+    [{ silent: ['r5'] }, 'The site was asked for it with r5, but', 'network t1 --find <text>'],
+    [
+      { refused: [{ request: 'r7', why: 'The site answered 429.' }] },
+      `r7 has "tea" in it, but that can't be a shortcut. The site answered 429.`,
+      'network t1 r7',
+    ],
+  ] satisfies [Partial<WorkedOut>, string, string | undefined][])(
+    'says why when there is nothing: %j',
+    async (worked, message, next) => {
+      const { keep, manifests } = await start(worked);
+      await expect(keep('find', ['words=tea'])).rejects.toMatchObject({
+        message: expect.stringContaining(message),
+        ...(next && { next: expect.stringContaining(next) }),
+      });
+      expect(manifests.size).toBe(0);
+    },
+  );
+
+  it('says what is wrong before it looks at anything', async () => {
+    const { browser, keep, matcha } = await start({ ways: [way(search)] });
+    for (const [name, blank, problem] of [
+      ['two words', 'words=tea', "can't be the name of a shortcut"],
+      ['find', 'my-words=tea', "can't be the name of a blank"],
+      ['find', 'words=', 'Say what words was'],
+      ['find', 'tea', 'Say what "tea" is for'],
+      ['find', 'words=[secret: shop]', "can't have a secret in words"],
+    ] as const) {
+      await expect(keep(name, [blank])).rejects.toThrow(problem);
+    }
+    const nowhere = matcha.call(owner, 'keep', { tab: 'example.com', name: 'find' });
+    await expect(nowhere).rejects.toMatchObject({
+      ...{ message: expect.stringContaining('example.com is not a tab.') },
+      next: expect.stringContaining('open example.com'),
+    });
+    // Whoever may only use this environment can't change what is there for all.
+    const theirs = matcha.call(agent, 'keep', { tab: 't1', name: 'find', blanks: ['words=tea'] });
+    await expect(theirs).rejects.toMatchObject({ code: 'NOT_ALLOWED' });
+    expect(browser.workOut).not.toHaveBeenCalled();
+  });
+
+  it('writes in full what is asked beside the site, and keeps it there', async () => {
+    const step = { ...search, address: 'https://api.example.com/teas?q={words}' };
+    const { keep } = await start({ ways: [way(step)] });
+    expect(await keep('find', ['words=tea'])).toMatchObject({
+      ...{ site: 'example.com', steps: [expect.stringContaining("get('https://api.example.com/")] },
+    });
+  });
+});

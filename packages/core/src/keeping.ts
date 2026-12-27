@@ -1,0 +1,235 @@
+import {
+  type Asking,
+  isAsking,
+  isLent,
+  type Sending,
+  type Shortcut,
+  type WayFound,
+  withAlong,
+  writeAsking,
+} from '@matcha/manifest';
+import { type InputOf, MatchaError, type OutputOf } from '@matcha/protocol';
+import { namesIn } from './hide.ts';
+import { isTab } from './names.ts';
+import type { Runner, WorkedOut } from './ports.ts';
+import { addressOf, helpOf, type Row, readBlanks, runShortcut } from './shortcuts.ts';
+
+/** Where shortcuts are kept. */
+interface Shelf {
+  /** The site that a shortcut for this page is for, when it asks at these addresses. */
+  siteFor(url: string, asks: string[]): Promise<string>;
+  called(site: string, name: string): Promise<Shortcut | undefined>;
+  keep(site: string, shortcut: Shortcut): Promise<void>;
+}
+
+/** The first ones. If none of them gives what the page shows, the others will not either. */
+const MOST_TRIES = 3;
+const MOST_LISTED = 5;
+/** So much of a row has to be the same. What counts something can be higher by now. */
+const SAME = 0.5;
+
+/**
+ * "matcha keep": makes a shortcut of what someone just did in a tab. It works out the question behind it,
+ * asks that once more without the page, and only keeps it when the same comes back.
+ */
+export async function keepShortcut(
+  runner: Runner,
+  shelf: Shelf,
+  { tab, name, blanks, about, request, replace }: Omit<InputOf<'keep'>, 'env' | 'why'>,
+): Promise<OutputOf<'keep'>> {
+  if (!isTab(tab)) {
+    const problem = `${tab} is not a tab. Do it once in a tab first, and then keep it.`;
+    throw new MatchaError('BAD_INPUT', problem, { next: `open ${tab}` });
+  }
+  checkName(name);
+  const values = readBlanks(blanks);
+  for (const [blank, value] of Object.entries(values)) checkBlank(blank, value);
+  const url = await addressOf(runner, tab);
+  await checkFree(shelf, { url, name, replace });
+
+  const worked = await runner.workOut(tab, values);
+  const ways = worked.ways.filter((one) => !request || one.requests.includes(request));
+  const [first] = ways;
+  if (!first) throw nothingFound(tab, values, worked, request);
+  const isSend = (way: WayFound) => way.steps.at(-1)?.do === 'send';
+  if (isSend(first)) {
+    if (!request) checkOnly(tab, ways.filter(isSend), worked);
+    const { site, shortcut } = await shortcutFrom(shelf, first, { url, name, about });
+    await shelf.keep(site, shortcut);
+    return { ...kept(site, shortcut, worked), tried: false, others: [] };
+  }
+
+  const problems: string[] = [];
+  for (const way of ways.filter((one) => !isSend(one)).slice(0, MOST_TRIES)) {
+    const { site, shortcut } = await shortcutFrom(shelf, way, { url, name, about });
+    const began = Date.now();
+    const tried = await tryOut(runner, { ...shortcut, site }, values, way);
+    if ('problem' in tried) {
+      problems.push(`${way.requests.join(' and ')}: ${tried.problem}`);
+      continue;
+    }
+    const ms = Date.now() - began;
+    await shelf.keep(site, shortcut);
+    return {
+      ...{ ...kept(site, shortcut, worked), tried: true, ms },
+      ...{ ...(tried.data && { data: tried.data }), others: way.others },
+    };
+  }
+  throw new MatchaError(
+    'NOT_DONE',
+    `Matcha found how the page gets it, but without the page it is not the same, so nothing was kept. ${problems.join(' ')}`,
+    { next: `network ${tab} ${first.requests.at(-1)}` },
+  );
+}
+
+const kept = (site: string, shortcut: Shortcut, { notices }: WorkedOut) => ({
+  ...{ site, shortcut: helpOf(shortcut), notices },
+  steps: shortcut.steps.map((step) => (isAsking(step) ? writeAsking(step) : step.do)),
+});
+
+const NAME = /^[a-z]\w*$/i;
+function checkName(name: string): void {
+  if (/^[a-z][\w-]*$/i.test(name)) return;
+  const problem = `"${name}" can't be the name of a shortcut. Take one word, like find.`;
+  throw new MatchaError('BAD_INPUT', problem);
+}
+
+function checkBlank(blank: string, value: string): void {
+  if (!NAME.test(blank)) {
+    throw new MatchaError('BAD_INPUT', `"${blank}" can't be the name of a blank. Take one word.`);
+  }
+  if (namesIn(value).length > 0) {
+    throw new MatchaError('BAD_INPUT', `A shortcut like this can't have a secret in ${blank}.`);
+  }
+  if (value.trim() === '') {
+    throw new MatchaError(
+      'BAD_INPUT',
+      `Say what ${blank} was, like ${blank}="tea". Matcha looks for that in what the page asked.`,
+    );
+  }
+}
+
+async function checkFree(
+  shelf: Shelf,
+  { url, name, replace }: { url: string; name: string; replace: boolean },
+): Promise<void> {
+  const site = await shelf.siteFor(url, []);
+  if (replace || !(await shelf.called(site, name))) return;
+  throw new MatchaError(
+    'BAD_INPUT',
+    `${site} has a shortcut called ${name} already. Take another name, or put this one in its place with --replace.`,
+    { next: `manifest ${site}` },
+  );
+}
+
+/** What is asked at the site itself is short in there, and all else is written in full. */
+async function shortcutFrom(
+  shelf: Shelf,
+  { steps }: WayFound,
+  { url, name, about }: { url: string; name: string; about: string | undefined },
+): Promise<{ site: string; shortcut: Shortcut }> {
+  const { origin, host } = new URL(url);
+  const whole = (address: string) => (address.startsWith('/') ? origin + address : address);
+  const isLending = (step: Asking | Sending) =>
+    JSON.stringify(step.headers).includes('"page"') || JSON.stringify(step).includes('{"page":');
+  // One that a page lends something for can be anywhere.
+  const asks = steps.filter((step) => !isLending(step)).map(({ address }) => whole(address));
+  const site = await shelf.siteFor(url, asks);
+  const inFull = (address: string) => (host === site ? address : whole(address));
+  const written = steps.map((step) => ({
+    ...withAlong(step, (one) => (isLent(one) && 'page' in one ? { page: inFull(one.page) } : one)),
+    address: inFull(step.address),
+  }));
+  return { site, shortcut: { name, ...(about && { about }), steps: written } };
+}
+
+/** Asks it all again, without the page. It has to say what the page said. */
+async function tryOut(
+  runner: Runner,
+  shortcut: Shortcut & { site: string },
+  values: Record<string, string>,
+  { sample }: WayFound,
+): Promise<{ data?: OutputOf<'run'>['data'] } | { problem: string }> {
+  const ran = await runShortcut(runner, async () => [shortcut], {
+    ...{ tab: shortcut.site, name: shortcut.name, seconds: 10 },
+    blanks: Object.entries(values).map(([name, value]) => `${name}=${value}`),
+  }).catch((error) => {
+    if (error instanceof MatchaError) return { problem: error.message };
+    throw error;
+  });
+  if ('problem' in ran) return ran;
+  const [problem] = ran.problems;
+  if (problem) return { problem: problem.problem };
+  const last = ran.data?.at(-1);
+  const now = { values: last?.values ?? {}, rows: last?.rows ?? [] };
+  const isThere =
+    sample.rows.length > 0
+      ? sample.rows.some((row) => now.rows.some((one) => isAlike(row, one)))
+      : isAlike(sample.values, now.values);
+  return isThere ? { data: ran.data } : { problem: 'It says something else than the page.' };
+}
+
+function isAlike(one: Row, other: Row): boolean {
+  const names = Object.keys(one).filter((name) => one[name] !== null);
+  const same = names.filter((name) => one[name] === other[name]);
+  return same.length > 0 && same.length >= names.length * SAME;
+}
+
+/** Of two things that were sent, nobody can say which one was meant. */
+function checkOnly(tab: string, sends: WayFound[], { silent }: WorkedOut): void {
+  if (silent.length > 0) {
+    throw new MatchaError(
+      'NOT_DONE',
+      `${cantTell(silent)} It was sent somewhere too, but that does not say what the page shows. So nothing was kept. Was it to change something there? Say which one it is: --request ${sends[0]?.requests.at(-1)}`,
+      { next: `network ${tab} ${silent.at(-1)}` },
+    );
+  }
+  if (sends.length < 2) return;
+  const list = sends
+    .slice(0, MOST_LISTED)
+    .map(({ requests, steps }) => {
+      const last = steps.at(-1);
+      return `\n  ${requests.at(-1)}  ${last && 'method' in last ? last.method : ''} ${last?.address.replace(/\?.*/s, '')}`;
+    })
+    .join('');
+  throw new MatchaError(
+    'NOT_DONE',
+    `The page sent this in ${sends.length} ways, and it could be any of them. Say which one, with --request:${list}`,
+    { next: `network ${tab} ${sends[0]?.requests.at(-1)}` },
+  );
+}
+
+const cantTell = (silent: string[]) =>
+  `The site was asked for it with ${silent.at(-1)}, but Matcha can't tell what in the answer is about that, and what is on every page there.`;
+
+function nothingFound(
+  tab: string,
+  values: Record<string, string>,
+  { unclear, silent, refused, ways }: WorkedOut,
+  request?: string,
+): MatchaError {
+  const all = Object.values(values).map((value) => JSON.stringify(value));
+  const said = all.join(' and ');
+  const [last] = refused.toReversed();
+  if (request && ways.length > 0) {
+    const others = ways.slice(0, MOST_LISTED).flatMap(({ requests }) => requests.at(-1) ?? []);
+    const problem = `${request} is not one that goes from ${said || 'nothing'} to what the page shows. These are: ${others.join(', ')}.`;
+    return new MatchaError('NOT_FOUND', problem, { next: `network ${tab} ${request}` });
+  }
+  if (unclear.length > 0) return new MatchaError('NOT_DONE', unclear.slice(0, 3).join(' '));
+  if (silent.length > 0) {
+    return new MatchaError(
+      'NOT_FOUND',
+      `${cantTell(silent)} So nothing was kept. To write the steps yourself, look for something that you want to know, in the words of the page.`,
+      { next: `network ${tab} --find <text>` },
+    );
+  }
+  if (last) {
+    const problem = `${last.request} has ${said || 'what the page shows'} in it, but that can't be a shortcut. ${last.why}`;
+    return new MatchaError('NOT_DONE', problem, { next: `network ${tab} ${last.request}` });
+  }
+  const what = said
+    ? `Nothing that this tab asked or sent has ${said} in it. Say it the way the page had it, or search there first. Some pages also look through what they have already, and ask nobody.`
+    : 'The page shows nothing of the data that it asked for.';
+  return new MatchaError('NOT_FOUND', what, { next: `network ${tab}` });
+}

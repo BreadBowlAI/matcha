@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "@matcha/core": "workspace:*",
+    "@matcha/manifest": "workspace:*",
     "@matcha/protocol": "workspace:*",
     "@matcha/blanks": "workspace:*",
     "vitest": "catalog:"

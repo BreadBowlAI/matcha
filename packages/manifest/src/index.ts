@@ -1,5 +1,17 @@
-export { dataFrom, type Place, refusalIn, waysIn, whereIs } from './data.ts';
-export { isList, type Path, type Picked, partsOf, pick, textOf, whyMissing } from './fields.ts';
+export { withShortcut } from './adding.ts';
+export { dataFrom, isPage, type Place, refusalIn, waysIn, whereIs } from './data.ts';
+export { nameInPage, type Wanted, wantedOf } from './elements.ts';
+export {
+  isCss,
+  isList,
+  type Path,
+  type Picked,
+  partsOf,
+  pick,
+  textOf,
+  whyMissing,
+} from './fields.ts';
+export { type Once, type WayFound, type WaysFound, waysFrom } from './keeping.ts';
 export {
   fits,
   type Hides,
@@ -54,4 +66,5 @@ export {
   wantedIn,
   withBlanksApart,
 } from './shortcuts.ts';
+export { PageWords } from './words.ts';
 export { types, writeAsking, writeManifest } from './write.ts';

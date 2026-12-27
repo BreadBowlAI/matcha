@@ -3,7 +3,7 @@
 ## Working today
 
 - [x] Installs with one line, and gets its own Chromium
-- [x] 44 commands, with no setup. The browser starts and rests by itself
+- [x] 45 commands, with no setup. The browser starts and rests by itself
 - [x] Acting says what changed. Errors name the next command
 - [x] A whole form in one command, with the names the page shows
 - [x] The same things from up to 50 pages in one command, also on sites it never saw
@@ -20,6 +20,8 @@
 - [x] Shortcuts: the steps you take often on a site, written down once, in one command
 - [x] Asking a site for its data in a shortcut, without a page. Matcha says where a page has its words from
 - [x] Changing something on a site in a shortcut, without a page. Sent once, and "nobody can tell" is an answer too
+- [x] `keep`: do it once on the page, and it is a shortcut. Worked out, tried, and only kept when it says the same
+- [x] Reading what is only written on a page, without opening it
 - [x] Blind mode: read and change things by name, learned by example, repaired by itself
 - [x] Reading from a site's own data, found while learning
 - [x] A person can help on the live tab, give a secret, look at one, or say yes or no

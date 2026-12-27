@@ -22,6 +22,12 @@ const shop = {
   ],
 };
 
+/** The value beside "License", in a table of facts. */
+const LICENSE: Path = [
+  ...['(tr)', { its: ['(th)', 0, '@text'], is: 'License' }],
+  ...['(td)', 0, '@text'],
+];
+
 describe('a path', () => {
   it.each([
     ['title', ['title']],
@@ -39,6 +45,16 @@ describe('a path', () => {
     ['[by.name={who}]', [{ its: ['by', 'name'], is: '{who}' }]],
     ['a[b=c=d. e]', ['a', { its: ['b'], is: 'c=d. e' }]],
     ['a[b="c[0]"].d', ['a', { its: ['b'], is: 'c[0]' }, 'd']],
+    // A part of a page, by its selector.
+    ['(h1)', ['(h1)', 0, '@text']],
+    ['(.gem)[]', ['(.gem)', true, '@text']],
+    ['(.gem)[](h2 > a)', ['(.gem)', true, '(h2 > a)', 0, '@text']],
+    ['(.gem)[](h2 > a)@href', ['(.gem)', true, '(h2 > a)', 0, '@href']],
+    ['(.gem)[]@data-id', ['(.gem)', true, '@data-id']],
+    ['(.gem)[:10](.tag)[]', ['(.gem)', { first: 10 }, '(.tag)', true, '@text']],
+    ['(.gem)[2]@own', ['(.gem)', 2, '@own']],
+    ['(tr)[(th)=License](td)', LICENSE],
+    ['(a:not([href^="/x"]))', ['(a:not([href^="/x"]))', 0, '@text']],
   ] satisfies [string, Path][])('%s is read, and written the same way', (text, path) => {
     expect(pathOf(text)).toEqual(path);
     expect(textOf(path)).toBe(text);
@@ -48,6 +64,8 @@ describe('a path', () => {
     ...['', '.', '.a', 'a.', 'a...b', 'a[', 'a[x]', 'a]', 'a[]b', ' a', 'a. b', '[""]'],
     ...['a[=b]', 'a[b=]', 'a[b=""]', 'a[b="c]', 'a[b[0]=c]'],
     ...['a[:]', 'a[:0]', 'a[1:2]'],
+    // A selector is for a page, and data has none.
+    ...['docs[](h3)', '(h3).title', 'docs[]@x', '(.a', '()', '(h1)(h2'],
   ])('"%s" is not one', (text) => expect(pathOf(text)).toBeUndefined());
 
   it('can have what it looks for between quotes', () => {
@@ -337,5 +355,41 @@ describe('where words are in data', () => {
     const other = { video: { title: { text: 'Something else' } } };
     expect(places(deep({ other }), 'two')[0]?.[0]).toBe('..c[].video.title.text');
     expect(places(deep({ other, c: [other] }), 'two')[0]?.[0]).toBe('a.b.c[].video.title.text');
+  });
+});
+
+describe('reading a page', () => {
+  /** What the browser gives for these paths. */
+  const page = {
+    '(.gem)': [
+      { '(h2)': [{ '@text': 'Rails' }], '(a)': [{ '@href': 'https://a.example/rails' }] },
+      { '(h2)': [{ '@text': 'Rake' }], '(a)': [], '(.tag)': [] },
+    ],
+    '(tr)': [
+      { '(th)': [{ '@text': 'Owner' }], '(td)': [{ '@text': 'Ada' }] },
+      { '(th)': [{ '@text': 'License' }], '(td)': [{ '@text': 'MIT' }] },
+    ],
+    '(.sold)': [],
+  };
+
+  it('has a row for each element, also when one has nothing there', () => {
+    expect(read(page, { name: '(.gem)[](h2)', link: '(.gem)[](a)@href' })).toEqual({
+      ...{ values: {}, missing: {} },
+      rows: [
+        { name: 'Rails', link: 'https://a.example/rails' },
+        { name: 'Rake', link: null },
+      ],
+    });
+    expect(read(page, { license: '(tr)[(th)=license](td)' }).values).toEqual({ license: 'MIT' });
+  });
+
+  it('says so when a part of the page is gone, and never that there is nothing', () => {
+    const { missing, rows } = read(page, { name: '(.sold)[](h2)' });
+    expect(rows).toEqual([]);
+    expect(missing).toEqual({ name: 'Nothing on the page is (.sold).' });
+    expect(read({ '(.x)': undefined }, { name: '(.x)' }).missing.name).toContain('(.x)');
+    expect(read({ total: 0 }, { name: '(.x)' }).missing).toEqual({
+      name: "The answer is data, and not a page, so (.x) can't be there.",
+    });
   });
 });

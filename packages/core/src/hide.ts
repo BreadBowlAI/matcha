@@ -164,7 +164,15 @@ function canHold(text: string, { signs }: Sign): boolean {
   });
 }
 
-function signsOf({ name, value, shown }: ToHide): Sign[] {
+/** One list is often used for many texts, one after the other. */
+const known = new WeakMap<ToHide, Sign[]>();
+function signsOf(secret: ToHide): Sign[] {
+  const signs = known.get(secret) ?? newSigns(secret);
+  known.set(secret, signs);
+  return signs;
+}
+
+function newSigns({ name, value, shown }: ToHide): Sign[] {
   const signs = value.split(/[^A-Za-z0-9]+/).filter(Boolean);
   // After so many letters it can be no other, and it goes on for as long as nothing ends it.
   const isLong = value.length > LONG && !/[\s"'<>]/.test(value);

@@ -24,6 +24,7 @@ import { Asks, infoOf, randomId } from './asks.ts';
 import { Blanks } from './blanks.ts';
 import { downloadAll } from './downloads.ts';
 import { hideRandom, namesIn, type ToHide, toHideOf } from './hide.ts';
+import { keepShortcut } from './keeping.ts';
 import { Manifests } from './manifests.ts';
 import { checkNamed, isDrawing, isRef, isTab, noTab } from './names.ts';
 import { brief, fitting, NO_CHANGE, narrow, START_OF_PAGE, startOf } from './outline.ts';
@@ -276,6 +277,19 @@ export class Matcha {
         (address) => this.#manifests.shortcuts(who.tenant, address),
         input,
       ),
+    keep: async (who, { env, ...input }) => {
+      needsAll(who, 'change manifests');
+      const kept = await keepShortcut(
+        await this.#runner(who.tenant, env),
+        {
+          siteFor: (...where) => this.#manifests.siteFor(who.tenant, ...where),
+          called: (...one) => this.#manifests.shortcutCalled(who.tenant, ...one),
+          keep: (...one) => this.#manifests.keep(who.tenant, ...one),
+        },
+        input,
+      );
+      return { ...kept, what: kept.site };
+    },
     click: async (who, input) => {
       // A passkey that could not be saved would lock its owner out, so check that first.
       if (input.passkey) await this.#mine(who.tenant, input.env, input.passkey);

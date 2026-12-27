@@ -33,11 +33,13 @@ import {
   along,
   isLent,
   type Sending,
+  type Wanted,
   writtenOut,
 } from '@matcha/manifest';
 import { MatchaError, sameSite } from '@matcha/protocol';
 import type { BrowserContext, ElementHandle, Page, Request, Response } from 'playwright-core';
 import { BlankPages } from './blank-pages.ts';
+import { readElements, type Written } from './elements.ts';
 import { Lending } from './lending.ts';
 import { fileIn, Loading, outlineOf } from './loading.ts';
 import { type Taken, takePieces } from './pieces.ts';
@@ -273,6 +275,17 @@ export class Reader {
       next = next && this.#check(sentOn(next, to, at));
     }
     throw new MatchaError('SITE_CHANGED', `${host} did not answer.`);
+  }
+
+  /**
+   * Makes data of a page that has none, with the elements in it by their selectors. Without `wanted` it is
+   * everything that someone could want to know.
+   */
+  async elements(html: string, url: string, wanted?: Wanted): Promise<Written> {
+    const read = (page: Page) => page.evaluate(readElements, { html, url, wanted });
+    const answer = await this.#blank.on(url, read);
+    if ('data' in answer) return answer.data;
+    throw new MatchaError('BAD_INPUT', answer.problem, { next: 'docs manifest' });
   }
 
   /**
@@ -573,7 +586,8 @@ export class Reader {
         const signal = AbortSignal.timeout(timeout);
         // The empty page itself is nothing that the site knows.
         const from = { referrer: '/', credentials: 'include', cache: 'no-store' } as const;
-        const said = { accept: 'application/json, text/plain, */*', ...headers };
+        const accept = 'application/json, text/plain, text/html;q=0.9, */*;q=0.8';
+        const said = { accept, ...headers };
         try {
           const response = await fetch(address, { ...from, ...rest, headers: said, signal });
           return { url: response.url, status: response.status, text: await response.text() };

@@ -3,11 +3,15 @@
  * everything with a name, wherever it is. So "docs[].title" is ['docs', true, 'title'], and
  * "..book.title" is [{ any: 'book' }, 'title']. The only one of a list that says something is
  * "docs[title=Tea].id", or ['docs', { its: ['title'], is: 'Tea' }, 'id']. And { first: 10 } is "[:10]".
+ *
+ * Many pages have no data, only words. There a CSS selector is the name of a part: "(.gem)[](h3)" is
+ * ['(.gem)', true, '(h3)', 0, '@text'], the words in the first h3 of every .gem. "(h3 a)@href" is where
+ * the link leads. An element is a group like any other, with its attributes and what is inside of it.
  */
 export type Path = Part[];
 type Part = string | number | true | { any: string } | { first: number } | Only;
 interface Only {
-  its: string[];
+  its: Path;
   is: string;
 }
 
@@ -20,13 +24,26 @@ export interface Picked {
   missing: Record<string, string>;
 }
 
-const NAME = '[^.[\\]\\s](?:[^.[\\]]*[^.[\\]\\s])?';
-const ONLY = '\\[([^[\\]\\s="]+)=(?:"([^"]+)"|([^"\\]]+))\\]';
+/** With other ones inside of it, like "(li:not(.ad))". */
+const CSS = '\\((?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))+\\)';
+const NAME = '[^.[\\]\\s(](?:[^.[\\]]*[^.[\\]\\s])?';
+const ITS = `(?:${CSS}(?:@[\\w-]+)?|[^[\\]\\s="]+)`;
+const ONLY = `\\[(${ITS})=(?:"([^"]+)"|([^"\\]]+))\\]`;
+/** An attribute comes right after an element: "(a)@href", or "(a)[]@href" for all of them. */
+const ATTRIBUTE = '(?<=[)\\]])@([\\w-]+)';
 const PART = new RegExp(
-  `(\\.{0,2})(${NAME})|\\["([^"]+)"\\]|\\[(-?\\d+)?\\]|\\[:([1-9]\\d*)\\]|${ONLY}`,
+  `(${CSS})|${ATTRIBUTE}|(\\.{0,2})(${NAME})|\\["([^"]+)"\\]|\\[(-?\\d+)?\\]|\\[:([1-9]\\d*)\\]|${ONLY}`,
   'y',
 );
 const IS_NAME = new RegExp(`^${NAME}$`);
+const IS_CSS = new RegExp(`^${CSS}$`);
+/** All the words in an element. */
+const TEXT = '@text';
+
+/** Is this what a page's elements are called, and not a name in its data? */
+export const isCss = (part: unknown): part is `(${string})` =>
+  typeof part === 'string' && part.startsWith('(') && IS_CSS.test(part);
+const hasCss = (path: Path) => path.some(isCss);
 
 /**
  * Reads "docs[].title", "docs[:10].title", "prices[0].amount", "docs[title=Tea].id" or "..book.title". Undefined when it is
@@ -36,26 +53,58 @@ export function pathOf(text: string): Path | undefined {
   const path: Path = [];
   PART.lastIndex = 0;
   while (PART.lastIndex < text.length) {
-    const [all, dots, name, odd, at, first, its, quoted, bare] = PART.exec(text) ?? [];
+    const [all, css, attribute, dots, name, odd, at, first, its, quoted, bare] =
+      PART.exec(text) ?? [];
+    const isElement = hasCss(path);
     // Only what comes after something has a dot before it.
     if (all === undefined || (name !== undefined && dots?.length === (path.length > 0 ? 0 : 1))) {
       return undefined;
     }
-    if (odd !== undefined) path.push(odd);
+    // Data has no elements in it, and in an element there are only others, and what is written on it.
+    if (css !== undefined && path.length > 0 && !isElement) return undefined;
+    if (isElement ? (name ?? odd) !== undefined : attribute !== undefined) return undefined;
+    if (path.at(-1)?.toString().startsWith('@') && isElement) return undefined;
+    if (css !== undefined) path.push(css);
+    else if (attribute !== undefined) path.push(`@${attribute}`);
+    else if (odd !== undefined) path.push(odd);
     else if (first !== undefined) path.push({ first: Number(first) });
-    else if (its !== undefined) path.push({ its: its.split('.'), is: quoted ?? bare ?? '' });
-    else if (name === undefined) path.push(at === undefined ? true : Number(at));
+    else if (its !== undefined) {
+      const isIts = isElement || its.startsWith('(') ? pathInElement(its) : its.split('.');
+      path.push({ its: isIts, is: quoted ?? bare ?? '' });
+    } else if (name === undefined) path.push(at === undefined ? true : Number(at));
     else path.push(dots === '..' ? { any: name } : name);
   }
-  return path.length > 0 ? path : undefined;
+  return path.length > 0 ? wholeWay(path) : undefined;
+}
+
+/** "(h3)" in short, or "@id". */
+const pathInElement = (text: string): Path => {
+  const [, css, attribute] = /^(\(.*\))?(@[\w-]+)?$/s.exec(text) ?? [];
+  return css || attribute ? wholeWay([...(css ? [css] : []), attribute ?? TEXT]) : [text];
+};
+
+/** Which one is meant when nobody says it: the first one, and all the words in it. */
+function wholeWay(path: Path): Path {
+  if (!hasCss(path)) return path;
+  const isWhich = (part: Part | undefined) =>
+    part === true || typeof part === 'number' || isFirst(part) || isOnly(part);
+  const whole = path.flatMap(
+    (part, at): Path => (isCss(part) && !isWhich(path[at + 1]) ? [part, 0] : [part]),
+  );
+  const last = whole.at(-1);
+  return typeof last === 'string' && last.startsWith('@') ? whole : [...whole, TEXT];
 }
 
 export const textOf = (path: Path): string =>
   path
-    .map((part) => {
+    .map((part, at) => {
+      if (isCss(part)) return part;
+      const isElement = hasCss(path.slice(0, at)) || (at === 0 && String(part).startsWith('@'));
+      if (isElement && part === 0 && isCss(path[at - 1])) return '';
+      if (isElement && typeof part === 'string') return part === TEXT && at > 0 ? '' : part;
       if (part === true) return '[]';
       if (isOnly(part))
-        return `[${part.its.join('.')}=${/\]/.test(part.is) ? `"${part.is}"` : part.is}]`;
+        return `[${textOf(part.its)}=${/\]/.test(part.is) ? `"${part.is}"` : part.is}]`;
       if (isFirst(part)) return `[:${part.first}]`;
       if (typeof part === 'object') return `..${part.any}`;
       if (typeof part === 'number') return `[${part}]`;
@@ -126,14 +175,24 @@ function valueAt(data: unknown, path: Path): string | null | undefined {
   return texts.length > 0 ? texts.join(', ') : null;
 }
 
-const SIGNS: Record<string, string> = { quot: '"', amp: '&', lt: '<', gt: '>', '#39': "'" };
+const SIGNS: Record<string, string> = { quot: '"', amp: '&', lt: '<', gt: '>', nbsp: ' ' };
 /** Without the signs that a page writes in place of others. */
 export const unescaped = (text: string) =>
-  text.replaceAll(/&(quot|amp|lt|gt|#39);/g, (_, name: string) => SIGNS[name] ?? '');
+  text.replaceAll(
+    /&(?:(quot|amp|lt|gt|nbsp)|#(\d{1,6})|#x([\da-f]{1,5}));/gi,
+    (all, name, ten, hex) => {
+      if (name) return SIGNS[String(name).toLowerCase()] ?? all;
+      const code = ten ? Number(ten) : Number.parseInt(hex, 16);
+      return code > 31 && code <= 0x10ffff ? String.fromCodePoint(code) : ' ';
+    },
+  );
+
+/** Only for how a few letters look, also in the middle of a word. */
+const STYLE = /<\/?(?:em|mark|b|i|strong|u|wbr)(?:\s[^<>]*)?>/gi;
 
 /** On one line, and without the marks that are only for how it looks. */
 export const plain = (text: string) =>
-  unescaped(text.replaceAll(/<\/?[a-z][^<>]*>/gi, ' '))
+  unescaped(text.replaceAll(STYLE, '').replaceAll(/<\/?[a-z][^<>]*>/gi, ' '))
     .replaceAll(/\s+/g, ' ')
     .trim();
 
@@ -184,6 +243,8 @@ export function pick(data: unknown, fields: Record<string, Path>): Picked {
 }
 
 const isEmpty = (data: unknown, path: Path) =>
+  // Nobody can tell a page that has found nothing from one that is made in another way now.
+  !hasCss(path) &&
   (path.at(-1) === true || isFirst(path.at(-1))) &&
   allAt(data, path.slice(0, -1)).some((one) => Array.isArray(one) && one.length === 0);
 
@@ -213,7 +274,15 @@ function whyNot(data: unknown, path: Path): string {
   for (const [index, part] of path.entries()) {
     const way = textOf(path.slice(0, index));
     const called = way || 'The answer';
-    if (isAny(part)) {
+    if (isCss(part)) {
+      const all = isGroup(here) ? here[part] : undefined;
+      if (!Array.isArray(all))
+        return `The answer is data, and not a page, so ${part} can't be there.`;
+      if (all.length === 0) return `Nothing ${way ? `in ${way}` : 'on the page'} is ${part}.`;
+      here = all;
+    } else if (typeof part === 'string' && hasCss(path.slice(0, index))) {
+      return `${called} has no ${part.slice(1)}.`;
+    } else if (isAny(part)) {
       const found = named(here, part.any);
       if (found.length === 0) return `Nothing in ${way || 'the answer'} is called ${part.any}.`;
       here = found.find(isGroup) ?? found[0];
@@ -250,7 +319,7 @@ function whyNot(data: unknown, path: Path): string {
 
 /** The words that it was looked for with are no secret: whoever reads this has said them. */
 function whyNotOne(list: unknown[], { its, is }: Only, way: string): string {
-  const name = its.join('.');
+  const name = textOf(its);
   const where = way || 'the answer';
   const said = list.map((one) => valueAt(one, its)).filter((says) => says !== undefined);
   if (list.length === 0) return `There is nothing in ${where}.`;

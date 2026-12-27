@@ -1,4 +1,14 @@
-import { allAt, isGroup, namesOf, type Path, plain, short, textOf, unescaped } from './fields.ts';
+import {
+  allAt,
+  isCss,
+  isGroup,
+  namesOf,
+  type Path,
+  plain,
+  short,
+  textOf,
+  unescaped,
+} from './fields.ts';
 
 /** What some sites put around their data, so that other sites can't load it. */
 const AROUND = /^\s*(?:\)\]\}'?,?|for\s*\(;;\);|while\s*\(1\);)|^\s*[\w$.]+\((?=[[{])|\);?\s*$/g;
@@ -11,9 +21,11 @@ function parsed(text: string): unknown {
   }
 }
 
+export const isPage = (text: string): boolean => /^\s*</.test(text);
+
 /** Reads what a site sent. Undefined when there is no data in it. */
 export const dataFrom = (text: string): unknown =>
-  parsed(text) ?? (/^\s*</.test(text) ? dataInPage(text) : parsed(text.replaceAll(AROUND, '')));
+  parsed(text) ?? (isPage(text) ? dataInPage(text) : parsed(text.replaceAll(AROUND, '')));
 
 const SCRIPT = /<script\b([^>]*)>(.*?)<\/script>/gis;
 /** window.__STATE__ = { … }; */
@@ -112,6 +124,10 @@ export interface Place {
   beside: string;
 }
 
+/** On a page: one thing in each row, so all else in that row can be taken with it. */
+const isInRow = ([row, all, inside, which]: Path) =>
+  isCss(row) && all === true && isCss(inside) && which !== true;
+
 /** Finds the places in data where a text is. What says just that comes first. */
 export function whereIs(data: unknown, text: string): Place[] {
   const wanted = plain(text).toLowerCase();
@@ -121,22 +137,32 @@ export function whereIs(data: unknown, text: string): Place[] {
     : undefined;
   const found = new Map<string, Place & { isExact: boolean }>();
   const walk = (value: unknown, path: Path, around: unknown): void => {
-    if (Array.isArray(value)) for (const one of value) walk(one, [...path, true], value);
-    else if (isGroup(value)) {
-      for (const [name, one] of Object.entries(value)) walk(one, [...path, name], value);
+    if (Array.isArray(value)) {
+      // One element is that one. And in a row each of them is something else.
+      const isWhich = isCss(path.at(-1)) && (value.length === 1 || path.includes(true));
+      for (const [at, one] of value.entries()) walk(one, [...path, isWhich ? at : true], value);
+    } else if (isGroup(value)) {
+      for (const [name, one] of Object.entries(value)) {
+        if (name !== '@called') walk(one, [...path, name], value);
+      }
     } else if (value !== null && wanted) {
       const says = plain(String(value));
       const isExact = says.toLowerCase() === wanted || says === number;
       if (!isExact && !says.toLowerCase().includes(wanted)) return;
       const way = textOf(path);
       if (found.get(way)?.isExact || (found.has(way) && !isExact)) return;
-      const beside = isGroup(around) ? namesOf(around) : '';
+      const beside = isGroup(around) && !path.some(isCss) ? namesOf(around) : '';
       found.set(way, { path, value: short(says, 80), beside, isExact });
     }
   };
   walk(data, [], undefined);
   return [...found.values()]
-    .sort((a, b) => Number(b.isExact) - Number(a.isExact) || a.path.length - b.path.length)
+    .sort(
+      (a, b) =>
+        Number(b.isExact) - Number(a.isExact) ||
+        Number(isInRow(b.path)) - Number(isInRow(a.path)) ||
+        a.path.length - b.path.length,
+    )
     .map(({ isExact: _, path, ...place }) => ({ ...place, path: shorter(data, path) }));
 }
 
@@ -157,7 +183,7 @@ const LONG = 4;
 
 /** Leaves out the way to a list deep inside, when a name in it or its own name is enough to find it. */
 function shorter(data: unknown, path: Path): Path {
-  if (path.length <= LONG) return path;
+  if (path.length <= LONG || path.some(isCss)) return path;
   const says = (way: Path) => JSON.stringify(allAt(data, way));
   const inList = path.findLastIndex((_, at) => path[at - 1] === true && at < path.length - 1);
   const ofList = path.lastIndexOf(true) - 1;
