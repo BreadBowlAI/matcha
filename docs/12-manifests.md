@@ -265,11 +265,7 @@ export default site('linkedin.com', {
     ],
     // town: where to look.
     jobs: [
-      get(
-        '/api/jobs',
-        { title: 'jobs[].title' },
-        { query: { filter: json({ town: '{town}' }) } },
-      ),
+      get('/api/jobs', { title: 'jobs[].title' }, { query: { filter: json({ town: '{town}' }) } }),
     ],
   },
 });

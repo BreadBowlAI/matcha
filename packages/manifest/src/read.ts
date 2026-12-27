@@ -630,7 +630,7 @@ function writtenFrom(node: AnyNode, way: Way, [of, ...others]: Value[]): Written
   if (!(of instanceof Group)) throw wrong(node, FORM);
   // A list is there a few times. What is more than that has to be written as a text too.
   const isFlat = (one: Value) => !Array.isArray(one) && !(one instanceof Group);
-  const isRight = [...of.all.values()].flatMap((one) => one).every(isFlat);
+  const isRight = [...of.all.values()].flat().every(isFlat);
   if (isRight) return new Written(way, of);
   throw wrong(node, 'A form has names with texts. Data goes in one like: json({ … })');
 }
