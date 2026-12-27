@@ -40,10 +40,19 @@ export function nameFrom(label: string): string | undefined {
 
 /** What tells one thing from all others like it. */
 export const NAMES = /^(?:name|title|headline|label|full_?name|display_?name|subject)$/i;
+/** "h3", ".card-title" and the like: the page says itself that this is what something is about. */
+export function isTitle(path: Path): boolean {
+  const css =
+    String(path.findLast(isCss))
+      .slice(1, -1)
+      .split(/[\s>]+/)
+      .at(-1) ?? '';
+  return /^h[1-6]\b|(?:^|[^a-z])(?:title|headline)\b(?!-)|(?:Title|Headline)\b(?!-)/.test(css);
+}
 const TAGS: Record<string, string> = { a: 'name', img: 'picture', time: 'date' };
 /** They say what an element is on the page, and not what it is about. */
 const WEAK =
-  /^(?:a|p|div|span|img|td|li|dd|text|label|content|wrapper?|inner|outer|box|container|item|items|value|info|block|chip|link|links|card|cell|row|col|column|main|body|icon|field|url|data|line|component|section|meta|header|list|badge|hidden|only|option)$/i;
+  /^(?:a|p|div|span|img|td|li|dd|text|label|content|wrapper?|inner|outer|box|container|item|items|value|info|block|chip|link|links|card|cell|row|col|column|main|body|icon|field|url|data|line|paragraph|component|section|meta|header|list|badge|hidden|only|option)$/i;
 const MONTH = '(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*';
 const LIKE: [name: string, pattern: RegExp][] = [
   ['version', /^v?\d+(?:\.\d+)+(?:[-+.]\w+)*$/i],

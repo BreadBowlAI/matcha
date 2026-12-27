@@ -96,6 +96,26 @@ export function keepingContract(name: string, makeHost: () => Promise<RunnerHost
       );
     });
 
+    it('names the parts of a page by what people wrote, and a row by its link', async ({
+      runner,
+    }) => {
+      const { ways, steps } = await stepsFor(runner, '/built?q=of', { words: 'of' });
+      expect(steps[0]?.[0]).toContain('(li[class*=-Card])[](p[class*=_told_])');
+      expect(steps[0]?.[0]).not.toMatch(/e7bczt|1a/);
+      const [first] = ways;
+      const [get] = first?.steps ?? [];
+      if (get?.do !== 'get') throw new Error('It found nothing.');
+      // Next week it was built again.
+      const { rows } = await ask(runner, '/built?q=of&week=7b', get.fields);
+      expect(rows).toHaveLength(4);
+      const says = Object.entries(rows[0] ?? {});
+      expect(says[0]).toEqual(['title', 'Gyokuro of spring']);
+      expect(Object.fromEntries(says)).toMatchObject({
+        link: `${site.origin}/keeping/tea/gyokuro`,
+        price: 'It costs € 24.50 for a small bag',
+      });
+    });
+
     it('finds the question behind what a page shows', async ({ runner }) => {
       const { steps, ways, tab } = await stepsFor(runner, '/app?q=Of', { words: 'of' });
       expect(steps[0]).toEqual([

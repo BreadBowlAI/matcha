@@ -2,7 +2,7 @@ import type { Wanted } from '@matcha/manifest';
 
 /**
  * An element of a page as data: what is written on it, and what is inside of it, by selector. "@called" is
- * what the page calls it.
+ * what the page calls it, and "@in" is where the link around it leads.
  */
 export type Written = { [name: string]: string | Written[] };
 
@@ -107,14 +107,30 @@ export function readElements({
       name,
     );
   const isPlain = (name: string) => /^[A-Za-z][\w-]*$/.test(name) && !isRandom(name);
+  /** The part that people wrote, of a name that a build tool made: it is still the same next week. */
+  const writtenIn = (name: string) =>
+    [
+      /^[a-z]*css-[a-z\d]{5,}(-[A-Za-z][\w-]{2,})$/, // css-1b1mki6-Headline
+      /^([A-Za-z][\w-]*_[\w-]+__)(?=[\w-]*(?:\d|[a-z][A-Z]))[\w-]{5,6}$/, // Card_title__x1Y2z
+      /^(_[A-Za-z][\w-]*_)(?=[a-z]*\d)[a-z\d]{5,6}_\d+$/, // _title_1k3j4_12
+      /^([A-Za-z][\w-]*-sc-)[a-z\d]{6,}-\d+$/, // Title-sc-1x2y3z-0
+    ].flatMap((way) => way.exec(name)?.[1] ?? [])[0];
   /** What an element can be called, the best first. */
   const namesOf = (element: Element): string[] => {
     const said = ['itemprop', 'data-testid', 'data-test', 'data-qa', 'property'].flatMap((kind) => {
       const value = element.getAttribute(kind) ?? '';
       return isPlain(value) ? [`[${kind}=${value}]`] : [];
     });
-    const classes = [...element.classList].filter((name) => isPlain(name) && !isLook(name));
-    return [...said, ...classes.map((name) => `.${name}`)];
+    const all = [...element.classList];
+    const isMade = all.some((name) => /^[a-z]*css-/.test(name));
+    const classes = all.flatMap((name) => {
+      const kept = writtenIn(name);
+      if (kept) return [`[class*=${kept}]`];
+      // Beside css-1b1mki6 is one like e1jhz7w10.
+      const isPart = isMade && /^e[a-z\d]{6,}\d$/.test(name);
+      return isPlain(name) && !isLook(name) && !isPart ? [`.${name}`] : [];
+    });
+    return [...said, ...classes];
   };
   const tagOf = (element: Element) => CSS.escape(element.localName);
   /** Short ones that all begin the same were given by a program, like #mwAg, #mwAw and #mwBA. */
@@ -188,6 +204,8 @@ export function readElements({
 
   /** The words that someone was looking for, in another color. */
   const MARKED = /(?:^|[-_])(?:search)?(?:match(?:ed)?|highlight(?:ed)?|hit|marked?|hl)(?:$|[-_])/i;
+  /** Only for those who can't see the page, and mostly the same once more. */
+  const UNSEEN = /^(?:visually-?hidden|sr-only|screen-?reader(?:-text)?|a11y-hidden)$/i;
   /** Only for how the words look, or where a line can end. */
   const isStyle = (element: Element) =>
     (element.tagName === 'SPAN' && [...element.classList].some((name) => MARKED.test(name))) ||
@@ -208,6 +226,7 @@ export function readElements({
   /** What is written on it itself, when there is something. */
   const saidBy = (element: Element): Written | undefined => {
     const data: Written = {};
+    if ([...element.classList].some((name) => UNSEEN.test(name))) return undefined;
     const own = tidy(ownOf(element));
     const others = [...element.children].filter(
       (one) => !isSkipped(one) && !isStyle(one) && tidy(wordsOf(one)),
@@ -256,6 +275,9 @@ export function readElements({
     if (!one) continue;
     const label = labelOf(element);
     if (label && label.length < 40) one['@called'] = label;
+    const around = element.closest('a');
+    const to = around ? written(around, 'href') : undefined;
+    if (to && /^https?:/.test(to)) one['@in'] = to;
     said.set(element, one);
   }
 

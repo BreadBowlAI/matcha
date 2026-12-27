@@ -33,6 +33,17 @@ export default site('linkedin.com', {
     expect(await matcha.call(owner, 'manifest', { site: 'a.test' })).toEqual({ manifests: [] });
   });
 
+  it('lose nothing when a few agents add to one at the same time', async () => {
+    const { matcha } = setup();
+    const things = ['image', 'email', 'phone'] as const;
+    const hide = (thing: (typeof things)[number]) =>
+      matcha.call(owner, 'censor', { site: 'linkedin.com', things: [thing] });
+    const wrong = matcha.call(owner, 'manifest.set', { code: code('eval()') });
+    await Promise.all([...things.map(hide), expect(wrong).rejects.toThrow('Line 2')]);
+    const { manifests } = await matcha.call(owner, 'manifest', { site: 'linkedin.com' });
+    expect(manifests[0]?.hides).toEqual(things.map((thing) => `${thing} everywhere`));
+  });
+
   it('can be made by hand, and Matcha leaves them as they are', async () => {
     const { matcha, manifests } = setup();
     const mine = code(`pages: { '/in/{person}': { photo: image.linksTo('/in/*').hide() } }`);

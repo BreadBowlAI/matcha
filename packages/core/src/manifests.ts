@@ -25,9 +25,20 @@ export class Manifests {
   readonly #store: ManifestStore;
   /** They are read for each command, and hardly ever change. */
   readonly #read = new Map<string, Manifest | Unreadable>();
+  readonly #changes = new Map<string, Promise<unknown>>();
 
   constructor(store: ManifestStore) {
     this.#store = store;
+  }
+
+  /** One after the other, because each has to add to what the one before it wrote. */
+  #inTurn<T>(tenant: string, change: () => Promise<T>): Promise<T> {
+    const done = (this.#changes.get(tenant) ?? Promise.resolve()).then(change);
+    this.#changes.set(
+      tenant,
+      done.catch(() => {}),
+    );
+    return done;
   }
 
   /** What to hide. */
@@ -103,7 +114,11 @@ export class Manifests {
   }
 
   /** Hides these everywhere on a site. */
-  async censor(tenant: string, name: string, things: Thing[]): Promise<Info> {
+  censor(tenant: string, name: string, things: Thing[]): Promise<Info> {
+    return this.#inTurn(tenant, () => this.#censor(tenant, name, things));
+  }
+
+  async #censor(tenant: string, name: string, things: Thing[]): Promise<Info> {
     const site = siteCalled(name);
     const old = await this.#find(tenant, site);
     const known = old && this.#mustRead(old);
@@ -144,16 +159,22 @@ export class Manifests {
   }
 
   /** Puts one shortcut in, and leaves the rest as it is. */
-  async keep(tenant: string, site: string, shortcut: Shortcut): Promise<void> {
-    const old = await this.#find(tenant, site);
-    const code = old
-      ? withShortcut(old.code, this.#mustRead(old), shortcut)
-      : writeManifest({ ...empty, site, shortcuts: [shortcut] });
-    await this.#store.write(tenant, readManifest(code).site, code);
+  keep(tenant: string, site: string, shortcut: Shortcut): Promise<void> {
+    return this.#inTurn(tenant, async () => {
+      const old = await this.#find(tenant, site);
+      const code = old
+        ? withShortcut(old.code, this.#mustRead(old), shortcut)
+        : writeManifest({ ...empty, site, shortcuts: [shortcut] });
+      await this.#store.write(tenant, readManifest(code).site, code);
+    });
   }
 
   /** A whole new one. It has to hide at least as much as the one before. */
-  async set(tenant: string, code: string): Promise<Info> {
+  set(tenant: string, code: string): Promise<Info> {
+    return this.#inTurn(tenant, () => this.#set(tenant, code));
+  }
+
+  async #set(tenant: string, code: string): Promise<Info> {
     const next = readManifest(code);
     const { site } = next;
     const old = await this.#find(tenant, site);

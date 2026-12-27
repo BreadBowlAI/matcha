@@ -42,6 +42,24 @@ export function answerKeeping({ url, response, page, json }: Asked) {
            .join('')}</ul>
          <p class="key">Our key is AKIA${'3EXAMPLE7QWERTYZ'}</p>${foot}`,
       );
+    // A tool gave its parts their names, and other ones each week. The whole card is a link.
+    case '/built': {
+      const week = url.searchParams.get('week') ?? '1a';
+      return page(
+        'Teas',
+        `<ul class="Teas_list__q${week}Zt">${found
+          .map(
+            ({ id, name, from, price }) => `<li class="css-${week}4qi9-Card e1vyq${week}80">
+              <p class="_told_${week}3j4_12">It costs € ${price.toFixed(2)} for a small bag</p>
+              <a href="tea/${id}"><span><p class="Card_heading__x${week}2z">
+                <span class="visually-hidden">${name}, a tea from ${from}</span>
+                <span aria-hidden="true">${name}</span></p></span></a>
+              <b class="css-${week}9q2 e7bczt${week}40">Brewed at ${price * 2 + 60} degrees</b>
+              <a href="from/${from.split(',')[0]}"><i>${from}</i></a></li>`,
+          )
+          .join('')}</ul>${foot}`,
+      );
+    }
     // Its page has only code, and asks for the rest.
     case '/app':
       return page(

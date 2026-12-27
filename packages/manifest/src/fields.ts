@@ -45,6 +45,9 @@ export const isCss = (part: unknown): part is `(${string})` =>
   typeof part === 'string' && part.startsWith('(') && IS_CSS.test(part);
 const hasCss = (path: Path) => path.some(isCss);
 
+/** What a page says about a value, and not one itself: what it calls it, and where the link around it leads. */
+export const isNote = (name: unknown): boolean => name === '@called' || name === '@in';
+
 /**
  * Reads "docs[].title", "docs[:10].title", "prices[0].amount", "docs[title=Tea].id" or "..book.title". Undefined when it is
  * not like that.

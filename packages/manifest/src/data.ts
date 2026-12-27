@@ -2,6 +2,7 @@ import {
   allAt,
   isCss,
   isGroup,
+  isNote,
   namesOf,
   type Path,
   plain,
@@ -143,7 +144,7 @@ export function whereIs(data: unknown, text: string): Place[] {
       for (const [at, one] of value.entries()) walk(one, [...path, isWhich ? at : true], value);
     } else if (isGroup(value)) {
       for (const [name, one] of Object.entries(value)) {
-        if (name !== '@called') walk(one, [...path, name], value);
+        if (!isNote(name)) walk(one, [...path, name], value);
       }
     } else if (value !== null && wanted) {
       const says = plain(String(value));

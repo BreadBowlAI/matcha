@@ -1,5 +1,5 @@
 import { onlyOnes, shorter } from './data.ts';
-import { allAt, isCss, isGroup, type Path, plain, textOf } from './fields.ts';
+import { allAt, isCss, isGroup, isNote, type Path, plain, textOf } from './fields.ts';
 import {
   AS_WORDS,
   type Beside,
@@ -70,7 +70,7 @@ function placesIn(data: unknown, page: PageWords, seen: Seen, isOne = false): Ma
       for (const [at, one] of value.entries()) walk(one, [...path, at], more);
     } else if (isGroup(value)) {
       for (const [name, one] of Object.entries(value)) {
-        if (name !== '@called') walk(one, [...path, name], many);
+        if (!isNote(name)) walk(one, [...path, name], many);
       }
     } else if (typeof value === 'string' || typeof value === 'number') {
       add(path, many, plain(String(value)));

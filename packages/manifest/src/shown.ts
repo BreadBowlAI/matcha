@@ -1,6 +1,6 @@
 import { onlyOnes } from './data.ts';
-import { NAMES, nameFrom, nameInPage } from './elements.ts';
-import { allAt, isCss, isGroup, type Path, plain, textOf } from './fields.ts';
+import { isTitle, NAMES, nameFrom, nameInPage } from './elements.ts';
+import { allAt, isCss, isGroup, isNote, type Path, plain, textOf } from './fields.ts';
 import { type PageWords, type Said, timeOf } from './words.ts';
 
 /** The parts of some data that a page shows. */
@@ -68,14 +68,13 @@ const FEW = 3;
 /** Nobody reads that in a row. */
 const LONGEST = 2_000;
 
-/** What kind of data it is, and what a page calls something. */
-const NO_VALUE = ['__typename', '@called'];
+const isNoValue = (name: unknown) => name === '__typename' || isNote(name);
 
 /** The ways to all values in here, also through lists. */
 export function pathsIn(all: unknown[]): Path[] {
   const paths: Path[] = [];
   const walk = (values: unknown[], path: Path): void => {
-    if (paths.length >= MOST_PATHS || NO_VALUE.includes(String(path.at(-1)))) return;
+    if (paths.length >= MOST_PATHS || isNoValue(path.at(-1))) return;
     const lists = values.filter(Array.isArray);
     const usual = isCss(path.at(-1)) ? usualLength(lists) : undefined;
     if (usual === undefined) {
@@ -352,8 +351,16 @@ function shownOf({ path: way, rows: all }: List, page: PageWords): Shown | undef
   );
   // On a page everything is a link. The one that matters is where the row is about.
   const lettersOf = ({ cells }: Column) => middle(cells.flatMap((cell) => cell?.text.length ?? []));
-  /** The words of a link are right before the address that it leads to. */
+  /** A page says which link the words are in. */
+  const isIn = (one: Taken, link: Taken) => {
+    const on = [...link.places.keys()].filter((row) =>
+      allAt(rows[row], [...one.path.slice(0, -1), '@in']).includes(textAt(rows[row], link.path)),
+    );
+    return !isLink(one) && on.length >= link.places.size * ENOUGH;
+  };
+  /** In data they are right before the address that it leads to. */
   const wordsOf = (link: Taken) =>
+    whole.find((one) => isIn(one, link)) ??
     whole.find((one) => {
       const on = [...link.places].filter(([row, { at }]) => {
         const words = one.places.get(row);
@@ -379,13 +386,28 @@ function shownOf({ path: way, rows: all }: List, page: PageWords): Shown | undef
     const keys = [...places.keys()].map((row) => cells[row]?.key);
     return (new Set(keys).size / Math.max(1, keys.length)) * (places.size / starts.length);
   };
-  const fields = whole
+  const best = whole
     .filter((one) => !isLink(one) || one === links[0])
     .toSorted(
       (a, b) => Number(b.path === lead.path) - Number(a.path === lead.path) || worth(b) - worth(a),
     )
     .slice(0, MOST_FIELDS)
     .toSorted((a, b) => a.offset - b.offset);
+  const [link] = links;
+  const isInWords = ({ cells }: Column) => /\p{L}/u.test(cells.find((cell) => cell)?.text ?? '');
+  const titles = best.filter(
+    ({ path, places }) => isTitle(path) && places.size >= starts.length * ENOUGH,
+  );
+  const about = [
+    titles.find((one) => link && isIn(one, link)),
+    titles[0],
+    link && wordsOf(link),
+    best.find((one) => one.path === lead.path),
+    ...best.filter((one) => !isLink(one)),
+  ].find((one) => one && isInWords(one));
+  // First what a row is about, and then as on the page.
+  const isFirst = (one: Taken) => Number(isWritten(way) && one === about);
+  const fields = best.toSorted((a, b) => isFirst(b) - isFirst(a));
 
   // What the link of a row leads to is what the next question needs.
   const leadsBy = ({ cells }: Column) => {
@@ -407,13 +429,6 @@ function shownOf({ path: way, rows: all }: List, page: PageWords): Shown | undef
   const letters = Math.max(0, ...fields.filter((one) => !isLink(one)).map(lettersOf));
   const full = Math.min(starts.length, 30) * paths.length ** 2 * (letters > TITLE ? 2 : 1);
   const score = rows.length === 1 ? paths.length : full;
-  const [link] = links;
-  const isInWords = ({ cells }: Column) => /\p{L}/u.test(cells.find((cell) => cell)?.text ?? '');
-  const about = [
-    link && wordsOf(link),
-    fields.find((one) => one.path === lead.path),
-    ...fields.filter((one) => !isLink(one)),
-  ].find((one) => one && isInWords(one));
   const names = isWritten(way)
     ? fields.map((one) => calledAt(rows, one.path) ?? nameFor(one, one === about))
     : [];
