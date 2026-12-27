@@ -99,7 +99,7 @@ describe('finding things by name', () => {
     expect(findNamed(form, 'Milk', 'set')).toEqual({ close: [] });
   });
 
-  it('knows a field by the words next to it, or by how its name starts', () => {
+  it('knows a field by the words right before it', () => {
     const order = `
 - generic [ref=e1]:
   - heading "Address" [level=2] [ref=e2]
@@ -113,12 +113,12 @@ describe('finding things by name', () => {
   - textbox "Phone at work" [ref=e10]`;
     const find = (name: string) => findNamed(order, name, 'set');
     expect(find('Full name')).toEqual({ ref: 'e5', as: 'e.g. Ada Lovelace' });
-    expect(find('Town')).toEqual({ ref: 'e6', as: 'Town must be between 3 and 128 characters!' });
     expect(find('Check-in')).toEqual({ ref: 'e7' });
-    expect(find('Phone')).toEqual({ ref: 'e9' });
     // A heading is about more than the first field under it.
     expect(find('Address')).toEqual({ close: [] });
-    expect(find('Tow')).toMatchObject({ close: ['Town must be between 3 and 128 characters!'] });
+    // It could be that one. But the next step may send it all off, so the agent has to say.
+    expect(find('Town')).toEqual({ close: ['Town must be between 3 and 128 characters!'] });
+    expect(find('Phone')).toEqual({ close: ['Phone (home)', 'Phone at work'] });
   });
 
   it('calls a field in a table what its column is called', () => {
@@ -209,14 +209,16 @@ describe('finding things by name', () => {
     expect(findNamed(search, 'Sub', 'set')).toEqual({ close: ['Subjects'] });
   });
 
-  it('picks the option that someone means, if there is just one', () => {
+  it('picks the option that is called that, whatever it costs and however many are left', () => {
     const sizes = ['8 oz $30.00 (539 left)', '33.8 oz $49.00 (553 left)', '3 oz', 'Extra large'];
     expect(pickFrom(sizes, '33.8 oz')).toBe(sizes[1]);
     expect(pickFrom(sizes, '3 OZ')).toBe('3 oz');
-    expect(pickFrom(sizes, 'large')).toBe('Extra large');
-    expect(pickFrom(sizes, 'oz')).toBeUndefined();
-    expect(pickFrom(sizes, '8')).toBe(sizes[0]);
-    expect(pickFrom(sizes, 'Small')).toBeUndefined();
+    for (const other of ['large', 'oz', '8', 'Small']) {
+      expect(pickFrom(sizes, other)).toBeUndefined();
+    }
+    // The only one that has the word, and still another place.
+    expect(pickFrom(['West Virginia', 'Utah'], 'Virginia')).toBeUndefined();
+    expect(pickFrom(['Paris, Texas', 'Rome, Italy'], 'Paris')).toBeUndefined();
   });
 
   it('finds a choice in a list that is open, and says what else is in there', () => {
@@ -237,16 +239,93 @@ describe('finding things by name', () => {
       findNamed(page, name, 'pick', scope);
     expect(pick('small')).toEqual({ ref: 'e4' });
     expect(pick('large')).toEqual({ ref: 'e6', as: 'Large (3 left)' });
-    expect(pick('huge')).toEqual({ off: true });
+    expect(pick('Extra huge')).toEqual({ off: true });
     expect(pick('Round')).toEqual({ ref: 'e11' });
     expect(pick('Square')).toEqual({ ref: 'e12' });
-    // It could be two of them, or none. Then these are the ones there are.
+    // Then these are the ones there are.
     const sizes = ['Small', 'Info', 'Large (3 left)', 'Extra large', 'Extra huge'];
     const all = [...sizes, 'Round', 'Square'];
     expect(pick('extra')).toEqual({ close: all });
     expect(pick('Tiny')).toEqual({ close: all });
     expect(findNamed(page, 'Tiny', 'pick', { inside: 'e3' })).toEqual({ close: sizes });
     expect(findNamed(page, 'Large', 'pick')).toEqual({ ref: 'e1' });
+  });
+
+  it.each([
+    ['Cart (2)', true],
+    ['Cart, 2 items', true],
+    ['Cart 12', true],
+    ['Cart 1.2k', true],
+    ['Cart €49.00 a month', true],
+    ['Cart: activate to sort column ascending', true],
+    ['Cart (opens in a new tab)', true],
+    ['Cart (old)', false],
+    ['Cart, empty it', false],
+    ['Cart 20% off', false],
+    ['Cart (2nd floor)', false],
+    ['Cart settings', false],
+  ])('knows what a page only adds to a name: %s', (name, isSame) => {
+    const found = findNamed(`- button "${name}" [ref=e1]`, 'Cart', 'click');
+    expect('ref' in found).toBe(isSame);
+  });
+
+  const row = (at: number, name: string, ...buttons: string[]) =>
+    [
+      `  - listitem [ref=e${at}]:`,
+      `    - generic [ref=e${at + 1}]: ${name}`,
+      ...buttons.map((one, nth) => `    - button "${one}" [ref=e${at + 2 + nth}]`),
+    ].join('\n');
+
+  it('does not take what is in another row, also when it is the only one', () => {
+    const list = `- list [ref=e1]:\n${row(10, 'Tea pot', 'Edit')}\n${row(20, 'Tea tin', 'Edit', 'Delete')}`;
+    expect(findNamed(list, 'Tea tin > Delete', 'click')).toEqual({ ref: 'e23' });
+    expect(findNamed(list, 'Tea pot > Delete', 'click')).toEqual({
+      ...{ close: [], elsewhere: 'Tea tin > Delete' },
+    });
+    // Many sites use plain boxes for that.
+    const boxes = list.replaceAll(/listitem|list /g, 'generic ');
+    expect(findNamed(boxes, 'Tea tin > Delete', 'click')).toEqual({ ref: 'e23' });
+    expect(findNamed(boxes, 'Tea pot > Delete', 'click')).toHaveProperty('elsewhere');
+    // A table without a button in the first row.
+    const table = `
+- table [ref=e1]:
+  - row [ref=e2]:
+    - cell "Tea pot" [ref=e3]
+    - cell "Sold" [ref=e4]
+  - row [ref=e5]:
+    - cell "Tea tin" [ref=e6]
+    - cell [ref=e7]:
+      - button "Buy" [ref=e8]`;
+    expect(findNamed(table, 'Tea tin > Buy', 'click')).toEqual({ ref: 'e8' });
+    expect(findNamed(table, 'Tea pot > Buy', 'click')).toHaveProperty('elsewhere');
+  });
+
+  it('knows what comes after a heading, up to the next one', () => {
+    const page = `
+- main [ref=e1]:
+  - heading "Tea pot" [level=2] [ref=e2]
+  - generic [ref=e3]: In stock
+  - heading "Tea tin" [level=2] [ref=e4]
+  - generic [ref=e5]: Two left
+  - button "Buy" [ref=e6]`;
+    expect(findNamed(page, 'Tea tin > Buy', 'click')).toEqual({ ref: 'e6' });
+    expect(findNamed(page, 'Tea pot > Buy', 'click')).toHaveProperty('elsewhere');
+    // A card in two halves.
+    const card = `
+- main [ref=e1]:
+  - generic [ref=e2]:
+    - link "Tea pot" [ref=e3]
+  - generic [ref=e4]:
+    - generic [ref=e5]: In stock
+    - button "Buy" [ref=e6]`;
+    expect(findNamed(card, 'Tea pot > Buy', 'click')).toEqual({ ref: 'e6' });
+  });
+
+  it('does not decide that a button is not the one because it is switched off', () => {
+    const page = `
+- button "Continue" [disabled] [ref=e1]
+- button "Continue" [ref=e2]`;
+    expect(findNamed(page, 'Continue', 'click')).toMatchObject({ many: ['e1', 'e2'] });
   });
 
   it('knows what can not be used right now', () => {

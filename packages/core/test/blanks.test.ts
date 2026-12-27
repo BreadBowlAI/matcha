@@ -225,18 +225,41 @@ describe('a page that nobody taught', () => {
   const cup = 'www.example.com/cup/blue';
   const url = `https://${cup}`;
 
-  it('is read like one that looks like it, and called a guess', async () => {
+  const unsure = /^Not sure: title could be "Blue"\. .* read like www.example.com\/tea\/{number}/;
+
+  it('is read like one that looks like it, but that is no answer yet', async () => {
     const { matcha } = setup([found({ title: 'Blue' }, { url })], {}, map);
-    expect(await matcha.call(agent, 'at', { url: cup, blanks: ['title'] })).toMatchObject({
-      values: { title: 'Blue' },
-      notices: [expect.stringMatching(/^A guess: .* read like www.example.com\/tea\/{number}/)],
+    const { values, problems, next } = await matcha.call(agent, 'at', {
+      url: cup,
+      blanks: ['title'],
     });
+    expect(values).toEqual({});
+    expect(problems).toMatchObject([{ name: 'title', problem: expect.stringMatching(unsure) }]);
+    expect(next).toBe('learn t1 title="<what it says>"');
+  });
+
+  it('says a few of what could be a list', async () => {
+    const rows = ['Red', 'Green', 'Blue', 'Black'].map((title) => ({ title }));
+    const { matcha } = setup([found({}, { url, rows })], {}, map);
+    const answer = await matcha.call(agent, 'at', { url: cup, blanks: ['title'] });
+    expect(answer.rows).toBeUndefined();
+    expect(answer.problems[0]?.problem).toContain('"Red", "Green", "Blue", and 1 more.');
+  });
+
+  it('is not an answer among many pages either', async () => {
+    const { matcha, browsers } = setup([found({ title: 'Blue' }, { url })], {}, map);
+    await matcha.call(agent, 'look', { env: 'work', tab: 't1' });
+    const page = { url, title: 'Cup', lines: ['heading "Blue"'] };
+    browsers[0]?.glance.mockResolvedValue(page as never);
+    const { pages } = await matcha.call(agent, 'read', { urls: [cup], names: ['title'] });
+    expect(pages[0]).toMatchObject({ values: {}, lines: expect.any(String) });
+    expect(pages[0]?.problems[0]?.problem).toMatch(unsure);
   });
 
   it('is never changed on a guess', async () => {
     const { matcha, browsers } = setup([found({ state: 'Open' }, { url })], {}, map);
     const { problems } = await matcha.call(agent, 'at', { url: cup, blanks: ['state=Closed'] });
-    expect(problems[0]?.problem).toContain('Teach it here first');
+    expect(problems[0]?.problem).toContain('teach it');
     expect(browsers[0]?.perform).not.toHaveBeenCalled();
   });
 
@@ -351,6 +374,15 @@ describe('changing blanks', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('changes nothing when it can not change all of it', async () => {
+    const { matcha, browsers } = setup([found({ note: 'Old', state: 'Open' })], {}, map);
+    const blanks = ['state=closed', 'note=New'];
+    const { problems, notices } = await matcha.call(agent, 'at', at(blanks));
+    expect(problems.map(({ name }) => name)).toEqual(['note']);
+    expect(notices).toContain('Nothing was changed, so state is still as it was.');
+    expect(browsers[0]?.perform).not.toHaveBeenCalled();
   });
 
   it('asks to be shown once when it does not know how', async () => {

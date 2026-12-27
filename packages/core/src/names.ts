@@ -1,5 +1,15 @@
 import { isAddress, MatchaError } from '@matcha/protocol';
-import { actionable, isHint, type Node, readOutline, unquote, wordsIn } from './outline.ts';
+import {
+  belongs,
+  LONGEST_LABEL,
+  mark,
+  near,
+  ownName,
+  type Placed,
+  unquoted,
+  whereabouts,
+} from './near.ts';
+import { actionable, isHint, type Node, readOutline, wordsIn } from './outline.ts';
 
 /** `click` looks for something to press, and `set` for something that holds a value. */
 export type Use = 'click' | 'set';
@@ -23,12 +33,15 @@ export type Named =
    * Nothing is called that. These come close. Or it is there, but only as words on the page, or as the
    * name of a group, with these choices in it.
    */
-  | { close: string[]; words?: string | undefined; choices?: string[] | undefined };
+  | {
+      close: string[];
+      words?: string | undefined;
+      choices?: string[] | undefined;
+      /** There is one, but it is not near the words that were asked for. This says where it is. */
+      elsewhere?: string;
+    };
 
-interface Thing {
-  node: Node;
-  /** What it is inside of, from the inside out. */
-  around: Node[];
+interface Thing extends Placed {
   ref: string;
   name: string;
   /** The words right before it, if they could be about it. */
@@ -70,7 +83,6 @@ const holders = new Set([...fields, 'checkbox', 'switch', 'menuitemcheckbox', 'r
 const groups = new Set(['group', 'radiogroup']);
 const picks = new Set(['checkbox', 'switch', 'radio']);
 const choices = new Set('option menuitem menuitemcheckbox menuitemradio treeitem'.split(' '));
-const LONGEST_LABEL = 80;
 const MOST_CLOSE = 5;
 /** "Sub" comes close to "Subjects". */
 const SHORTEST_START = 3;
@@ -85,22 +97,23 @@ function plain(text: string): string {
   return bare.replace(/(?<=[\p{L}\p{N})])[^\p{L}\p{N})]+\(?(required|optional)\)?$/u, '');
 }
 
-/** "Cart" is also "Cart, 2 items" and "Cart (2)". But "Delete" is never "Delete account". */
-const COUNT = /^\s*([,:([|·•–—-]|\d[\d.,]*\s?[km]?$)/i;
+/**
+ * What a page adds to a name without giving it another one: "Cart (2)", "Cart, 2 items", "33.8 oz $49.00
+ * (553 left)". But "Delete" is never "Delete account", and "Paris" is not "Paris, Texas".
+ */
+const COUNT =
+  /^\s*(?:[,:([|·•–—-]\s*|(?=\p{Sc}))\p{Sc}?\s*\d[\d.,]*[km]?(?![\p{L}\p{N}])|^\s*\d[\d.,]*\s?[km]?\+?$/iu;
+/** The same for a screen reader: "Salary: activate to sort", "Docs (opens in a new tab)". */
+const NOTE =
+  /^[^\p{L}\p{N}]*(?:(?:activate|press|click|select) to sort\b.*|opens in (?:a )?new (?:tab|window)|current(?: page)?|selected)[^\p{L}\p{N}]*$/iu;
 
 function likeness(name: string, called: string): 0 | 1 | 2 {
   const [has, wanted] = [plain(name), plain(called)];
   if (!has || !wanted) return 0;
   if (has === wanted) return 2;
-  return has.startsWith(wanted) && COUNT.test(has.slice(wanted.length)) ? 1 : 0;
+  const rest = has.startsWith(wanted) ? has.slice(wanted.length) : '';
+  return COUNT.test(rest) || NOTE.test(rest) ? 1 : 0;
 }
-
-const startsWith = (name: string, called: string) => {
-  const [has, wanted] = [plain(name), plain(called)];
-  return (
-    wanted !== '' && has.startsWith(wanted) && !/^[\p{L}\p{N}]/u.test(has.slice(wanted.length))
-  );
-};
 
 /** From here on it is the thing's own name that fits. */
 const OWN = 4;
@@ -108,9 +121,8 @@ const IN_COLUMN = 3;
 
 /**
  * How well this is what someone means. Best is its own name. The boxes to filter a table by are
- * often all called "Search", or nothing at all, but each has a column. Many forms never say that
- * the words before a field belong to it, and some give a field a whole sentence as its name.
- * Pressing takes more care than filling in: "Delete" is not "Delete account".
+ * often all called "Search", or nothing at all, but each has a column. And many forms never say that
+ * the words before a field belong to it.
  */
 function fit({ node, name, label, hint, column }: Thing, called: string, use: Use): number {
   const own = likeness(name, called);
@@ -120,7 +132,7 @@ function fit({ node, name, label, hint, column }: Thing, called: string, use: Us
     if (likeness(column, called) > 0) return IN_COLUMN;
     if (likeness(label, called) === 2 || likeness(hint, called) === 2) return 2;
   }
-  return startsWith(name, called) || isOneOf(name, called) ? 1 : 0;
+  return isOneOf(name, called) ? 1 : 0;
 }
 
 /** "Subject" for "Subjects", and the other way round. */
@@ -143,9 +155,8 @@ const isPartOf = (node: Node, called: string): boolean =>
 export function pickFrom(options: string[], called: string): string | undefined {
   const ways = [
     (one: string) => one.trim() === called.trim(),
-    (one: string) => plain(one) === plain(called),
-    (one: string) => startsWith(one, called),
-    (one: string) => ` ${plain(one)} `.includes(` ${plain(called)} `),
+    (one: string) => likeness(one, called) === 2,
+    (one: string) => likeness(one, called) === 1,
   ];
   for (const isIt of ways) {
     const found = [...new Set(options.filter(isIt))];
@@ -154,28 +165,7 @@ export function pickFrom(options: string[], called: string): string | undefined 
   return undefined;
 }
 
-const unquoted = (name: string) => unquote(name.trim()).replaceAll('\\"', '"');
-const ownName = ({ name, text }: Node) => unquoted(name) || text;
-
-/** Are these whole words in there? */
-function says(node: Node, words: string): boolean {
-  const flat = (text: string) =>
-    text
-      .toLowerCase()
-      .replaceAll(/[_\s]+/g, ' ')
-      .trim();
-  const [all, wanted] = [flat(wordsIn(node)), flat(words)];
-  for (let at = all.indexOf(wanted); at >= 0 && wanted; at = all.indexOf(wanted, at + 1)) {
-    const goesOn = (one = '', other = '') => /[\p{L}\p{N}]{2}/u.test(one + other);
-    const end = at + wanted.length;
-    if (!goesOn(all[at - 1], wanted[0]) && !goesOn(wanted.at(-1), all[end])) return true;
-  }
-  return false;
-}
 const urlOf = ({ children }: Node) => children.find(({ role }) => role === '/url')?.text;
-const count = ({ children }: Node): number =>
-  children.reduce((sum, child) => sum + count(child), 1);
-
 const holds = ({ children }: Node, roles: Set<string>): boolean =>
   children.some((child) => roles.has(child.role) || holds(child, roles));
 
@@ -244,27 +234,6 @@ const isMadeToPress = ({ role, marks }: Node) =>
 const suits = ({ node }: Thing, use: Use) =>
   use === 'set' ? holders.has(node.role) : isPressed(node) || isMadeToPress(node);
 
-/** The ones with these words closest to them: in the same row, card or box. */
-function near(things: Thing[], words: string, roots: Node[]): Thing[] {
-  const page: Node = { role: '', name: '', marks: '', text: '', children: roots };
-  const sizes = things.map(({ around }) => {
-    const box = [...around, page].find((one) => says(one, words));
-    return box ? count(box) : Number.POSITIVE_INFINITY;
-  });
-  const least = Math.min(...sizes);
-  return least === Number.POSITIVE_INFINITY ? [] : things.filter((_, at) => sizes[at] === least);
-}
-
-/** What is only near this one, and not near the others. */
-function mark({ node, around }: Thing, others: Thing[]): string | undefined {
-  const isShared = (box: Node) => others.some((one) => one.around.includes(box));
-  const alone = around.slice(0, around.findIndex(isShared)).at(-1);
-  const inside = (box: Node): string[] =>
-    box.role.startsWith('/') ? [] : [ownName(box), ...box.children.flatMap(inside)];
-  const words = (alone ? inside(alone) : []).filter((one) => one && one !== ownName(node));
-  return words.find((one) => /\p{L}/u.test(one) && one.length <= LONGEST_LABEL);
-}
-
 /** What can be picked in a list that is open. A row that holds a button is not one of them. */
 function choicesIn(things: Thing[]): Thing[] {
   const pressed = things.filter((one) => suits(one, 'click') && !fields.has(one.node.role));
@@ -311,10 +280,11 @@ function findChoice(all: Thing[], called: string): Named {
   return { ref: first.ref, ...(plain(first.name) !== plain(called) && { as: first.name }) };
 }
 
-/** It is not switched off, and people can see it. */
-const isReady = ({ node, around }: Thing) =>
-  !node.marks.includes('[disabled]') &&
+const isShown = ({ node, around }: Thing) =>
   ![node, ...around].some(({ marks }) => marks.includes('[aria-hidden]'));
+const isOn = ({ node }: Thing) => !node.marks.includes('[disabled]');
+/** It is not switched off, and people can see it. */
+const isReady = (thing: Thing) => isOn(thing) && isShown(thing);
 
 function findThing(
   roots: Node[],
@@ -336,9 +306,17 @@ function findThing(
   const real = found.filter(({ node }) => isPressed(node));
   if (real.length > 0) found = real;
   found = found.filter(({ around }) => !found.some(({ node }) => around.includes(node)));
-  for (const one of words.slice(0, -1).toReversed()) found = near(found, one, roots);
-  const ready = found.filter(isReady);
-  if (found.length > 0 && ready.length === 0) return { off: true };
+  const places = words.slice(0, -1).toReversed();
+  for (const one of places) found = near(found, one, roots);
+  const [alone, ...more] = found;
+  if (alone && more.length === 0 && !places.every((one) => belongs(alone, one, roots))) {
+    const where = whereabouts(alone);
+    return { close: [], elsewhere: where ? `${where} > ${target}` : alone.ref };
+  }
+  const shown = found.filter(isShown);
+  if (found.length > 0 && !shown.some(isOn)) return { off: true };
+  // One that is switched off may still be the one that is meant.
+  const ready = shown;
   const [first, ...others] = ready;
   if (!first) {
     const [only, ...more] = things.filter(

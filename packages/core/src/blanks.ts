@@ -39,6 +39,10 @@ import { sideBySide } from './side-by-side.ts';
 const SAME_MS = 60 * 60_000;
 /** For each of many pages. */
 const SOME_LINES = 2000;
+/** How every answer starts that is only a guess. */
+const UNSURE = 'Not sure';
+/** Of a list that is only a guess. */
+const SOME_GUESSED = 3;
 const LINES_ONLY =
   'These are the heading and the lines with your words. If they answer you, you are done.';
 /** Sites need a moment before a change shows for everyone. */
@@ -108,14 +112,31 @@ export class Blanks {
     const answer = await this.#read(here, { ...place, map }, names, limit);
 
     const { kind } = answer;
-    for (const [name, value] of changes) {
-      const from = answer.values[name];
-      if (answer.problems.length > 0 || !kind || from === undefined) break;
-      if (isSame(from, value)) answer.already.push(name);
-      else if (!valuesIn(kind.address, answer.url)) {
-        const problem = `${name} is "${from}", if this page is like ${host}${kind.address}. Teach it here first, and then it can be changed.`;
-        answer.problems.push({ name, problem, teach: true });
-      } else await this.#change(here, answer, kind, { name, from, to: value });
+    const moved = changes.map(([name, to]) => ({ name, from: answer.values[name] ?? '', to }));
+    const todo = answer.problems.length > 0 || !kind ? [] : moved.filter((one) => !isDone(one));
+    if (answer.problems.length === 0) {
+      answer.already.push(...moved.filter(isDone).map(({ name }) => name));
+    }
+    // All of them or none. Half of it done would be harder to put right.
+    const stuck = todo.filter(({ name, from, to }) => !moveOf(kind, name, from, to));
+    answer.problems.push(
+      ...stuck.map(({ name, from }) => ({
+        name,
+        teach: false,
+        problem: unmoved(name, from, kind?.blanks[name]?.moves),
+      })),
+    );
+    if (stuck.length > 0 && stuck.length < todo.length) {
+      const others = todo.filter((one) => !stuck.includes(one)).map(({ name }) => name);
+      answer.notices.push(`Nothing was changed, so ${others.join(', ')} is still as it was.`);
+    }
+    for (const [at, one] of todo.entries()) {
+      if (stuck.length > 0 || !kind) break;
+      await this.#change(here, answer, kind, one);
+      if (answer.problems.length === 0) continue;
+      const others = todo.slice(at + 1).map(({ name }) => name);
+      if (others.length > 0) answer.notices.push(`Not tried after that: ${others.join(', ')}.`);
+      break;
     }
     const { kind: _, ...output } = answer;
     const isNew = names.length === 0;
@@ -218,6 +239,10 @@ export class Blanks {
           ...{ url: seen.url, title: seen.title, lines: cut(lines, SOME_LINES).text },
           problems: open.map((name) => {
             const word = name.replaceAll('_', ' ');
+            const unsure = answer.problems.find(
+              (one) => one.name === name && one.problem.startsWith(UNSURE),
+            );
+            if (unsure) return { name, problem: unsure.problem, shown: mentions(text, word) };
             return mentions(text, word)
               ? { name, problem: `Matcha has not learned ${name} here yet.`, shown: true }
               : { name, problem: `The page does not say "${word}".`, shown: false };
@@ -312,11 +337,18 @@ export class Blanks {
     }
     answer.kind ??= [...place.kinds, ...others][found.kind];
     answer.url = found.url;
-    answer.more = found.more;
     answer.notices.push(...found.notices);
+    answer.by = found.by;
+    if (answer.kind && !valuesIn(answer.kind.address, found.url)) {
+      answer.problems.push(
+        ...guessed(here.host + answer.kind.address, found),
+        ...problemsWith(found),
+      );
+      return answer;
+    }
+    answer.more = found.more;
     Object.assign(answer.values, found.values);
     if (found.rows.length > 0) answer.rows = found.rows;
-    answer.by = found.by;
     answer.problems.push(...problemsWith(found));
     if (found.apart.length > 0) {
       const names = found.apart.join(', ');
@@ -350,12 +382,8 @@ export class Blanks {
   /** Does what was seen to work before, once, and then looks if it is true now. */
   async #change(here: Here, answer: At, kind: PageKind, { name, from, to }: Moved) {
     const { runner } = here;
-    const blank = kind.blanks[name];
-    const move = moveFor(blank?.moves ?? [], from, to);
-    if (!move) {
-      answer.problems.push({ name, problem: unmoved(name, from, blank?.moves), teach: false });
-      return;
-    }
+    const move = moveOf(kind, name, from, to);
+    if (!move) return;
     const others = namesInSteps(move.steps);
     const look = await runner.open(answer.url);
     const visit = { address: answer.url, kinds: [kind], values: {}, names: [name] };
@@ -569,25 +597,38 @@ class Refused extends MatchaError {
   }
 }
 
+const isDone = ({ from, to }: Moved) => isSame(from, to);
+const moveOf = (kind: PageKind | undefined, name: string, from: string, to: string) =>
+  moveFor(kind?.blanks[name]?.moves ?? [], from, to);
+
 const problemsWith = ({ missing }: Found): At['problems'] =>
   Object.entries(missing).map(([name, guesses]) => ({
     ...{ name, teach: true },
     problem:
       guesses.length > 0
-        ? `Not sure about ${name}. It could be ${guesses.map((one) => JSON.stringify(one)).join(' or ')}.`
+        ? `${UNSURE} about ${name}. It could be ${guesses.map((one) => JSON.stringify(one)).join(' or ')}.`
         : `This page does not seem to have ${name}.`,
   }));
 
+/** Nobody taught this page. What a page like it would say here helps to look, but it is no answer. */
+function guessed(like: string, { values, rows }: Found): At['problems'] {
+  const lists = Object.keys(rows[0] ?? {}).map((name) => {
+    const all = rows.flatMap((row) => row[name] ?? []);
+    return [name, all.slice(0, SOME_GUESSED), all.length] as const;
+  });
+  const all = [...Object.entries(values).map(([name, one]) => [name, [one], 1] as const), ...lists];
+  return all.map(([name, some, count]) => {
+    const listed = some.map((one) => JSON.stringify(one)).join(', ');
+    const more = count > some.length ? `, and ${count - some.length} more` : '';
+    const problem = `${UNSURE}: ${name} could be ${listed}${more}. Nobody taught this page, and it was read like ${like}. Look if it is right, and teach it.`;
+    return { name, problem, teach: true };
+  });
+}
+
 /** Whatever is less than sure, the agent hears it. */
-function doubts(kind: PageKind | undefined, { url, values, rows, by }: Found): string[] {
+function doubts(kind: PageKind | undefined, { values, rows, by }: Found): string[] {
   const names = [...Object.keys(values), ...Object.keys(rows[0] ?? {})];
   if (!kind || names.length === 0) return [];
-  if (!valuesIn(kind.address, url)) {
-    const like = parseAddress(url)?.host + kind.address;
-    return [
-      `A guess: nobody taught this page, and it was read like ${like}. Look if it is right, and "learn" it there. Then it is no guess any more.`,
-    ];
-  }
   const { blanks } = (by === 'data' && kind.data) || kind;
   const once = names.filter((name) => blanks[name] && !isConfirmed(blanks[name]));
   if (once.length === 0) return [];

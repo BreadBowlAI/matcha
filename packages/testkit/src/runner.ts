@@ -172,8 +172,10 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         // Pressing it again would take it away.
         expect(await choose('Colour', 'Red')).toMatchObject({ added: [], gone: [] });
 
-        // It shows what fits when you type.
-        expect((await choose('Town', 'Oslo')).added.join()).toContain('Town is Oslo, Norway');
+        // It shows what fits when you type. It could be another Oslo, also when it is the only one.
+        await expect(choose('Town', 'Oslo')).rejects.toThrow('It has: "Oslo, Norway".');
+        const town = await choose('Town', 'Oslo, Norway');
+        expect(town.added.join()).toContain('Town is Oslo, Norway');
         await expect(choose('Language', 'Norsk')).rejects.toThrow('That is no list.');
       });
 

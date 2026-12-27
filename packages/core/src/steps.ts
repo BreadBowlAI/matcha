@@ -116,6 +116,11 @@ function notFound(name: string, use: Use, found: Exclude<Target, { ref: string }
       `${length} things here are called "${name}". Say which one: ${listed(found.many.slice(0, MOST_CHOICES))}${more}.`,
     );
   }
+  if (found.elsewhere) {
+    return new Stuck(
+      `Nothing called "${name}" is here. There is only ${JSON.stringify(found.elsewhere)}, and that is another one.`,
+    );
+  }
   if (found.words) {
     return new Stuck(
       `"${name}" is only words here, not a button. If it can be pressed anyway, call it ${found.words}.`,
