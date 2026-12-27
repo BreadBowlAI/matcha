@@ -105,7 +105,7 @@ export class PageWords {
     for (const line of lines) {
       if (/^\s*#\s/.test(line)) start ??= this.#words.length;
       for (const [at, part] of line
-        .replaceAll(/\[e\d+\]/g, ' ')
+        .replaceAll(/\[e\d+\]|\b(?:link|button|image)(?= ")/g, ' ')
         .split(/ -> (\S+)/)
         .entries()) {
         const to = part.replace(/:$/, '');
@@ -124,6 +124,15 @@ export class PageWords {
 
   get length(): number {
     return this.#words.length;
+  }
+
+  /** The words that it says the most, below its title. */
+  most(): string[] {
+    const counts = new Map<string, number>();
+    for (const word of this.#words.slice(this.start)) {
+      if (/^\p{L}{5,}$/u.test(word)) counts.set(word, (counts.get(word) ?? 0) + 1);
+    }
+    return [...counts].toSorted(([, a], [, b]) => b - a).map(([word]) => word);
   }
 
   /** The ways to say a value. The same ones come again and again. */

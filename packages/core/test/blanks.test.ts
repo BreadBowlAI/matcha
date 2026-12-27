@@ -189,6 +189,9 @@ describe('reading blanks', () => {
     ['Verify you are human', true],
     ['Verifying you are human. This may take a few seconds.', true],
     ['Just a moment...', true],
+    ["Making sure you're not a bot!", true],
+    ['Oh noes!', true],
+    ['Oh noes! We lost the bakery', false],
     ['Verify your email', false],
     ['Verify your new address', false],
   ])('knows a check for robots by its title: %s', (title, isCheck) => {

@@ -93,7 +93,8 @@ export function readElements({
   }
 
   // From here on: what could there be to know?
-  const [MOST_GROUPS, MOST_ROWS, MOST_INSIDE, MOST_ALONE] = [50, 40, 40, 200];
+  const LONG_LIST = 10;
+  const [MOST_GROUPS, MOST_ROWS, MOST_INSIDE, MOST_ALONE, MOST_IN_CELL] = [50, 40, 40, 200, 200];
   /** Build tools make them up, and they are other ones next week. */
   const isRandom = (name: string) =>
     /(?:^|[-_])[a-z]*\d+[a-z]+\d+[a-z]*$|\d{3}|^(?:css|sc|jsx|emotion|svelte)-|^_/.test(name) ||
@@ -178,15 +179,21 @@ export function readElements({
   };
 
   /** The way to an element inside of another one, by the name that only this one has there. */
-  const wayIn = (row: Element, element: Element): string => {
+  const wayIn = (row: Element, element: Element, countIn: (name: string) => number): string => {
     const steps: string[] = [];
+    const { cell } = columnOf(element) ?? {};
     for (let here = element; here !== row; here = here.parentElement as Element) {
       const tag = tagOf(here);
+      if (here === cell && here.parentElement === row) {
+        steps.unshift(`${tag}:nth-child(${cell.cellIndex + 1})`);
+        break;
+      }
       const names = (called.get(here) ?? []).map((one) => tag + one);
-      const inRow = (name: string) => row.querySelectorAll(name).length;
-      const [name] = names.toSorted((a, b) => inRow(a) - inRow(b));
-      const isHeading = /^(?:h[1-6]|time)$/.test(tag) && inRow(tag) === 1;
-      if (name ?? isHeading) {
+      const [name] = names.toSorted((a, b) => countIn(a) - countIn(b));
+      const isHeading = /^(?:h[1-6]|time)$/.test(tag) && countIn(tag) === 1;
+      // The styles of a table are often the same in a few of its columns.
+      const isIts = !cell || (name !== undefined && countIn(name) === 1);
+      if (isIts && (name ?? isHeading)) {
         steps.unshift(name ?? tag);
         return steps.join(' > ');
       }
@@ -250,32 +257,47 @@ export function readElements({
     if (!heads.has(table)) heads.set(table, [...table.rows].find(isHead));
     return heads.get(table);
   };
-  /** What the page itself calls it: the head of a column, or the words before it, like "License:". */
-  const labelOf = (element: Element): string | undefined => {
-    const cell = element.closest('td');
+  /** A cell of a table that has heads, and what its head says. */
+  const columnOf = (element: Element): { cell: HTMLTableCellElement; name: string } | undefined => {
+    const cell = element.closest<HTMLTableCellElement>('td, th');
     const row = cell?.closest('tr');
     const table = row?.closest('table');
-    if (cell && row && table) {
-      const head = headOf(table);
-      if (head && head !== row && head.cells.length === row.cells.length) {
-        return tidy(wordsOf(head.cells[cell.cellIndex] ?? cell));
-      }
-    }
+    const head = table && headOf(table);
+    if (!cell || !row || !head || head === row) return undefined;
+    const its = head.cells[cell.cellIndex];
+    if (!its || head.cells.length !== row.cells.length) return undefined;
+    return { cell, name: tidy(wordsOf(its)) };
+  };
+  /** What the page itself calls it: the head of a column, or the words before it, like "License:". */
+  const labelOf = (element: Element): string | undefined => {
+    const column = columnOf(element);
+    if (column) return column.name;
     const beside = element.previousElementSibling;
     if (element.localName === 'dd' && beside?.localName === 'dt') return tidy(wordsOf(beside));
     const parent = element.parentElement;
     const around = parent?.children.length === 1 ? tidy(ownOf(parent)) : '';
     return [beside ? tidy(wordsOf(beside)) : '', around].find((text) => text.endsWith(':'));
   };
+  /** Then all of a cell is one value, also when some of it is a link. */
+  const inCell = (element: Element): Written | undefined => {
+    const { cell } = columnOf(element) ?? {};
+    if (!cell || cell.querySelector('time')) return saidBy(element);
+    const words = tidy(wordsOf(cell));
+    if (words.length > MOST_IN_CELL) return saidBy(element);
+    if (element === cell) return words ? { '@text': words } : undefined;
+    const { '@text': _, '@own': __, ...rest } = saidBy(element) ?? {};
+    return Object.keys(rest).length > 0 ? rest : undefined;
+  };
   const said = new Map<Element, Written>();
   const inText = new Set<Element | null>();
   for (const element of elements) {
     if (isProse(element) || inText.has(element.parentElement)) inText.add(element);
-    const one = inText.has(element.parentElement) ? undefined : saidBy(element);
+    const one = inText.has(element.parentElement) ? undefined : inCell(element);
     if (!one) continue;
     const label = labelOf(element);
     if (label && label.length < 40) one['@called'] = label;
-    const around = element.closest('a');
+    const isCell = element === columnOf(element)?.cell;
+    const around = isCell ? element.querySelector('a') : element.closest('a');
     const to = around ? written(around, 'href') : undefined;
     if (to && /^https?:/.test(to)) one['@in'] = to;
     said.set(element, one);
@@ -299,19 +321,36 @@ export function readElements({
     .slice(0, MOST_GROUPS);
 
   const data: Written = {};
+  /** For each long list: is this in one of its columns? */
+  const lists: ((element: Element) => boolean)[] = [];
   for (const { kind } of groups) {
     // Another one can fit the same name, and then it is a row too.
-    data[`(${kind})`] = allOf(root, kind)
-      .slice(0, MOST_ROWS)
-      .map((row) => {
-        const inside: Written = { ...said.get(row) };
-        for (const one of insideOf(row).slice(0, MOST_INSIDE)) {
-          const way = wayIn(row, one);
-          // All that fit it, also those that say nothing: the second one has to be the second one again.
-          if (way) inside[`(${way})`] ??= allOf(row, way).map((other) => said.get(other) ?? {});
-        }
-        return inside;
-      });
+    const rows = allOf(root, kind).slice(0, MOST_ROWS);
+    const counts = new Map<string, number>();
+    /** How many a row can have. In each row the way to something has to be the same one. */
+    const countIn = (name: string) => {
+      const most =
+        counts.get(name) ?? Math.max(...rows.map((row) => row.querySelectorAll(name).length));
+      counts.set(name, most);
+      return most;
+    };
+    const rowsWith = new Map<string, Set<Element>>();
+    lists.push((element) => {
+      const row = element.closest(kind);
+      if (!row || row === element || rows.length < LONG_LIST) return false;
+      const there = rowsWith.get(wayIn(row, element, countIn))?.size ?? 0;
+      return there >= rows.length * 0.8;
+    });
+    data[`(${kind})`] = rows.map((row) => {
+      const inside: Written = { ...said.get(row) };
+      for (const one of insideOf(row).slice(0, MOST_INSIDE)) {
+        const way = wayIn(row, one, countIn);
+        rowsWith.set(way, (rowsWith.get(way) ?? new Set()).add(row));
+        // All that fit it, also those that say nothing: the second one has to be the second one again.
+        if (way) inside[`(${way})`] ??= allOf(row, way).map((other) => said.get(other) ?? {});
+      }
+      return inside;
+    });
   }
   let alone = 0;
   for (const [element, what] of said) {
@@ -321,6 +360,7 @@ export function readElements({
       .toSorted((a, b) => countOf(a) - countOf(b));
     const only = id ?? (element.localName === 'h1' ? 'h1' : name);
     if (!only || data[`(${only})`] || allOf(root, only).length !== 1) continue;
+    if (lists.some((isIn) => isIn(element))) continue;
     data[`(${only})`] = [what];
     if (++alone >= MOST_ALONE) break;
   }

@@ -103,6 +103,23 @@ describe('working out a shortcut', () => {
     expect(asked).toEqual(['/api/teas/zqxvkj', '/api/teas/hojicha']);
   });
 
+  it('compares a search with a word that the page says a lot, when there is nothing for nonsense', async () => {
+    const written = (names: string[]) => ({
+      '(li.menu)': ['Our shops', 'Our prices'].map((text) => ({ '@text': text })),
+      '(li.tea)': names.map((name) => ({ '(h3)': [{ '@text': name }] })),
+    });
+    const names = ['Sencha tea of Shizuoka', 'Tea powder', 'Hojicha tea of Shizuoka'];
+    const one: Once = { request: 'r1', step: get('/teas?q=tea'), data: written(names) };
+    const lines = ['Our shops', 'Our prices', '# Results', ...names];
+    const others = { '/teas?q=shizuoka': written(['Oolong of Shizuoka']) };
+    const { steps, asked } = await work([one], { words: 'tea' }, { lines, others });
+    expect(asked).toEqual(['/teas?q=zqxvkj', '/teas?q=shizuoka']);
+    expect(steps).toEqual([["get('/teas?q={words}', { title: '(li.tea)[](h3)' })"]]);
+    // More than one blank could be a pair that the site does not have.
+    const two = await work([one], { words: 'tea', page: '2' }, { lines, others });
+    expect(two.asked).not.toContain('/teas?q=shizuoka');
+  });
+
   it('links two questions when the second needs something from the first', async () => {
     const first: Once = {
       request: 'r1',

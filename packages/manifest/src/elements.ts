@@ -47,7 +47,9 @@ export function isTitle(path: Path): boolean {
       .slice(1, -1)
       .split(/[\s>]+/)
       .at(-1) ?? '';
-  return /^h[1-6]\b|(?:^|[^a-z])(?:title|headline)\b(?!-)|(?:Title|Headline)\b(?!-)/.test(css);
+  return /(?:^|\.)h[1-6]\b|(?:^|[^a-z])(?:title|headline)\b(?!-)|(?:Title|Headline)\b(?!-)/.test(
+    css,
+  );
 }
 const TAGS: Record<string, string> = { a: 'name', img: 'picture', time: 'date' };
 /** They say what an element is on the page, and not what it is about. */

@@ -19,7 +19,7 @@ const menu = `<nav><a href="/keeping/shops">All our shops</a> <a href="/keeping/
 const foot = `<footer><p class="hours">We are open from nine to five</p></footer>`;
 
 /** A tea house that has its teas in two ways: written on its pages, and as data. */
-export function answerKeeping({ url, response, page, json }: Asked) {
+export function answerKeeping({ url, request, response, page, json }: Asked) {
   const words = (url.searchParams.get('q') ?? '').toLowerCase();
   const found = teas.filter(({ name }) => name.toLowerCase().includes(words));
   const path = url.pathname.replace('/keeping', '');
@@ -59,6 +59,45 @@ export function answerKeeping({ url, response, page, json }: Asked) {
           )
           .join('')}</ul>${foot}`,
       );
+    }
+    // Its heads say what is in the columns, and the styles are the same for a few of them.
+    case '/table':
+      return page(
+        'Teas',
+        `<table><thead><tr><th>Tea</th><th>From</th><th>Price each</th></tr></thead><tbody class="body">${found
+          .map(({ id, name, from, price }) => {
+            const all = from
+              .split(', ')
+              .map((one) => `<a class="loud" href="in/${one}">${one}</a>`);
+            const place = all.length > 1 ? all.join(', ') : from;
+            return `<tr class="line"><td class="cell"><span><a class="loud" href="tea/${id}">${name}</a></span></td>
+              <td class="cell">${place}</td><td class="cell"><b>${price.toFixed(2)}</b></td></tr>`;
+          })
+          .join('')}</tbody></table>${foot}`,
+      );
+    // Each picture has a name that no other one has, and that makes it no fact.
+    case '/cards': {
+      const cards = [...Array(12).keys()].map((at) => ({
+        ...{ kind: String.fromCharCode(97 + at).repeat(3), name: `Tea card number ${at + 1}` },
+      }));
+      return page(
+        'Cards',
+        cards
+          .filter(({ name }) => name.toLowerCase().includes(words))
+          .map(
+            ({ kind, name }) => `<div class="card"><a class="face" href="card/${kind}"></a>
+              <span class="label">${name}</span><img class="art ${kind}" alt="${name} (${kind})">
+              by <a class="maker" href="by/${kind}">The house of cards and tea ${kind}</a></div>`,
+          )
+          .join(''),
+      );
+    }
+    // The town that someone is from has a host of its own, and that sends them on to another one.
+    case '/town': {
+      const to = `http://www.${request.headers.host?.replace(/^\w+\./, '')}/keeping/written${url.search}`;
+      if (!request.headers.host?.startsWith('uji.')) break;
+      response.writeHead(301, { location: to });
+      return void response.end();
     }
     // Its page has only code, and asks for the rest.
     case '/app':

@@ -36,8 +36,8 @@ describe('the words of a page', () => {
   it('know where each link leads', () => {
     const words = page('link "Green tea" [e4] -> /green', 'link "Else" [e5] -> https://a.example/');
     expect(words.links).toEqual([
-      { at: 3, to: 'https://shop.example/green' },
-      { at: 5, to: 'https://a.example/' },
+      { at: 2, to: 'https://shop.example/green' },
+      { at: 3, to: 'https://a.example/' },
     ]);
   });
 

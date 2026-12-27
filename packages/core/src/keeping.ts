@@ -9,6 +9,7 @@ import {
   writeAsking,
 } from '@matcha/manifest';
 import { type InputOf, MatchaError, type OutputOf } from '@matcha/protocol';
+import { BOT_CHECK } from './bots.ts';
 import { namesIn } from './hide.ts';
 import { isTab } from './names.ts';
 import type { Runner, WorkedOut } from './ports.ts';
@@ -50,6 +51,7 @@ export async function keepShortcut(
   await checkFree(shelf, { url, name, replace });
 
   const worked = await runner.workOut(tab, values, seen);
+  if (worked.notices.includes(BOT_CHECK)) throw new MatchaError('NOT_ALLOWED', BOT_CHECK);
   const ways = worked.ways.filter((one) => !request || one.requests.includes(request));
   const [first] = ways;
   if (!first) throw nothingFound(tab, values, worked, request);

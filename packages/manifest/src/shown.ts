@@ -126,6 +126,10 @@ export function textAt(row: unknown, path: Path): string | undefined {
 const MARKED = /highlight|snippetresult|^hl_/i;
 const isMarked = (path: Path) => path.some((part) => typeof part === 'string' && MARKED.test(part));
 export const isWritten = (path: Path) => path.some(isCss);
+/** For those who can't see the page. It says all of a row at once, like "Tea of spring, 9 minutes". */
+const SPOKEN = /accessib|a11y|^aria(?:[-_]|[A-Z])/i;
+const isSpoken = (path: Path) =>
+  path.at(-1) === '@alt' || path.some((part) => typeof part === 'string' && SPOKEN.test(part));
 const lastName = (path: Path) => String(path.findLast((part) => typeof part === 'string') ?? '');
 /** Of two that say the same, the one that a person would take comes first. */
 export const oddness = (path: Path, text = '') =>
@@ -134,6 +138,7 @@ export const oddness = (path: Path, text = '') =>
   (isWritten(path) ? 15 : 0) +
   (NAMES.test(lastName(path)) ? -10 : 0) +
   (isMarked(path) ? 20 : 0) +
+  (isSpoken(path) ? 10 : 0) +
   // A name for programs, like GUEST_FAVORITE.
   (/^[A-Z0-9]+(?:_[A-Z0-9]+)+$/.test(text) ? 5 : 0) +
   // A number that stands for a moment, or a count that is written for people.
@@ -336,7 +341,6 @@ function shownOf({ path: way, rows: all }: List, page: PageWords): Shown | undef
     taken.push({ ...column, places, offset: middle(offsets) });
   }
   const isLink = ({ path }: Taken) => path.at(-1) === '@href';
-  const isPicture = ({ path }: Taken) => path.at(-1) === '@alt';
   const isAgain = ({ path }: Taken) =>
     isMarked(path) &&
     taken.some((one) => !isMarked(one.path) && lastName(one.path) === lastName(path));
@@ -344,9 +348,9 @@ function shownOf({ path: way, rows: all }: List, page: PageWords): Shown | undef
     (one) =>
       !isAgain(one) &&
       !taken.some((other) => {
-        if (other === one || isLink(one) || isPicture(other)) return false;
+        if (other === one || isLink(one) || isSpoken(other.path)) return false;
         // What a picture shows is mostly in the words beside it too.
-        return isInside(one, other) || (isPicture(one) && isInside(other, one));
+        return isInside(one, other) || (isSpoken(one.path) && isInside(other, one));
       }),
   );
   // On a page everything is a link. The one that matters is where the row is about.
@@ -372,7 +376,9 @@ function shownOf({ path: way, rows: all }: List, page: PageWords): Shown | undef
     const words = wordsOf(link);
     return words ? lettersOf(words) : 0;
   };
-  const isOnLead = (link: Taken) => Number(wordsOf(link)?.path === lead.path);
+  /** One without words lies over all of a row, or over its picture. */
+  const isBare = (link: Taken) => isWritten(link.path) && !wordsOf(link);
+  const isOnLead = (link: Taken) => (wordsOf(link)?.path === lead.path ? 2 : Number(isBare(link)));
   const links = whole
     .filter(isLink)
     .toSorted(
@@ -427,7 +433,11 @@ function shownOf({ path: way, rows: all }: List, page: PageWords): Shown | undef
   const paths = [...fields.map(({ path }) => path), ...(id ? [id.path] : [])];
   // A list of one is only a few facts. And what has a title says more than its small print.
   const letters = Math.max(0, ...fields.filter((one) => !isLink(one)).map(lettersOf));
-  const full = Math.min(starts.length, 30) * paths.length ** 2 * (letters > TITLE ? 2 : 1);
+  // What someone looked for covers most of the page. A menu beside it, or its filters, are in a corner.
+  const ats = starts.map(({ at }) => at);
+  const seen = (Math.max(...ats) - Math.min(...ats) + usual) * (all.length / rows.length);
+  const cover = Math.min(1, (2 * seen) / Math.max(1, page.length - page.start));
+  const full = Math.min(starts.length, 30) * paths.length ** 2 * (letters > TITLE ? 2 : 1) * cover;
   const score = rows.length === 1 ? paths.length : full;
   const names = isWritten(way)
     ? fields.map((one) => calledAt(rows, one.path) ?? nameFor(one, one === about))

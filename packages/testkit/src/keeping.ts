@@ -116,6 +116,40 @@ export function keepingContract(name: string, makeHost: () => Promise<RunnerHost
       });
     });
 
+    it('asks where the answer came from, when a site sends someone to another host', async ({
+      runner,
+    }) => {
+      const port = new URL(site.origin).port;
+      const { tab } = await runner.open(`http://uji.tea.localhost:${port}/keeping/town?q=of`);
+      const { ways } = await runner.workOut(tab, { words: 'of' }, {});
+      expect(ways[0]?.steps).toMatchObject([{ address: '/keeping/written?q={words}' }]);
+    });
+
+    it('takes a list for a list, also when each picture in it is of its own kind', async ({
+      runner,
+    }) => {
+      const { ways } = await stepsFor(runner, '/cards?q=card', { words: 'card' });
+      expect(ways[0]?.sample.values).toEqual({});
+      expect(ways[0]?.sample.rows[0]).toMatchObject({
+        ...{ title: 'Tea card number 1', link: `${site.origin}/keeping/card/aaa` },
+      });
+    });
+
+    it('names the columns of a table by its heads', async ({ runner }) => {
+      const { ways, steps } = await stepsFor(runner, '/table?q=of', { words: 'of' });
+      expect(steps[0]?.[0]).toContain("from: '(tbody.body > tr)[](> td:nth-child(2))'");
+      const [get] = ways[0]?.steps ?? [];
+      if (get?.do !== 'get') throw new Error('It found nothing.');
+      const { rows } = await ask(runner, '/table?q=of', get.fields);
+      expect(rows.map(({ link: _, ...rest }) => rest)).toEqual([
+        { tea: 'Gyokuro of spring', from: 'Uji, Kyoto', price_each: '24.50' },
+        { tea: 'Sencha of summer', from: 'Shizuoka', price_each: '9.00' },
+        { tea: 'Hojicha of autumn', from: 'Kaga', price_each: '7.25' },
+        { tea: 'Kukicha of winter', from: 'Uji, Kyoto', price_each: '6.00' },
+      ]);
+      expect(rows[0]?.link).toBe(`${site.origin}/keeping/tea/gyokuro`);
+    });
+
     it('finds the question behind what a page shows', async ({ runner }) => {
       const { steps, ways, tab } = await stepsFor(runner, '/app?q=Of', { words: 'of' });
       expect(steps[0]).toEqual([

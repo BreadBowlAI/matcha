@@ -71,6 +71,39 @@ describe('what a page shows of some data', () => {
     expect(see({ hits }, lines)?.fields).toEqual({ title: 'hits[].title' });
   });
 
+  it('is what covers most of the page, and not a menu in a corner', () => {
+    const kinds = ['Green', 'Black', 'White', 'Yellow', 'Dark'].map((kind, at) => ({
+      ...{ kind, count: 40 + at, code: `k-${at}` },
+    }));
+    const found = teas.map(({ title }) => ({
+      about: `${title}, which we got last week from a farm`,
+    }));
+    const shop = [
+      ...kinds.map(({ kind, count }) => `${kind} ${count}`),
+      ...found.map(({ about }) => `${about} ${'and more about how it was grown there '.repeat(6)}`),
+    ];
+    expect(see({ kinds, found }, shop)?.fields).toEqual({ about: 'found[].about' });
+    // By itself it is all that there is.
+    expect(see({ kinds }, shop.slice(0, 5))?.fields).toMatchObject({ kind: 'kinds[].kind' });
+  });
+
+  it('takes the words themselves, and not what says all of them for those who can not see', () => {
+    const videos = teas.map(({ title }, at) => ({
+      title: {
+        runs: [{ text: `${title} for all` }],
+        accessibility: { label: `${title} for all ${at + 4} minutes` },
+      },
+      length: `${at + 4} minutes`,
+    }));
+    const said = videos.flatMap((_, at) => [`${teas[at]?.title} for all ${at + 4} minutes`]);
+    expect(see({ videos }, said)?.fields).toEqual({
+      ...{ title: 'videos[].title.runs[].text', length: 'videos[].length' },
+    });
+    // When nothing else is there, then that.
+    const only = videos.map(({ title: { accessibility } }) => ({ accessibility }));
+    expect(see({ only }, said)?.fields).toEqual({ only: 'only[].accessibility.label' });
+  });
+
   it('starts a row where something is said that no other row says', () => {
     const packages = ['a.example/yaml', 'b.example/yaml', 'c.example/yaml'].map((path, at) => ({
       ...{ name: 'yaml', path, version: `v1.${at}.7`, about: `Number ${at} reads it` },

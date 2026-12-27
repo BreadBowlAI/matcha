@@ -348,9 +348,11 @@ const nonsense = (values: Record<string, string>): Record<string, string> =>
 
 /**
  * Another one of the same kind, that the page leads to: beside /gems/rails that can be /gems/rake. For
- * what a site has a page of its own for, it has nothing to say about nonsense.
+ * what a site has a page of its own for, it has nothing to say about nonsense. And for a search it is a
+ * word that the page says a lot.
  */
-function another({ url, links }: PageWords, values: Record<string, string>) {
+function another(page: PageWords, values: Record<string, string>) {
+  const { url, links } = page;
   const names = Object.keys(values);
   const partsOf = (address: string) =>
     address
@@ -360,7 +362,14 @@ function another({ url, links }: PageWords, values: Record<string, string>) {
   const here = partsOf(url ?? '');
   const isIt = (part: string, name: string) => small(part) === small(values[name] ?? '');
   const places = names.map((name) => here.findIndex((part, at) => at > 2 && isIt(part, name)));
-  if (names.length === 0 || places.includes(-1)) return undefined;
+  const [name, ...more] = names;
+  if (name === undefined) return undefined;
+  if (places.includes(-1)) {
+    const asked = small(values[name] ?? '');
+    const isElse = (word: string) => !word.includes(asked) && !asked.includes(word);
+    const word = more.length > 0 || isNumber(asked) ? undefined : page.most().find(isElse);
+    return word ? { [name]: word } : undefined;
+  }
   for (const { to } of links) {
     const there = partsOf(to);
     const isLike =

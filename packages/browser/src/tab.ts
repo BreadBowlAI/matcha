@@ -742,13 +742,14 @@ export class Tab {
     return { url, notices, refused, ...ways };
   }
 
-  /** What was asked at first, when a site has sent someone on to another address. */
+  /** What was asked at first, when a host has sent someone on to another address of its own. */
   #beginOf(made: Asked): Asked {
     let first = made;
     for (let from = made.request.redirectedFrom(); from; from = from.redirectedFrom()) {
       const before = this.requests.find(({ request }) => request === from);
-      if (before && !isSent(from) && sameSite(hostOf(from.url()), hostOf(made.request.url())))
-        first = before;
+      // Without a page nobody can follow it to another host.
+      const isIts = hostOf(from.url()) === hostOf(made.request.url());
+      if (before && !isSent(from) && isIts) first = before;
     }
     return first;
   }

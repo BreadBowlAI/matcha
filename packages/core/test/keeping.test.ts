@@ -1,5 +1,6 @@
 import type { Asking, Sending, WayFound } from '@matcha/manifest';
 import { describe, expect, it } from 'vitest';
+import { BOT_CHECK } from '../src/bots.ts';
 import type { DataAnswer, WorkedOut } from '../src/ports.ts';
 import { agent, owner, setup } from './setup.ts';
 
@@ -103,6 +104,13 @@ export default site('example.com', { everywhere: [email.hide()] });
       { rows: rows.map((row) => ({ ...row, sold: '20000' })) },
     );
     expect(await keep('find', ['words=tea'])).toMatchObject({ tried: true });
+  });
+
+  it('stops at a check for robots', async () => {
+    const { keep, browser } = await start({ ways: [way(search)], notices: [BOT_CHECK] });
+    const refused = { code: 'NOT_ALLOWED', message: BOT_CHECK };
+    await expect(keep('find', ['words=tea'])).rejects.toMatchObject(refused);
+    expect(browser.get).not.toHaveBeenCalled();
   });
 
   it('looks for what someone wants to know, and says what is wrong with that', async () => {
