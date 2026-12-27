@@ -1,5 +1,5 @@
 import { onlyOnes, shorter } from './data.ts';
-import { allAt, isCss, isGroup, isNote, type Path, plain, textOf } from './fields.ts';
+import { allAt, isCss, isGroup, isNote, type Path, pick, plain, textOf } from './fields.ts';
 import {
   AS_WORDS,
   type Beside,
@@ -193,6 +193,15 @@ function rowsLike(data: unknown, { path, its }: Element, seen: Seen, page: PageW
   return { way: [...way, true], rows, fields, worth };
 }
 
+/** Someone saw all of that on one thing, so one row has to say it all. */
+function isTogether(data: unknown, { way, fields }: Rows, seen: Seen, page: PageWords): boolean {
+  const all = [...fields].map(([name, path]): [string, Path] => [name, [...way, ...path]]);
+  const says = new Map(all.map(([name]) => [name, sayer(page, seen[name] ?? '')]));
+  return pick(data, Object.fromEntries(all)).rows.some((row) =>
+    Object.entries(row).every(([name, value]) => says.get(name)?.(plain(String(value ?? '')))),
+  );
+}
+
 /**
  * Where some data says what someone saw on the page. When that is one of many, like the first of all that
  * was found, it gives the way to all of them. It says what it could not find too.
@@ -211,8 +220,19 @@ export function seenIn(
   const alone = new Map(
     names.map((name) => [name, (found.get(name) ?? []).filter(({ many }) => many.length === 0)]),
   );
-  const isInOne = [...elementsIn(found)].some(({ its }) =>
-    names.every((name) => its.has(name) || alone.get(name)?.length),
+  const lists = new Map<Element, Rows | undefined>();
+  const listOf = (element: Element) => {
+    if (!lists.has(element)) {
+      const list = rowsLike(data, element, seen, page);
+      lists.set(element, isTogether(data, list, seen, page) ? list : undefined);
+    }
+    return lists.get(element);
+  };
+  const all = elementsIn(found);
+  const isInOne = all.some(
+    (one) =>
+      names.every((name) => one.its.has(name) || alone.get(name)?.length) &&
+      listOf(one) !== undefined,
   );
   if (beside.isOne || !isInOne) {
     // Each of them can be in a block of its own, and then a name tells which one.
@@ -239,7 +259,9 @@ export function seenIn(
   const [parent, together = []] =
     [...parents].toSorted(([, a], [, b]) => b.length - a.length)[0] ?? [];
   const inRows = names.filter((name) => !isFact(name));
-  const elements = elementsIn(found).filter(({ its }) => inRows.every((name) => its.has(name)));
+  const elements = all.filter(
+    (one) => inRows.every((name) => one.its.has(name)) && listOf(one) !== undefined,
+  );
   const most = Math.max(0, ...elements.map(({ its }) => its.size));
   // What is said in one place is about one thing.
   const isFacts =
@@ -249,7 +271,8 @@ export function seenIn(
     ? []
     : elements
         .filter(({ its }) => its.size === most)
-        .map((element) => rowsLike(data, element, seen, page))
+        .map(listOf)
+        .filter((one) => one !== undefined)
         .filter(({ way, rows }) => !isAlways({ path: way, rows }, beside))
         .toSorted((a, b) => b.worth - a.worth);
 

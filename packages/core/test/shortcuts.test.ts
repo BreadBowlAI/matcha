@@ -509,6 +509,13 @@ describe('a shortcut that asks for data', () => {
     const long = [{ name: 'x'.repeat(300) }, { name: 'y' }];
     browser.get.mockResolvedValue(answer({ rows: long }));
     expect((await all(200)).data).toMatchObject([{ rows: long.slice(0, 1), left_out: 1 }]);
+    // Those with a name share what fits, and each says how many did not.
+    browser.get.mockResolvedValue(answer({ lists: { teas: rows, shops: long, none: [] } }));
+    const lists = (await all(200)).data?.[0]?.lists;
+    expect(lists?.teas?.rows.length).toBeGreaterThan(5);
+    expect((lists?.teas?.rows.length ?? 0) + (lists?.teas?.left_out ?? 0)).toBe(50);
+    expect(lists?.shops).toEqual({ rows: long.slice(0, 1), left_out: 1 });
+    expect(lists?.none).toEqual({ rows: [], left_out: 0 });
   });
 });
 

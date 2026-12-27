@@ -539,18 +539,27 @@ function moreFrom(node: AnyNode, more: Value | undefined, can: More[]): Rest {
   };
 }
 
-/** { title: 'items[].title' } */
-function fieldsFrom(node: AnyNode, fields: Value | undefined, example: string) {
+/** { title: 'items[].title' }, or { teas: { title: 'items[].title' } } for a list with a name. */
+function fieldsFrom(
+  node: AnyNode,
+  fields: Value | undefined,
+  example: string,
+  isInside = false,
+): Record<string, Path> {
   if (!(fields instanceof Group) || fields.all.size === 0) {
     throw wrong(node, `Say what to read from the answer. Write it like: ${example}`);
   }
-  const read = [...fields.all].map(([name, where]): [string, Path] => {
+  const read = [...fields.all].flatMap(([name, where]): [string, Path][] => {
     const place = fields.places.get(name) ?? node;
     if (!/^[a-z]\w*$/i.test(name)) {
       throw wrong(place, `"${name}" is not a name for a field. Use one like title.`);
     }
+    if (where instanceof Group && !isInside) {
+      const its = Object.entries(fieldsFrom(place, where, example, true));
+      return its.map(([field, path]) => [`${name}.${field}`, path]);
+    }
     const path = typeof where === 'string' ? pathOf(where) : undefined;
-    if (path) return [name, path];
+    if (path) return [[name, path]];
     const said = typeof where === 'string' ? `"${where}"` : 'This';
     throw wrong(
       place,

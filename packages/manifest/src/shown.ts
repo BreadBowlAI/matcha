@@ -267,6 +267,8 @@ interface Shown {
   columns: Column[];
   /** How many of its rows the page shows. */
   count: number;
+  /** Where on the page it is. */
+  place: number;
   score: number;
 }
 
@@ -444,7 +446,7 @@ function shownOf({ path: way, rows: all }: List, page: PageWords): Shown | undef
     : [];
   return {
     ...{ way, rows, paths, names, columns },
-    count: starts.length,
+    ...{ count: starts.length, place: middle(ats) },
     score: isWritten(way) ? score * AS_WORDS : score,
   };
 }
@@ -537,11 +539,15 @@ function singlesOf(data: unknown, page: PageWords, beside: Beside) {
 
 /** Without the way to a list deep inside, when its name is enough to find it. */
 export function shortWay(data: unknown, way: Path): Path {
-  const name = way.at(-2);
-  if (way.length < 5 || typeof name !== 'string') return way;
-  const short: Path = [{ any: name }, true];
   const says = (path: Path) => JSON.stringify(allAt(data, path));
-  return says(short) === says(way) ? short : way;
+  const isSame = (path: Path) => says(path) === says(way);
+  const name = way.at(-2);
+  const short: Path = [{ any: String(name) }, true];
+  if (way.length >= 5 && typeof name === 'string' && isSame(short)) return short;
+  // Only one of the blocks that a page is made of has a list like that. Another time it is not the first.
+  const isBlock = (part: unknown, at: number) => typeof part === 'number' && !isCss(way[at - 1]);
+  const inBlocks = way.map((part, at) => (isBlock(part, at) ? true : part));
+  return way.some(isBlock) && isSame(inBlocks) ? inBlocks : way;
 }
 
 const nameFor = ({ path, cells }: Column, isLead: boolean) => {
@@ -585,6 +591,46 @@ function isClear({ way, rows, names }: Shown): boolean {
   return names.length > 1 && isNamed && labelledIn({ [String(way[0])]: rows }).length === 0;
 }
 
+const MOST_KINDS = 8;
+/** What says much less than the best one is a filter beside it, and not another kind. */
+const MUCH_LESS = 1 / 8;
+
+/**
+ * The lists of other kinds in the same answer, like the people beside the projects: each is in the same
+ * place, only called something else, and the page shows it too. It gives where those names are in the way.
+ */
+function kindsBeside(best: Shown, all: Shown[]): { at: number; kinds: Shown[] } | undefined {
+  const unlike = ({ way }: Shown) =>
+    way.length === best.way.length
+      ? way.flatMap((part, at) => (textOf([part]) === textOf([best.way[at] ?? '']) ? [] : at))
+      : [];
+  const isName = (part: unknown) =>
+    typeof part === 'string' && /^[a-z]\w*$/i.test(part) && !isRough(part);
+  const textsOf = ({ paths }: Shown, row: unknown) => paths.map((path) => textAt(row, path) ?? '');
+  const lettersOf = (one: Shown) => one.rows.flatMap((row) => textsOf(one, row)).join('').length;
+  const near = all.filter((one) => {
+    const [at = 0, ...more] = unlike(one);
+    if (isWritten(one.way) || more.length > 0) return false;
+    // It can show the first few of each, and then say how many there are.
+    const isShown = one.count >= Math.min(FEW, one.rows.length * ENOUGH);
+    const isNamed = isName(one.way[at]) && isName(best.way[at]);
+    return isNamed && isShown && lettersOf(one) >= lettersOf(best) * MUCH_LESS;
+  });
+  const at = Math.max(...near.map((one) => unlike(one)[0] ?? 0));
+  const said = new Set<string>();
+  const isNew = (one: Shown) => {
+    const rows = one.rows.map((row) => textsOf(one, row));
+    // The best of all are often there a second time, in a list of their own.
+    const again = rows.filter((texts) => texts.every((text) => said.has(text)));
+    for (const text of rows.flat()) said.add(text);
+    return again.length * 2 < rows.length;
+  };
+  isNew(best);
+  const others = near.filter((one) => unlike(one)[0] === at && isNew(one)).slice(0, MOST_KINDS - 1);
+  const kinds = [best, ...others].toSorted((a, b) => a.place - b.place);
+  return others.length > 0 ? { at, kinds } : undefined;
+}
+
 /** A list, with the ways to its parts from the start of the data. */
 function listFields(data: unknown, { way: whole, paths, names, columns }: Shown) {
   const way = shortWay(data, whole);
@@ -610,19 +656,25 @@ export function shownIn(
   // A page has a lot of words around what matters. Without another one like it nobody can tell them apart.
   const isUnsure = 'other' in beside && beside.other === undefined;
   const singles = singlesOf(data, page, beside).filter(({ path }) => !isUnsure || !isWritten(path));
-  const [best] = listsIn(data, page)
+  const lists = listsIn(data, page)
     .filter((list) => !isAlways(list, beside) && !(isUnsure && isWritten(list.path)))
     .flatMap((list) => shownOf(list, page) ?? [])
     .filter((list) => !beside.isOne || isClear(list))
     .toSorted((a, b) => b.score - a.score || a.way.length - b.way.length);
+  const [best] = lists;
   const isList = best !== undefined && !beside.isOne && best.score >= singles.length * FACT;
   // What is about one thing has facts, and often a list too, like the versions of a package.
   const isBeside = beside.isOne && best && (singles.length === 0 || best.count >= FEW);
   const list = isList || isBeside ? listFields(data, best) : { paths: [], names: [], others: [] };
+  // Only what is not there for nonsense is an answer. The other lists beside it can be menus.
+  const several =
+    isList && beside.other !== undefined && !isWritten(best.way)
+      ? kindsBeside(best, lists)
+      : undefined;
   // How many there are of it all is good to know, also beside a list.
   const count = singles
     .filter(({ path, text }) => isDigits(text) && (isWritten(path) || COUNTS.test(nameOf(path))))
-    .slice(0, 1);
+    .slice(0, several?.kinds.length ?? 1);
   const isAbove = ({ at }: { at: number }) => Number(at < page.start);
   const byPlace = singles.toSorted((a, b) => isAbove(a) - isAbove(b) || a.at - b.at);
   const facts = (isList ? count : byPlace).slice(0, isBeside ? MOST_FIELDS : MOST_FACTS);
@@ -635,10 +687,16 @@ export function shownIn(
   const ways = pathsIn([data]).filter((path) => !isWritten(path));
   const others = isList || isBeside ? list.others : ways.map(textOf);
   const taken = new Set(paths.map(textOf));
+  const inKinds = several?.kinds.flatMap((one) => {
+    const its = Object.entries(named(listFields(data, one).paths));
+    return its.map(([name, path]) => [`${String(one.way[several.at])}.${name}`, path] as const);
+  });
   const known = singles.map(({ path }) => (isWritten(path) ? 0.5 : 1)).reduce((a, b) => a + b, 0);
   const inFacts = beside.isOne ? known * ABOUT_ONE + (best?.score ?? 0) / 10 : known;
   return {
-    fields: named(paths, [...names, ...list.names]),
+    fields: inKinds
+      ? { ...named(facts.map(({ path }) => path)), ...Object.fromEntries(inKinds) }
+      : named(paths, [...names, ...list.names]),
     score: isList ? best.score : inFacts,
     others: others.filter((path) => !taken.has(path)).slice(0, MOST_OTHERS),
   };

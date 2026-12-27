@@ -20,6 +20,8 @@ type Row = Record<string, string | null>;
 export interface Picked {
   values: Row;
   rows: Row[];
+  /** Those with a name of their own, like { people: { name: 'users[].name' } }. */
+  lists?: Record<string, Row[]>;
   /** For what is nowhere in the data: what is there instead. */
   missing: Record<string, string>;
 }
@@ -212,20 +214,56 @@ function sharedBy([first = [], ...others]: Path[]): number {
   return 0;
 }
 
+type Fields = Record<string, Path>;
+
+/**
+ * An answer can have lists of more than one kind, like projects and people. Each has a name then, and its
+ * fields begin with that: "people.name". No blank can be called like that, so no other step can use them.
+ */
+export function groupsIn(fields: Fields): { own: Fields; lists: Map<string, Fields> } {
+  const [own, lists]: [Fields, Map<string, Fields>] = [{}, new Map()];
+  for (const [whole, path] of Object.entries(fields)) {
+    const [list = '', name] = whole.split('.', 2);
+    if (name === undefined) own[whole] = path;
+    else lists.set(list, { ...lists.get(list), [name]: path });
+  }
+  return { own, lists };
+}
+
 /** The names of the fields that are in a list. The others have only one value. */
-export function listsIn(fields: Record<string, Path>): Set<string> {
-  const many = Object.entries(fields).filter(([, path]) => isList(path));
+export function listsIn(fields: Fields): Set<string> {
+  const many = Object.entries(groupsIn(fields).own).filter(([, path]) => isList(path));
   const sure = many.filter(([, path]) => path.some((part) => part === true || isFirst(part)));
   // "..info.title" and "..shop.name" are about two things, so nothing says which goes with which.
   const isApart = sharedBy(many.map(([, path]) => path)) === 0;
   return new Set((isApart ? sure : many).map(([name]) => name));
 }
 
+/** Finds the fields in data, and those of each list with a name by themselves. */
+export function pick(data: unknown, fields: Fields): Picked {
+  const { own, lists } = groupsIn(fields);
+  const picked = pickOwn(data, own);
+  if (lists.size === 0) return picked;
+  const each = [...lists].map(([list, its]) => {
+    const { values, rows, missing } = pickOwn(data, its);
+    const isThere = Object.values(values).some((value) => value !== null);
+    const facts = listsIn(its).size === 0 && isThere ? [values] : [];
+    const all = rows.map((row) => ({ ...values, ...row }));
+    const lost = Object.entries(missing).map(([name, why]) => [`${list}.${name}`, why]);
+    return { list, rows: [...facts, ...all], missing: Object.fromEntries(lost) };
+  });
+  return {
+    ...picked,
+    lists: Object.fromEntries(each.map(({ list, rows }) => [list, rows])),
+    missing: Object.assign(picked.missing, ...each.map(({ missing }) => missing)),
+  };
+}
+
 /**
- * Finds the fields in data. Each thing in a list is a row, and a list inside of it is one value in that
- * row. Lists that lie side by side, like all days and all temperatures, are read side by side.
+ * Each thing in a list is a row, and a list inside of it is one value in that row. Lists that lie side by
+ * side, like all days and all temperatures, are read side by side.
  */
-export function pick(data: unknown, fields: Record<string, Path>): Picked {
+function pickOwn(data: unknown, fields: Fields): Picked {
   const all = Object.entries(fields);
   const inRows = listsIn(fields);
   const lists = all.filter(([name]) => inRows.has(name));

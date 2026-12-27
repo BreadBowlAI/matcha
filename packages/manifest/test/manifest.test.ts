@@ -438,6 +438,21 @@ describe('asking a site for its data', () => {
     expect(readManifest(written)).toEqual(manifest);
   });
 
+  it('can have a list of each kind, with a name', () => {
+    const shortcut = find(`[
+      get('/all?q={words}', { count: 'total', teas: { name: 'teas[].name' }, shops: { name: 'shops[name={town}].id' } }),
+    ]`);
+    expect(shortcut.steps).toMatchObject([
+      { fields: { 'teas.name': ['teas', true, 'name'], 'shops.name': { length: 3 } } },
+    ]);
+    expect(blanksOf(shortcut)).toEqual(['words', 'town']);
+    const none = { everywhere: [], pages: [], signIn: [], signUp: [] };
+    const manifest = { site: 'shop.example', ...none, shortcuts: [shortcut] };
+    const written = writeManifest(manifest);
+    expect(written).toContain("teas: { name: 'teas[].name' }");
+    expect(readManifest(written)).toEqual(manifest);
+  });
+
   it('needs no value for what an earlier one reads', () => {
     expect(blanksOf(find(all))).toEqual(['words']);
     // In the other order nobody has read it yet.
@@ -469,6 +484,8 @@ describe('asking a site for its data', () => {
     [`[get('/a', { a: 'items.[].a' })]`, '"items.[].a" does not say where a is'],
     [`[get('/a', { a: '' })]`, '"" does not say where a is'],
     [`[get('/a', { a: ['b'] })]`, 'This does not say where a is'],
+    [`[get('/a', { a: {} })]`, 'Say what to read from the answer'],
+    [`[get('/a', { a: { b: { c: 'c' } } })]`, 'This does not say where b is'],
     [`[get('/a', { 'a b': 'a' })]`, '"a b" is not a name for a field'],
     [
       `[get('/a', { a: 'a' }, { method: 'POST' })]`,

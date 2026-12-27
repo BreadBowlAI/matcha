@@ -188,6 +188,7 @@ What the page shows of the answer is what somebody went there for. So those are 
 | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
 | The site has it as data                                      | Asks for the data. That stays the same when the site looks different                         |
 | It is only written on the page                               | Reads it [from the page](#what-is-only-written-on-a-page), without opening that              |
+| One question finds all kinds, like projects and people       | Makes [a list of each](#a-list-of-each-kind), with its name. Not of the filters beside them  |
 | The page is about one thing, like a crate                    | Takes its facts, and a list beside them. It compares with another one that the page links to |
 | It took two questions: first who that is, then what they did | Makes two steps, and says how the first one finds the right one                              |
 | Something was sent, like a comment                           | Writes the step, and doesn't try it. That would do it twice                                  |
@@ -310,6 +311,39 @@ Only the fields that the manifest names come back. The rest of the answer never 
 | `'docs[title=Tea].id'` | The one of the only thing in the list with that title         |
 | `'..video.title'`      | The title of every `video`, however deep it is                |
 | `'["a.b"].name'`       | A part with a dot or a bracket in its name                    |
+
+### A list of each kind
+
+A box to search in often finds all kinds of things at once. Each kind can have a list with a name. **What you write is what
+you get:**
+
+```ts
+import { get, site } from 'matcha';
+
+export default site('crates.io', {
+  shortcuts: {
+    front: [
+      get('/api/v1/summary', {
+        crates: 'num_crates',
+        newest: { name: 'new_crates[:3].name' },
+        popular: { name: 'most_downloaded[:3].name', downloads: 'most_downloaded[:3].downloads' },
+      }),
+    ],
+  },
+});
+```
+
+```
+$ matcha run crates.io front
+crates: 426484
+newest:
+1. name: …
+popular:
+1. name: …
+   downloads: …
+```
+
+It is still one question. The steps after it can use `crates`, but not what is in a list with a name.
 
 ### What is only written on a page
 

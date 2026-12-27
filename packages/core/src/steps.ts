@@ -505,7 +505,8 @@ class Walk {
       if (inRows.has(name)) this.#lists.set(name, answer);
       else this.#lists.delete(name);
     }
-    if (Object.keys(answer.values).length + answer.rows.length > 0) this.data.push(answer);
+    const { values, rows, lists } = answer;
+    if (Object.keys(values).length + rows.length > 0 || lists) this.data.push(answer);
     this.notices.push(...Object.values(answer.missing));
   }
 
@@ -953,13 +954,14 @@ async function stepOn<S extends Step>(
 const same = <T>(one: T): T => one;
 
 /** All that came back, as values. A few of something are one value then: "tea, milk". */
-function inOne({ values, rows }: DataAnswer): Read {
-  const names = Object.keys(rows[0] ?? {});
-  const all = names.map((name) => {
-    const texts = rows.flatMap((row) => row[name] ?? []);
-    return [name, texts.length > 0 ? texts.join(', ') : null];
-  });
-  return { ...values, ...Object.fromEntries(all) };
+function inOne({ values, rows, lists = {} }: DataAnswer): Read {
+  const together = (rows: Read[], list = '') =>
+    Object.keys(rows[0] ?? {}).map((name) => {
+      const texts = rows.flatMap((row) => row[name] ?? []);
+      return [list + name, texts.length > 0 ? texts.join(', ') : null];
+    });
+  const inLists = Object.entries(lists).flatMap(([name, its]) => together(its, `${name}.`));
+  return { ...values, ...Object.fromEntries([...together(rows), ...inLists]) };
 }
 
 const EMPTY_FIELD = /^\s*textbox ("(?:[^"\\]|\\.)+") \[\w+\](?! \[(?:disabled|readonly))[^:]*$/;
@@ -1010,19 +1012,24 @@ function togetherFrom<S extends Step>(
 /** Whole rows, as many as fit. */
 function dataOf(all: DataAnswer[], max = START_OF_PAGE): NonNullable<OutputOf<'run'>['data']> {
   let left = max;
-  return all.map(({ url, values, rows }) => {
-    const size = (row: Record<string, string | null>) => JSON.stringify(row).length;
-    left -= size(values);
+  const size = (row: Read) => JSON.stringify(row).length;
+  const cut = (rows: Read[]) => {
     const end = rows.findIndex((row) => {
       left -= size(row);
       return left < 0;
     });
     // One row always, or nobody could tell what is in there.
     const shown = end < 0 ? rows : rows.slice(0, Math.max(1, end));
-    const isShort = rows.length > shown.length;
+    return { rows: shown, left_out: rows.length - shown.length };
+  };
+  return all.map(({ url, values, rows, lists }) => {
+    left -= size(values);
+    const own = cut(rows);
+    const named = Object.entries(lists ?? {}).map(([name, its]) => [name, cut(its)]);
     return {
-      ...{ url, values, ...(rows.length > 0 && { rows: shown }) },
-      left_out: isShort ? rows.length - shown.length : 0,
+      ...{ url, values, ...(rows.length > 0 && { rows: own.rows }) },
+      ...(lists && { lists: Object.fromEntries(named) }),
+      left_out: own.left_out,
     };
   });
 }

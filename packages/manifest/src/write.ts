@@ -1,4 +1,4 @@
-import { textOf } from './fields.ts';
+import { groupsIn, type Path, textOf } from './fields.ts';
 import type { Manifest, Rule } from './manifest.ts';
 import type { Asking, Sending, Sent } from './sending.ts';
 import { type Doing, isAsking, type Own, type Shortcut } from './shortcuts.ts';
@@ -61,7 +61,11 @@ function sentOf(sent: Sent): string {
  */
 export function writeAsking(step: Asking | Sending): string {
   const { method, address, query, fields, headers, body } = step;
-  const read = groupOfAll(fields, (path) => quoted(textOf(path)));
+  const { own, lists } = groupsIn(fields);
+  const pathOf = (path: Path) => quoted(textOf(path));
+  const read = groupOfAll({ ...own, ...Object.fromEntries(lists) }, (one) =>
+    Array.isArray(one) ? pathOf(one) : groupOfAll(one, pathOf),
+  );
   const isSending = step.do === 'send';
   const more = [
     ...(isSending && Object.keys(fields).length > 0 ? [`read: ${read}`] : []),
@@ -241,12 +245,13 @@ declare module 'matcha' {
    * wherever it is. When the answer is a page, a selector in brackets is a name too:
    * { title: '(li.tea)[](h3)', link: '(li.tea)[](a)@href' }. What it reads can go in the blanks of the steps
    * after it. "matcha keep" writes all of this for you, from what you did in a tab, and "matcha network t1
-   * --find <text>" says where a page has its words from. Some sites want a long question to be sent, and it
+   * --find <text>" says where a page has its words from. An answer with more than one kind of thing in it
+   * gives a list of each: { teas: { name: 'teas[].name' }, shops: { name: 'shops[].name' } }. Some sites want a long question to be sent, and it
    * still changes nothing: get('POST /graphql', { … }, { body: { … } }).
    */
   export function get(
     address: \`\${'' | 'POST '}\${\`/\${string}\` | \`https://\${string}\` | \`{\${string}\`}\`,
-    fields: Record<string, string>,
+    fields: Fields,
     more?: Along & { body?: Sent },
   ): Step;
   /**
@@ -261,9 +266,10 @@ declare module 'matcha' {
     what?: Sent,
     more?: Along & {
       /** What to read from the answer. The steps after it can use it. */
-      read?: Record<string, string>;
+      read?: Fields;
     },
   ): Step;
+  type Fields = Record<string, string | Record<string, string>>;
   interface Along {
     headers?: Record<string, string | Lent>;
     /** What comes behind the "?" of the address, when that is more than a text. */

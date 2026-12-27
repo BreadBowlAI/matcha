@@ -118,6 +118,27 @@ export function answerKeeping({ url, request, response, page, json }: Asked) {
            };
          </script>`,
       );
+    // One box that looks for all kinds of things, with a filter beside them.
+    case '/kinds':
+      return page(
+        'Search',
+        `<div id="all"></div>
+         <script>
+           const part = (title, all) => '<h2>' + title + '</h2><ul>' +
+             all.map((one) => '<li>' + Object.values(one).join(' ') + '</li>').join('') + '</ul>';
+           fetch('/keeping/api/kinds?q=${encodeURIComponent(words)}').then((answer) => answer.json())
+             .then(({ kinds, teas, shops }) => { document.getElementById('all').innerHTML =
+               part('Only', kinds) + part('Teas', teas) + part('Shops', shops); });
+         </script>`,
+      );
+    case '/api/kinds': {
+      const shops = ['Uji', 'Kaga', 'Shizuoka'].map((town) => ({ town, shop: `House of ${town}` }));
+      return json(200, {
+        teas: found.map(({ name, from }) => ({ name, from })),
+        shops: shops.filter(({ shop }) => shop.toLowerCase().includes(words)),
+        kinds: found.map(({ id }) => ({ kind: id.slice(0, 3) })),
+      });
+    }
     case '/api/teas':
       return json(200, { teas: found, took: 3, all: ['All our shops', 'About the tea house'] });
     case '/api/menu':

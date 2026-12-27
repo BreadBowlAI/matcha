@@ -64,6 +64,65 @@ describe('what a page shows of some data', () => {
     expect(see(data, shop, beside)?.fields).toEqual({ name: 'found[].name' });
   });
 
+  it('has all kinds of things that one question found, in the order of the page', () => {
+    const about = 'A tea from the hills in the south, for the afternoon';
+    const found = teas.map(({ title }) => ({ title, about: `${about}, like ${title}` }));
+    const people = [
+      { name: 'Ada of the teas', town: 'Kaga' },
+      { name: 'Bo from the hills', town: 'Uji' },
+    ];
+    const data = {
+      ...{ people, teas: found, teasTotal: 1412, peopleTotal: 230 },
+      // The best ones a second time, a filter, and one that the page only shows a little of by chance.
+      ...{ best: found.slice(0, 2), kinds: [{ kind: 'Green' }, { kind: 'Black' }] },
+      towns: [
+        'Kaga',
+        'Uji',
+        'Bath',
+        'Rome',
+        'Oslo',
+        'Bonn',
+        'Reykjavik',
+        'Copenhagen',
+        'Valparaiso',
+      ].map((town) => ({ town })),
+    };
+    const page = [
+      ...[
+        'Only: Green, Black',
+        '230 people',
+        'Ada of the teas',
+        'Kaga',
+        'Bo from the hills',
+        'Uji',
+      ],
+      ...['1,412 teas', ...found.flatMap((one) => [one.title, one.about])],
+    ];
+    const beside = { other: { teas: [], people: [] } };
+    expect(see(data, page, beside)?.fields).toEqual({
+      ...{ teasTotal: 'teasTotal', peopleTotal: 'peopleTotal' },
+      ...{ 'people.name': 'people[].name', 'people.town': 'people[].town' },
+      ...{ 'teas.title': 'teas[].title', 'teas.about': 'teas[].about' },
+    });
+    expect(Object.keys(see(data, page, beside)?.fields ?? {}).slice(-4)).toEqual([
+      ...['people.name', 'people.town', 'teas.title', 'teas.about'],
+    ]);
+    // Without another answer nobody can tell them from a menu.
+    expect(Object.keys(see(data, page)?.fields ?? {}).join()).not.toContain('.');
+  });
+
+  it('finds a list by what is around it, and not by which block it is in', () => {
+    const block = { found: { items: teas.map(({ title, sold }) => ({ title, sold })) } };
+    const blocks = [block, { more: { items: [{ next: 'q-18' }] } }];
+    const fields = { title: 'blocks[].found.items[].title', sold: 'blocks[].found.items[].sold' };
+    expect(see({ blocks }, lines)?.fields).toEqual(fields);
+    // Here another block has a list like that too, and it is about something else.
+    const other = { found: { items: [{ title: 'Something else', sold: 1 }] } };
+    expect(see({ blocks: [block, other] }, lines)?.fields).toMatchObject({
+      title: 'blocks[0].found.items[].title',
+    });
+  });
+
   it('takes the best of two that say the same, and no highlighted one', () => {
     const hits = teas.map(({ title }) => ({
       ...{ title, _highlight: { title: { value: `<em>${title}</em>` } } },

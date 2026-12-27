@@ -446,7 +446,8 @@ export async function waysFrom(
     shown: ShownParts,
     more = 1,
   ) => {
-    const { missing: _, values, rows } = pick(one.data, shown.fields);
+    const { values, rows: own, lists = {} } = pick(one.data, shown.fields);
+    const rows = [...own, ...Object.values(lists).flat()];
     const { fields, score, others } = shown;
     const last = steps.at(-1);
     if (!last) return;

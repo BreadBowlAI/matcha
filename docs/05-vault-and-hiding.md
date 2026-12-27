@@ -167,7 +167,21 @@ The first one is strong. The rest are best effort.
 | 3. **Login cookies**   | The ones a site marks as off limits for its own pages                      |
 | 4. **Known shapes**    | Patterns like `AKIA…` or `ghp_…`                                           |
 | 5. **Names**           | In network data and addresses: whatever is called a token, password or key |
-| 6. **Looks random**    | 16 letters or more without a space, that are not made of words and numbers |
+| 6. **Looks random**    | 16 letters or more without a space, that were rolled with dice             |
+
+**How it tells a key from a name.** `521xueweihan/HelloGitHub` is a name, and `k3jx8dq2mf9wzl1p` is not. People write letters
+that often follow each other, and dice don't care. So Matcha counts how many bits it takes to write something down as a
+name, and how many as dice. What is shorter as dice is a key. How often letters follow each other was counted in the names
+of 41,000 public packages, projects and models. Measured on names that it had not seen, and on keys that were made for it:
+
+| What                                            | Hidden             |
+| ----------------------------------------------- | ------------------ |
+| Names of projects on GitHub                     | 1 in 90            |
+| Names of packages for Python                    | none               |
+| Names of AI models, full of codes like `A24B`   | 1 in 75            |
+| Keys of 20 small and capital letters and digits | 99 in 100          |
+| Keys of 32 of those, or of `0-9a-f`             | all but 1 in 1,000 |
+| Codes like `7QK2-M4XW-9TBD-R3FH`                | 98 in 100          |
 
 What the last three find gets a number. Only a private key of several lines has none: a page does not keep its lines,
 so what would be saved is broken.

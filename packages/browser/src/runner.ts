@@ -502,10 +502,10 @@ export class ChromiumRunner implements Runner {
         'Something in the answer had to be hidden, and the rest makes no sense without it.';
       throw new MatchaError('NOT_SUPPORTED', problem);
     }
-    const { values, rows } = pick(rest, fields);
+    const picked = pick(rest, fields);
     const lost = Object.entries(whyMissing(data, rest, fields));
     const missing = await Promise.all(lost.map(async ([name, why]) => [name, await safe(why)]));
-    return { values, rows, missing: Object.fromEntries(missing) };
+    return { ...picked, missing: Object.fromEntries(missing) };
   }
 
   #elements = (html: string, url: string, texts: string[]) =>

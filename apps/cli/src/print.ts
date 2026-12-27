@@ -137,15 +137,21 @@ const printers: Printers = {
     'Kept. From now on this is one command:',
     ...shortcutLines([shortcut], site, say).map((line) => `  ${line}`),
     ...news(notices),
+    !shortcut.usage.includes('=') &&
+      'It has no blanks, so it always asks for this same page. Should it work for others? Keep it again, and say what can be another one, like: keep … city=Rome --replace',
     ...(tried
       ? [
           `Tried it once, without the page: ${(ms / 1000).toFixed(2)} seconds, and it says the same.`,
           pageStarts,
-          ...data.flatMap(({ values, rows = [], left_out }, at) => [
+          ...data.flatMap(({ values, rows = [], lists = {}, left_out }, at) => [
             ...Object.entries(values).map(([name, value]) => `${name}: ${value ?? '-'}`),
             ...table(at === data.length - 1 ? rows.slice(0, MOST_ROWS) : rows.slice(0, 1)),
             rows.length + left_out > MOST_ROWS &&
               `--- and ${rows.length + left_out - MOST_ROWS} more like that ---`,
+            ...Object.entries(lists).flatMap(([name, list]) => [
+              `${name} (${list.rows.length + list.left_out}):`,
+              ...table(list.rows.slice(0, 1)),
+            ]),
           ]),
           others.length > 0 && `The site says more than its page: ${others.join(', ')}`,
           '---',
@@ -487,11 +493,16 @@ const requestLines = (one: OutputOf<'network'>['requests'][number]): Lines => {
 function ran({ data = [], ...output }: OutputOf<'run'>, here: Here): Lines {
   const said = [
     ...(data.length > 0 ? [pageStarts] : []),
-    ...data.flatMap(({ values, rows, left_out }) => [
+    ...data.flatMap(({ values, rows, lists, left_out }) => [
       ...Object.entries(values).map(([name, value]) => `${name}: ${value ?? '-'}`),
       ...table(rows ?? []),
       left_out > 0 && `--- ${left_out} more rows. Use --max to see more ---`,
-      rows === undefined && Object.keys(values).length === 0 && 'Nothing found.',
+      ...Object.entries(lists ?? {}).flatMap(([name, list]) => [
+        `${name}:${list.rows.length === 0 ? ' nothing' : ''}`,
+        ...table(list.rows),
+        list.left_out > 0 && `--- ${list.left_out} more ${name}. Use --max to see more ---`,
+      ]),
+      !rows && !lists && Object.keys(values).length === 0 && 'Nothing found.',
     ]),
   ];
   const isDone = output.tab === '' && output.problems.length + output.seen.length === 0;

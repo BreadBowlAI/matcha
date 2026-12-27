@@ -164,6 +164,21 @@ export function keepingContract(name: string, makeHost: () => Promise<RunnerHost
       expect(await runner.tabs()).toMatchObject([{ tab }]);
     });
 
+    it('gives a list of each kind when one question finds all kinds of things', async ({
+      runner,
+    }) => {
+      const { steps } = await stepsFor(runner, '/kinds?q=of', { words: 'of' });
+      expect(steps[0]).toEqual([
+        "get('/keeping/api/kinds?q={words}', { teas: { name: 'teas[].name', from: 'teas[].from' }, shops: { town: 'shops[].town', shop: 'shops[].shop' } })",
+      ]);
+      const fields = {
+        'teas.name': ['teas', true, 'name'] satisfies Fields[string],
+        'shops.shop': ['shops', true, 'shop'] satisfies Fields[string],
+      };
+      const both = await ask(runner, '/api/kinds?q=kaga', fields);
+      expect(both.lists).toEqual({ teas: [], shops: [{ shop: 'House of Kaga' }] });
+    });
+
     it('takes what is written when there is no data', async ({ runner }) => {
       const { steps, ways } = await stepsFor(runner, '/written?q=of', { words: 'of' });
       expect(steps).toHaveLength(1);

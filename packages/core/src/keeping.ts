@@ -213,7 +213,10 @@ async function tryOut(
   const all = ran.data ?? [];
   const now = {
     values: Object.assign({}, ...all.map(({ values }) => values)) as Row,
-    rows: all.findLast(({ rows = [] }) => rows.length > 0)?.rows ?? [],
+    rows: all.flatMap(({ rows = [], lists = {} }) => [
+      ...rows,
+      ...Object.values(lists).flatMap((list) => list.rows),
+    ]),
   };
   const isThere =
     sample.rows.length > 0

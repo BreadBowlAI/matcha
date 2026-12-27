@@ -362,6 +362,9 @@ export default site('crates.io', {
   `?q={name}`.
 - A blank can be empty, like `notes=""`, but not left out. A field can have the same name as a blank. What was read last
   counts.
+- **More than one kind of thing in one answer?** Give each list a name. You get them one after the other, under that name:
+  `get('/api/v1/summary', { crates: 'num_crates', newest: { name: 'new_crates[].name' }, popular: { name: 'most_downloaded[].name' } })`.
+  `keep` does that by itself for a box that finds all kinds of things at once.
 - **Many pages have their data in them.** Then `get` the page itself: `get('/results?q={words}', { … })`. `network --find`
   gives you that step too.
 - **The site wants a header?** `network --find` puts it in. When it repeats a cookie, it says so, and it keeps working for

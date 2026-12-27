@@ -1,3 +1,4 @@
+import { isRolled } from './dice.ts';
 import type { Secret } from './ports.ts';
 
 /** Shorter values can't be hidden safely: they would match ordinary words. */
@@ -306,24 +307,10 @@ function unescaped(text: string): string {
 export const lettersIn = (value: string) => `${value.length} letters`;
 const lettersHidden = (value: string) => `[hidden: ${lettersIn(value)}]`;
 
-/** Long, unbroken, and made of something else than words and numbers. */
+/** Long, unbroken, and nothing that people would call something. */
 export const isRandom = (word: string) =>
-  (word.match(/[\w+/=.~-]{16,}/g) ?? []).some(
-    (part) => UUID.test(part) || !part.split(/[^A-Za-z\d]+/).every(isWord),
-  );
+  (word.match(/[\w+/=.~-]{16,}/g) ?? []).some((part) => UUID.test(part) || isRolled(part));
 const UUID = /[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}/i;
-/** Like the parts of "@scope/react17", "iPhone-notes-2026-12" and "v1.2-linux-arm64v8". */
-function isWord(part: string): boolean {
-  if (part.length < 4 || /^[A-Za-z]\d+$/.test(part)) return true;
-  const [, letters = '', rest = ''] = /^([A-Za-z]*)(.*)$/.exec(part.replace(INSIDE, '')) ?? [];
-  const odd = letters.replace(/^[a-z](?=[A-Z])/, '').replaceAll(HUMPS, '');
-  return odd === '' && /^(?:\d+[A-Za-z]{0,3}){0,2}$/.test(rest);
-}
-/** The number in names like "Http2Session" and "Socks5ProxyAgent". */
-const INSIDE = /(?<=[a-z]{2})\d{1,3}(?=[A-Z][a-z]{2})/;
-/** In a word, a capital letter begins something, or all of them are. */
-const HUMPS =
-  /[A-Z]?[a-z]{2,}|[A-Z]{2,}(?![a-z])|(?:As|At|By|Id|If|In|Is|My|Of|On|Or|To|Up)(?![a-z])|[A-Z]{2,}/g;
 /** The way sites show the setup key for one-time codes: in groups of four. */
 const GROUPS = /\b(?:(?:[A-Z2-7]{4} ){3,20}[A-Z2-7]{1,4}|(?:[a-z2-7]{4} ){3,20}[a-z2-7]{1,4})\b/g;
 /** Short words that sentences put right before or after it. They look like a group too. */

@@ -213,6 +213,16 @@ const siteData = z.array(
     url: z.string(),
     values: z.record(z.string(), z.string().nullable()),
     rows: z.array(z.record(z.string(), z.string().nullable())).optional(),
+    lists: z
+      .record(
+        z.string(),
+        z.object({
+          rows: z.array(z.record(z.string(), z.string().nullable())),
+          left_out: z.number(),
+        }),
+      )
+      .optional()
+      .describe('Those with a name of their own, when there is more than one kind of thing'),
     left_out: z.number().describe('Rows that did not fit'),
   }),
 );

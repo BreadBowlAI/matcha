@@ -111,6 +111,32 @@ describe('reading data', () => {
     });
   });
 
+  it('has a list of each kind when they have names', () => {
+    const data = { ...shop, shops: [{ town: 'Bath' }], owner: { name: 'Ada' }, tags: [] };
+    const fields = {
+      count: 'count',
+      'books.title': 'books[].title',
+      'books.of': 'count',
+      'shops.town': 'shops[].town',
+      'owner.name': 'owner.name',
+      'tags.name': 'tags[].name',
+      'gone.name': 'nowhere.name',
+    };
+    expect(read(data, fields)).toEqual({
+      ...{ values: { count: '2' }, rows: [] },
+      lists: {
+        books: [
+          { title: 'Good Omens', of: '2' },
+          { title: 'Mort & more', of: '2' },
+        ],
+        shops: [{ town: 'Bath' }],
+        owner: [{ name: 'Ada' }],
+        ...{ tags: [], gone: [] },
+      },
+      missing: { 'gone.name': expect.stringContaining('nowhere') },
+    });
+  });
+
   it('takes a list inside of a list as one value, however it is written', () => {
     const { rows } = read(shop, { title: 'books[].title', author: 'books[].author[]' });
     expect(rows.map(({ author }) => author)).toEqual(['Pratchett, Gaiman', 'Pratchett']);

@@ -76,6 +76,24 @@ describe('where some data says what someone saw', () => {
     expect(shown?.values).toEqual({ title: 'Sencha', maker: 'Ada Tea' });
   });
 
+  it('never puts together what two rows say', () => {
+    const block = (its: unknown[]) => ({ panel: { items: its } });
+    const about = [{ head: { title: 'Sencha' } }, { maker: { by: 'Ada Tea' } }, { note: 'Green' }];
+    const data = { panels: [block([{ note: 'Ads' }]), block(about), block([{ note: 'More' }])] };
+    const shown = see(data, { name: 'Sencha', maker: 'Ada Tea' });
+    expect(shown).toMatchObject({ values: { name: 'Sencha', maker: 'Ada Tea' }, rows: [] });
+    // Two of them are on one row, and the third one is somewhere else.
+    const sold = block([{ head: { title: 'Sencha' } }, { by: 'Ada Tea', sold: '1.8K' }]);
+    const more = see(
+      { tea: { title: 'Sencha' }, panels: [block([{ note: 'Ads' }]), sold] },
+      { name: 'Sencha', maker: 'Ada Tea', sold: '1.8K' },
+    );
+    expect(more?.missing).toEqual([]);
+    expect({ ...more?.values, ...more?.rows[0] }).toEqual({
+      ...{ name: 'Sencha', maker: 'Ada Tea', sold: '1.8K' },
+    });
+  });
+
   it('takes the one that is called the same, and data before what is written', () => {
     const data = {
       '(p.price)': [{ '@text': '9' }],
