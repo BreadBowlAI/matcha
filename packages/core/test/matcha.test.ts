@@ -412,7 +412,8 @@ it('logs what happened and why, but never what was typed or searched', async () 
     log.map((event) => [event.call, event.env, event.target, event.why, event.result]),
   ).toEqual([
     ['type', 'main', 't1 e1 button "Buy"', why, 'ok'],
-    ['at', 'work', 'a.test/tea: title, note', undefined, 'ok'],
+    // Nobody knows yet what these two are there.
+    ['at', 'work', 'a.test/tea: title, note', undefined, 'NOT_DONE'],
     ['open', 'main', 'a.test/tea/[hidden: 20 letters]', undefined, 'ok'],
     ['go', 'main', 't1 b.test/coffee', undefined, 'ok'],
     ['go', 'main', 't1 /coffee', undefined, 'ok'],

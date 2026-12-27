@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { MatchaClient } from '@matcha/client';
-import { MAIN, MatchaError, operations } from '@matcha/protocol';
+import { isDone, MAIN, MatchaError, operations } from '@matcha/protocol';
 import { all, allHelp, linesOf } from './all.ts';
 import { type carry, needsDisk } from './files.ts';
-import { print, printError, shortcutLines } from './print.ts';
+import { commandLines, print, printError, shortcutLines } from './print.ts';
 import { setup, setupHelp } from './setup.ts';
 import {
   findCommand,
@@ -68,9 +68,10 @@ const MOST_SHORTCUTS = 20;
 async function shortcutsHere(call: Around['call']): Promise<string> {
   // The guide is good to read without a Matcha, too.
   const { manifests } = await call('manifest', {}).catch(() => ({ manifests: [] }));
-  const all = manifests.flatMap(({ site, shortcuts }) =>
-    shortcuts.map((one) => shortcutLines([one], site).join('\n')),
-  );
+  const all = manifests.flatMap(({ site, shortcuts, accounts = [] }) => [
+    ...accounts.map((one) => commandLines([one]).join('\n')),
+    ...shortcuts.map((one) => shortcutLines([one], site).join('\n')),
+  ]);
   if (all.length === 0) return '';
   const left = all.length - MOST_SHORTCUTS;
   return `
@@ -82,7 +83,9 @@ Each is one command. Below it, whoever wrote it says what goes in the blanks. Th
 ${all.slice(0, MOST_SHORTCUTS).join('\n')}${left > 0 ? `\n(and ${left} more: matcha manifest)` : ''}`;
 }
 
-function help(words: string[]): string {
+function help(typed: string[]): string {
+  // "secret new" is one command, and many put quotes around it.
+  const words = typed.flatMap((word) => word.split(/\s+/)).filter(Boolean);
   if (words.length === 0) return helpForAll();
   const [one = ''] = words;
   if (Object.hasOwn(setup, one)) return setupHelp;
@@ -141,17 +144,11 @@ export async function run(words: string[], around: Around): Promise<Said | undef
     if (typeof usual === 'number') input.max ??= Math.min(usual, most ?? usual);
     const ask = (wanted: object) => call(command.name, wanted as never);
     const output = await (carry ? carry(command.name, input, ask) : ask(input));
-    // Scripts look at the code. 0 has to mean that it is really so, or that the answer is there.
-    const parts = 'pages' in output ? output.pages : [output];
-    const isShort = parts.some(
-      (part) =>
-        'problems' in part && part.problems.some((one) => !('shown' in one && one.shown === true)),
-    );
     return {
       out: wantsJson
         ? JSON.stringify(output)
         : print(command.name, output as never, (input as { env?: string }).env ?? MAIN),
-      code: isShort ? 1 : 0,
+      code: isDone(output) ? 0 : 1,
     };
   } catch (error) {
     if (error instanceof NotHere) return undefined;

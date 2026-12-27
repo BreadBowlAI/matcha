@@ -5,6 +5,7 @@ import {
   commandIn,
   finishAddress,
   type InputOf,
+  isDone,
   isOperation,
   MAIN,
   MatchaError,
@@ -149,6 +150,7 @@ export class Matcha {
     try {
       const { what: used, ...output } = (await this.#run(who, name, request)) as { what?: string };
       what = used;
+      if (!isDone(output)) result = 'NOT_DONE';
       return output;
     } catch (error) {
       const known = error instanceof MatchaError;
@@ -374,10 +376,9 @@ export class Matcha {
       };
     },
     vault: async (who) => ({ link: await this.#linkFor(who, () => '/vault') }),
-    'sign-in': async (who, { env, secret, tab, way, code }) => {
-      await this.#mayBeElsewhere(who, env, secret);
+    'sign-in': async (who, { env, ...how }) => {
+      await this.#mayBeElsewhere(who, env, how.secret);
       const runner = await this.#runner(who.tenant, env);
-      const how = { secret, tab, way, code };
       const { next, unsure: _, ...done } = await this.#signIn(who.tenant, env, runner, how);
       return start({ ...done, ...(next && { next: commandIn(env, next) }) });
     },

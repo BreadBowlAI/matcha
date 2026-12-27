@@ -52,7 +52,9 @@ matcha github.com/me/shop/issues/7 state=Closed            # give it a value to 
 - **Nothing kept from the agent, except secrets.** Every command says what happened. Every error says what to
   type next.
 - **Signed in, unseen.** The agent says `sign-in github`. Matcha types the password, the one-time code or the
-  passkey. The agent never sees any of them.
+  passkey. The agent never sees any of them. Every site does this in its own way, so
+  [a few lines can say how](docs/12-manifests.md#signing-in-and-up).
+- **Not sure? Then it changes nothing.** Matcha says what it sees, and the agent decides.
 - **A fresh browser per job.** One command gives a job its own browser, signed in to the sites it needs and
   nothing else.
 - **Blind mode.** A page is a form with blanks. Say once what a page says, and Matcha reads every page like it,

@@ -102,7 +102,6 @@ describe('signing in', () => {
     expect(await enter()).toMatchObject({
       ...{ signed_in: false, did: ['go:https://club.example/in', 'Mail'] },
       problem: 'No field here is called "Word".',
-      next: 'look t1 --actions',
     });
     expect(runner.signIn).not.toHaveBeenCalled();
     expect(runner.signedIn).not.toHaveBeenCalled();

@@ -316,7 +316,7 @@ export class Secrets {
     const sites = logins.flatMap((one) => one.sites);
     const asked = login && (await findAsked(tab.page, sites).catch(() => undefined));
     if (!login || !asked) return;
-    const isPassword = 'asks' in asked && asked.asks === 'password';
+    const isPassword = 'asks' in asked ? asked.asks === 'password' : asked.hasPassword;
     if ('asks' in asked && asked.asks === 'new password') return;
     if (!isPassword && !SIGN_IN_PAGE.test(new URL(address).pathname)) return;
     if (others.length > 0) {

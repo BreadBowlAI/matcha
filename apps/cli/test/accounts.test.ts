@@ -74,7 +74,7 @@ describe('accounts', () => {
 
   it('makes one, stops for the code, and goes on with it', async () => {
     expect(await write(words, `${join_}, ${enter}`)).toContain(
-      `matcha sign-up <login> ${site.host} email=… name=…`,
+      `matcha sign-up <new login> ${site.host} email=… name=…`,
     );
     const missing = await run(['sign-up', 'club', site.host, `email=${ada}`]);
     expect(missing.err).toContain('club needs name');
@@ -92,7 +92,9 @@ describe('accounts', () => {
     const wrong = await matcha('sign-up', 'club', tab, '--code', '000000', ...briefly);
     expect(wrong).toContain('That is not the code');
     expect(wrong).toContain('"Hello" did not show up');
-    const done = await matcha('sign-up', 'club', tab, '--code', site.club.mailed.at(-1) ?? '');
+    // Most say the same line again, and only add the code.
+    const again = ['sign-up', 'club', tab, `email=${ada}`, 'name=Ada Lovelace', '--code'];
+    const done = await matcha(...again, site.club.mailed.at(-1) ?? '');
     expect(done).toContain('Did: Verification code, Verify, see:Hello.');
     expect(done).toContain(`Hello ${ada}`);
     // Sixteen letters, and nobody was told any of them.
@@ -128,8 +130,13 @@ describe('accounts', () => {
     site.club.isCareful = true;
     await matcha('env', 'new', 'careful', '--secret', 'club');
     const inCareful = ['--env', 'careful'];
-    const begun = await matcha('sign-in', 'club', ...inCareful);
+    // A script must not go on as if it was in, and whoever reads the log should see it too.
+    const { code: ended, out: begun } = await run(['sign-in', 'club', ...inCareful]);
+    expect(ended).toBe(1);
     expect(begun).toContain('Not signed in.');
+    expect(await matcha('log', '--env', 'careful')).toContain(
+      'sign-in club in careful -> NOT_DONE',
+    );
     const tab = tabOf(begun);
     expect(begun).toContain(`matcha sign-in club ${tab} --code <code> --env careful`);
     const code = site.club.mailed.at(-1) ?? '';
@@ -138,9 +145,55 @@ describe('accounts', () => {
     site.club.isCareful = false;
   });
 
+  it('takes what is not the same for everyone as a blank', async () => {
+    const said = await write(
+      words,
+      `
+      // House is the one on your card.
+      ${enter.replace("'Green'", "'{house}'")}`,
+    );
+    const lines = said.split('\n').map((line) => line.trim());
+    expect(lines).toContain(`matcha sign-in <login for ${site.host}> house=…`);
+    expect(lines).toContain('House is the one on your card.');
+    // The guide tells the next one, who has not read the manifest.
+    expect(await matcha('docs')).toContain(`matcha sign-in <login for ${site.host}> house=…`);
+
+    await matcha('env', 'new', 'houses', '--secret', 'club');
+    const inHouses = ['--env', 'houses'];
+    const before = site.seen.length;
+    const { err } = await run(['sign-in', 'club', ...inHouses]);
+    expect(err).toContain('club needs house: matcha sign-in club house=…\nHouse is the one on');
+    expect(site.seen).toHaveLength(before);
+    expect(await matcha('sign-in', 'club', 'house=Green', ...inHouses)).toContain(`Hello ${ada}`);
+  });
+
+  it('says first what the site says about it', async () => {
+    const { code, out } = await run(['sign-in', 'club', 'house=Blue', '--env', 'houses']);
+    expect(code).toBe(1);
+    expect(out).toContain(
+      '! The page says: "The secret word is wrong." ("Door code" did not show up, and nor did "see:Hello".) Do not keep trying the same: sites lock accounts for that.',
+    );
+    expect(out).not.toContain('Next:');
+  }, 30_000);
+
+  it('says which field nobody wrote down', async () => {
+    site.club.isCareful = true;
+    await write(words.replace('maybe, ', ''), enter.replace(/maybe\(.*\), see/, 'see'));
+    await matcha('env', 'new', 'changed', '--secret', 'club');
+    const { code, out } = await run(['sign-in', 'club', '--env', 'changed']);
+    site.club.isCareful = false;
+    expect(code).toBe(1);
+    expect(out).toContain(
+      '"Hello" did not show up. No step is about "Door code", and that is a field here.',
+    );
+    await write(words, `${join_}, ${enter}`);
+  }, 30_000);
+
   it('puts a secret in with "do", but only by itself', async () => {
     const opened = await matcha('open', `${site.origin}/club/enter`);
     const tab = tabOf(opened);
+    // Nothing here says that this is for signing in. But it wants a password, and there is one.
+    expect(opened).toContain(`You have a login for this page: matcha sign-in club ${tab}`);
     const steps = ['House=Green', `Member=${ada}`, 'Secret word=[secret: club]', 'Enter'];
     expect(await matcha('do', tab, ...steps, 'see:Hello')).toContain(`Hello ${ada}`);
     const { err } = await run(['do', tab, 'Member=me [secret: club]']);

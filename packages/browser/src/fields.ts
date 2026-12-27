@@ -82,6 +82,8 @@ export function kindOf({ type, autocomplete, words }: Facts, isAfter = false) {
 /** These are all the empty fields. Not all of them say what they are for. */
 export interface Unclear {
   unclear: string[];
+  /** One of them is for a password. */
+  hasPassword?: boolean;
 }
 
 type Picked = { asks: Asked; at: number; user?: number; code?: number; isSpare?: true };
@@ -108,7 +110,8 @@ export function pick(
   const left = facts.filter((_, at) => !known.includes(at) && isNeeded(facts, at, picked));
   if (left.length === 0) return picked;
   const all = facts.filter((one, at) => known.includes(at) || left.includes(one));
-  return { unclear: all.map(({ label, words }) => label || words || 'a field without a name') };
+  const names = all.map(({ label, words }) => label || words || 'a field without a name');
+  return { unclear: names, ...(picked.asks === 'password' && { hasPassword: true }) };
 }
 
 /** Would its form be sent without something that it asks for? */

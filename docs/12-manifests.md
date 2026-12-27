@@ -277,6 +277,9 @@ matcha sign-up jane t1 --code 402913          # what LinkedIn sent to that addre
 matcha sign-in jane                           # from then on
 ```
 
+`matcha docs` ends with these commands, so the next agent knows that they are there. What is not the same for everyone, like
+the name of a team, is a blank: `fill('Team', '{team}')`, and then `matcha sign-in jane team=tea`.
+
 **Three things, in three places:**
 
 | What            | Where it is               | Why there                                                  |
@@ -298,7 +301,7 @@ nor does whoever wrote the manifest.
 | There are several ways to sign up                | Asks which one. Each would make an account of its own                               |
 | The site sends a code in an email                | Stops there, and says the command to go on with                                     |
 | Google asks who it is, or what the site may know | Stops there. That is for the person to say                                          |
-| A step doesn't fit the page                      | Stops, and says what is there. It tries no other way after that                     |
+| A step doesn't fit the page                      | Stops, and says which fields no step is about. It tries no other way after that     |
 | The last step was not there                      | Says that nothing shows that it worked                                              |
 
 **First the vault, and then the site.** A new password or passkey is kept before the site gets it. The other way around, a

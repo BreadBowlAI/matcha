@@ -11,7 +11,7 @@ import { MatchaError, type OutputOf, type Thing } from '@matcha/protocol';
 import { type Ruling, type Unreadable, unreadable } from './censor.ts';
 import type { ManifestStore, Written } from './ports.ts';
 import { helpOf, type ShortcutOf } from './shortcuts.ts';
-import { usageOfWay, type Ways } from './signing.ts';
+import { usageOfSignIn, usageOfWay, type Ways } from './signing.ts';
 
 type Info = OutputOf<'manifest'>['manifests'][number];
 
@@ -170,9 +170,12 @@ export class Manifests {
 const empty = { everywhere: [], pages: [], signIn: [], signUp: [], shortcuts: [] };
 
 /** The commands for signing in and up that it has steps for. */
-const accountsIn = ({ site, signIn, signUp }: Manifest): string[] => [
-  ...signIn.map(({ name }) => `sign-in <login>${name && ` --way ${name}`}`),
-  ...signUp.map((way) => `sign-up <login> ${usageOfWay(site, way)}`),
+const accountsIn = ({ site, signIn, signUp }: Manifest) => [
+  ...signIn.map((way) => ({ ...helpOf(way), usage: usageOfSignIn(`<login for ${site}>`, way) })),
+  ...signUp.map((way) => ({
+    ...helpOf(way),
+    usage: `sign-up <new login> ${usageOfWay(site, way)}`,
+  })),
 ];
 
 const undoing = (one: Written | undefined) =>

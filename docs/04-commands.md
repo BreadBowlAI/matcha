@@ -62,7 +62,9 @@ listitem: link "Green tea" [e9] -> /tea/green | $7 | button "Buy" [e12]
 `https://example.com`.
 
 **5. It can be piped.** Text by default, `--json` for programs, `-` reads from another command. Exit code 1
-means it did not work, or that something you asked for is not there. 2 means it was typed wrong.
+means it did not work, or that something you asked for is not there. 2 means it was typed wrong. And 0 means that it is
+really so: "Not signed in", "It did not show up in time" and "They said no" are all 1. So a script with `&&` in it stops
+in time, and `matcha log` says `NOT_DONE`.
 
 **6. It says why, for people.** `--why "Comparing prices"` goes in the log. That is how a person can later
 follow what an agent did.

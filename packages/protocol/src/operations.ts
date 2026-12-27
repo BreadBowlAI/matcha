@@ -131,10 +131,7 @@ const manifest = z.object({
   site: z.string().describe('It holds for all that is below it, too'),
   hides: z.array(z.string()).describe('Like "image everywhere"'),
   shortcuts: z.array(shortcut).describe('For "run"'),
-  accounts: z
-    .array(z.string())
-    .optional()
-    .describe('Commands for signing in and up that it has steps for'),
+  accounts: z.array(shortcut).optional().describe('The commands for signing in and up here'),
   gone: z.array(z.string()).optional().describe('Shortcuts that are not there any more'),
   code: z.string().optional(),
   place: z.string().optional().describe('Where a person can change it'),
@@ -761,7 +758,7 @@ export const operations = {
     output: z.object({ link: z.string() }),
   }),
   'sign-in': operation({
-    usage: 'sign-in <secret> [<tab>]',
+    usage: 'sign-in <secret> [<tab>] [<blanks>...]',
     about:
       'Sign in with a saved login: user name, password, code or passkey, on as many pages as it takes. Without a tab, it goes to the page that worked before.',
     kind: 'write',
@@ -769,6 +766,10 @@ export const operations = {
       env,
       secret: secret("The login's name"),
       tab: z.string().optional().describe('A tab that shows the sign-in page, like t1'),
+      blanks: z
+        .array(z.string())
+        .default([])
+        .describe('What the steps of this site ask for, like team=tea'),
       way,
       code,
     }),
@@ -1054,6 +1055,26 @@ export type Action =
   | { do: 'choose'; ref: string; option: string }
   | { do: 'press'; key: string }
   | { do: 'scroll'; to: 'up' | 'down' };
+
+/**
+ * Everything is as it was asked for, or the answer is there. Scripts go by this, and so does the log. So
+ * whatever is not sure is a no.
+ */
+export function isDone(output: object): boolean {
+  const { signed_in, found, state, pages, problems } = output as {
+    signed_in?: boolean;
+    found?: boolean;
+    state?: z.output<typeof askState>;
+    problems?: Problem[];
+    pages?: { problems?: Problem[] }[];
+  };
+  if (signed_in === false || found === false) return false;
+  if (state !== undefined && state !== 'done') return false;
+  const all = pages ? pages.flatMap((page) => page.problems ?? []) : (problems ?? []);
+  return all.every(({ shown }) => shown === true);
+}
+/** One that comes with the page itself, so that the answer may be there. */
+type Problem = { shown?: boolean };
 
 export const isOperation = (name: string): name is OperationName => Object.hasOwn(operations, name);
 

@@ -10,7 +10,7 @@ import {
 } from '@matcha/protocol';
 import { isTab } from './names.ts';
 import type { Runner, SignedIn } from './ports.ts';
-import { addressOf, checkBlanks, readBlanks, whole } from './shortcuts.ts';
+import { addressOf, checkBlanks, checkValues, readBlanks, whole } from './shortcuts.ts';
 import { checkPlace, type Login, take } from './steps.ts';
 
 /** Whoever waits for a page to sign someone in has some time. */
@@ -50,6 +50,12 @@ export function usageOfWay(where: string, way: Shortcut): string {
   return [where, ...wanted, ...(way.name ? [`--way ${way.name}`] : [])].join(' ');
 }
 
+/** The same for signing in: "sign-in club team=… --way google". */
+export function usageOfSignIn(login: string, way: Shortcut): string {
+  const wanted = blanksOf(way).map((name) => `${name}=…`);
+  return [`sign-in ${login}`, ...wanted, ...(way.name ? [`--way ${way.name}`] : [])].join(' ');
+}
+
 /** The one with this name, or the only one. Two ways make two accounts, so nobody else may choose. */
 function wayToSignUp({ site, ways }: Ways, name: string | undefined, login: string) {
   const found = name === undefined ? ways.length === 1 && ways[0] : named(ways, name);
@@ -69,7 +75,8 @@ const named = (ways: Shortcut[], name: string) => ways.find((way) => way.name ==
 
 /**
  * The first way that this login has everything for. All of them lead to the same account, and whoever
- * wrote them put the best one first. `isAlone` is for when nobody is there to read an email.
+ * wrote them put the best one first. `isAlone` is for when nobody is there to read an email, or to say
+ * what goes in a blank.
  */
 export function wayToSignIn(
   { site, ways }: Ways,
@@ -93,7 +100,9 @@ export function wayToSignIn(
     throw new MatchaError('BAD_INPUT', `There is no way called "${name}" on ${site}: ${all}.`);
   }
   const fit = ways.filter((way) => lacks(way).length === 0);
-  const best = fit.find((way) => !isAlone || !ownsOf(way.steps, true).includes('code from email'));
+  const needsNobody = (way: Shortcut) =>
+    blanksOf(way).length === 0 && !ownsOf(way.steps, true).includes('code from email');
+  const best = fit.find((way) => !isAlone || needsNobody(way));
   if (best) return best;
   const missing = ways.map((way) => (way.name ? `${way.name}: ` : '') + lacks(way).join(', '));
   throw new MatchaError(
@@ -156,6 +165,7 @@ export interface SigningIn {
   tab?: string | undefined;
   way?: string | undefined;
   code?: string | undefined;
+  blanks?: string[] | undefined;
   /** No agent waits for this, so it does nothing that would need one. */
   isAlone?: boolean | undefined;
 }
@@ -167,7 +177,7 @@ export interface SigningIn {
 export async function signIn(
   runner: Runner,
   { waysTo, known }: Knows,
-  { secret: name, tab, way: asked, code, isAlone }: SigningIn,
+  { secret: name, tab, way: asked, code, blanks = [], isAlone }: SigningIn,
 ): Promise<SignedIn> {
   const login = await known().catch(() => undefined);
   const home = login?.sites[0];
@@ -175,19 +185,31 @@ export async function signIn(
   const isHere = login?.kind === 'login' && url && login.sites.some((one) => siteCovers(one, url));
   const ways = isHere ? await waysTo('signIn', url) : undefined;
   if (!login || !ways) {
-    if (asked === undefined && code === undefined) return runner.signIn(name, tab);
+    const isPlain = asked === undefined && code === undefined && blanks.length === 0;
+    if (isPlain) return runner.signIn(name, tab);
     throw new MatchaError(
       'BAD_INPUT',
-      '--way and --code are for a site with sign-in steps in its manifest, and this one has none.',
+      'Blanks, --way and --code are for a site with sign-in steps in its manifest, and this one has none.',
       { next: 'docs sign-in' },
     );
   }
   if (code && !tab) throw waitsWhere();
   const way = wayToSignIn(ways, login, { way: asked, isAlone });
+  const { site } = ways;
+  const steps = code ? fromCode(way, site) : way.steps;
+  const given = readBlanks(blanks);
+  const about = way.about ? `\n${way.about}` : '';
+  const usage = `matcha ${usageOfSignIn(name, { ...way, steps })}${about}`;
+  checkBlanks(name, { wanted: blanksOf({ steps }), had: blanksOf(way), given, usage });
+  checkValues({ name: 'signIn', steps }, given);
   const { username } = login;
-  const more = [...(way.name ? [`--way ${way.name}`] : []), '--code <code>'].join(' ');
+  const more = [
+    ...again(blanksOf({ steps: rest(way, site) }), given),
+    ...(way.name ? [`--way ${way.name}`] : []),
+    '--code <code>',
+  ].join(' ');
   const { done, isProven, from } = await walk(runner, {
-    ...{ site: ways.site, way, tab: tab ?? url, url, seconds: SIGN_IN_SECONDS },
+    ...{ site, way, tab: tab ?? url, url, values: given, seconds: SIGN_IN_SECONDS },
     login: {
       ...{ name, username, sent: code },
       email: username && isEmail(username) ? username : undefined,
@@ -197,9 +219,9 @@ export async function signIn(
   const did = done.did.filter((one) => !one.startsWith('see:'));
   const [problem] = done.problems;
   if (!problem) return runner.signedIn(done.tab, name, { from, isProven, did });
-  const { next = `look ${done.tab} --actions` } = done;
   const look = await runner.look(done.tab);
-  return { ...look, signed_in: false, did, problem: problem.problem, next };
+  const { next } = done;
+  return { ...look, signed_in: false, did, problem: problem.problem, ...(next && { next }) };
 }
 
 const waitsWhere = () =>
@@ -236,9 +258,10 @@ export async function signUp(
   const given = readBlanks(blanks);
   if (code) Object.assign(given, { ...whoIs(old?.username, wantedBy({ steps })), ...given });
   checkBlanks(name, {
-    ...{ wanted: wantedBy({ steps }), given },
+    ...{ wanted: wantedBy({ steps }), had: wantedBy(way), given },
     usage: `matcha sign-up ${name} ${usageOfWay(isTab(tab) ? tab : site, way)}${about}`,
   });
+  checkValues({ name: 'signUp', steps }, given);
   const username = code ? old?.username : await usernameOf(needs, url, given);
   if (old) checkSame(old, { url, username, name });
   const password = passwordIn(way);
@@ -249,8 +272,11 @@ export async function signUp(
   }
 
   const left = code ? [] : wantedBy({ steps: rest(way, site) }).filter((one) => !isWho(one));
-  const again = left.map((one) => `${one}=${JSON.stringify(given[one])}`);
-  const more = [...again, ...(way.name ? [`--way ${way.name}`] : []), '--code <code>'].join(' ');
+  const more = [
+    ...again(left, given),
+    ...(way.name ? [`--way ${way.name}`] : []),
+    '--code <code>',
+  ].join(' ');
   const { done } = await walk(runner, {
     ...{ site, way, tab, url, values: given, ...how },
     login: {
@@ -267,6 +293,11 @@ export async function signUp(
   return { ...done, ...(secret && { secret }) };
 }
 
+/** What the command that goes on has to say once more. */
+const again = (names: string[], given: Record<string, string>) =>
+  names
+    .filter((name) => Object.hasOwn(given, name))
+    .map((name) => `${name}=${JSON.stringify(given[name])}`);
 const isWho = (name: string) => name === 'email' || name === 'username';
 /** What the login knows about its owner need not be said again. */
 const whoIs = (username: string | undefined, wanted: string[]): Record<string, string> =>

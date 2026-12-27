@@ -262,7 +262,12 @@ const printers: Printers = {
     manifests.length === 0 &&
       'There is none. To hide something: matcha censor <site> image email phone. To write shortcuts: matcha docs shortcuts',
   ],
-  'manifest.set': (info) => ['Saved.', ...manifestLines(info)],
+  'manifest.set': (info) => [
+    info.shortcuts.length + (info.accounts?.length ?? 0) > 0
+      ? 'Saved. The steps were not tried. Do that once when they are new.'
+      : 'Saved.',
+    ...manifestLines(info),
+  ],
 
   secrets: ({ secrets, elsewhere, only_me }, { say }) => [
     ...secrets.map(secretLine),
@@ -284,7 +289,7 @@ const printers: Printers = {
   ],
   'sign-in': ({ signed_in, did, problem, next: command, ...seen }, here) => [
     signed_in ? `Signed in with ${listed(did)}.` : 'Not signed in.',
-    did.length > 0 && !signed_in && `Filled in: ${listed(did)}.`,
+    did.length > 0 && !signed_in && `Got as far as: ${listed(did)}.`,
     problem && `! ${problem}`,
     command && next(here.say(command)),
     ...opened(seen, here),
@@ -295,7 +300,10 @@ const printers: Printers = {
     ...walked(output, here),
   ],
   fill: changed,
-  'secret.new': ({ name, sites }) => [`Made ${name}, for ${sites.join(', ')}. Use it with "fill".`],
+  'secret.new': ({ name, sites }) => [
+    `Made ${name}, for ${sites.join(', ')}.`,
+    `To put it in a field: matcha do <tab> "Password=[secret: ${name}]"`,
+  ],
   'secret.save': ({ name, sites, letters, has }) => [
     `Saved in ${name}: ${letters} letters, for ${sites.join(', ')}. It is hidden from now on.`,
     has.includes('code') &&
@@ -384,7 +392,7 @@ function manifestLines(info: OutputOf<'censor'>): Lines {
     shortcuts.length > 0 && 'Shortcuts:',
     ...shortcutLines(shortcuts, site).map((line) => `  ${line}`),
     accounts.length > 0 && 'Signing in and up:',
-    ...accounts.map((command) => `  matcha ${command}`),
+    ...commandLines(accounts).map((line) => `  ${line}`),
     gone && `Not there any more: ${gone.join(', ')}`,
   ];
 }
@@ -392,10 +400,20 @@ function manifestLines(info: OutputOf<'censor'>): Lines {
 export const shortcutLines = (
   all: OutputOf<'manifest.set'>['shortcuts'],
   where: string,
+  say?: (command: string) => string,
+): string[] =>
+  commandLines(
+    all.map(({ usage, ...one }) => ({ ...one, usage: `run ${where} ${usage}` })),
+    say,
+  );
+
+/** Commands, and below each what someone wrote about it. */
+export const commandLines = (
+  all: OutputOf<'manifest.set'>['shortcuts'],
   say = (command: string) => `matcha ${command}`,
 ): string[] =>
   all.flatMap(({ usage, about = '' }) => [
-    say(`run ${where} ${usage}`),
+    say(usage),
     ...about.split('\n').flatMap((line) => (line ? [`    ${line}`] : [])),
   ]);
 

@@ -129,7 +129,10 @@ describe('matcha, from end to end', () => {
     const asked = await matcha(
       ...['ask', 'secret', 'Your login for the test site', '--name', 'site', '--site', site.host],
     );
-    expect(await matcha('answer', askOf(asked), '--seconds', '0')).toContain('No answer yet');
+    // A script that waits for a yes must not go on without one.
+    expect(await run(['answer', askOf(asked), '--seconds', '0'])).toMatchObject({
+      ...{ code: 1, out: expect.stringContaining('No answer yet') },
+    });
     // The first time, the person picks the password of their vault.
     const page = await visit(asked);
     const pick = async (text: string) => {
@@ -186,7 +189,9 @@ describe('matcha, from end to end', () => {
       code: 1,
       err: `A person is using this tab right now.\nNext: matcha answer ${askOf(asked)}`,
     });
-    expect(await matcha('answer', askOf(asked), '--seconds', '0')).toContain('on it right now');
+    expect(await run(['answer', askOf(asked), '--seconds', '0'])).toMatchObject({
+      ...{ code: 1, out: expect.stringContaining('on it right now') },
+    });
 
     await screen.focus();
     await page.keyboard.type('Sam');

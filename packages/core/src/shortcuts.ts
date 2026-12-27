@@ -98,7 +98,7 @@ export function readBlanks(words: string[]): Record<string, string> {
 }
 
 /** A secret can only go in a field, and only by itself. So the blank has to be all that is put there. */
-function checkSecrets({ name, steps }: Shortcut, given: Record<string, string>): void {
+function checkSecrets({ name, steps }: Checked, given: Record<string, string>): void {
   for (const [blank, value] of Object.entries(given)) {
     const [secret] = namesIn(value);
     if (!secret) continue;
@@ -107,7 +107,7 @@ function checkSecrets({ name, steps }: Shortcut, given: Record<string, string>):
       .filter((step) => blanksIn(step).includes(blank));
     const isAlone = (step: Doing) =>
       step.do === 'set' && step.value === `{${blank}}` && !blanksIn({ ...step, value: '' }).length;
-    if (value === `[secret: ${secret}]` && uses.every(isAlone)) continue;
+    if (value === `[secret: ${secret}]` && uses.length > 0 && uses.every(isAlone)) continue;
     throw new MatchaError(
       'BAD_INPUT',
       `A secret can only go in a field, by itself. In ${name}, {${blank}} is for something else.`,
@@ -115,12 +115,17 @@ function checkSecrets({ name, steps }: Shortcut, given: Record<string, string>):
   }
 }
 
+interface Given {
+  wanted: string[];
+  /** Those of steps that were taken before. They can be said again. */
+  had?: string[];
+  given: Record<string, string>;
+  usage: string;
+}
+
 /** All blanks have to be filled in before the first step, and nothing else. */
-export function checkBlanks(
-  name: string,
-  { wanted, given, usage }: { wanted: string[]; given: Record<string, string>; usage: string },
-): void {
-  const unknown = Object.keys(given).filter((one) => !wanted.includes(one));
+export function checkBlanks(name: string, { wanted, had = [], given, usage }: Given): void {
+  const unknown = Object.keys(given).filter((one) => ![...wanted, ...had].includes(one));
   if (unknown.length > 0) {
     throw new MatchaError('BAD_INPUT', `${name} has no ${unknown.join(' or ')}: ${usage}`);
   }
@@ -144,14 +149,22 @@ function valuesFor(
   const here = first?.do === 'go' && first.address.startsWith('/') && valuesIn(first.address, url);
   const values = { ...(here || {}), ...given };
   checkBlanks(shortcut.name, { wanted: blanks, given: values, usage });
-  checkSecrets(shortcut, given);
-  const inAddress = shortcut.steps
+  checkValues(shortcut, values);
+  return values;
+}
+
+type Checked = Pick<Shortcut, 'name' | 'steps'>;
+
+/** Can all of it go where the steps put it? */
+export function checkValues(steps: Checked, values: Record<string, string>): void {
+  checkSecrets(steps, values);
+  const inAddress = steps.steps
+    .flatMap((step) => (step.do === 'maybe' ? step.steps : [step]))
     .flatMap((step) => ('address' in step ? blanksIn(step) : []))
     .filter((name) => Object.hasOwn(values, name));
   // "." and ".." would lead to another page.
   const odd = inAddress.find((name) => /^\.*$/.test(values[name] ?? ''));
   if (odd) throw new MatchaError('BAD_INPUT', `${odd} can't be "${values[odd]}" in an address.`);
-  return values;
 }
 
 /** On the host where the agent is. But a shortcut for a whole site does not start on a part of it. */

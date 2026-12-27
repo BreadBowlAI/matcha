@@ -351,6 +351,7 @@ You never see a password. You use a login by its name, and Matcha does the rest.
 matcha open github.com/login      # says: You have a login for this page: matcha sign-in github t1
 matcha sign-in github t1          # user name, password, one-time code or passkey, page after page
 matcha sign-in github             # next time it knows the page by itself
+matcha sign-in github t1 --code 402913   # goes on, with the code that the site sent in an email
 ```
 
 You stay signed in, also tomorrow. If a site has logged you out, sign in again.
@@ -362,8 +363,8 @@ matcha ask secret "Your GitHub login" --name github --site github.com
 matcha answer aB3xK                # "They saved it. github  login with password  for github.com"
 ```
 
-**Not signed in?** The answer says what the page wants, and what to do. Don't try the same password twice: sites lock
-accounts for that.
+**Not signed in?** Then the exit code is 1. The answer says what the page wants, and what to do. Don't try the same
+password twice: sites lock accounts for that.
 
 **Matcha only does what is clear.** Does a page not say plainly what goes where? Then Matcha leaves it to you. The
 password still goes in by its name:
@@ -390,6 +391,8 @@ export default site('linkedin.com', {
 });
 ```
 
+Do they send the code in an email? Then it is `maybe(fill('Verification code', code.fromEmail()), click('Submit'))`.
+
 | Write                                       | What it does                                                         |
 | ------------------------------------------- | -------------------------------------------------------------------- |
 | `my.email`, `my.username`, `my.password`    | what the login has. You never see it                                 |
@@ -402,6 +405,11 @@ export default site('linkedin.com', {
 - **End with `see`,** for something that only shows who is signed in. That is the proof that it worked.
 - **Several ways?** Give each a name, with the best one first: `signIn: { passkey: […], password: […] }`. Matcha takes the
   first one that the login has everything for. `matcha sign-in linkedin --way password` picks another.
+- **Not the same for everyone?** `fill('Team', '{team}')` makes it a blank: `matcha sign-in linkedin team=tea`. Say in a
+  comment above `signIn` what goes in there.
+- **Does it want something that no step has?** Finish by hand, with `do`, and add the step for next time. Is it a code from
+  an email? Add the step first, and go on in the same tab with `--code`.
+- **In a script,** exit code 1 with `--code <code>` in the answer means that it waits for the code. Any other 1 is a no.
 - **`via` never says yes for the person.** Does Google ask who they are, or what the site may know? Matcha stops there, and
   you ask them.
 
@@ -451,7 +459,8 @@ export default site('linkedin.com', {
 
 - It has the steps of [signing in](#sign-in), and two more. `password.new()` makes a password, `password.new(16)` one with 16
   letters. For the second field say `my.password`. `click('Create a passkey', passkey.new())` makes a passkey.
-- `{name}` is a blank, for what is different each time.
+- Only one way? Then it is a plain list: `signUp: [go('/signup'), …]`.
+- `{name}` is a blank, for what is different each time. A comment above the steps says what goes in there.
 - **Never run it twice by itself.** Did it stop halfway? The answer says what is left. Go on from there.
 
 **Two-step login or a passkey?** Set it up in the login itself, and nobody has to help next time:

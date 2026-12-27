@@ -21,6 +21,13 @@ describe('reading a command', () => {
       { tab: 't1', ref: 'e5', text: 'green tea', enter: true },
     ],
     [['wait', 't1', 'Done', '--seconds=5'], { tab: 't1', text: 'Done', seconds: 5 }],
+    [['sign-in', 'shop'], { secret: 'shop' }],
+    [['sign-in', 'shop', 't1'], { secret: 'shop', tab: 't1' }],
+    [['sign-in', 'shop', 'team=tea'], { secret: 'shop', blanks: ['team=tea'] }],
+    [
+      ['sign-in', 'shop', 't1', 'team=tea', '--code', '1234'],
+      { secret: 'shop', tab: 't1', blanks: ['team=tea'], code: '1234' },
+    ],
     [
       ['type', '--why', 'a = b', 't1', 'e5', '--', '--not a flag'],
       { tab: 't1', ref: 'e5', text: '--not a flag', why: 'a = b' },
@@ -223,7 +230,7 @@ describe('an answer', () => {
       gone: ['buy'],
     };
     expect(print('manifest.set', more, 'main')).toBe(
-      'Saved.\nShortcuts:\n  matcha run a.test send text=…\n      text: a line.\n      Or two.\nNot there any more: buy',
+      'Saved. The steps were not tried. Do that once when they are new.\nShortcuts:\n  matcha run a.test send text=…\n      text: a line.\n      Or two.\nNot there any more: buy',
     );
     const none = { site: 'a.test', hides: [], shortcuts: [] };
     expect(print('manifest.set', none, 'main')).toBe(
@@ -415,6 +422,13 @@ describe('the guide', () => {
       expect(start).not.toContain(text);
     }
     expect(await say('docs', 'secrets')).toMatch(/^## Secrets/);
+  });
+
+  it('knows a command of two words, also in quotes', async () => {
+    const say = async (...words: string[]) =>
+      (await run(words, { call: () => Promise.reject(new Error('not asked')) }))?.out ?? '';
+    expect(await say('help', 'secret new')).toMatch(/^matcha secret new <name>/);
+    expect(await say('help', 'secret new')).toBe(await say('help', 'secret', 'new'));
   });
 
   it('ends with the shortcuts that are there', async () => {

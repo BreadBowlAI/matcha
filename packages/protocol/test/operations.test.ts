@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { checkFormat, commandIn, type OperationName, operations } from '../src/index.ts';
+import { checkFormat, commandIn, isDone, type OperationName, operations } from '../src/index.ts';
 
 it.each([
   ['main', 'look t1', 'look t1'],
@@ -28,6 +28,24 @@ it.each(Object.keys(operations) as OperationName[])(
     expect(error?.issues.at(-1)?.message).toContain('not_known');
   },
 );
+
+it.each([
+  [{}, true],
+  [{ signed_in: true }, true],
+  [{ signed_in: false }, false],
+  [{ found: false }, false],
+  [{ state: 'done' }, true],
+  [{ state: 'no' }, false],
+  [{ state: 'waiting' }, false],
+  [{ problems: [] }, true],
+  [{ problems: [{ name: 'price', problem: 'Not here.' }] }, false],
+  // The word is on the page that comes with it.
+  [{ problems: [{ name: 'price', problem: 'Not learned.', shown: true }] }, true],
+  [{ pages: [{ problems: [] }, { problems: [{ shown: false }] }] }, false],
+  [{ pages: [{ page: 'a.test/{name}' }] }, true],
+])('says whether all of it is done: %j is %s', (output, expected) => {
+  expect(isDone(output)).toBe(expected);
+});
 
 it('knows when a newer Matcha saved something', () => {
   expect(() => checkFormat(2, 1, 'this file')).toThrow('A newer Matcha made this file. Update');

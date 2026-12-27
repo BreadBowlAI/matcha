@@ -121,6 +121,8 @@ export function readWords(
   for (const [at, field] of places.entries()) {
     if (input[field] !== undefined) continue; // Given as a flag.
     const isNeeded = (one: string) => !optional.includes(one) && input[one] === undefined;
+    // "sign-in shop team=tea" names no tab.
+    if (field === 'tab' && !isNeeded(field) && plain[0]?.includes('=')) continue;
     // One can also come first, like the tab in "secret save". The others need their words more.
     if (!isNeeded(field) && plain.length <= places.slice(at + 1).filter(isNeeded).length) continue;
     if (fields[field]?.type === 'array') {

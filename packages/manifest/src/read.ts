@@ -11,7 +11,6 @@ import { type Path, pathOf } from './fields.ts';
 import { isOn, type Manifest, type Page, problemIn, type Rule } from './manifest.ts';
 import {
   type Asking,
-  blanksIn,
   type Doing,
   type Header,
   type Own,
@@ -604,8 +603,6 @@ function problemWith(key: 'signIn' | 'signUp', steps: Doing[]): string | undefin
   const isNew = (what: 'mine' | 'new') =>
     steps.some((step) => step.do === 'click' && step.passkey === what);
   if (key === 'signIn') {
-    const [blank] = steps.flatMap(blanksIn);
-    if (blank) return `It has to work without asking anyone, so {${blank}} can't be in there.`;
     if (owns.includes('new password')) return 'It uses my.password. password.new() is for signUp.';
     return isNew('new') ? 'It uses my.passkey. passkey.new() is for signUp.' : undefined;
   }

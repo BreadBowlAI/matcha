@@ -3,12 +3,14 @@
 ## Working today
 
 - [x] Installs with one line, and gets its own Chromium
-- [x] 43 commands, with no setup. The browser starts and rests by itself
+- [x] 44 commands, with no setup. The browser starts and rests by itself
 - [x] Acting says what changed. Errors name the next command
 - [x] A whole form in one command, with the names the page shows
 - [x] The same things from up to 50 pages in one command, also on sites it never saw
 - [x] Pages shrunk to what matters, and `--find` and `--actions`
 - [x] Sign in with one command: password, one-time code and passkey, over several pages
+- [x] Signing up and in the way each site wants it, from its manifest. The vault keeps who you are
+- [x] When it isn't sure, it changes nothing, says what it sees, and lets the agent decide
 - [x] Secrets: make them, save them off a page, share them between environments. All unseen
 - [x] Keys in requests, and in programs that never hold them
 - [x] Environments: copy one, or some sites of one, look inside, throw away

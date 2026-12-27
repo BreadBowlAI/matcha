@@ -376,7 +376,6 @@ describe('signing up and signing in', () => {
     ["signUp: [fill('Code', code.fromEmail(6))]", 'Write it like: code.fromEmail().'],
     ["signIn: [fill('Phone', my.phone)]", "A manifest can't do this"],
     // Each has what the other must not.
-    ["signIn: [fill('Shop', '{shop}')]", "so {shop} can't be in there"],
     ["signIn: [fill('Password', password.new())]", 'password.new() is for signUp'],
     ["signIn: [click('Make one', passkey.new())]", 'passkey.new() is for signUp'],
     ["signUp: [fill('Code', my.code)]", 'has no my.code yet'],

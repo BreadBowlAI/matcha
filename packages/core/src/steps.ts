@@ -703,6 +703,10 @@ export async function take<S extends Step>(
   }
   const after = await runner.look(walk.tab).catch(() => undefined);
   const { lines = [], ...info } = after ?? { ...before, lines: [], hidden: [], notices: [] };
+  const [stuck] = ended.problems;
+  // The site knows best why someone does not get in.
+  if (login && stuck && !problem?.next)
+    stuck.problem = withPage(stuck.problem, before, lines, steps);
   const change = compare(before.lines, lines);
   const isNew = !isTab(where) || walk.isElsewhere || problem !== undefined;
   const said = new Set(walk.seen.flatMap((part) => part.split('\n')).filter(isLong));
@@ -730,6 +734,34 @@ export async function take<S extends Step>(
 }
 
 const same = <T>(one: T): T => one;
+
+const EMPTY_FIELD = /^\s*textbox ("(?:[^"\\]|\\.)+") \[\w+\](?! \[(?:disabled|readonly))[^:]*$/;
+const ALERT = /^\s*alert(?: \[\w+\])?: (.+)$/;
+const LONGEST_ALERT = 200;
+
+/** Why a step for an account did not work, as far as the page shows it. */
+function withPage(problem: string, before: Look, lines: string[], steps: Step[]): string {
+  const old = new Set(before.lines.map(plain));
+  const alert = lines.find((line) => ALERT.test(line) && !old.has(plain(line)));
+  const says = ALERT.exec(alert ?? '')?.[1]?.slice(0, LONGEST_ALERT);
+  if (says) {
+    return `The page says: ${JSON.stringify(says)} (${problem}) Do not keep trying the same: sites lock accounts for that.`;
+  }
+  const strange = strangeTo(steps, lines);
+  if (strange.length === 0) return problem;
+  return `${problem} No step is about ${strange.join(' or ')}, and that is a field here. Is it needed? Then fill it in by hand, and put it in the manifest: matcha docs sign-in`;
+}
+
+const MOST_FIELDS = 4;
+/** Empty fields on the page that none of the steps is about. They can also be for something else. */
+function strangeTo(steps: Step[], lines: string[]): string[] {
+  const all = steps.flatMap((step): Step[] => (step.do === 'maybe' ? step.steps : [step]));
+  const known = new Set(all.flatMap((step) => ('name' in step ? step.name.toLowerCase() : [])));
+  return lines
+    .flatMap((line) => EMPTY_FIELD.exec(line)?.[1] ?? [])
+    .filter((name) => !known.has(JSON.parse(name).toLowerCase()))
+    .slice(0, MOST_FIELDS);
+}
 
 /** The questions from here on that need nothing from each other. All of them are asked at once. */
 function togetherFrom<S extends Step>(steps: S[], from: number): S[] {
