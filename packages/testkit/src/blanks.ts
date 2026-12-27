@@ -75,6 +75,9 @@ export function blanksContract(name: string, makeHost: () => Promise<RunnerHost>
       let map: SiteMap = newMap(site);
       for (const [path, told] of lessons) {
         const { tab } = await runner.open(origin + path);
+        // On a slow machine, what a web app asks for comes later than the page.
+        const [first = ''] = Object.values(told)[0] ?? [];
+        if (path.startsWith('/goods/')) await runner.wait(tab, first, 10_000);
         const taught = await runner.teach(tab, map, told);
         expect(taught).toMatchObject({
           learned: Object.keys(told),

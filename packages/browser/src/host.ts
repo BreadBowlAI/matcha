@@ -124,7 +124,7 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
         allowPrivate: options.allowPrivateNetwork ?? false,
         saveEveryMs: options.saveEveryMs ?? 15_000,
         learns: !environment.only_me,
-        wantsWindow: !isSeen && canShow,
+        window: isSeen ? 'open' : canShow ? 'can' : undefined,
       });
       await runner.restore().catch(async (error) => {
         // Otherwise it stays, with nobody to close it.

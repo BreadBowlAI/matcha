@@ -4,7 +4,8 @@ import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Runner } from '@matcha/core';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { chromium } from 'playwright-core';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { openOrdinary } from '../src/ordinary.ts';
 import { testHost } from './setup.ts';
 
@@ -46,7 +47,7 @@ async function startSite() {
   const origin = `http://127.0.0.1:${(site.address() as AddressInfo).port}`;
   const next = (path: string) =>
     expect.poll(() => seen.findLast((one) => one.path === path), { timeout: 15_000 });
-  return { origin, next, stop: () => site.close() };
+  return { origin, seen, next, stop: () => site.close() };
 }
 
 describe.skipIf(!isMac && !existsSync(XVFB))('a browser with a window', { timeout: 90_000 }, () => {
@@ -99,6 +100,46 @@ describe.skipIf(!isMac && !existsSync(XVFB))('a browser with a window', { timeou
     await again.open(`${site.origin}/again`);
     await site.next('/again').toMatchObject({ headless: false });
     await again.stop();
+  });
+
+  it('has no tab that nobody asked for', async () => {
+    const launch = vi.spyOn(chromium, 'launchPersistentContext');
+    const runner = await open(await testHost(true), true);
+    const context = await launch.mock.results.at(-1)?.value;
+    launch.mockRestore();
+    const count = () => expect.poll(() => context.pages().length);
+    const { tab: one } = await runner.open(`${site.origin}/one`);
+    await count().toBe(1);
+    const { tab: two } = await runner.open(`${site.origin}/two`);
+    await count().toBe(2);
+    // The browser would end with its last tab.
+    await Promise.all([runner.close(one), runner.close(two)]);
+    await count().toBe(1);
+    await expect(runner.open('http://127.0.0.1:1/nothing')).rejects.toBeDefined();
+    await count().toBe(1);
+    await runner.open(`${site.origin}/three`);
+    await count().toBe(1);
+    await runner.stop();
+  });
+
+  it('opens one tab for a person, however often they ask', async () => {
+    const host = await testHost(true);
+    let runner = await open(host);
+    await runner.open(`${site.origin}/before`);
+    const { tab } = await runner.open(`${site.origin}/asked`);
+    await site.next('/asked').toMatchObject({ driven: true });
+    for (let time = 0; time < 3; time++) {
+      const from = site.seen.length;
+      const lent = await host.lend?.(runner, tab);
+      await expect.poll(() => site.seen.length, { timeout: 15_000 }).toBeGreaterThan(from);
+      // What comes back from the time before would come now.
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      expect(site.seen.slice(from).map(({ path }) => path)).toEqual(['/asked']);
+      await lent?.close();
+      runner = await open(host);
+      await runner.look(tab);
+    }
+    await runner.stop();
   });
 
   it('is what a check for robots needs first, and then a person', async () => {

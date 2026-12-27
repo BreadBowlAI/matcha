@@ -37,6 +37,7 @@ interface Options {
   /** Where files wait, in both directions. */
   folder: string;
   tabs: () => Iterable<Tab>;
+  close: (tab: Tab) => Promise<void>;
   acting: Acting;
   secrets: Secrets;
 }
@@ -202,7 +203,7 @@ export class Files {
     }
     if (this.#of(tab).length > 0) {
       const done = await this.#collect(this.#of(tab), how.most, until);
-      if (!done.next) await tab.page.close();
+      if (!done.next) await this.#options.close(tab);
       return done;
     }
     const look = { ...(await tab.look()), added: [], gone: [], now: [] };

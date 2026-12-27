@@ -102,8 +102,8 @@ interface Options {
   saveEveryMs: number;
   /** Remember what is done here, to learn how to do it again. Off where it should leave no trace. */
   learns: boolean;
-  /** It has no window, and could have one. */
-  wantsWindow: boolean;
+  /** It has one that people see, or it could have. */
+  window?: 'open' | 'can' | undefined;
 }
 
 /**
@@ -131,6 +131,8 @@ export class ChromiumRunner implements Runner {
   readonly #files: Files;
   readonly #timer: NodeJS.Timeout;
   readonly #session: Session;
+  /** The empty tab that a window starts with. The next page goes in there. */
+  #spare: Page | undefined;
   /** A page that opens in a new tab is asked for before that tab is there. */
   #early: Request[] = [];
   #lastRequest = 0;
@@ -143,6 +145,7 @@ export class ChromiumRunner implements Runner {
     this.#context = context;
     this.#session = options.session;
     for (const tab of options.session.tabs) this.#asleep.set(tab.id, tab);
+    if (options.window === 'open') [this.#spare] = context.pages();
     const nextHidden = () => `h${this.#session.nextHidden++}`;
     const censor = options.censor ?? new Censor();
     this.#censor = censor;
@@ -153,6 +156,7 @@ export class ChromiumRunner implements Runner {
     this.#files = new Files({
       ...{ name, context, folder: options.files, acting: this.#acting, secrets: this.#secrets },
       tabs: () => this.#tabs.values(),
+      close: (tab) => this.#shut(tab),
     });
     context.on('request', (request) => {
       if (!request.isNavigationRequest() || frameOf(request)) return;
@@ -206,7 +210,7 @@ export class ChromiumRunner implements Runner {
   }
 
   async #wake({ id, url, storage }: Session['tabs'][number]): Promise<Tab> {
-    const page = await this.#context.newPage();
+    const page = await this.#newPage();
     if (storage) await putStorage(page, url, storage).catch(() => {});
     const tab = this.#adopt(page, id);
     try {
@@ -230,14 +234,32 @@ export class ChromiumRunner implements Runner {
     this.#secrets.knows(address);
     // Of several that are opened at once, the first one asked for has the first number.
     const id = this.#nextTab();
-    const tab = this.#adopt(await this.#context.newPage(), id);
+    const tab = this.#adopt(await this.#newPage(), id);
     try {
       return await work(tab, address);
     } catch (error) {
       // The agent never hears of this tab, so don't leave it behind.
-      await tab.page.close();
+      await this.#shut(tab);
       throw error;
     }
+  }
+
+  async #newPage(): Promise<Page> {
+    const spare = this.#spare;
+    this.#spare = undefined;
+    return spare && !spare.isClosed() ? spare : this.#context.newPage();
+  }
+
+  async #shut(tab: Tab): Promise<void> {
+    this.#leave(tab);
+    await this.#keepOne();
+    await tab.page.close();
+  }
+
+  /** A window closes with its last tab, and the browser with its last window. */
+  async #keepOne(): Promise<void> {
+    if (this.#options.window !== 'open' || this.#tabs.size > 0) return;
+    this.#spare ??= await this.#context.newPage();
   }
 
   async go(id: string, url?: string): Promise<Look> {
@@ -279,6 +301,7 @@ export class ChromiumRunner implements Runner {
     if (!tab && !wasAsleep) throw noTab(id);
     if (!tab) return;
     this.#leave(tab);
+    await this.#keepOne();
     // Nobody has to wait for that. But a message that is on its way should arrive.
     const leaving = tab.sent().then(() => shut(tab.page));
     this.#leaving.add(leaving);
@@ -671,12 +694,12 @@ export class ChromiumRunner implements Runner {
 
   /** `from` is the tab that opened it, if one did. */
   #adopt(page: Page, id: string, from?: Tab): Tab {
-    const { name, wantsWindow } = this.#options;
+    const { name, window } = this.#options;
     const nextRequest = () => ++this.#lastRequest;
     const early = this.#early.filter((request) => frameOf(request) === page.mainFrame());
     this.#early = this.#early.filter((request) => !early.includes(request));
     const shared = { secrets: this.#secrets, censor: this.#censor, nextRequest };
-    const tab = new Tab({ name, id, page, from, ...shared, early, wantsWindow });
+    const tab = new Tab({ name, id, page, from, ...shared, early, wantsWindow: window === 'can' });
     this.#tabs.set(id, tab);
     page.on('close', () => this.#leave(tab));
     page.on('framenavigated', (frame) => {
