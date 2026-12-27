@@ -23,16 +23,7 @@ import {
   withExtras,
   withoutImages,
 } from '@matcha/core';
-import {
-  dataFrom,
-  type Header,
-  mayBeSent,
-  type Path,
-  type Place,
-  textOf,
-  whereIs,
-  writeAsking,
-} from '@matcha/manifest';
+import { dataFrom, methods, type Place, textOf, waysIn, whereIs } from '@matcha/manifest';
 import { commandIn, MatchaError, type RequestInfo, sameSite, type TabInfo } from '@matcha/protocol';
 import type {
   ElementHandle,
@@ -58,11 +49,11 @@ import {
 } from './loading.ts';
 import { PasskeyDevice } from './passkeys.ts';
 import { addressesOf, type Secrets } from './secrets.ts';
-import { unwrapped } from './session.ts';
 import { steady } from './steady.ts';
 import { Trail } from './trail.ts';
 import type { Shown } from './unnamed.ts';
 import { shownFields } from './uploading.ts';
+import { sentPlaces, stepFor } from './written.ts';
 
 export const LOAD_MS = 20_000;
 /** The longest we watch a page after an action before saying what changed. */
@@ -75,9 +66,8 @@ const LEAVE_MS = 300;
 const MOST_REQUESTS = 300;
 /** Where a text is in one answer. The first ones are the best ones. */
 const MOST_PLACES = 3;
-/** Headers that a browser sends along with everything, so nobody has to say them. */
-const USUAL =
-  /^(?:accept|accept-language|cache-control|content-type|if-.*|pragma|priority|purpose|range|upgrade-insecure-requests|device-memory|downlink|dpr|ect|rtt|save-data|viewport-width|x-client-data|:.*)$/;
+/** Enough to see what is in an answer. */
+const MOST_WAYS = 20;
 /** A page can have many texts that look like a key. The first ones are enough to say what to do. */
 const MOST_TOLD = 5;
 
@@ -94,6 +84,8 @@ interface Options {
   /** What a new tab asked its site for before anyone could listen. */
   early?: Request[];
 }
+
+type ToHide = Awaited<ReturnType<Secrets['toHide']>>;
 
 interface Asked {
   /** Like r12. */
@@ -586,98 +578,129 @@ export class Tab {
 
   async network(find?: string): Promise<RequestInfo[]> {
     const list = await this.#secrets.toHide();
-    const safe = (address: string, from: string, isPicture: boolean) => {
+    return Promise.all(
+      this.requests.map(async (made) => {
+        const info = this.#infoOf(made, list);
+        if (!find) return info;
+        const { id, request } = made;
+        const hide = (data: string) => this.#hideIn(data, made);
+        const [found, sent] = await Promise.all([
+          this.#placesIn(made, find).catch(() => []),
+          hasData(request) ? sentPlaces(request, find, { hide }).catch(() => []) : [],
+        ]);
+        // A like sends no words. Only its address says what it is.
+        const isIt = isSent(request) && info.url.toLowerCase().includes(find.toLowerCase());
+        if (found.length + sent.length === 0 && !isIt) return info;
+        const written = (places: Place[]) =>
+          places.slice(0, MOST_PLACES).map(({ path, ...place }) => ({
+            ...{ path: textOf(path), ...place },
+          }));
+        return {
+          ...info,
+          ...(found.length > 0 && { found: written(found) }),
+          ...(sent.length > 0 && { sent: written(sent) }),
+          // What it sends says how to do it. What comes back is then good to know too.
+          ...((sent.length > 0 || isIt) && { gave: await this.#gaveBack(id) }),
+          ...(await this.#stepFor(made, info.url, found)),
+        };
+      }),
+    );
+  }
+
+  /** One request with all that came back for it, and how to do it again when it has changed something. */
+  async requestOf(id: string): Promise<RequestInfo & { body: string }> {
+    const body = await this.body(id);
+    const made = this.#requestCalled(id);
+    const info = this.#infoOf(made, await this.#secrets.toHide());
+    return { ...info, ...(isSent(made.request) && (await this.#stepFor(made, info.url))), body };
+  }
+
+  #infoOf({ id, from, request, response }: Asked, list: ToHide): RequestInfo {
+    const safe = () => {
       try {
         const veil = this.#censor.at([from]);
-        if (isPicture && veil.hides('image')) return inPlaceOf('image');
-        return veil.hide(hide(this.quietAddress(address), list).value).value;
+        if (isPicture(request) && veil.hides('image')) return inPlaceOf('image');
+        return veil.hide(hide(this.quietAddress(request.url()), list).value).value;
       } catch {
         // The manifest of a site that this tab was on before can't be read.
         return '[hidden]';
       }
     };
-    return Promise.all(
-      this.requests.map(async (made) => {
-        const { id, from, request, response } = made;
-        const info = {
-          request: id,
-          method: request.method(),
-          url: safe(request.url(), from, isPicture(request)),
-          type: request.resourceType(),
-          status: response?.status() ?? 0,
-        };
-        const found = find ? await this.#placesIn(made, find).catch(() => []) : [];
-        if (found.length === 0) return info;
-        const places = found.map(({ path, ...place }) => ({ path: textOf(path), ...place }));
-        const step = await this.#stepFor(made, info.url, found);
-        return { ...info, found: places, ...(step && { step }) };
-      }),
-    );
+    return {
+      ...{ request: id, method: request.method(), url: safe() },
+      ...{ type: request.resourceType(), status: response?.status() ?? 0 },
+    };
+  }
+
+  async #stepFor(made: Asked, url: string, places: Place[] = []) {
+    const { request, from } = made;
+    const cookies = await this.page.context().cookies(request.url());
+    const hide = (data: string) => this.#hideIn(data, made);
+    return stepFor({ request, from, url }, places, { cookies, hide });
   }
 
   /** Where in an answer a text is. Never in what is hidden there, so nobody can find it by guessing. */
   async #placesIn({ id, request, response }: Asked, text: string): Promise<Place[]> {
     if (!response?.ok() || !hasData(request)) return [];
     if (whereIs(dataFrom(await response.text()), text).length === 0) return [];
-    return whereIs(dataFrom(await this.body(id)), text).slice(0, MOST_PLACES);
+    return whereIs(dataFrom(await this.body(id)), text);
   }
 
-  /** What to write in a manifest to ask for the same. What the page sent along may be needed too. */
-  async #stepFor(
-    { from, request }: Asked,
-    url: string,
-    places: Place[],
-  ): Promise<string | undefined> {
-    if (request.method() !== 'GET') return undefined;
-    const cookies = await this.page.context().cookies(request.url());
-    const own = Object.entries(request.headers()).filter(
-      ([name]) => mayBeSent(name) && !USUAL.test(name),
-    );
-    const headers = own.map(([name, value]): [string, Header] => {
-      const cookie = cookies.find((one) => value !== '' && unwrapped(one.value) === value)?.name;
-      return [name, cookie ? { cookie } : this.#secrets.quiet(value)];
-    });
-    const fields = places.slice(0, 1).map(({ path }): [string, Path] => {
-      const name = path.findLast((part) => typeof part === 'string') ?? '';
-      return [/^[a-z]\w*$/i.test(name) ? name : 'value', path];
-    });
-    const { origin } = new URL(from);
-    return writeAsking({
-      ...{ do: 'get', address: url.startsWith(`${origin}/`) ? url.slice(origin.length) : url },
-      ...{ fields: Object.fromEntries(fields), headers: Object.fromEntries(headers) },
+  /** The ways to what is in an answer, to read some of it. */
+  async #gaveBack(id: string): Promise<string[]> {
+    const data = dataFrom(await this.body(id).catch(() => ''));
+    const { ways, more } = waysIn(data, MOST_WAYS);
+    return more > 0 ? [...ways, `and ${more} more`] : ways;
+  }
+
+  #requestCalled(id: string): Asked {
+    const found = this.requests.find((item) => item.id === id);
+    if (found) return found;
+    throw new MatchaError('NOT_FOUND', `There is no request ${id}.`, {
+      next: `network ${this.id}`,
     });
   }
 
   /** What the site answered. */
   async body(id: string): Promise<string> {
-    const found = this.requests.find((item) => item.id === id);
-    if (!found) {
-      throw new MatchaError('NOT_FOUND', `There is no request ${id}.`, {
-        next: `network ${this.id}`,
-      });
-    }
-    const type = found.response?.headers()['content-type'] ?? '';
+    const found = this.#requestCalled(id);
+    const { response } = found;
+    if (!response) throw new MatchaError('NOT_FOUND', `Nothing has come back for ${id}.`);
+    if (hasNothing(response)) return '';
+    const type = response.headers()['content-type'] ?? '';
     if (type && !/json|text|javascript|xml/.test(type)) {
       throw new MatchaError('NOT_SUPPORTED', `${id} is not text. It is ${type}.`);
     }
-    const body = await found.response?.text().catch(() => undefined);
+    const body = await response.text().catch(() => undefined);
     if (!type && body && NO_TEXT.test(body)) {
       const problem = `${id} is not text, and the site does not say what it is.`;
       throw new MatchaError('NOT_SUPPORTED', problem);
     }
     if (body === undefined) {
+      const problem = `The answer to ${id} is gone, because its page is closed.`;
+      if (isSent(found.request)) {
+        // Going there again could change it again. What it sent is still known.
+        const { pathname } = new URL(this.quietAddress(found.request.url()));
+        const next = `network ${this.id} --find ${pathname}`;
+        throw new MatchaError('NOT_FOUND', problem, { next });
+      }
       throw new MatchaError(
         'NOT_FOUND',
-        `The answer to ${id} is gone, because its page is closed. Go there again, then use the newest request.`,
+        `${problem} Go there again, then use the newest request.`,
         { next: `go ${this.id} ${this.quietAddress(found.from)}` },
       );
     }
+    return this.#hideIn(body, found);
+  }
+
+  /** Takes out of what went over the line what an agent may not see. */
+  async #hideIn(data: string, { request, from }: Asked): Promise<string> {
     await this.#secrets.rememberPasswords(this.page);
-    const url = found.request.url();
+    const url = request.url();
     // A page can ask others too, and then nobody can tell whose secret it is.
-    const isOwn = sameSite(hostOf(url), hostOf(found.from));
-    const safe = await this.#secrets.hideIn(body, isOwn ? [url] : []);
-    return this.#secrets.censored(safe, [url, found.from]);
+    const isOwn = sameSite(hostOf(url), hostOf(from));
+    const safe = await this.#secrets.hideIn(data, isOwn ? [url] : []);
+    return this.#secrets.censored(safe, [url, from]);
   }
 }
 
@@ -685,6 +708,13 @@ export const opens = (tab: string) => `A new tab opened: ${tab}`;
 
 /** What is left of a picture or a packed file, when it is read as text. */
 const NO_TEXT = /[\0\ufffd]/;
+
+/** It says so itself, or it only says where to go. */
+const hasNothing = (response: Response) =>
+  [204, 205, 301, 302, 303, 307, 308].includes(response.status());
+
+/** Does it tell the site something? */
+const isSent = (request: Request) => methods.some((one) => one === request.method());
 
 const isPicture = (request: Request) => /^(?:image|media)$/.test(request.resourceType());
 

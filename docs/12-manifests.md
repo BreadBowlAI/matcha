@@ -27,6 +27,7 @@ export default site('linkedin.com', {
 | `everywhere` and `pages` | Hides things. The agent can still use them       | [Hiding](#hiding)                       |
 | `shortcuts`              | Steps that someone worked out once, with a name  | [Shortcuts](#shortcuts)                 |
 | `get` in a shortcut      | Asks for the data of a site, without a page      | [Asking for data](#asking-for-data)     |
+| `send` in a shortcut     | Changes something on a site, without a page      | [Sending a change](#sending-a-change)   |
 | `signIn` and `signUp`    | How this site lets people in, and makes accounts | [Signing in and up](#signing-in-and-up) |
 
 Agents write these files, and Matcha sees to it that they hold. They can be this short because Matcha knows the big words:
@@ -236,8 +237,111 @@ Only the fields that the manifest names come back. The rest of the answer never 
 | `'name'`, `'a.b.name'` | One value                                                     |
 | `'docs[].title'`       | One of each in the list. Fields of the same list come in rows |
 | `'docs[0].title'`      | The one of the first. `[-1]` is the last                      |
+| `'docs[title=Tea].id'` | The one of the only thing in the list with that title         |
 | `'..video.title'`      | The title of every `video`, however deep it is                |
 | `'["a.b"].name'`       | A part with a dot or a bracket in its name                    |
+
+## Sending a change
+
+A page that saves something sends a few words to its site. The seventh step sends them without the page:
+
+```ts
+import { get, send, site } from 'matcha';
+
+export default site('crates.io', {
+  shortcuts: {
+    // name: the crate that you want to hear about.
+    follow: [
+      send('PUT /api/v1/crates/{name}/follow'),
+      get('/api/v1/crates/{name}/following', { following: 'following' }),
+    ],
+  },
+});
+```
+
+```
+$ matcha run crates.io follow name=tokio
+Did: send:PUT https://crates.io/api/v1/crates/tokio/follow (200).
+following: true
+```
+
+**First it changes, and then it looks.** The `get` at the end is the proof.
+
+**Nobody has to know how a site wants it.** An agent does it once on the page, and asks for the words that it typed:
+
+```
+$ matcha network t1 --find "Nice work"
+r88  POST 201  fetch  https://www.linkedin.com/api/posts/12/comments
+    Sent text: Nice work
+    Came back: comment.id, comment.by, comment.text
+    For a shortcut: send('POST /api/posts/12/comments', { text: 'Nice work' }, { headers: { 'csrf-token': cookie('JSESSIONID') } })
+```
+
+### By its name
+
+People say "throw away the key for my old laptop", and the site wants its number. So first ask which one it is:
+
+```ts
+import { get, send, site } from 'matcha';
+
+export default site('crates.io', {
+  shortcuts: {
+    // key: its whole name.
+    revoke: [
+      get('/api/v1/me/tokens', { id: 'api_tokens[name={key}].id' }),
+      send('DELETE /api/v1/me/tokens/{id}'),
+    ],
+  },
+});
+```
+
+| How many in the list have that name | What happens                                                                 |
+| ----------------------------------- | ---------------------------------------------------------------------------- |
+| One                                 | The next step uses it                                                        |
+| None                                | Stops. `None of the 3 in api_tokens has the name "laptob".`                  |
+| Two or more                         | Stops. `2 in api_tokens have the name "laptop", so it could be any of them.` |
+
+It has to be the whole name. Capitals only count when that is what tells two apart. And what a manifest hides can't be
+found this way, or an agent could find out an email by guessing.
+
+### Never twice, and never "done" when it is not
+
+To ask twice is harmless. To send twice is two orders. So this step is more careful than all the others:
+
+```
+                      ┌─ "yes", or data ─────────────► done
+send, only once ──────┼─ "no", in any way ───────────► stops: "said no", and why
+                      │
+                      └─ nothing that anyone can  ───► stops: "It may have worked."
+                         be sure about                 A get right after it still reads
+                                                       what is there now, to check
+```
+
+| What comes back                                    | What Matcha makes of it                                                 |
+| -------------------------------------------------- | ----------------------------------------------------------------------- |
+| 200 with data, or 204 with nothing                 | It worked                                                               |
+| 400 to 499                                         | The site said no                                                        |
+| 200, but the data says `error`, or `ok: false`     | The site said no                                                        |
+| 500 and more, or the connection is lost            | Nobody can tell                                                         |
+| A page, and no data                                | Nobody can tell, until a `get` or a `see` after it finds what it should |
+| "It goes to that address instead" (307, 308)       | Sends it there, if that is the same site. Here nothing was taken yet    |
+| "Look there for what came of it" (303, and others) | Goes and looks, like a browser                                          |
+| A way to another site                              | Doesn't go there, and says so                                           |
+
+It is sent when all steps before it have worked, and not a moment earlier. A `get` can be asked at the same time as another,
+and a `send` never is.
+
+**The browser has one habit of its own.** When a connection that it had open breaks before a single letter came back, it
+tries again by itself. All pages in Chromium live with that, and Matcha can't switch it off.
+
+### What can be sent
+
+JSON, or with `as: 'form'` what a form on a page sends. A blank is always a text. For a site that wants a number there is
+`number('{stars}')`, and when that is no number, nothing is sent. What goes in a blank is never read as a part of the rest:
+a text with quotes or brackets in it stays a text.
+
+`cookie('csrf')` repeats a cookie of the site, in a header or in what is sent. Many sites want that, to know that it comes from
+a page of theirs. The agent never sees what is in it.
 
 ## Signing in and up
 
@@ -324,7 +428,8 @@ more than that. Still, read the steps first: they are taken as the person who is
 - **A shortcut has no "if".** It is one way from start to end. For everything else there is an agent. There is only
   `maybe(…)`, for something that shows up sometimes, like a box about news.
 - **It doesn't pick an account at Google**, or allow anything there. A person does that once, and then the browser knows.
-- **`get` only reads.** What a site changes with POST, a shortcut does on the page.
+- **`send` needs all that the page sends.** Some pages have a key that is only in the page. Matcha hides those, and says so.
+  Files can't be sent like this either. Then the shortcut takes the steps on the page, with `click` and `fill`.
 - **A site can say no to a question**, and yes to a page. Then `go` and `see` do the job.
 - **Without a manifest, only keys are hidden.** Images show in screenshots, and emails and phone numbers in the text.
 - **There is no "all but this one".** On GitHub, a link to a person looks like a link to an organization. So hiding the
@@ -336,7 +441,3 @@ more than that. Still, read the steps first: they are taken as the person who is
   number that nothing marks as a phone number.
 - **It is no wall against an agent on your own account** that sets out to break in. That one can open the file. See
   [security](08-security.md#what-we-do-not-protect-against).
-
-## Later
-
-Changing something the same way: one question, and then a look whether it worked.

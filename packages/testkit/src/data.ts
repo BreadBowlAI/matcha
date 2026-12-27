@@ -49,6 +49,13 @@ export function dataContract(name: string, makeHost: () => Promise<RunnerHost>):
         missing: { price: 'books[0] has no price. It has id, title, author[].' },
       });
       expect(await runner.tabs()).toEqual([]);
+      const one = (is: string): Wanted['fields'] => ({
+        id: ['books', { its: ['title'], is }, 'id'],
+      });
+      expect((await ask(runner, '/books', one('mort & more'))).values).toEqual({ id: 'b2' });
+      expect((await ask(runner, '/books', one('Mort'))).missing).toEqual({
+        id: 'None of the 2 in books has the title "Mort".',
+      });
       // Several at once, and one after the other.
       const many = await Promise.all([1, 2, 3].map(() => ask(runner, '/books', title)));
       expect(new Set(many.map((one) => JSON.stringify(one.rows))).size).toBe(1);
@@ -170,13 +177,15 @@ export function dataContract(name: string, makeHost: () => Promise<RunnerHost>):
       expect(books?.step).toBe(
         "get('/data/guarded?q=omens', { title: 'books[].title' }, { headers: { 'x-csrf': cookie('csrf'), 'x-app': 'web' } })",
       );
-      // Also in the page itself. And how to ask for what is asked with POST, nobody can say yet.
+      // Also in the page itself, and in what came back for something that it sent.
       expect(await find('Paper Moon')).toMatchObject([
         { type: 'document', step: "get('/data', { name: 'shop-state.shop.name' })" },
       ]);
       const [post] = await find('changes something');
-      expect(post).toMatchObject({ method: 'POST', found: [{ path: 'made' }] });
-      expect(post).not.toHaveProperty('step');
+      expect(post).toMatchObject({
+        ...{ method: 'POST', found: [{ path: 'made' }] },
+        step: "send('POST /data/post', null, { read: { made: 'made' } })",
+      });
       // Also on a page that asks for a lot more after that.
       const many = await runner.open(`${site.origin}/data/many`);
       expect(await runner.requests(many.tab, 'Paper Moon')).toContainEqual(

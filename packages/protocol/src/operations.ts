@@ -18,7 +18,7 @@ const ref = z
   .describe('A ref from the last look, like e3, or its name there, like "Check out"');
 const why = z.string().max(200).optional().describe('Your reason, in a few words, for the log');
 const enter = z.boolean().default(false).describe('Press Enter afterwards');
-const site = z.string().describe('A host, like en.wikipedia.org');
+const site = z.string().describe('A host, like en.wikipedia.org or 127.0.0.1:3000');
 /** Its name, also when it is written the way that other text has it: [secret: github]. */
 const secret = (about: string) =>
   z
@@ -198,7 +198,13 @@ const requestInfo = z.object({
     )
     .optional()
     .describe('Where the text of "find" is in the data that came back'),
-  step: z.string().optional().describe('The step for a manifest that asks for the same'),
+  sent: z
+    .array(z.object({ path: z.string(), value: z.string(), beside: z.string() }))
+    .optional()
+    .describe('Where that text is in what the page sent'),
+  gave: z.array(z.string()).optional().describe('What came back for that, by where it is'),
+  step: z.string().optional().describe('The step for a manifest that does the same'),
+  why_not: z.string().optional().describe('Why there is no such step'),
 });
 
 const askState = z
@@ -520,7 +526,8 @@ export const operations = {
   }),
   network: operation({
     usage: 'network <tab> [<request>]',
-    about: 'The data requests a page made. Name one to see what came back.',
+    about:
+      'What a page asked its site for, and sent to it. Name one to see what came back, and how to send the same.',
     kind: 'read',
     input: z.object({
       env,
@@ -530,7 +537,7 @@ export const operations = {
         .string()
         .optional()
         .describe(
-          'Only those with this text in the address, or in the data that came back. Says where it is in there, and how to ask for it in a shortcut',
+          'Only those with this text in the address, in what the page sent or in the data that came back. Says where it is in there, and how to do the same in a shortcut',
         ),
       all: z.boolean().default(false).describe('Pictures, scripts and styles too'),
       max: z

@@ -10,9 +10,19 @@ import { type AnyNode, type Comment, type Expression, type Pattern, parse } from
 import { type Path, pathOf } from './fields.ts';
 import { isOn, type Manifest, type Page, problemIn, type Rule } from './manifest.ts';
 import {
-  type Asking,
-  type Doing,
   type Header,
+  isNumber,
+  isTooLong,
+  type Method,
+  methods,
+  type Sending,
+  type Sent,
+} from './sending.ts';
+import {
+  type Asking,
+  blanksOfText,
+  type Doing,
+  isAsking,
   type Own,
   type Shortcut,
   unclearIn,
@@ -76,6 +86,15 @@ class Cookie {
   }
 }
 
+/** What has to be a number when it is sent. */
+class Count {
+  readonly text: string;
+
+  constructor(text: string) {
+    this.text = text;
+  }
+}
+
 /** The verbs that take only texts, and how each is written. */
 const verbs = {
   go: ["go('/orders')", ([address = '']): Doing => ({ do: 'go', address })],
@@ -88,8 +107,9 @@ const verbs = {
   see: ["see('Sent')", ([text = '']): Doing => ({ do: 'see', text })],
   via: ["via('google.com')", ([site = '']): Doing => ({ do: 'via', site: siteCalled(site) })],
 } satisfies Record<string, [example: string, make: (given: string[]) => Doing]>;
-type Word = keyof typeof verbs | 'maybe' | 'get' | 'cookie';
-const words = [...Object.keys(verbs), 'maybe', 'get', 'cookie'] as Word[];
+const others = ['maybe', 'get', 'send', 'cookie', 'number'] as const;
+type Word = keyof typeof verbs | (typeof others)[number];
+const words = [...Object.keys(verbs), ...others] as Word[];
 class Verb {
   readonly name: Word;
 
@@ -98,15 +118,19 @@ class Verb {
   }
 }
 const GET = "get('/search.json?q={words}', { title: 'items[].title' })";
+const SEND = "send('POST /api/comments', { post: 12, text: '{text}' })";
 
 /** What the code can hold. Nothing else exists in there: no internet, no files, no clock. */
 type Value =
   | string
   | number
+  | boolean
+  | null
   | Part
   | Step
   | Verb
   | Cookie
+  | Count
   | Mine
   | Making
   | Value[]
@@ -210,13 +234,19 @@ class Reader {
     if (++this.#count > MOST_VALUES) throw wrong(node, 'This is too much for a manifest.');
     switch (node.type) {
       case 'Literal':
-        if (typeof node.value === 'number') return node.value;
+        if (typeof node.value === 'number' || typeof node.value === 'boolean') return node.value;
+        if (node.raw === 'null') return null;
         if (typeof node.value !== 'string') break;
         // From something that Matcha has shown. What it stands for is not in there.
         if (/\[(?:hidden|secret)\b[^\]]*\]/.test(node.value)) {
           throw wrong(node, `${node.value} stands for a secret, and a manifest can't have one.`);
         }
         return node.value;
+      case 'UnaryExpression': {
+        const value = node.operator === '-' ? this.#value(node.argument) : undefined;
+        if (typeof value === 'number') return -value;
+        break;
+      }
       case 'TemplateLiteral':
         return this.#text(node.quasis, node.expressions);
       case 'Identifier': {
@@ -313,7 +343,9 @@ class Reader {
       if (called === SITE) return siteFrom(node, given, (one) => this.#above(one));
       if (called instanceof Verb) {
         if (called.name === 'cookie') return cookieFrom(node, given);
+        if (called.name === 'number') return countFrom(node, given);
         if (called.name === 'get') return new Step(askingFrom(node, given));
+        if (called.name === 'send') return new Step(sendingFrom(node, given));
         if (called.name === 'maybe') return new Step(maybeFrom(node, given));
         return new Step(doingFrom(node, called.name, given));
       }
@@ -333,7 +365,7 @@ const wordFor = (name: string): Value | undefined => {
 };
 
 const isManifest = (value: Value | undefined): value is Manifest =>
-  typeof value === 'object' && 'everywhere' in value;
+  typeof value === 'object' && value !== null && 'everywhere' in value;
 
 const nameOf = (node: Expression | Pattern | AnyNode): string =>
   node.type === 'Identifier' ? node.name : node.type === 'Literal' ? String(node.value) : '';
@@ -408,7 +440,7 @@ function madeBy(node: AnyNode, { name }: Making, called: string, given: Value[])
 function maybeFrom(node: AnyNode, given: Value[]): Doing {
   const example = "maybe(fill('Code', my.code), click('Verify'))";
   const steps = given.map((one) => {
-    if (one instanceof Step && !['go', 'get', 'maybe', 'via'].includes(one.doing.do)) {
+    if (one instanceof Step && !['go', 'get', 'send', 'maybe', 'via'].includes(one.doing.do)) {
       return one.doing;
     }
     throw wrong(node, `Only click, fill, press and see go in there. Write it like: ${example}`);
@@ -435,8 +467,23 @@ function checkAddress(node: AnyNode, address: string, example: string): void {
 function askingFrom(node: AnyNode, [address, fields, more, ...others]: Value[]): Asking {
   if (typeof address !== 'string' || others.length > 0) throw wrong(node, `Write it like: ${GET}`);
   checkAddress(node, address, GET);
+  if (more !== undefined && !(more instanceof Group && more.all.size === 1))
+    throw onlyHeaders(node);
+  const headers = more?.all.get('headers');
+  if (more && !headers) throw onlyHeaders(node);
+  return {
+    ...{ do: 'get', address, fields: fieldsFrom(node, fields, GET) },
+    headers: headers === undefined ? {} : headersFrom(node, headers),
+  };
+}
+
+const onlyHeaders = (node: AnyNode) =>
+  wrong(node, `Only headers can come after that: { headers: { 'x-app': 'web' } }`);
+
+/** { title: 'items[].title' } */
+function fieldsFrom(node: AnyNode, fields: Value | undefined, example: string) {
   if (!(fields instanceof Group) || fields.all.size === 0) {
-    throw wrong(node, `Say what to read from the answer. Write it like: ${GET}`);
+    throw wrong(node, `Say what to read from the answer. Write it like: ${example}`);
   }
   const read = [...fields.all].map(([name, where]): [string, Path] => {
     const place = fields.places.get(name) ?? node;
@@ -451,10 +498,99 @@ function askingFrom(node: AnyNode, [address, fields, more, ...others]: Value[]):
       `${said} does not say where ${name} is. Write it like: ${name}: 'items[].${name}'. [] is all of a list, and [0] is the first.`,
     );
   });
+  return Object.fromEntries(read);
+}
+
+const TO = new RegExp(`^(${methods.join('|')}) +(\\S.*)$`);
+const MORE = "{ read: { id: 'id' }, headers: { 'x-app': 'web' }, as: 'form' }";
+
+/** send('POST /api/comments', { text: '{text}' }, { read: { id: 'id' }, headers: { … }, as: 'form' }) */
+function sendingFrom(node: AnyNode, [to, what, more, ...others]: Value[]): Sending {
+  if (typeof to !== 'string' || others.length > 0) throw wrong(node, `Write it like: ${SEND}`);
+  const [, method, address = ''] = TO.exec(to) ?? [];
+  if (!method) {
+    const why = /^get\b/i.test(to)
+      ? `send(…) is not for asking. Write it like: ${GET}`
+      : `"${to}" does not begin with ${methods.join(', ')} and then the address. Write it like: ${SEND}`;
+    throw wrong(node, why);
+  }
+  checkAddress(node, address, SEND);
+  if (more !== undefined && !(more instanceof Group)) {
+    throw wrong(node, `Only this can come after what you send: ${MORE}`);
+  }
+  const { all = new Map<string, Value>(), places } = more ?? {};
+  const odd = [...all.keys()].find((name) => !['read', 'headers', 'as'].includes(name));
+  if (odd !== undefined) {
+    throw wrong(places?.get(odd) ?? node, `There is no ${odd} here. There can be: ${MORE}`);
+  }
+  const as = all.get('as');
+  const read = all.get('read');
+  const headers = all.get('headers');
+  if (as !== undefined && as !== 'form') {
+    throw wrong(node, `It is sent as JSON, or as: 'form' for what a form on a page sends.`);
+  }
+  // Nothing at all, like most sites want it when something is taken away.
+  const body = what === undefined || what === null ? undefined : sentFrom(node, what);
+  if (as && !(body && isFlat(body))) {
+    throw wrong(node, "A form has names with texts: { text: '{text}', tags: ['a', 'b'] }");
+  }
+  const said = headers === undefined ? {} : headersFrom(node, headers);
+  checkType(node, said, as);
   return {
-    ...{ do: 'get', address, fields: Object.fromEntries(read) },
-    headers: more === undefined ? {} : headersFrom(node, more),
+    ...{ do: 'send', method: method as Method, address },
+    ...(body !== undefined && { body }),
+    ...(as && { as }),
+    fields: read === undefined ? {} : fieldsFrom(node, read, `${SEND.slice(0, -1)}, ${MORE})`),
+    headers: said,
   };
+}
+
+/** What is said about it has to be what it is. */
+function checkType(node: AnyNode, headers: Record<string, Header>, as?: 'form'): void {
+  const type = Object.entries(headers).find(([name]) => /^content-type$/i.test(name))?.[1];
+  if (type === undefined) return;
+  if (as) throw wrong(node, "as: 'form' says content-type already.");
+  if (typeof type === 'string' && !/form/i.test(type)) return;
+  throw wrong(
+    node,
+    "Write as: 'form' for a form, and no content-type. One with files in it can't be sent like this: take steps on the page.",
+  );
+}
+
+function sentFrom(node: AnyNode, value: Value, name = 'This'): Sent {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
+  if (typeof value === 'number') {
+    if (!isTooLong(value)) return value;
+    throw wrong(node, `${name} has too many digits. Put them in quotes: number('…')`);
+  }
+  if (value instanceof Cookie) return { cookie: value.name };
+  if (value instanceof Count) return { number: value.text };
+  if (Array.isArray(value)) return value.map((one) => sentFrom(node, one, name));
+  if (!(value instanceof Group)) {
+    throw wrong(node, `${name} is nothing to send. Write it like: ${SEND}`);
+  }
+  const all = [...value.all].map(([called, one]): [string, Sent] => {
+    const place = value.places.get(called) ?? node;
+    if (blanksOfText(called).length > 0) throw wrong(place, `The name ${called} can't be a blank.`);
+    return [called, sentFrom(place, one, called)];
+  });
+  return { all: Object.fromEntries(all) };
+}
+
+const isGroup = (one: Sent) => typeof one === 'object' && one !== null && 'all' in one;
+const isFlat = (body: Sent) =>
+  typeof body === 'object' &&
+  body !== null &&
+  'all' in body &&
+  Object.values(body.all).every((one) =>
+    Array.isArray(one) ? !one.some((each) => Array.isArray(each) || isGroup(each)) : !isGroup(one),
+  );
+
+/** number('{count}') */
+function countFrom(node: AnyNode, [text, ...others]: Value[]): Count {
+  const isRight = typeof text === 'string' && (/^\{[a-z]\w*\}$/i.test(text) || isNumber(text));
+  if (isRight && others.length === 0) return new Count(text);
+  throw wrong(node, "Write it like: number('{count}'), for a blank that has to be a number.");
 }
 
 /** The browser decides about these by itself, so what a manifest says would be left out in silence. */
@@ -464,11 +600,9 @@ const NOT_YOURS =
 /** Can a manifest say this header? */
 export const mayBeSent = (header: string) => !NOT_YOURS.test(header);
 
-function headersFrom(node: AnyNode, more: Value): Record<string, Header> {
-  const headers =
-    more instanceof Group && more.all.size === 1 ? more.all.get('headers') : undefined;
+function headersFrom(node: AnyNode, headers: Value): Record<string, Header> {
   if (!(headers instanceof Group)) {
-    throw wrong(node, `Only headers can come after that: { headers: { 'x-app': 'web' } }`);
+    throw wrong(node, `Write it like: headers: { 'x-app': 'web' }`);
   }
   const all = [...headers.all].map(([name, value]): [string, Header] => {
     const place = headers.places.get(name) ?? node;
@@ -537,7 +671,9 @@ function stepsFrom(site: string, name: string, steps: Value[], here: AnyNode): D
     const { doing } = one;
     const address = 'address' in doing ? doing.address : '/';
     if (address.startsWith('https:') && !isOn(site, address)) {
-      throw wrong(here, `${name} goes to ${address}, and that is not on ${site}.`);
+      const host = URL.parse(address)?.hostname;
+      const more = host ? ` It can be in a manifest of its own, for ${host}.` : '';
+      throw wrong(here, `${name} goes to ${address}, and that is not on ${site}.${more}`);
     }
     return doing;
   });
@@ -595,7 +731,8 @@ function waysFrom(
 }
 
 function problemWith(key: 'signIn' | 'signUp', steps: Doing[]): string | undefined {
-  if (steps.some((step) => step.do === 'get')) return 'It only has steps on a page, and no get(…).';
+  const asks = steps.find(isAsking);
+  if (asks) return `It only has steps on a page, and no ${asks.do}(…).`;
   const owns = steps.flatMap((step) => (step.do === 'own' ? step.what : []));
   if (owns.filter((what) => what === 'code from email').length > 1) {
     return 'It can ask for a code from an email only once.';

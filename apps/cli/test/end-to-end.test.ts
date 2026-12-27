@@ -354,6 +354,40 @@ describe('matcha, from end to end', () => {
     await rm(join(home, 'manifests', `${site.host}.ts`));
   });
 
+  it('finds out what a page has sent, and sends that without the page', async () => {
+    const opened = await matcha('open', `${site.origin}/sending/notes`);
+    const [tab = ''] = /^t\d+/.exec(opened) ?? [];
+    await matcha('do', tab, 'Note=Buy tea', 'Add', 'see:Said 201');
+    const where = await matcha('network', tab, '--find', 'buy tea');
+    expect(where).toContain('Sent text: Buy tea');
+    expect(where).toContain('Came back: note.id, note.text, key');
+    const [, step = ''] = /For a shortcut: (send\(.*\))$/m.exec(where) ?? [];
+    await matcha('close', tab);
+    const code = (steps: string) => `import { cookie, number, send, site } from 'matcha';
+      export default site('${site.host}', { shortcuts: { ${steps} } });`;
+    const input = code(`
+      add: [${step.replace('Buy tea', '{text}').replace(/read: {[^}]*}/, "read: { id: 'note.id' }")}],
+      lose: [send('POST /sending/lost'), send('POST /sending/ok')],
+      refuse: [send('POST /sending/no')],
+    `);
+    expect(await run(['manifest', 'set', '-'], { input })).toMatchObject({ code: 0, err: '' });
+    const before = site.seen.length;
+    const said = `Did: send:POST ${site.origin}/sending/add (201).`;
+    expect(await matcha('run', site.host, 'add', 'text=Say "hi", {text}')).toContain(said);
+    expect(site.seen.slice(before)).toEqual(['POST /sending/add']);
+
+    const lost = await run(['run', site.host, 'lose']);
+    expect(lost).toMatchObject({ code: 1, err: '' });
+    expect(lost.out).toBe(
+      `? ${site.host} did not answer. It may have worked. Look before you send it again.\nNot done: "send:POST ${site.origin}/sending/ok"`,
+    );
+    expect(site.seen).not.toContain('POST /sending/ok');
+    const refused = await run(['run', site.host, 'refuse']);
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain('says that it did not work: {"ok":false,"why":"Not today"');
+    await rm(join(home, 'manifests', `${site.host}.ts`));
+  });
+
   it('shows the person what is theirs', async () => {
     const page = await visit(await matcha('ask', 'show', 'Your login', '--name', 'site'));
     await expect.poll(() => page.getByLabel('User name', { exact: true }).inputValue()).toBe('sam');

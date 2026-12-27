@@ -59,8 +59,12 @@ const isAct = ([first = '']: string[]) =>
   !(first in operations && operations[first as OperationName].kind === 'read');
 
 const TAB = /^t\d+$/;
-const shown = (words: string[]) =>
-  words.map((word) => (/^[\w@%+=:,./?&~-]+$/.test(word) ? word : `"${word}"`)).join(' ');
+/** The way that someone can type it again. */
+const typed = (word: string) => {
+  if (/^[\w@%+=:,./?&~-]+$/.test(word)) return word;
+  return /["\\$`]/.test(word) ? `'${word.replaceAll("'", "'\\''")}'` : `"${word}"`;
+};
+const shown = (words: string[]) => words.map(typed).join(' ');
 /** Enough of a line to know it by. */
 const LONGEST_LINE = 80;
 const startOf = (line: string) =>

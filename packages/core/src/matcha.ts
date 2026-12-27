@@ -327,15 +327,16 @@ export class Matcha {
     network: async (who, { env, tab, request, find, all, max }) => {
       const runner = await this.#runner(who.tenant, env);
       if (request) {
-        const body = await runner.body(tab, request);
-        return { requests: [], body: body.slice(0, max), left_out: Math.max(0, body.length - max) };
+        const { body, ...one } = await runner.requestOf(tab, request);
+        const left_out = Math.max(0, body.length - max);
+        return { requests: [one], body: body.slice(0, max), left_out };
       }
       const every = (await runner.requests(tab, find)).filter(
-        ({ type, found }) => all || found || ['document', 'xhr', 'fetch'].includes(type),
+        ({ type, ...one }) => all || isFound(one) || ['document', 'xhr', 'fetch'].includes(type),
       );
       // Data with the words in it is a better answer than an address that has them too.
-      const isIt = every.some(({ found }) => found)
-        ? ({ found }: RequestInfo) => found !== undefined
+      const isIt = every.some(isFound)
+        ? isFound
         : ({ url }: RequestInfo) => url.toLowerCase().includes((find ?? '').toLowerCase());
       const requests = every.filter(isIt);
       return { requests: requests.slice(-100), left_out: Math.max(0, requests.length - 100) };
@@ -988,6 +989,10 @@ function worksLocked(name: OperationName, input: unknown): boolean {
   }
   return ['log', 'env.new', 'env.close', 'env.delete'].includes(name);
 }
+
+/** The text that someone looks for is in it. */
+const isFound = ({ found, sent }: Pick<RequestInfo, 'found' | 'sent'>) =>
+  found !== undefined || sent !== undefined;
 
 const infoAbout = ({ id, temporary = false, only_me = false, settings }: Environment) => ({
   ...{ env: id, temporary, only_me },

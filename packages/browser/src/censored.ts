@@ -1,5 +1,6 @@
 import type { PageKind } from '@matcha/blanks';
 import { type Censor, censorFile, isTab, type Ruling, type Runner } from '@matcha/core';
+import { textsIn } from '@matcha/manifest';
 import { type FromPage, finishAddress, MatchaError } from '@matcha/protocol';
 import type { ChromiumRunner } from './runner.ts';
 
@@ -155,10 +156,16 @@ export function censored(
         () => runner.get(wanted),
         wanted.address,
       ),
+    send: (wanted) =>
+      door(
+        (done) => [wanted.address, done?.url],
+        () => runner.send(wanted),
+        [wanted.address, ...textsIn(wanted.body)].join('\n'),
+      ),
     sites: () => runner.sites(),
     html: (tab, ref) => inTab(tab, () => runner.html(tab, ref)),
     requests: (tab, find) => inTab(tab, () => runner.requests(tab, find)),
-    body: (tab, request) => inTab(tab, () => runner.body(tab, request)),
+    requestOf: (tab, request) => inTab(tab, () => runner.requestOf(tab, request)),
     read: (visit) =>
       door(
         (done) => [visit.address, done?.url],

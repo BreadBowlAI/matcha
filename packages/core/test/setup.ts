@@ -1,5 +1,5 @@
 import { type PageKind, type SiteMap, type Step, say } from '@matcha/blanks';
-import type { Asking } from '@matcha/manifest';
+import type { Asking, Sending } from '@matcha/manifest';
 import { MatchaError } from '@matcha/protocol';
 import { vi } from 'vitest';
 import {
@@ -16,6 +16,7 @@ import {
   type Runner,
   type RunnerHost,
   type Secret,
+  type SendAnswer,
   type SignedIn,
   sealed,
   secretInfo,
@@ -202,6 +203,11 @@ export function setup(readings: Found[] = [], more: Partial<Parts> = {}, map?: S
           ...{ url: address, status: 200, values: {}, rows: [], missing: {} },
         }),
       ),
+      send: vi.fn(
+        async ({ address }: Omit<Sending, 'do'>): Promise<SendAnswer> => ({
+          ...{ url: address, status: 200, values: {}, rows: [], missing: {} },
+        }),
+      ),
       sites: vi.fn(async () => [{ site: 'example.com', cookies: 2, storage: true }]),
       close: vi.fn(async () => {}),
       requests: vi.fn(async () =>
@@ -213,7 +219,10 @@ export function setup(readings: Found[] = [], more: Partial<Parts> = {}, map?: S
           status: 200,
         })),
       ),
-      body: vi.fn(async () => 'x'.repeat(1000)),
+      requestOf: vi.fn(async (_tab: string, request: string) => ({
+        ...{ request, method: 'GET', url: 'https://www.example.com/fetch', type: 'fetch' },
+        ...{ status: 200, body: 'x'.repeat(1000) },
+      })),
       read: vi.fn(async (_visit: Visit) => readings.shift() ?? found({})),
       findAgain: vi.fn(async (): Promise<PageKind | undefined> => undefined),
       teach: vi.fn(async (): Promise<Taught> => {

@@ -102,7 +102,7 @@ export function manifestsContract(name: string, makeHost: () => Promise<RunnerHo
         expectNothing(requests);
         expect(requests.filter(({ url }) => url === '[hidden: image]').length).toBeGreaterThan(2);
         const api = requests.find(({ url }) => url.endsWith('/people/api'));
-        const body = await runner.body(look.tab, api?.request ?? '');
+        const { body } = await runner.requestOf(look.tab, api?.request ?? '');
         expectNothing(body);
         // Still data, and all that is no secret is there.
         expect(JSON.parse(body)).toEqual({
@@ -116,7 +116,9 @@ export function manifestsContract(name: string, makeHost: () => Promise<RunnerHo
           expectNothing(found);
         }
         const picture = requests.find(({ url }) => url === '[hidden: image]');
-        const letters = await runner.body(look.tab, picture?.request ?? '').catch(String);
+        const letters = await runner
+          .requestOf(look.tab, picture?.request ?? '')
+          .then(({ body }) => body, String);
         expect(letters).not.toContain('PNG');
       });
 
@@ -141,6 +143,20 @@ export function manifestsContract(name: string, makeHost: () => Promise<RunnerHo
         });
         expect(Object.keys(lost.missing)).toEqual(['mail', 'call']);
         expectNothing(lost);
+        // And nobody finds out by looking for the one that has it.
+        const id = async (what: string, is: string) => {
+          const fields = { id: [{ its: [what], is }, 'id'] };
+          const address = `${site.origin}/people/all`;
+          const { values, missing } = await runner.get({ address, fields, headers: {} });
+          return missing.id ?? values.id;
+        };
+        expect(await id('name', 'jane')).toBe('7');
+        const answers = await Promise.all(
+          [jane.email, 'nobody@a.test'].map((one) => id('email', one)),
+        );
+        expect(answers).toEqual(
+          Array(2).fill('The email is hidden in the answer, so nothing can be found by it.'),
+        );
         const glance = await runner.glance(`${site.origin}/people`, []);
         expectNothing(glance);
         expect(JSON.stringify(glance)).toContain('Jane Doe');
@@ -214,7 +230,7 @@ export function manifestsContract(name: string, makeHost: () => Promise<RunnerHo
     });
 
     describe('in files', () => {
-      const how = { ms: 5_000, most: 1e6 };
+      const how = { ms: 20_000, most: 1e6 };
 
       it('takes out what is in a text, and gives no image', async ({ runner }) => {
         const { files } = await runner.download(`${site.origin}/people/list.csv`, how);

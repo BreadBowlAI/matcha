@@ -575,7 +575,7 @@ it('gives an editor types that know what is right and what is wrong', async () =
     await writeFile(join(folder, 'good.ts'), linkedin);
     await writeFile(
       join(folder, 'bad.ts'),
-      `import { click, code, cookie, email, fill, get, go, image, maybe, my, passkey, password, press, see, site, via } from 'matcha';
+      `import { click, code, cookie, email, fill, get, go, image, maybe, my, number, passkey, password, press, see, send, site, via } from 'matcha';
 export const all = [
 ${wrong.map((code) => `  site('a.com', { everywhere: [${code}] }),`).join('\n')}
   site('a.com', { always: [] }),
@@ -602,6 +602,20 @@ ${wrong.map((code) => `  site('a.com', { everywhere: [${code}] }),`).join('\n')}
       both: [maybe(fill('Code', my.code), click('Go')), click('Make one', passkey.new())],
     },
   }),
+  site('a.com', {
+    shortcuts: {
+      tell: [
+        send('POST /a', { n: number('{n}'), all: [true, null, { b: cookie('c') }] }, { read: { id: 'id' } }),
+        send('DELETE https://a.com/{id}'),
+        send('PUT {next}', null, { headers: { a: cookie('b') }, as: 'form' }),
+      ],
+    },
+  }),
+  site('a.com', { shortcuts: { tell: [send('/a', {})] } }),
+  site('a.com', { shortcuts: { tell: [send('GET /a')] } }),
+  site('a.com', { shortcuts: { tell: [send('POST /a', { a: get })] } }),
+  site('a.com', { shortcuts: { tell: [send('POST /a', {}, { as: 'xml' })] } }),
+  site('a.com', { shortcuts: { tell: [send('POST /a', { n: number(3) })] } }),
 ];
 `,
     );
@@ -618,9 +632,10 @@ ${wrong.map((code) => `  site('a.com', { everywhere: [${code}] }),`).join('\n')}
     ]);
     expect(new Set(lines.map(String))).toEqual(
       new Set(
-        [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 19, 20, 21, 22].map(
-          (line) => `bad,${line}`,
-        ),
+        [
+          ...[3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 19, 20, 21, 22],
+          ...[41, 42, 43, 44, 45],
+        ].map((line) => `bad,${line}`),
       ),
     );
   } finally {

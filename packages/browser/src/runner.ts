@@ -11,6 +11,7 @@ import type {
   Picture,
   Runner,
   Secret,
+  SendAnswer,
   SignedIn,
   Target,
   Taught,
@@ -24,7 +25,17 @@ import type {
 } from '@matcha/core';
 import { Censor, hideTokens, isBotCheck, isTab, noTab } from '@matcha/core';
 import { askApi, checkAddress } from '@matcha/courier';
-import { type Asking, dataFrom, partsOf, pick } from '@matcha/manifest';
+import {
+  type Asking,
+  dataFrom,
+  type Picked,
+  partsOf,
+  pick,
+  refusalIn,
+  type Sending,
+  textsIn,
+  whyMissing,
+} from '@matcha/manifest';
 import {
   type Action,
   commandIn,
@@ -63,6 +74,8 @@ import { opens, Tab } from './tab.ts';
 
 /** Enough to tell what went wrong. */
 const start = (text: string) => (text.length > 300 ? `${text.slice(0, 300)}…` : text);
+const titleIn = (html: string) => /<title[^>]*>([^<]+)/i.exec(html.slice(0, 20_000))?.[1];
+const NO_DATA: Picked = { values: {}, rows: [], missing: {} };
 
 /** Requests of tabs that are not there yet. Most tabs take one, or a few that follow each other. */
 const MOST_EARLY = 50;
@@ -419,17 +432,53 @@ export class ChromiumRunner implements Runner {
   async get({ address, fields, headers }: Omit<Asking, 'do'>): Promise<DataAnswer> {
     this.#secrets.knows(address);
     const { text, ...answer } = await this.#reader.ask(address, headers);
-    const from = [answer.url];
-    const safe = async (one: string) =>
-      this.#secrets.censored(await this.#secrets.hideIn(one, from), from);
     const data = dataFrom(text);
-    const title = /<title[^>]*>([^<]+)/i.exec(text.slice(0, 20_000))?.[1];
-    if (data === undefined || answer.status >= 400 || isBotCheck(title ?? '')) {
-      const words =
-        title ?? text.replaceAll(/<!--.*?-->|<(script|style)\b.*?<\/\1>|<[^>]*>/gis, ' ');
-      const instead = (await safe(words)).replaceAll(/\s+/g, ' ').trim();
-      return { ...answer, values: {}, rows: [], missing: {}, instead: start(instead) };
+    if (data === undefined || answer.status >= 400 || isBotCheck(titleIn(text) ?? '')) {
+      const instead = await this.#wordsIn(text, answer.url);
+      return { ...answer, ...NO_DATA, instead };
     }
+    return { ...answer, ...(await this.#pick(data, fields, answer.url)) };
+  }
+
+  async send({ address, fields, ...what }: Omit<Sending, 'do'>): Promise<SendAnswer> {
+    this.#secrets.knows([address, ...textsIn(what.body)].join('\n'));
+    const { text, ...answer } = await this.#reader.send(address, what);
+    // It is sent now. So from here on nothing may sound as if it was not.
+    try {
+      const isPage = /^\s*</.test(text);
+      const data = dataFrom(text);
+      const wants = Object.keys(fields).length > 0;
+      const isSaid = answer.status >= 400 || isBotCheck(titleIn(text) ?? '');
+      if (isSaid || (isPage && !(wants && data !== undefined))) {
+        return { ...answer, ...NO_DATA, instead: await this.#wordsIn(text, answer.url) };
+      }
+      if (data === undefined) {
+        const says = await this.#wordsIn(text, answer.url);
+        return { ...answer, ...NO_DATA, ...(says && { says }), ...(wants && { instead: says }) };
+      }
+      const refused = isPage ? undefined : refusalIn(data);
+      const picked = wants ? await this.#pick(data, fields, answer.url) : NO_DATA;
+      // Half a secret is not recognised, so nothing is cut before this.
+      const words = refused && start(await this.#safeFrom(answer.url)(refused));
+      return { ...answer, ...picked, ...(words && { refused: words }) };
+    } catch (error) {
+      if (!(error instanceof MatchaError)) throw error;
+      return { ...answer, ...NO_DATA, unsure: error.message };
+    }
+  }
+
+  #safeFrom = (url: string) => async (text: string) =>
+    this.#secrets.censored(await this.#secrets.hideIn(text, [url]), [url]);
+
+  /** What came in place of data, in a few words: the title of a page, or how it begins. */
+  async #wordsIn(text: string, url: string): Promise<string> {
+    const words =
+      titleIn(text) ?? text.replaceAll(/<!--.*?-->|<(script|style)\b.*?<\/\1>|<[^>]*>/gis, ' ');
+    return start((await this.#safeFrom(url)(words)).replaceAll(/\s+/g, ' ').trim());
+  }
+
+  async #pick(data: unknown, fields: Asking['fields'], url: string): Promise<Picked> {
+    const safe = this.#safeFrom(url);
     // Only what was asked for, but with the names that it has there: those help to tell what it is.
     const asked = JSON.stringify(partsOf(data, Object.values(fields)));
     const rest = dataFrom(await safe(asked));
@@ -439,9 +488,9 @@ export class ChromiumRunner implements Runner {
       throw new MatchaError('NOT_SUPPORTED', problem);
     }
     const { values, rows } = pick(rest, fields);
-    const lost = Object.entries(pick(data, fields).missing);
+    const lost = Object.entries(whyMissing(data, rest, fields));
     const missing = await Promise.all(lost.map(async ([name, why]) => [name, await safe(why)]));
-    return { ...answer, values, rows, missing: Object.fromEntries(missing) };
+    return { values, rows, missing: Object.fromEntries(missing) };
   }
 
   async sites(): Promise<EnvInfo['sites']> {
@@ -469,8 +518,8 @@ export class ChromiumRunner implements Runner {
     return (await this.#tab(id)).network(find);
   }
 
-  async body(id: string, request: string): Promise<string> {
-    return (await this.#tab(id)).body(request);
+  async requestOf(id: string, request: string): Promise<RequestInfo & { body: string }> {
+    return (await this.#tab(id)).requestOf(request);
   }
 
   async glance(url: string, words: string[]): Promise<Glance> {

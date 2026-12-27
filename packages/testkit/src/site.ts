@@ -8,6 +8,7 @@ import { answerClub, type Club, newClub } from './club-pages.ts';
 import { answerData } from './data-pages.ts';
 import { answerFiles } from './file-pages.ts';
 import { answerPeople } from './people-pages.ts';
+import { answerSent } from './sending-pages.ts';
 
 const people = ['Jane Doe', 'Janet Roe', 'Sam Poe'];
 
@@ -180,6 +181,9 @@ async function respond(
   if (/^\/people(?:\/|$)/.test(url.pathname)) return answerPeople({ url, response, page });
   if (/^\/data(?:\/|$)/.test(url.pathname)) {
     return answerData({ url, request, response, page, redirect, json });
+  }
+  if (url.pathname.startsWith('/sending/')) {
+    return answerSent({ url, method, request, response, sent, page, json });
   }
 
   switch (url.pathname) {

@@ -453,11 +453,11 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         expect(lines.join()).toContain('Janet Roe');
         const made = (await runner.requests(tab)).find(({ url }) => url.includes('/api/people'));
         expect(made).toMatchObject({ method: 'GET', type: 'fetch', status: 200 });
-        const body = await runner.body(tab, made?.request ?? '');
+        const { body } = await runner.requestOf(tab, made?.request ?? '');
         expect(body).toContain('Janet Roe');
         expect(body).toContain('"access_token":"[hidden h1: 12 letters]"');
         await runner.go(tab, site.origin);
-        await expect(runner.body(tab, made?.request ?? '')).rejects.toMatchObject({
+        await expect(runner.requestOf(tab, made?.request ?? '')).rejects.toMatchObject({
           code: 'NOT_FOUND',
           next: `go ${tab} ${site.origin}/app?q=jan`,
         });
@@ -469,8 +469,10 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         const { tab } = await runner.open(`${site.origin}/bare-app`);
         const all = await runner.requests(tab);
         const of = (end: string) => all.find(({ url }) => url.endsWith(end))?.request ?? '';
-        expect(await runner.body(tab, of('/bare'))).toBe('only words');
-        await expect(runner.body(tab, of('?picture'))).rejects.toThrow('is not text, and the site');
+        expect((await runner.requestOf(tab, of('/bare'))).body).toBe('only words');
+        await expect(runner.requestOf(tab, of('?picture'))).rejects.toThrow(
+          'is not text, and the site',
+        );
       });
 
       it('shows the HTML of one thing', async ({ runner }) => {

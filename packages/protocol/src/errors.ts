@@ -11,6 +11,7 @@ export const errorCodes = [
   'REF_STALE',
   'LOGIN_EXPIRED',
   'SITE_CHANGED',
+  'NOT_DONE',
   'INTERNAL',
 ] as const;
 

@@ -161,19 +161,19 @@ const printers: Printers = {
   network: ({ requests, body, left_out }) =>
     body === undefined
       ? [
-          ...requests.flatMap(({ request, method, status, type, url, found, step }) => [
-            `${request}  ${method} ${status || 'no answer'}  ${type}  ${url}`,
-            ...(found ?? []).map(({ path, value }) => `    ${path}: ${value}`),
-            found?.[0]?.beside ? `    Beside the first: ${found[0].beside}` : undefined,
-            step && `    For a shortcut: ${step}`,
-            found && !step && `    It is asked with ${method}, and a shortcut can't do that yet.`,
-          ]),
+          ...requests.flatMap(requestLines),
           requests.length === 0 &&
             'None. Do something on the page first, like a search. Or the site wrote it straight into the page: then read that.',
           left_out > 0 && `--- ${left_out} older ones. Narrow it with --find "text" ---`,
+          requests.some(({ step }) => step?.startsWith('send(')) &&
+            'Put a blank, like {text}, where it says something else each time. More: matcha docs shortcuts',
         ]
       : [
-          body,
+          // Most want the data, and nothing else.
+          ...requests.flatMap((one) =>
+            one.method === 'GET' && body !== '' ? [] : requestLines(one),
+          ),
+          body === '' ? '    Nothing came back.' : body,
           left_out > 0 && `--- ${left_out} more letters. Use --max ${body.length + left_out} ---`,
         ],
 
@@ -264,7 +264,7 @@ const printers: Printers = {
   ],
   'manifest.set': (info) => [
     info.shortcuts.length + (info.accounts?.length ?? 0) > 0
-      ? 'Saved. The steps were not tried. Do that once when they are new.'
+      ? 'Saved. The steps were not tried. Do that once when they are new. It is for real, so take something that does no harm.'
       : 'Saved.',
     ...manifestLines(info),
   ],
@@ -444,7 +444,20 @@ const envLines = ({ sites, secrets, locale, timezone, notices }: EnvInfo) => [
   ...secrets.map((secret) => `  ${secretLine(secret)}`),
 ];
 
-/** A shortcut that only asks for data has no page to show, and did nothing worth saying. */
+/** A shortcut that needs no page has none to show. That it asked is nothing to say, that it sent is. */
+const requestLines = (one: OutputOf<'network'>['requests'][number]): Lines => {
+  const { request, method, status, type, url, found, sent, gave, step, why_not } = one;
+  return [
+    `${request}  ${method} ${status || 'no answer'}  ${type}  ${url}`,
+    ...(sent ?? []).map(({ path, value }) => `    Sent ${path}: ${value}`),
+    gave && gave.length > 0 && `    Came back: ${gave.join(', ')}`,
+    ...(found ?? []).map(({ path, value }) => `    ${path}: ${value}`),
+    found?.[0]?.beside ? `    Beside the first: ${found[0].beside}` : undefined,
+    step && `    For a shortcut: ${step}`,
+    why_not && `    Not for a shortcut: ${why_not}`,
+  ];
+};
+
 function ran({ data = [], ...output }: OutputOf<'run'>, here: Here): Lines {
   const said = [
     ...(data.length > 0 ? [pageStarts] : []),
@@ -456,7 +469,10 @@ function ran({ data = [], ...output }: OutputOf<'run'>, here: Here): Lines {
     ]),
   ];
   const isDone = output.tab === '' && output.problems.length + output.seen.length === 0;
-  if (isDone) return [...news(output.notices), ...said];
+  if (isDone) {
+    const sent = output.did.filter((one) => one.startsWith('send:'));
+    return [sent.length > 0 && `Did: ${sent.join(', ')}.`, ...news(output.notices), ...said];
+  }
   return [...said, data.length > 0 && '---', ...walked(output, here)];
 }
 

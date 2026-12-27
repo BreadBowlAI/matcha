@@ -64,8 +64,8 @@ matcha github.com/me/shop/issues/7 state=Closed            # give it a value to 
 - **You say what agents may see.** `matcha censor linkedin.com image email` hides photos and email addresses there: on
   pages, in screenshots and in data. The agent can still click on them. [How that works](docs/12-manifests.md).
 - **Shortcuts.** An agent works out once how to do something on a site, and writes down the steps. After that it is one
-  command for every agent: `matcha run linkedin.com message person=jane-doe text="Hi"`. One that only reads asks the site for
-  its data, and needs no page at all. [How that works](docs/12-manifests.md#asking-for-data).
+  command for every agent: `matcha run linkedin.com message person=jane-doe text="Hi"`. Many need no page at all: they
+  [ask the site for its data](docs/12-manifests.md#asking-for-data), or [send it a change](docs/12-manifests.md#sending-a-change).
 - **Some things are only yours.** Put your bank login in the vault as _only me_. An agent has to ask, and you unlock it
   for that one job.
 

@@ -1,8 +1,11 @@
 import { textOf } from './fields.ts';
 import type { Manifest, Rule } from './manifest.ts';
-import type { Asking, Doing, Own, Shortcut } from './shortcuts.ts';
+import type { Header, Sending, Sent } from './sending.ts';
+import { type Asking, type Doing, isAsking, type Own, type Shortcut } from './shortcuts.ts';
 
-const quoted = (text: string) => `'${text.replaceAll(/['\\]/g, '\\$&')}'`;
+/** On one line, whatever is in it. */
+const quoted = (text: string) =>
+  `'${JSON.stringify(text).slice(1, -1).replaceAll('\\"', '"').replaceAll("'", "\\'")}'`;
 
 const codeOf = ({ hide, linksTo }: Rule) =>
   `${hide}${linksTo === undefined ? '' : `.linksTo(${quoted(linksTo)})`}.hide()`;
@@ -23,7 +26,7 @@ const owns: Record<Own, string> = {
 const passkeys = { mine: 'my.passkey', new: 'passkey.new()' };
 
 function stepOf(step: Doing): string {
-  if (step.do === 'get') return writeAsking(step);
+  if (isAsking(step)) return writeAsking(step);
   if (step.do === 'maybe') return `maybe(${step.steps.map(stepOf).join(', ')})`;
   if (step.do === 'own') {
     const own = step.length ? `password.new(${step.length})` : owns[step.what];
@@ -36,31 +39,55 @@ function stepOf(step: Doing): string {
   return `${verbOf(step)}(${Object.values(given).map(quoted).join(', ')})`;
 }
 
-/** get('/search.json?q=tea', { title: 'items[].title' }) */
-export function writeAsking({ address, fields, headers }: Asking): string {
-  const group = (all: [string, string][]) =>
-    `{ ${all.map(([name, code]) => `${named(name)}: ${code}`).join(', ')} }`;
-  const read = Object.entries(fields).map(([name, path]): [string, string] => [
-    name,
-    quoted(textOf(path)),
-  ]);
-  const sent = Object.entries(headers).map(([name, value]): [string, string] => [
-    name,
-    typeof value === 'string' ? quoted(value) : `cookie(${quoted(value.cookie)})`,
-  ]);
-  const more = sent.length > 0 ? `, { headers: ${group(sent)} }` : '';
-  return `get(${quoted(address)}, ${group(read)}${more})`;
+/** { title: 'items[].title' } */
+function groupOfAll<T>(all: Record<string, T>, write: (one: T) => string): string {
+  const written = Object.entries(all).map(([name, one]) => `${named(name)}: ${write(one)}`);
+  return written.length > 0 ? `{ ${written.join(', ')} }` : '{}';
+}
+
+const headerOf = (value: Header) =>
+  typeof value === 'string' ? quoted(value) : `cookie(${quoted(value.cookie)})`;
+
+function sentOf(sent: Sent): string {
+  if (typeof sent === 'string') return quoted(sent);
+  if (Array.isArray(sent)) return `[${sent.map(sentOf).join(', ')}]`;
+  if (typeof sent !== 'object' || sent === null) return String(sent);
+  if ('cookie' in sent) return headerOf(sent);
+  return 'number' in sent ? `number(${quoted(sent.number)})` : groupOfAll(sent.all, sentOf);
+}
+
+/**
+ * get('/search.json?q=tea', { title: 'items[].title' }), or
+ * send('POST /api/comments', { text: 'Hi' }, { read: { id: 'id' } })
+ */
+export function writeAsking(step: Asking | Sending): string {
+  const { address, fields, headers } = step;
+  const read = groupOfAll(fields, (path) => quoted(textOf(path)));
+  const isSending = step.do === 'send';
+  const more = [
+    ...(isSending && Object.keys(fields).length > 0 ? [`read: ${read}`] : []),
+    ...(Object.keys(headers).length > 0 ? [`headers: ${groupOfAll(headers, headerOf)}`] : []),
+    ...(isSending && step.as ? [`as: ${quoted(step.as)}`] : []),
+  ];
+  const given = isSending
+    ? [
+        quoted(`${step.method} ${address}`),
+        ...(step.body !== undefined || more.length > 0 ? [sentOf(step.body ?? null)] : []),
+      ]
+    : [quoted(address), read];
+  return `${step.do}(${[...given, ...(more.length > 0 ? [`{ ${more.join(', ')} }`] : [])].join(', ')})`;
 }
 
 /** The words that a step needs from Matcha. */
 const wordsIn = (step: Doing): string[] => {
-  const own = /, (my|password|code|passkey)\.[^']*\)$/.exec(stepOf(step))?.[1];
-  const cookies = step.do === 'get' ? Object.values(step.headers) : [];
-  return [
-    verbOf(step),
-    ...(step.do === 'maybe' ? step.steps.flatMap(wordsIn) : own ? [own] : []),
-    ...(cookies.some((one) => typeof one !== 'string') ? ['cookie'] : []),
-  ];
+  const code = stepOf(step);
+  if (isAsking(step)) {
+    // What is in quotes is not a word of ours.
+    const bare = code.replaceAll(/'(?:[^'\\]|\\.)*'/gs, '');
+    return [step.do, ...['cookie', 'number'].filter((word) => bare.includes(`${word}(`))];
+  }
+  const own = /, (my|password|code|passkey)\.[^']*\)$/.exec(code)?.[1];
+  return [verbOf(step), ...(step.do === 'maybe' ? step.steps.flatMap(wordsIn) : own ? [own] : [])];
 };
 
 /** One of them, with what to call it before. */
@@ -196,10 +223,34 @@ declare module 'matcha' {
     fields: Record<string, string>,
     more?: { headers: Record<string, string | Cookie> },
   ): Step;
+  /**
+   * Tell the site to change something, the way its own pages do, and without a page:
+   * send('POST /api/comments', { post: 12, text: '{text}' }). It is sent once. When nobody can tell if it
+   * got there, the shortcut stops and says so. So end with a get(…) that reads what changed. "matcha
+   * network t1 --find <text>" says what a page sent when someone did it there.
+   */
+  export function send(
+    to: \`\${'POST' | 'PUT' | 'PATCH' | 'DELETE'} \${\`/\${string}\` | \`https://\${string}\` | \`{\${string}\`}\`,
+    /** What to send. With null it is nothing at all. */
+    what?: Sent,
+    more?: {
+      /** What to read from the answer. The steps after it can use it. */
+      read?: Record<string, string>;
+      headers?: Record<string, string | Cookie>;
+      /** It is JSON, unless you say that it is what a form on a page sends. */
+      as?: 'form';
+    },
+  ): Step;
+  type Sent = string | number | boolean | null | Cookie | Count | Sent[] | { [name: string]: Sent };
+  interface Count {
+    readonly count: true;
+  }
+  /** For a blank that the site wants as a number: { stars: number('{stars}') }. */
+  export function number(blank: string): Count;
   interface Cookie {
     readonly cookie: true;
   }
-  /** What this cookie of the site holds, for a header: { headers: { 'x-csrf-token': cookie('csrf') } }. */
+  /** What this cookie of the site holds: { headers: { 'x-csrf-token': cookie('csrf') } }. */
   export function cookie(name: string): Cookie;
 
   /**

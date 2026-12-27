@@ -1,4 +1,12 @@
-import { type Asking, blanksIn, type Doing, isItsOwn } from '@matcha/manifest';
+import {
+  type Asking,
+  blanksIn,
+  type Doing,
+  isAsking,
+  isItsOwn,
+  type Sending,
+  wantedIn,
+} from '@matcha/manifest';
 import {
   type Action,
   type ForPage,
@@ -28,6 +36,7 @@ import {
   type Look,
   NO_PASSKEY,
   type Runner,
+  type SendAnswer,
   type Target,
 } from './ports.ts';
 
@@ -111,8 +120,9 @@ function say(step: Step): string {
   if (step.do === 'via') return `via:${step.site}`;
   if (step.do === 'key') return step.key;
   if (step.do === 'see') return `see:${step.text}`;
-  const isPlace = step.do === 'go' || step.do === 'get';
-  return isPlace ? `${step.do}:${step.address.replace(/[?#].*/s, '')}` : step.name;
+  if (!('address' in step)) return step.name;
+  const { address } = step;
+  return wordOf({ ...step, address: address.replace(/[?#].*/s, '') });
 }
 
 /** What someone would type for it after "do". */
@@ -129,6 +139,7 @@ function wordOf(step: Exclude<Step, { do: 'maybe' }>, login?: Login): string {
     return `${name}=${isPassword ? `[secret: ${login?.name}]` : `<${what}>`}`;
   }
   if (step.do === 'go' || step.do === 'get') return `${step.do}:${step.address}`;
+  if (step.do === 'send') return `send:${step.method} ${step.address}`;
   if (step.do === 'key') return `key:${step.key}`;
   if (step.do === 'give') return `file:${step.name}=${step.file.name}`;
   return step.do === 'set' ? `${step.name}=${step.value}` : say(step);
@@ -148,6 +159,9 @@ export class Stuck extends Error {
     this.next = next;
   }
 }
+
+/** It may have been done, and nobody can tell. */
+class Unsure extends Stuck {}
 
 /** Says why something was not found, in a way that helps to say it better. */
 function notFound(name: string, use: Use, found: Exclude<Target, { ref: string }>): Stuck {
@@ -301,6 +315,10 @@ class Walk {
   isCut = false;
   /** The last thing to see was on the page before the last press too, so it proves nothing. */
   isOld = false;
+  /** Something was sent, and what came back does not say if it worked. What is read after it can. */
+  doubt: { name: string; problem: string } | undefined;
+  /** Who answered last. */
+  answered = '';
   /** Where it is. A click can open another tab, and then the next step is for that one. */
   tab = '';
   url = '';
@@ -354,6 +372,7 @@ class Walk {
   /** Says what is good to know: another name that the page has for it, or that nothing happened. */
   async take(step: Step, next?: Step): Promise<string | undefined> {
     if (step.do === 'get') return this.#get(step);
+    if (step.do === 'send') return this.#send(step);
     const { where, site } = this.#way;
     if (!this.before) {
       // No need to see the front page of a site before going to another one there.
@@ -370,7 +389,7 @@ class Walk {
       throw new Stuck(`This is ${host || 'an empty page'} now, and the shortcut is for ${site}.`);
     }
     // The next step waits for what it needs. But what is read next could still be the old answer.
-    this.#isQuick = next !== undefined && next.do !== 'see' && next.do !== 'get';
+    this.#isQuick = next !== undefined && next.do !== 'see' && !isAsking(next);
     if (step.do === 'maybe') return this.#maybe(step.steps, next);
     if (step.do === 'click') return this.#click(step.name, step.passkey);
     if (step.do === 'go') return this.#go(step.address);
@@ -405,15 +424,49 @@ class Walk {
   async #get(step: Asking): Promise<undefined> {
     if (this.#asked.length === 0) this.ask(step);
     const answer = (await this.#asked.shift()) as DataAnswer;
-    checkAnswer(answer, Object.keys(step.fields).length);
-    this.data.push(answer);
+    checkAnswer(answer, step.fields);
+    this.#keep(answer);
+    this.doubt = undefined;
+  }
+
+  #keep(answer: DataAnswer): void {
+    this.answered = answer.url;
+    if (Object.keys(answer.values).length + answer.rows.length > 0) this.data.push(answer);
     this.notices.push(...Object.values(answer.missing));
+  }
+
+  /** Only when its turn comes, so when all before it has worked. And never a second time. */
+  async #send(step: Sending): Promise<string> {
+    if (this.doubt) {
+      throw new Stuck(
+        'Nobody can tell yet if what was sent before this worked. Put a get(…) or a see(…) between them.',
+      );
+    }
+    const { do: _, ...wanted } = step;
+    // What the page shows was there before.
+    this.#outdate();
+    const answer = await this.#runner.send(wanted);
+    checkSent(answer, step.fields);
+    this.#keep(answer);
+    const { host } = new URL(answer.url);
+    if (answer.says) this.notices.push(`${host} says: ${answer.says}`);
+    if (answer.instead !== undefined && Object.keys(step.fields).length === 0) {
+      const page = answer.instead ? `a page, ${JSON.stringify(answer.instead)}` : 'an empty page';
+      const problem = `${host} answered with ${page}, and that does not say if it worked. ${LOOK_FIRST}`;
+      this.doubt = { name: say(step), problem };
+    }
+    return String(answer.status);
+  }
+
+  #outdate(): void {
+    for (const line of this.#new) this.#old.add(plain(line));
+    this.#new = [];
   }
 
   /** Says if anything on the page is different now. */
   #follow(change: Change): boolean {
     const from = this.url;
-    for (const line of this.#new) this.#old.add(plain(line));
+    this.#outdate();
     this.#new = change.lines ?? change.now;
     this.url = change.url;
     this.isElsewhere ||= change.lines !== undefined;
@@ -444,6 +497,7 @@ class Walk {
     const has = (line: string) => line.toLowerCase().includes(text.toLowerCase());
     const shown = lines.map(plain).filter(has);
     this.isOld = shown.length > 0 && shown.every((line) => this.#old.has(line));
+    if (!this.isOld) this.doubt = undefined;
     this.#new.push(...lines);
     const part = fitting(narrow(lines, { find: text }), this.#max);
     this.seen.push(part.text);
@@ -617,8 +671,15 @@ export async function doSteps(
   return { ...done, what: done.did.join(', ') };
 }
 
+/** Why nothing was found. Many fields can have the same reason. */
+const whyNothing = (missing: DataAnswer['missing']) =>
+  [...new Set(Object.values(missing))].join(' ');
+
 /** Why this is not what was asked for. */
-function checkAnswer({ url, status, instead, missing }: DataAnswer, fields: number): void {
+function checkAnswer(
+  { url, status, instead, missing }: DataAnswer,
+  fields: Asking['fields'],
+): void {
   const { host } = new URL(url);
   const said = instead ? ` It says: ${instead}` : '';
   if (isBotCheck(instead ?? '', url)) throw new MatchaError('NOT_ALLOWED', BOT_CHECK);
@@ -633,10 +694,43 @@ function checkAnswer({ url, status, instead, missing }: DataAnswer, fields: numb
         ? `${host} answered ${status}.${said}`
         : instead !== undefined
           ? `${host} did not answer with data.${said}`
-          : Object.keys(missing).length === fields
-            ? `Nothing was where it should be. ${Object.values(missing).join(' ')}`
-            : undefined;
+          : undefined;
   if (problem) throw new MatchaError('SITE_CHANGED', problem);
+  if (Object.keys(missing).length < Object.keys(fields).length) return;
+  // One of a list that is not in there. The site is as it should be.
+  if (wantedIn(fields).length > 0) throw new MatchaError('NOT_FOUND', whyNothing(missing));
+  const why = `Nothing was where it should be. ${whyNothing(missing)}`;
+  throw new MatchaError('SITE_CHANGED', why);
+}
+
+const LOOK_FIRST = 'Look before you send it again.';
+const LOOK_NOW = 'The steps after it read what is there now. Check that before you send it again.';
+
+/** The same for what was sent. Only what is sure not to be done is a plain problem. */
+function checkSent(answer: SendAnswer, fields: Sending['fields']): void {
+  const { url, status, instead, missing, unsure, refused } = answer;
+  const { host } = new URL(url);
+  const said = instead ? ` It says: ${instead}` : '';
+  // More comes after it.
+  const before = said && /\w$/.test(said) ? `${said}.` : said;
+  if (isBotCheck(instead ?? '', url)) throw new MatchaError('NOT_ALLOWED', BOT_CHECK);
+  if (unsure) throw new Unsure(`${unsure} It may have worked.`);
+  if (status >= 500) {
+    const problem = `${host} answered ${status}, so something went wrong there.${before}`;
+    throw new Unsure(`${problem} It may have worked all the same.`);
+  }
+  if (status === 401 || status === 429) checkAnswer(answer, fields);
+  if (status >= 400) throw new MatchaError('NOT_DONE', `${host} said no (${status}).${said}`);
+  if (refused) {
+    throw new MatchaError('NOT_DONE', `${host} says that it did not work: ${refused}`);
+  }
+  const { length } = Object.keys(fields);
+  if (length > 0 && (instead !== undefined || Object.keys(missing).length === length)) {
+    const why = whyNothing(missing) || `It is no data.${before}`;
+    throw new Unsure(
+      `${host} answered ${status}, but nothing was where it should be. ${why} It may have worked.`,
+    );
+  }
 }
 
 type Read = Record<string, string | null>;
@@ -658,7 +752,7 @@ export async function take<S extends Step>(
 ): Promise<OutputOf<'run'>> {
   const walk = new Walk(runner, { where, ms: seconds * 1000, max, site, login });
   const did: string[] = [];
-  let problem: { problem: string; next?: string | undefined } | undefined;
+  let problem: { problem: string; next?: string | undefined; isUnsure: boolean } | undefined;
   let asked = 0;
   for (const [at, one] of steps.entries()) {
     try {
@@ -675,28 +769,38 @@ export async function take<S extends Step>(
       if (!(error instanceof Stuck || error instanceof MatchaError)) throw error;
       // Then there is nothing to show either.
       if (error instanceof MatchaError && !walk.before && did.length === 0) throw error;
-      problem = { problem: error.message, next: error.next };
+      const isUnsure = error instanceof Unsure;
+      problem = { problem: error.message, next: error.next, isUnsure };
       break;
     }
   }
+  const [failed, ...later] = steps.slice(did.length);
+  const looked =
+    failed && problem?.isUnsure ? await lookAfter(walk, [failed, ...later], ready) : [];
+  if (problem?.isUnsure) problem.problem += ` ${looked.length > 0 ? LOOK_NOW : LOOK_FIRST}`;
+  // Nobody should do again what may be done.
+  const left = problem?.isUnsure ? later.slice(looked.length) : steps.slice(did.length);
 
   const { before } = walk;
   const data = dataOf(walk.data, max);
-  const left = steps.slice(did.length).map((step) => fill(step, walk.read));
-  const [failed] = left;
   const ended = {
-    ...{ did, ...(data.length > 0 && { data }) },
-    problems: problem && failed ? [{ name: say(failed), problem: problem.problem }] : [],
-    not_done: left.flatMap((step) => wordsOf(step, login)),
+    ...{ did: [...did, ...looked], ...(data.length > 0 && { data }) },
+    problems: [
+      ...(walk.doubt ? [walk.doubt] : []),
+      ...(problem && failed
+        ? [{ name: say(fill(failed, walk.read)), problem: problem.problem }]
+        : []),
+    ],
+    not_done: left.flatMap((step) => wordsOf(fill(step, walk.read), login)),
     ...(problem?.next && { next: problem.next }),
   };
   const last = steps.at(-1)?.do;
   const isProven = last === 'see' && !walk.isCut && !walk.isOld;
-  const isAnswered = !problem && (last === 'get' || isProven);
+  const isAnswered = ended.problems.length === 0 && (last === 'get' || last === 'send' || isProven);
   if (!before || (isTidy && isAnswered && walk.own.size > 0)) {
     // It ends with an answer. One that ends with a press leads somewhere, and that stays open.
     await Promise.all([...walk.own].map((tab) => runner.close(tab).catch(() => {})));
-    const url = before ? walk.url : (walk.data.at(-1)?.url ?? '');
+    const url = before ? walk.url : walk.answered;
     const nothing = { tab: '', url, title: '', hidden: [], ...NO_CHANGE, left_out: 0 };
     const seen = walk.seen.map(withoutRefs);
     return { ...nothing, seen, notices: [...new Set(walk.notices)], ...ended };
@@ -731,6 +835,32 @@ export async function take<S extends Step>(
     ...(isNew ? { page: page.text, left_out: page.left_out, ...NO_CHANGE } : part),
     ...ended,
   };
+}
+
+/**
+ * Reads what comes right after something that may have worked. That changes nothing, and it is what shows
+ * if it did. Stops where that does not work either, or where it needs what nobody has seen.
+ */
+async function lookAfter<S extends Step>(
+  walk: Walk,
+  [failed, ...steps]: [S, ...S[]],
+  ready: (step: S, read: Read) => S,
+): Promise<string[]> {
+  const looked: string[] = [];
+  const unseen = new Set(isAsking(failed) ? Object.keys(failed.fields) : []);
+  for (const one of steps) {
+    if (one.do !== 'get' || blanksIn(one).some((name) => unseen.has(name))) break;
+    try {
+      const step = ready(one, walk.read);
+      await walk.take(step);
+      looked.push(say(step));
+      for (const name of Object.keys(one.fields)) unseen.delete(name);
+    } catch (error) {
+      if (!(error instanceof Stuck || error instanceof MatchaError)) throw error;
+      break;
+    }
+  }
+  return looked;
 }
 
 const same = <T>(one: T): T => one;

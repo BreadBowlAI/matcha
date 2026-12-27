@@ -1,9 +1,15 @@
 /**
  * The way to something in data: the name of a part, which one of a list, `true` for all of a list, or
  * everything with a name, wherever it is. So "docs[].title" is ['docs', true, 'title'], and
- * "..book.title" is [{ any: 'book' }, 'title'].
+ * "..book.title" is [{ any: 'book' }, 'title']. The only one of a list that says something is
+ * "docs[title=Tea].id", or ['docs', { its: ['title'], is: 'Tea' }, 'id'].
  */
-export type Path = (string | number | true | { any: string })[];
+export type Path = Part[];
+type Part = string | number | true | { any: string } | Only;
+interface Only {
+  its: string[];
+  is: string;
+}
 
 /** What was found under each name. Null is something that is not there. */
 type Row = Record<string, string | null>;
@@ -15,20 +21,25 @@ export interface Picked {
 }
 
 const NAME = '[^.[\\]\\s](?:[^.[\\]]*[^.[\\]\\s])?';
-const PART = new RegExp(`(\\.{0,2})(${NAME})|\\["([^"]+)"\\]|\\[(-?\\d+)?\\]`, 'y');
+const ONLY = '\\[([^[\\]\\s="]+)=(?:"([^"]+)"|([^"\\]]+))\\]';
+const PART = new RegExp(`(\\.{0,2})(${NAME})|\\["([^"]+)"\\]|\\[(-?\\d+)?\\]|${ONLY}`, 'y');
 const IS_NAME = new RegExp(`^${NAME}$`);
 
-/** Reads "docs[].title", "prices[0].amount" or "..book.title". Undefined when it is not like that. */
+/**
+ * Reads "docs[].title", "prices[0].amount", "docs[title=Tea].id" or "..book.title". Undefined when it is
+ * not like that.
+ */
 export function pathOf(text: string): Path | undefined {
   const path: Path = [];
   PART.lastIndex = 0;
   while (PART.lastIndex < text.length) {
-    const [all, dots, name, odd, at] = PART.exec(text) ?? [];
+    const [all, dots, name, odd, at, its, quoted, bare] = PART.exec(text) ?? [];
     // Only what comes after something has a dot before it.
     if (all === undefined || (name !== undefined && dots?.length === (path.length > 0 ? 0 : 1))) {
       return undefined;
     }
     if (odd !== undefined) path.push(odd);
+    else if (its !== undefined) path.push({ its: its.split('.'), is: quoted ?? bare ?? '' });
     else if (name === undefined) path.push(at === undefined ? true : Number(at));
     else path.push(dots === '..' ? { any: name } : name);
   }
@@ -39,6 +50,8 @@ export const textOf = (path: Path): string =>
   path
     .map((part) => {
       if (part === true) return '[]';
+      if (isOnly(part))
+        return `[${part.its.join('.')}=${/\]/.test(part.is) ? `"${part.is}"` : part.is}]`;
       if (typeof part === 'object') return `..${part.any}`;
       if (typeof part === 'number') return `[${part}]`;
       return IS_NAME.test(part) ? `.${part}` : `["${part}"]`;
@@ -46,8 +59,11 @@ export const textOf = (path: Path): string =>
     .join('')
     .replace(/^\.(?!\.)/, '');
 
+const isOnly = (part: Part | undefined): part is Only => typeof part === 'object' && 'its' in part;
+const isAny = (part: Part | undefined): part is { any: string } =>
+  typeof part === 'object' && 'any' in part;
 /** Can lead to many things. */
-const isMany = (part: Path[number]) => part === true || typeof part === 'object';
+const isMany = (part: Part) => part === true || isAny(part);
 export const isList = (path: Path): boolean => path.some(isMany);
 
 export const isGroup = (value: unknown): value is Record<string, unknown> =>
@@ -63,10 +79,25 @@ function named(data: unknown, name: string): unknown[] {
     : Object.values(data).flatMap((one) => named(one, name));
 }
 
-function next(data: unknown, part: Path[number]): unknown[] {
-  if (typeof part === 'object') return named(data, part.any);
+/** Those that say it. Capitals only count when that is what tells them apart. */
+function thoseThat(list: unknown[], { its, is }: Only): unknown[] {
+  const wanted = plain(is);
+  if (wanted === '') return [];
+  const said = list.map((one) => ({ one, says: valueAt(one, its) }));
+  const exact = said.filter(({ says }) => says === wanted);
+  const close = said.filter(({ says }) => says?.toLowerCase() === wanted.toLowerCase());
+  return (exact.length > 0 ? exact : close).map(({ one }) => one);
+}
+
+function next(data: unknown, part: Part): unknown[] {
+  if (isAny(part)) return named(data, part.any);
   if (Array.isArray(data)) {
     if (part === true) return data;
+    if (isOnly(part)) {
+      // With two of them, either would be a guess.
+      const all = thoseThat(data, part);
+      return all.length === 1 ? all : [];
+    }
     const one = typeof part === 'number' ? data.at(part) : undefined;
     return one === undefined ? [] : [one];
   }
@@ -174,13 +205,19 @@ function whyNot(data: unknown, path: Path): string {
   for (const [index, part] of path.entries()) {
     const way = textOf(path.slice(0, index));
     const called = way || 'The answer';
-    if (typeof part === 'object') {
+    if (isAny(part)) {
       const found = named(here, part.any);
       if (found.length === 0) return `Nothing in ${way || 'the answer'} is called ${part.any}.`;
       here = found.find(isGroup) ?? found[0];
     } else if (Array.isArray(here)) {
       if (typeof part === 'string') {
         return `${called} is a list. Write ${way}[].${part}, or ${way}[0].${part} for the first one.`;
+      }
+      if (isOnly(part)) {
+        const [one, ...others] = thoseThat(here, part);
+        if (one === undefined || others.length > 0) return whyNotOne(here, part, way);
+        here = one;
+        continue;
       }
       // Take one that has something in it, so that the reason is about what is missing in all of them.
       const one = part === true ? (here.find((one) => !isPlain(one)) ?? here[0]) : here.at(part);
@@ -202,28 +239,75 @@ function whyNot(data: unknown, path: Path): string {
   return `${called} is more than one value. It has ${isGroup(here) ? namesOf(here) : 'nothing in it'}.`;
 }
 
+/** The words that it was looked for with are no secret: whoever reads this has said them. */
+function whyNotOne(list: unknown[], { its, is }: Only, way: string): string {
+  const name = its.join('.');
+  const where = way || 'the answer';
+  const said = list.map((one) => valueAt(one, its)).filter((says) => says !== undefined);
+  if (list.length === 0) return `There is nothing in ${where}.`;
+  if (said.length === 0) {
+    const first = list.find(isGroup);
+    return `Nothing in ${where} has a ${name}. ${first ? `The first one has ${namesOf(first)}.` : ''}`.trim();
+  }
+  const { length } = thoseThat(list, { its, is });
+  const wanted = JSON.stringify(is);
+  if (length > 1)
+    return `${length} in ${where} have the ${name} ${wanted}, so it could be any of them.`;
+  if (said.some((says) => says?.startsWith('[hidden'))) {
+    return `The ${name} is hidden in ${where}, so nothing can be found by it.`;
+  }
+  return `None of the ${list.length} in ${where} has the ${name} ${wanted}.`;
+}
+
+/**
+ * Why fields are not there, from the data as it came. `seen` is what is left of it after hiding, and what
+ * is hidden can't be found by guessing what it says.
+ */
+export function whyMissing(
+  data: unknown,
+  seen: unknown,
+  fields: Record<string, Path>,
+): Record<string, string> {
+  const { missing } = pick(data, fields);
+  for (const [name, path] of Object.entries(fields)) {
+    const at = path.findIndex((part, at) => {
+      if (!isOnly(part) || allAt(seen, path.slice(0, at + 1)).length > 0) return false;
+      const list = allAt(data, path.slice(0, at)).flatMap((one) => (Array.isArray(one) ? one : []));
+      return list.some((one) => valueAt(one, part.its) !== undefined);
+    });
+    if (at >= 0) missing[name] = whyNot(seen, path.slice(0, at + 1));
+  }
+  return missing;
+}
+
 /** Only the parts of the data that these lead to, in the same shape. The rest need not go anywhere. */
 export function partsOf(data: unknown, paths: Path[]): unknown {
   if (paths.some((path) => path.length === 0) || isPlain(data)) return data;
-  const under = (is: (part: Path[number] | undefined) => boolean) =>
+  const under = (is: (part: Part | undefined) => boolean) =>
     paths.filter(([part]) => is(part)).map(([, ...rest]) => rest);
   // What can be anywhere can also be further down.
-  const isAnywhere = (part: Path[number] | undefined) => typeof part === 'object';
-  const deeper = paths.filter(([part]) => isAnywhere(part));
+  const deeper = paths.filter(([part]) => isAny(part));
   if (Array.isArray(data)) {
+    // What tells them apart has to stay, for all of them.
+    const onlys = paths.map(([part]) => part).filter(isOnly);
+    const those = new Map(onlys.map((part) => [part, thoseThat(data, part)]));
     return data.map((one, at) => {
-      const rest = under((part) => part === true || part === at || part === at - data.length);
-      const all = [...rest, ...deeper];
+      const rest = under(
+        (part) =>
+          part === true ||
+          part === at ||
+          part === at - data.length ||
+          (isOnly(part) && those.get(part)?.includes(one) === true),
+      );
+      const all = [...rest, ...onlys.map(({ its }) => its), ...deeper];
       return all.length > 0 ? partsOf(one, all) : null;
     });
   }
   return Object.fromEntries(
     Object.entries(data as object).flatMap(([name, one]) => {
-      const rest = under(
-        (part) => part === name || (typeof part === 'object' && part.any === name),
-      );
+      const rest = under((part) => part === name || (isAny(part) && part.any === name));
       const more = deeper.filter(
-        ([part]) => typeof part === 'object' && !Object.hasOwn(data as object, part.any),
+        ([part]) => isAny(part) && !Object.hasOwn(data as object, part.any),
       );
       const all = [...rest, ...(isPlain(one) ? [] : more)];
       if (all.length === 0) return [];

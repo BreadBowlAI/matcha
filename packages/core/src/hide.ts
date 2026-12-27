@@ -256,7 +256,7 @@ export const tokens = ((): [inData: RegExp, inAddress: RegExp] => {
   const part = '[\\w.-]{0,100}';
   // A "next page token" is how you get the rest of a list. It opens nothing else.
   const paging = `(?!${part}(?:page|cursor|continu|sync)${part}token)`;
-  const words = 'token|secret|passw|api_?key|session|credential|signature';
+  const words = 'token|secret|passw|api[_-]?key|session|credential|signature';
   const name = (more = '') => `${paging}${part}(?:${words}${more})${part}`;
   // One that was hidden before this.
   const mask = '(?!\\[(?:secret|hidden)\\b)';
@@ -264,7 +264,7 @@ export const tokens = ((): [inData: RegExp, inAddress: RegExp] => {
   const long = '{8,20000}';
   return [
     new RegExp(
-      `("${name('|key')}"\\s{0,20}:\\s{0,20}")${mask}((?:[^"\\\\]|\\\\.)${long})(?=")`,
+      `("${name('|key|authorization')}"\\s{0,20}:\\s{0,20}")${mask}((?:[^"\\\\]|\\\\.)${long})(?=")`,
       'gi',
     ),
     new RegExp(`([?&#]${name()}=)${mask}([^&\\s"']${long})(?![^&\\s"'])`, 'gi'),
@@ -283,7 +283,7 @@ export function hideTokens(text: string, show = lettersHidden): string {
     .replace(inAddress, (_, before: string, value: string) => before + lettersHidden(value));
 }
 
-const SURE = /token|secret|passw|api_?key|session|credential|signature/i;
+const SURE = /token|secret|passw|api[_-]?key|session|credential|signature/i;
 
 /** Data writes "a/b" also as "a\/b". */
 function unescaped(text: string): string {

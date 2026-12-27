@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { dataFrom, whereIs } from '../src/data.ts';
-import { type Path, partsOf, pathOf, pick, textOf } from '../src/fields.ts';
+import { type Path, partsOf, pathOf, pick, textOf, whyMissing } from '../src/fields.ts';
 
 /** Reads the paths the way that a manifest does. */
 const paths = (fields: Record<string, string>) =>
@@ -34,15 +34,23 @@ describe('a path', () => {
     ['a.two words.c', ['a', 'two words', 'c']],
     ['["odd.name"].x', ['odd.name', 'x']],
     ['a["b[0]"]', ['a', 'b[0]']],
+    ['docs[title=Tea].id', ['docs', { its: ['title'], is: 'Tea' }, 'id']],
+    ['[by.name={who}]', [{ its: ['by', 'name'], is: '{who}' }]],
+    ['a[b=c=d. e]', ['a', { its: ['b'], is: 'c=d. e' }]],
+    ['a[b="c[0]"].d', ['a', { its: ['b'], is: 'c[0]' }, 'd']],
   ] satisfies [string, Path][])('%s is read, and written the same way', (text, path) => {
     expect(pathOf(text)).toEqual(path);
     expect(textOf(path)).toBe(text);
   });
 
-  it.each(['', '.', '.a', 'a.', 'a...b', 'a[', 'a[x]', 'a]', 'a[]b', ' a', 'a. b', '[""]'])(
-    '"%s" is not one',
-    (text) => expect(pathOf(text)).toBeUndefined(),
-  );
+  it.each([
+    ...['', '.', '.a', 'a.', 'a...b', 'a[', 'a[x]', 'a]', 'a[]b', ' a', 'a. b', '[""]'],
+    ...['a[=b]', 'a[b=]', 'a[b=""]', 'a[b="c]', 'a[b[0]=c]'],
+  ])('"%s" is not one', (text) => expect(pathOf(text)).toBeUndefined());
+
+  it('can have what it looks for between quotes', () => {
+    expect(pathOf('a[b="Tea"].c')).toEqual(pathOf('a[b=Tea].c'));
+  });
 });
 
 describe('reading data', () => {
@@ -130,6 +138,73 @@ describe('reading data', () => {
     // Names that every object has by itself are not in the data.
     expect(read({}, { it: 'constructor.name' }).missing.it).toContain('has no constructor');
     expect(read({}, { it: '..toString' }).missing.it).toContain('Nothing in the answer');
+  });
+});
+
+describe('the one of a list that says something', () => {
+  const list = [
+    { id: 1, name: 'Tea', by: { name: 'Ann' } },
+    { id: 2, name: 'tea', by: { name: 'Bo' } },
+    { id: 3, name: 'Green &amp; <b>mild</b>', by: null, tags: [{ name: 'a', n: 1 }] },
+    { id: 4, name: 'Rye', by: { name: 'Bo' } },
+    { id: 5, name: 12 },
+  ];
+  const one = (path: string) => {
+    const { values, missing } = read({ list }, { it: path });
+    return missing.it ?? values.it;
+  };
+
+  it('is found, when there is only one', () => {
+    expect(one('list[name=Tea].id')).toBe('1');
+    expect(one('list[name=tea].id')).toBe('2');
+    expect(one('list[name=RYE].id')).toBe('4');
+    expect(one('list[name=Green & mild].id')).toBe('3');
+    expect(one('list[name=12].id')).toBe('5');
+    expect(one('list[by.name=Ann].name')).toBe('Tea');
+    // With other fields, and with a list inside of it.
+    const fields = { id: 'list[id=3].id', tag: 'list[id=3].tags[].name', n: 'list[id=3].tags[].n' };
+    expect(read({ list }, fields)).toEqual({
+      ...{ values: { id: '3' }, rows: [{ tag: 'a', n: '1' }], missing: {} },
+    });
+  });
+
+  it('is never a guess', () => {
+    expect(one('list[name=TEA].id')).toBe(
+      '2 in list have the name "TEA", so it could be any of them.',
+    );
+    expect(one('list[by.name=Bo].id')).toBe(
+      '2 in list have the by.name "Bo", so it could be any of them.',
+    );
+    expect(one('list[name=Te].id')).toBe('None of the 5 in list has the name "Te".');
+    expect(one('list[title=Tea].id')).toBe(
+      'Nothing in list has a title. The first one has id, name, by.',
+    );
+    expect(one('list[name=Tea].price')).toBe('list[name=Tea] has no price. It has id, name, by.');
+    expect(one('list[0][name=Tea]')).toBe('list[0] is not a list. It has id, name, by.');
+    expect(read([], { it: '[name=Tea].id' }).missing.it).toBe('There is nothing in the answer.');
+  });
+
+  it('keeps what tells them apart, and nothing else of the others', () => {
+    const fields = paths({ id: 'list[name=tea].id', all: 'list[].by.name' });
+    const some = partsOf({ list, more: 1 }, Object.values(fields));
+    expect(some).toMatchObject({ list: [{ name: 'Tea' }, { id: 2, name: 'tea' }, {}, {}, {}] });
+    expect(JSON.stringify(some)).not.toMatch(/"id":[1345]|more/);
+    expect(pick(some, fields)).toEqual(pick({ list }, fields));
+  });
+
+  it('can not be found by what is hidden', () => {
+    const fields = paths({ id: 'list[name=Rye].id', no: 'list[id=4].nose', far: 'lost[a=b].c' });
+    const data = { list };
+    const why = (seen: unknown) => whyMissing(data, seen, fields);
+    const seen = partsOf(data, Object.values(fields));
+    const others = {
+      no: 'list[id=4] has no nose. It has id, name, by.',
+      far: 'The answer has no lost. It has list[].',
+    };
+    expect(why(seen)).toEqual(others);
+    const hidden = list.map(({ id }) => ({ id, name: '[hidden: name]' }));
+    const id = 'The name is hidden in list, so nothing can be found by it.';
+    expect(why({ list: hidden })).toEqual({ ...others, id });
   });
 });
 

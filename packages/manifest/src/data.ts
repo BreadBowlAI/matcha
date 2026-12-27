@@ -65,6 +65,46 @@ function saidIn(data: unknown): Record<string, unknown>[] {
   return all.filter(isGroup).filter((one) => '@type' in one);
 }
 
+const NO = /^(?:error|fail(?:ed|ure)?)$/i;
+/** How far inside a site can say what is wrong, like { data: { commentCreate: { userErrors: […] } } }. */
+const DEEP = 2;
+
+/**
+ * What a site says that went wrong, in data that came with "200 OK". Undefined when it does not say so.
+ * Only the ways that leave no doubt count.
+ */
+export function refusalIn(data: unknown): string | undefined {
+  if (!isGroup(data)) return undefined;
+  const { error, ok, success, status } = data;
+  const isNo = ok === false || success === false || (typeof status === 'string' && NO.test(status));
+  const problem = problemsIn(data) ?? (error || undefined);
+  if (problem === undefined && !isNo) return undefined;
+  return plain(wordsOf(problem ?? data));
+}
+
+function problemsIn(data: Record<string, unknown>, deep = 0): unknown {
+  const own = [data.errors, data.userErrors].find(
+    (one) => typeof one === 'object' && one !== null && Object.keys(one).length > 0,
+  );
+  if (own !== undefined || deep === DEEP) return own;
+  for (const one of Object.values(data)) {
+    const inside = isGroup(one) ? problemsIn(one, deep + 1) : undefined;
+    if (inside !== undefined) return inside;
+  }
+  return undefined;
+}
+
+/** The part of it that is for people. */
+function wordsOf(problem: unknown): string {
+  if (Array.isArray(problem)) return problem.slice(0, 3).map(wordsOf).join(', ');
+  if (!isGroup(problem)) return String(problem);
+  const { message, msg, detail, description, title, reason, code } = problem;
+  const words = [message, msg, detail, description, title, reason, code].find(
+    (one) => typeof one === 'string' && one !== '',
+  );
+  return words ? String(words) : JSON.stringify(problem);
+}
+
 export interface Place {
   path: Path;
   value: string;
@@ -98,6 +138,19 @@ export function whereIs(data: unknown, text: string): Place[] {
   return [...found.values()]
     .sort((a, b) => Number(b.isExact) - Number(a.isExact) || a.path.length - b.path.length)
     .map(({ isExact: _, path, ...place }) => ({ ...place, path: shorter(data, path) }));
+}
+
+/** The ways to all that is in there, like "data.comment.id". The first ones, and how many more. */
+export function waysIn(data: unknown, most: number): { ways: string[]; more: number } {
+  const all = new Set<string>();
+  const walk = (value: unknown, path: Path): void => {
+    if (Array.isArray(value)) for (const one of value) walk(one, [...path, true]);
+    else if (isGroup(value)) {
+      for (const [name, one] of Object.entries(value)) walk(one, [...path, name]);
+    } else if (path.length > 0) all.add(textOf(path));
+  };
+  walk(data, []);
+  return { ways: [...all].slice(0, most), more: Math.max(0, all.size - most) };
 }
 
 const LONG = 4;

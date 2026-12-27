@@ -78,7 +78,7 @@ everything else: `matcha do t1 "First name=Ada" Country=Norway Continue` is a wh
 
 And what it does again and again on a site gets a name: `matcha run linkedin.com message person=jane-doe text=Hi`. Those
 are [shortcuts](12-manifests.md#shortcuts). One that only reads can ask the site for its data, and then no page has to load.
-`matcha network t1 --find "Green tea"` says where a page has its words from, and how to ask for the same.
+`matcha network t1 --find "Green tea"` says where a page has its words from or what it did with yours, and how to do the same.
 
 **Nothing is left out in silence.** When not everything with the word after `see:` fits, the answer says how many letters
 are missing, and `--max` shows more. What it showed already is not shown twice, and in its place it says `(shown above)`.
@@ -165,6 +165,7 @@ upload to a button that asks for nothing is an error, and not silence.
 | `REF_STALE`                                           | Look again                                              |
 | `LOGIN_EXPIRED`                                       | `sign-in`                                               |
 | `SITE_CHANGED`                                        | The site did not answer the way it should. Look first   |
+| `NOT_DONE`                                            | The site said no. The words after it say why            |
 | `NEEDS_PERSON`                                        | `ask`                                                   |
 | `PERSON_BUSY`                                         | A person is on this tab. Wait with `answer`             |
 | `LOCKED`                                              | `ask unlock`. It is only-me, so a person has to open it |

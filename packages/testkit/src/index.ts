@@ -5,5 +5,6 @@ export * from './files.ts';
 export * from './manifests.ts';
 export { jane } from './people-pages.ts';
 export * from './runner.ts';
+export * from './sending.ts';
 export * from './site.ts';
 export * from './stores.ts';

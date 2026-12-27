@@ -19,6 +19,7 @@
 - [x] Manifests: photos, emails and phone numbers of a site hidden in pages, screenshots and API answers
 - [x] Shortcuts: the steps you take often on a site, written down once, in one command
 - [x] Asking a site for its data in a shortcut, without a page. Matcha says where a page has its words from
+- [x] Changing something on a site in a shortcut, without a page. Sent once, and "nobody can tell" is an answer too
 - [x] Blind mode: read and change things by name, learned by example, repaired by itself
 - [x] Reading from a site's own data, found while learning
 - [x] A person can help on the live tab, give a secret, look at one, or say yes or no
@@ -29,11 +30,7 @@
 - [x] Files both ways, also the ones that only open in a tab, like a PDF
 - [x] Screenshots for agents that can see, with secrets covered
 
-## Next: more in a manifest
-
-- [ ] Changing something through a site's API with one line, and looking if it worked
-
-## Then: more in one command
+## Next: more in one command
 
 - [ ] Changes tried on ten real sites that need a login
 - [ ] Changes inside a list, like "mark the third one as done"

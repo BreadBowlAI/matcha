@@ -175,6 +175,7 @@ describe('answers stay short', () => {
     expect(all.requests).toMatchObject([{ request: 'r1' }]);
     const one = await matcha.call(agent, 'network', { tab: 't1', request: 'r0', max: 200 });
     expect(one).toMatchObject({ body: 'x'.repeat(200), left_out: 800 });
+    expect(one.requests).toMatchObject([{ request: 'r0', method: 'GET', status: 200 }]);
   });
 });
 

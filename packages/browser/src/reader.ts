@@ -26,9 +26,9 @@ import {
   type Visit,
 } from '@matcha/core';
 import { checkAddress } from '@matcha/courier';
-import type { Header } from '@matcha/manifest';
+import { type Header, type Sending, writtenOut } from '@matcha/manifest';
 import { MatchaError, sameSite } from '@matcha/protocol';
-import type { BrowserContext, ElementHandle, Page, Request } from 'playwright-core';
+import type { BrowserContext, ElementHandle, Page, Request, Response } from 'playwright-core';
 import { BlankPages } from './blank-pages.ts';
 import { fileIn, Loading, outlineOf } from './loading.ts';
 import { type Taken, takePieces } from './pieces.ts';
@@ -38,6 +38,8 @@ import { steady } from './steady.ts';
 import { isDownload } from './tab.ts';
 
 const LOAD_MS = 20_000;
+/** Giving up on something that was sent helps nobody, so a slow site has more time for it. */
+const SEND_MS = 45_000;
 /** From http to https, from example.com to www.example.com, and one more. */
 const MOST_HOPS = 4;
 /** Longer than for an agent's own tab: nobody is looking, so half a page would pass for all of it. */
@@ -239,18 +241,118 @@ export class Reader {
     throw new MatchaError('SITE_CHANGED', `${host} did not answer.`);
   }
 
+  /**
+   * Sends something the way the site's own pages do, and only once. The browser goes along with nothing
+   * here: where the site sends it on to, says if it was taken already, or has to go there instead.
+   */
+  async send(
+    address: string,
+    { method, body, as, headers }: Pick<Sending, 'method' | 'body' | 'as' | 'headers'>,
+  ): Promise<Answered> {
+    const first = this.#check(address);
+    const { host } = new URL(first);
+    let at = first;
+    for (let hops = 0; hops < MOST_HOPS; hops++) {
+      const cookie = await this.#cookiesOf(at);
+      const written = writtenOut(
+        { ...(body !== undefined && { body }), ...(as && { as }) },
+        cookie,
+      );
+      const all = {
+        ...(written && { 'content-type': written.type }),
+        ...Object.fromEntries(
+          Object.entries(headers).map(([name, value]) => [name.toLowerCase(), said(value, cookie)]),
+        ),
+      };
+      const answer = await this.#blank.on(at, (page) =>
+        this.#sendFrom(page, at, { method, headers: all, body: written?.text }),
+      );
+      if (answer.to === undefined) return answer;
+      const next = new URL(answer.to, at);
+      const { status } = answer;
+      if (!sameSite(next.host, host)) {
+        const unsure = `${new URL(at).host} sends this on to ${next.host}, and Matcha does not go there.`;
+        return { url: at, status, text: '', unsure };
+      }
+      // These two mean that it was not taken here. Others mean it when only the host is another one.
+      if (status !== 307 && status !== 308 && !isTwin(next, new URL(at))) {
+        // It was taken, and what came of it is there. The browser would go and look too.
+        const { 'content-type': _, ...rest } = all;
+        const seen = await this.ask(next.href, rest).catch(() => undefined);
+        if (seen && seen.status < 400) return seen;
+        const why = seen ? `answered ${seen.status}` : 'did not open';
+        const unsure = `${host} shows what came of it on another page, and that one ${why}.`;
+        return { url: next.href, status, text: '', unsure };
+      }
+      at = this.#check(next.href);
+    }
+    throw new MatchaError('SITE_CHANGED', `${host} only sends this on to somewhere else.`);
+  }
+
+  async #sendFrom(
+    page: Page,
+    address: string,
+    {
+      method,
+      headers,
+      body,
+    }: { method: string; headers: Record<string, string>; body?: string | undefined },
+  ): Promise<Answered & { to?: string }> {
+    const { host } = new URL(address);
+    let why = '';
+    let answer: { status: number; to: string | undefined } | undefined;
+    const failed = (request: Request) => {
+      if (!request.redirectedFrom()) why = request.failure()?.errorText ?? '';
+    };
+    const answered = (response: Response) => {
+      if (response.request().method() !== method) return;
+      answer ??= { status: response.status(), to: response.headers().location };
+    };
+    page.on('requestfailed', failed).on('response', answered);
+    const got = await page
+      .evaluate(
+        async ({ address, method, headers, body, timeout }) => {
+          const signal = AbortSignal.timeout(timeout);
+          const from = { referrer: '/', credentials: 'include', redirect: 'manual' } as const;
+          const said = { accept: 'application/json, text/plain, */*', ...headers };
+          const how = { method, headers: said, ...(body !== undefined && { body }) };
+          const response = await fetch(address, { ...how, ...from, cache: 'no-store', signal });
+          return { url: response.url, status: response.status, text: await response.text() };
+        },
+        { address, method, headers, body, timeout: SEND_MS },
+      )
+      .catch(() => undefined)
+      .finally(() => page.off('requestfailed', failed).off('response', answered));
+    const { status = 0, to } = answer ?? {};
+    if (status >= 300 && status < 400 && to) return { url: address, status, text: '', to };
+    if (got && got.text.length <= BIGGEST_BODY) return { ...got, status: got.status || status };
+    if (NEVER_LEFT.test(why)) {
+      throw new MatchaError('SITE_CHANGED', `${host} could not be reached, so nothing was sent.`);
+    }
+    const unsure = got
+      ? `The answer of ${host} was too big to read.`
+      : status > 0
+        ? `${host} answered ${status}, and then the connection broke off.`
+        : `${host} did not answer.`;
+    return { url: address, status, text: '', unsure };
+  }
+
   async #headersFor(address: string, headers: Record<string, Header>) {
+    const cookie = await this.#cookiesOf(address);
+    const all = Object.entries(headers).map(([name, value]) => [name, said(value, cookie)]);
+    return Object.fromEntries(all) as Record<string, string>;
+  }
+
+  /** What the site's own code would read in each. */
+  async #cookiesOf(address: string) {
     const cookies = await this.#options.context.cookies(address);
-    const all = Object.entries(headers).map(([name, value]): [string, string] => {
-      if (typeof value === 'string') return [name, value];
-      const { cookie } = value;
+    return (cookie: string): string => {
       const found = cookies.find((one) => one.name === cookie)?.value;
-      if (found) return [name, unwrapped(found)];
+      if (found) return unwrapped(found);
       const { host } = new URL(address);
       const problem = `${host} has no cookie ${cookie} here yet. It may come with signing in, or with opening the site.`;
       throw new MatchaError('NOT_FOUND', problem, { next: `open ${host}` });
-    });
-    return Object.fromEntries(all);
+    };
   }
 
   /** Looks up known answers, to find where a new design put them. */
@@ -489,6 +591,25 @@ export class Reader {
     }
   }
 }
+
+/** What came back for something that was sent. */
+interface Answered {
+  url: string;
+  status: number;
+  text: string;
+  unsure?: string;
+}
+
+/** With these, not one byte has left. */
+const NEVER_LEFT =
+  /ERR_(?:NAME_NOT_RESOLVED|CONNECTION_REFUSED|ADDRESS_|UNSAFE_PORT|CERT_|SSL_VERSION|TUNNEL_|PROXY_)/;
+
+const said = (value: Header, cookie: (name: string) => string) =>
+  typeof value === 'string' ? value : cookie(value.cookie);
+
+/** The same address on another host, like with "www." before it, or https. */
+const isTwin = (one: URL, other: URL) =>
+  one.origin !== other.origin && one.pathname + one.search === other.pathname + other.search;
 
 /** Without the place on the page. Some web apps keep the whole address there, and then it stays. */
 export const plainAddress = (address: string) => address.replace(/#(?!!?\/).*$/, '');

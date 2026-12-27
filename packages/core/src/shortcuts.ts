@@ -2,11 +2,16 @@ import { valuesIn } from '@matcha/blanks';
 import {
   blanksIn,
   blanksOf,
+  blanksOfText,
   type Doing,
   filled,
+  isAsking,
   isItsOwn,
+  isNumber,
+  numbersIn,
   type Shortcut,
   usageOf,
+  wantedIn,
 } from '@matcha/manifest';
 import { finishAddress, type InputOf, MatchaError, type OutputOf } from '@matcha/protocol';
 import { namesIn } from './hide.ts';
@@ -42,7 +47,9 @@ export async function runShortcut(
     return 'address' in next ? { ...next, address: whole(next.address, site, url) } : next;
   };
   const ready = (step: Doing, read: Row): Doing => {
-    for (const name of blanksIn(step)) if (Object.hasOwn(read, name)) checkRead(name, read[name]);
+    for (const name of blanksIn(step)) {
+      if (Object.hasOwn(read, name)) checkRead(step, name, read[name]);
+    }
     const next = fill(step, read);
     if (!('address' in next) || isItsOwn(site, next.address)) return next;
     throw new Stuck(`That would go to ${next.address}, and the shortcut is for ${site}.`);
@@ -53,13 +60,24 @@ export async function runShortcut(
 type Row = Record<string, string | null>;
 
 /** Can what a step read go in a blank of the next one? */
-function checkRead(name: string, value?: string | null): void {
+function checkRead(step: Doing, name: string, value?: string | null): void {
   if (!value) throw new Stuck(`There is no ${name}, and the next step needs one.`);
-  if (/^\.+$/.test(value)) throw new Stuck(`${name} is only "${value}", and that leads nowhere.`);
   if (/\[(?:hidden|secret)\b/.test(value)) {
     throw new Stuck(`${name} is hidden, so the next step can't use it.`);
   }
+  if (inAddress(step).includes(name) && /^\.+$/.test(value)) {
+    throw new Stuck(`${name} is only "${value}", and that leads nowhere.`);
+  }
+  if (inNumbers(step).includes(name) && !isNumber(value)) {
+    throw new Stuck(`${name} is ${JSON.stringify(value)}, and the next step needs a number.`);
+  }
 }
+
+const inAddress = (step: Doing) => ('address' in step ? blanksOfText(step.address) : []);
+const inLists = (step: Doing) =>
+  isAsking(step) ? wantedIn(step.fields).flatMap(blanksOfText) : [];
+const inNumbers = (step: Doing) =>
+  step.do === 'send' ? numbersIn(step.body).flatMap(blanksOfText) : [];
 
 export async function addressOf(runner: Runner, tab: string): Promise<string> {
   const info = (await runner.tabs()).find((one) => one.tab === tab);
@@ -158,13 +176,21 @@ type Checked = Pick<Shortcut, 'name' | 'steps'>;
 /** Can all of it go where the steps put it? */
 export function checkValues(steps: Checked, values: Record<string, string>): void {
   checkSecrets(steps, values);
-  const inAddress = steps.steps
-    .flatMap((step) => (step.do === 'maybe' ? step.steps : [step]))
-    .flatMap((step) => ('address' in step ? blanksIn(step) : []))
-    .filter((name) => Object.hasOwn(values, name));
+  const all = steps.steps.flatMap((step) => (step.do === 'maybe' ? step.steps : [step]));
+  const oddIn = (names: string[], isOdd: (value: string) => boolean) =>
+    names.find((name) => Object.hasOwn(values, name) && isOdd(values[name] ?? ''));
   // "." and ".." would lead to another page.
-  const odd = inAddress.find((name) => /^\.*$/.test(values[name] ?? ''));
+  const odd = oddIn(all.flatMap(inAddress), (value) => /^\.*$/.test(value));
   if (odd) throw new MatchaError('BAD_INPUT', `${odd} can't be "${values[odd]}" in an address.`);
+  const empty = oddIn(all.flatMap(inLists), (value) => !value.trim());
+  if (empty) {
+    throw new MatchaError('BAD_INPUT', `${empty} can't be empty. It says which one is meant.`);
+  }
+  const word = oddIn(all.flatMap(inNumbers), (value) => !isNumber(value));
+  if (word) {
+    const problem = `${word} has to be a number, like 12, and not ${JSON.stringify(values[word])}.`;
+    throw new MatchaError('BAD_INPUT', problem);
+  }
 }
 
 /** On the host where the agent is. But a shortcut for a whole site does not start on a part of it. */

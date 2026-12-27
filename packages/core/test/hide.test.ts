@@ -185,11 +185,19 @@ describe('secrets nobody told us about', () => {
     expect(hideTokens('https://a.test/?page=2&api_key=abc12345678&x=1')).toBe(
       'https://a.test/?page=2&api_key=[hidden: 11 letters]&x=1',
     );
+    expect(hideTokens('https://a.test/?x-search-api-key=abc12345678')).toBe(
+      'https://a.test/?x-search-api-key=[hidden: 11 letters]',
+    );
     expect(hideTokens('https://a.test/?next=/in?token=abc12345678')).toBe(
       'https://a.test/?next=/in?token=[hidden: 11 letters]',
     );
     const paging = '{"next_page_token": "CAUQAA12345", "nextPageToken": "CAUQAA12345"}';
     expect(hideTokens(paging)).toBe(paging);
+    // What a page sends along with a question. Others only say that someone allowed something.
+    const allowed = '{"priorAuthorization": "Not required", "Authorization": "Bearer ';
+    expect(hideTokens(`${allowed}kX7pQ2mN9rT4vW8zB3cD"}`)).toBe(
+      `${allowed.replace('Bearer ', '')}[hidden: 27 letters]"}`,
+    );
     expect(hideTokens('{"tokens": 12, "session": "short"}')).toBe(
       '{"tokens": 12, "session": "short"}',
     );

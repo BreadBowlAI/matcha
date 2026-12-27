@@ -65,6 +65,14 @@ export function answerPeople({ url, response, page }: Asked) {
       );
     case '/people/alert':
       return page('Alert', `<button onclick="alert('Write to ${jane.email}')">Tell</button>`);
+    case '/people/all':
+      return send(
+        'application/json',
+        JSON.stringify([
+          { id: 7, name: 'Jane', email: jane.email },
+          { id: 8, name: 'Bob', email: `bob-${jane.email}` },
+        ]),
+      );
     case '/people/api':
       return send(
         'application/json',

@@ -1,5 +1,5 @@
 import type { PageKind, Reading, SiteMap, Step } from '@matcha/blanks';
-import type { Asking, Picked } from '@matcha/manifest';
+import type { Asking, Picked, Sending } from '@matcha/manifest';
 import type {
   Action,
   Box,
@@ -304,6 +304,16 @@ export interface DataAnswer extends Picked {
   instead?: string | undefined;
 }
 
+/** What came of something that was sent to a site. */
+export interface SendAnswer extends DataAnswer {
+  /** Why nobody can tell if it got there. Then it must not be sent again before someone has looked. */
+  unsure?: string | undefined;
+  /** The site's own words for what went wrong, although it answered. */
+  refused?: string | undefined;
+  /** A few words in place of data, like "OK". */
+  says?: string | undefined;
+}
+
 /** A page to read blanks from. */
 export interface Visit {
   address: string;
@@ -501,12 +511,19 @@ export interface Runner {
    * another site. Only the fields come back.
    */
   get(wanted: Omit<Asking, 'do'>): Promise<DataAnswer>;
+  /**
+   * Sends something to a site from inside the browser, as whoever is signed in there. MUST send it only
+   * once, whatever happens, and never to another site. It throws only when nothing was sent. In an
+   * answer that is a page, `instead` is there.
+   */
+  send(wanted: Omit<Sending, 'do'>): Promise<SendAnswer>;
   /** What websites keep in this environment. Never the values. */
   sites(): Promise<EnvInfo['sites']>;
   html(tab: string, ref: string): Promise<{ inside: string[]; html: string }>;
   /** With a text: also says in which answers it is, and where. */
   requests(tab: string, find?: string): Promise<RequestInfo[]>;
-  body(tab: string, request: string): Promise<string>;
+  /** One of them, with what came back for it. */
+  requestOf(tab: string, request: string): Promise<RequestInfo & { body: string }>;
   /** Reads blanks the quickest way it knows, without touching the agent's tabs. */
   read(visit: Visit): Promise<Found>;
   /** Learns where these are on a tab. A value like "@e3" points at something. */

@@ -223,14 +223,15 @@ export default site('linkedin.com', {
 });
 ```
 
-| Step                     | What it does                                                                     |
-| ------------------------ | -------------------------------------------------------------------------------- |
-| `go('/in/{person}')`     | goes to a page of this site                                                      |
-| `click('Message')`       | presses what the page calls that. `'Tea pot > Buy'` works too                    |
-| `fill('Size', '{size}')` | fills in, or picks from a list or a group. `'on'` and `'off'` are for switches   |
-| `press('Enter')`         | presses a key                                                                    |
-| `see('Sent')`            | waits for that text, and shows the lines around it                               |
-| `get('/api/…', { … })`   | asks the site for its data, without a page. [The fastest one](#ask-for-the-data) |
+| Step                         | What it does                                                                     |
+| ---------------------------- | -------------------------------------------------------------------------------- |
+| `go('/in/{person}')`         | goes to a page of this site                                                      |
+| `click('Message')`           | presses what the page calls that. `'Tea pot > Buy'` works too                    |
+| `fill('Size', '{size}')`     | fills in, or picks from a list or a group. `'on'` and `'off'` are for switches   |
+| `press('Enter')`             | presses a key                                                                    |
+| `see('Sent')`                | waits for that text, and shows the lines around it                               |
+| `get('/api/…', { … })`       | asks the site for its data, without a page. [The fastest one](#ask-for-the-data) |
+| `send('POST /api/…', { … })` | tells the site to change something, without a page. [How](#send-a-change)        |
 
 - `{text}` is a blank. Whoever runs it says what goes there: `text="Hi Jane"`. In an address it is only one part, so
   write `/{owner}/{repo}`, and not `/{repo}` with a `/` in the value.
@@ -241,7 +242,7 @@ export default site('linkedin.com', {
 - **Try the steps with `do` first.** It has the same ones: `matcha do linkedin.com go:/in/jane-doe Message`.
 - **End with `see`,** for something that only shows when it worked, or that you want to read. Pick words that are always
   there, and not a date. Capitals don't matter. A long list? Run it with `--max 20000`.
-- **Its tab stays open** when something did not work, or when it ends on a page and not with `see` or `get`.
+- **Its tab stays open** when something did not work, or when it ends on a page and not with `see`, `get` or `send`.
 - **It stops at the first step that does not work,** and says what is not done. Carry on from there with `do`. Don't run
   it again: that would do the first steps twice.
 - **Add to what is there.** `matcha manifest linkedin.com` shows the whole file. Give all of it back, with your part in it.
@@ -287,25 +288,101 @@ export default site('crates.io', {
 
 **3. Run it:** `matcha run crates.io find words="http client"`. A wrong path? The answer says what is there instead.
 
-| Path                   | What it gives                                                             |
-| ---------------------- | ------------------------------------------------------------------------- |
-| `'name'`, `'a.b.name'` | one value                                                                 |
-| `'docs[].title'`       | one of each in the list. Fields of the same list come in rows             |
-| `'docs[0].title'`      | the one of the first. `[-1]` is the last                                  |
-| `'..video.title'`      | the title of every `video`, however deep it is. Short, and it breaks less |
-| `'["a.b"].name'`       | a part with a dot or a bracket in its name                                |
+| Path                   | What it gives                                                                              |
+| ---------------------- | ------------------------------------------------------------------------------------------ |
+| `'name'`, `'a.b.name'` | one value                                                                                  |
+| `'docs[].title'`       | one of each in the list. Fields of the same list come in rows                              |
+| `'docs[0].title'`      | the one of the first. `[-1]` is the last                                                   |
+| `'docs[title=Tea].id'` | the one of the only thing with that title. None, or two of them? Then it stops and says so |
+| `'..video.title'`      | the title of every `video`, however deep it is. Short, and it breaks less                  |
+| `'["a.b"].name'`       | a part with a dot or a bracket in its name                                                 |
 
 - **What one `get` reads, the next steps can use,** like `{name}` above. In a list it could be any of them, so read one:
-  `crates[0].name`. Those that need nothing from each other are asked at the same time.
+  `crates[0].name`, or `crates[name={name}].id`. Steps that need nothing from each other are asked at the same time.
+- **`[name={name}]` looks only through what came back.** Is the list a long one? Then let the site search in it too, like
+  `?q={name}`.
+- A blank can be empty, like `notes=""`, but not left out. A field can have the same name as a blank. What was read last
+  counts.
 - **Many pages have their data in them.** Then `get` the page itself: `get('/results?q={words}', { … })`. `network --find`
   gives you that step too.
 - **The site wants a header?** `network --find` puts it in. When it repeats a cookie, it says so, and it keeps working for
   everyone: `{ headers: { 'x-csrf-token': cookie('csrf') } }`.
 - **Another host of the same site** is written in full: `get('https://api.linkedin.com/…', …)`. For any other one, like
   `api.other.com`, write a manifest for that site.
-- **It only reads.** For what a page asks with POST there is no step yet: use the page.
+- **It only reads.** What a page asks with POST is a [`send`](#send-a-change), also when it only wants to know something.
 - **Nothing found?** Some sites write the words straight into the page. Then read the page, with `go` and `see`.
 - `see` and `get` can be in one shortcut. A page only opens when a step needs one.
+
+### Send a change
+
+`send` is the same for what changes something: a comment, a like, a new name. No page has to load for it either.
+
+**1. Do it once on the page,** with words that you will find again, and ask what the page sent:
+
+```sh
+matcha do t1 "Add a comment=Nice work" Post
+matcha network t1 --find "Nice work"          # what it sent, what came back, and the step to do the same
+```
+
+A like or a delete sends no words. Find it by its address, with `--find like`. Or look through all of them with
+`matcha network t1`, and then at one: `matcha network t1 r7`.
+
+**2. Write that step down, and end with a look** at what it changed:
+
+```ts
+import { cookie, get, send, site } from 'matcha';
+
+export default site('linkedin.com', {
+  shortcuts: {
+    // post: the number in its address. text: what to say about it.
+    comment: [
+      send(
+        'POST /api/posts/{post}/comments',
+        { text: '{text}', notify: true },
+        {
+          headers: { 'csrf-token': cookie('JSESSIONID') },
+        },
+      ),
+      get('/api/posts/{post}/comments?last=1', { by: 'comments[0].by', said: 'comments[0].text' }),
+    ],
+    // text: all of what the comment says.
+    uncomment: [
+      get('/api/posts/{post}/comments', { id: 'comments[text={text}].id' }),
+      send('DELETE /api/comments/{id}'),
+    ],
+  },
+});
+```
+
+**3. Run it:** `matcha run linkedin.com comment post=12 text="Nice work"`
+
+| Part of it                             | What it is for                                                                 |
+| -------------------------------------- | ------------------------------------------------------------------------------ |
+| `'POST /api/…'`                        | how the site wants it: `POST`, `PUT`, `PATCH` or `DELETE`, and where           |
+| `{ text: '{text}', tags: ['a', 'b'] }` | what to send, as JSON. Leave it out, or say `null`, when it is nothing         |
+| `number('{stars}')`                    | a blank that has to be a number. If it isn't one, nothing is sent              |
+| `{ read: { id: 'comment.id' } }`       | what to read from the answer. The next steps can use `{id}`                    |
+| `{ headers: { 'x-app': 'web' } }`      | what else the page sends along. `cookie('…')` works here, and in what you send |
+| `{ as: 'form' }`                       | sends it the way a form on a page does, and not as JSON                        |
+
+**It is sent once, and never again by itself.** So look at what it says:
+
+| It says                                    | What happened, and what to do                                                                                                             |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `Did: send:POST …`, and nothing with a `?` | It worked                                                                                                                                 |
+| `said no`, or `says that it did not work`  | Nothing was changed. The words after it say why                                                                                           |
+| `It may have worked. …`                    | Nobody can tell. If a `get` comes right after it, you see what is there now. Check that, or look at the page. Only then decide what to do |
+
+- **End with a `get`** that reads what is different now. Some sites answer with a page, whatever happened. Then only that
+  shows that it worked.
+- **People know names, and sites want numbers.** `get` the number first, like in `uncomment` above. When no comment says
+  that, or two do, nothing is sent.
+- **The same header in every step?** Write it once, above `export default`: `const web = { headers: { 'x-app': 'web' } };`
+  Then `send('POST /api/…', { … }, web)`.
+- **`Not for a shortcut`?** The page sends something that only the page has, like a key, or it sends a file. Take the steps
+  on the page: `click` and `fill`.
+- **Does it cost money, or will others see it?** Then ask first, as you would on the page: `matcha ask yes "…"`.
+- It sends to its own site only, and never a password: no `[secret: …]` can go in it.
 
 ## Hiding things on a site
 

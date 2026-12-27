@@ -230,7 +230,7 @@ describe('an answer', () => {
       gone: ['buy'],
     };
     expect(print('manifest.set', more, 'main')).toBe(
-      'Saved. The steps were not tried. Do that once when they are new.\nShortcuts:\n  matcha run a.test send text=…\n      text: a line.\n      Or two.\nNot there any more: buy',
+      'Saved. The steps were not tried. Do that once when they are new. It is for real, so take something that does no harm.\nShortcuts:\n  matcha run a.test send text=…\n      text: a line.\n      Or two.\nNot there any more: buy',
     );
     const none = { site: 'a.test', hides: [], shortcuts: [] };
     expect(print('manifest.set', none, 'main')).toBe(
@@ -294,7 +294,14 @@ describe('an answer', () => {
     const step = "get('/x', { title: 'docs[].title' })";
     const requests = [
       { ...one, found: [place, { path: 'top', value: 'Tea', beside: '' }], step },
-      { ...one, request: 'r2', method: 'POST', status: 0, found: [{ ...place, beside: '' }] },
+      {
+        ...{ ...one, request: 'r2', method: 'POST', sent: [{ ...place, path: 'text' }] },
+        ...{ gave: ['id', 'by.name'], step: "send('POST /x', { text: 'Tea' })" },
+      },
+      {
+        ...{ ...one, request: 'r3', method: 'POST', status: 0, found: [{ ...place, beside: '' }] },
+        why_not: 'It sends files. So take the steps on the page instead.',
+      },
     ];
     expect(print('network', { requests, left_out: 0 }, 'main').split('\n')).toEqual([
       'r1  GET 200  fetch  https://a.test/x',
@@ -302,11 +309,30 @@ describe('an answer', () => {
       '    top: Tea',
       '    Beside the first: title, price',
       `    For a shortcut: ${step}`,
-      'r2  POST no answer  fetch  https://a.test/x',
+      'r2  POST 200  fetch  https://a.test/x',
+      '    Sent text: Tea',
+      '    Came back: id, by.name',
+      "    For a shortcut: send('POST /x', { text: 'Tea' })",
+      'r3  POST no answer  fetch  https://a.test/x',
       '    docs[].title: Tea',
-      "    It is asked with POST, and a shortcut can't do that yet.",
+      '    Not for a shortcut: It sends files. So take the steps on the page instead.',
+      'Put a blank, like {text}, where it says something else each time. More: matcha docs shortcuts',
     ]);
     expect(print('network', { requests: [], left_out: 0 }, 'main')).toMatch(/^None\. /);
+    // One of them: only the data, unless there is more to say.
+    const opened = (more: object, body: string) =>
+      print('network', { requests: [{ ...one, ...more }], body, left_out: 0 }, 'main');
+    expect(opened({}, '{"a":1}')).toBe('{"a":1}');
+    expect(opened({ status: 204 }, '')).toBe(
+      'r1  GET 204  fetch  https://a.test/x\n    Nothing came back.',
+    );
+    expect(opened({ method: 'PUT', step: "send('PUT /x')" }, '{"ok":true}').split('\n')).toEqual([
+      ...[
+        'r1  PUT 200  fetch  https://a.test/x',
+        "    For a shortcut: send('PUT /x')",
+        '{"ok":true}',
+      ],
+    ]);
   });
 
   it('says that closing also locked', () => {
@@ -362,6 +388,11 @@ lines"`;
       '=== click t2 Go\ndid click',
       '=== 3 of 6 not done, or not completely:\n2. click t1 Buy\n3. click t1 Pay\n5. serve',
     ]);
+    // Whoever reads a line can type it again.
+    const line = String.raw`do t1 'Notes=Say "hi" to Tim & Rosa' "It's" 'it'\''s $5' "a b"`;
+    const again = await all(line, async () => ({ out: 'ok', code: 0 }));
+    const [, shown = ''] = /^=== (.*)$/m.exec(again.out ?? '') ?? [];
+    expect(linesOf(shown)).toEqual(linesOf(line));
     const none = await all('look t1', async () => ({ err: 'no', code: 1 }));
     expect(none.code).toBe(1);
     await expect(all('# nothing', async () => ({ code: 0 }))).rejects.toThrow('no commands');

@@ -26,6 +26,7 @@ const statuses: Record<ErrorCode, number> = {
   REF_STALE: 409,
   LOGIN_EXPIRED: 409,
   SITE_CHANGED: 502,
+  NOT_DONE: 422,
   NOT_SUPPORTED: 501,
   INTERNAL: 500,
 };
