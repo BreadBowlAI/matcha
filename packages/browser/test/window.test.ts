@@ -137,7 +137,9 @@ describe.skipIf(!isMac && !existsSync(XVFB))('a browser with a window', { timeou
       expect(site.seen.slice(from).map(({ path }) => path)).toEqual(['/asked']);
       await lent?.close();
       runner = await open(host);
-      await runner.look(tab);
+      // Nobody has to ask for it. They look at an empty window otherwise.
+      await site.next('/asked').toMatchObject({ driven: true });
+      expect((await runner.look(tab)).url).toBe(`${site.origin}/asked`);
     }
     await runner.stop();
   });

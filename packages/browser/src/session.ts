@@ -25,6 +25,8 @@ export interface Session {
   logins: Record<string, { secret: string; at: string }>;
   /** It has a window, wherever there is a screen. */
   window?: boolean | undefined;
+  /** The tab that a person had in a window of their own. It loads by itself when they are done. */
+  front?: string | undefined;
   /** Copied from another environment, and not put in yet. */
   arrived?: State | undefined;
 }

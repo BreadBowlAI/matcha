@@ -61,7 +61,8 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
     const tabs = session.tabs.map(({ storage, ...one }) =>
       one.id === tab || !storage ? one : { ...one, storage },
     );
-    await writeSession(sessionFile(folder), { ...session, tabs, cookies: [], window: true });
+    const next = { ...session, tabs, cookies: [], window: true, front: tab };
+    await writeSession(sessionFile(folder), next);
     return lent;
   };
   return {

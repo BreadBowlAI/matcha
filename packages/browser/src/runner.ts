@@ -650,6 +650,10 @@ export class ChromiumRunner implements Runner {
       await this.#save();
     }
     await this.#context.addCookies(cookies);
+    const { front } = this.#session;
+    delete this.#session.front;
+    // They look at this window now, and an empty one looks broken. Nobody else has to wait for it.
+    if (front) void this.#tab(front).catch(() => {});
   }
 
   stop(): Promise<void> {
