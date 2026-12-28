@@ -164,7 +164,9 @@ it('waits for one that another command started, however slow this computer is', 
   await writeFile(join(home, 'here.json'), JSON.stringify(here));
   // The words go to it as a call, because this command started before it was there.
   expect((await said).err).not.toContain('could not start');
-  expect(asked.map(({ path }) => path)).toEqual(['/v1/status']);
+  // One that it starts meanwhile may ask as well, and then hears that there is one already.
+  const its = asked.filter(({ body }) => !body.includes('"serve"'));
+  expect(its.map(({ path }) => path)).toEqual(['/v1/status']);
   await letGo();
 });
 
