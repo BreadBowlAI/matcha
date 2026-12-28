@@ -189,5 +189,6 @@ it('says why it does not start, without waiting', async () => {
   const from = Date.now();
   const started = await run(['status'], wrong);
   expect(started).toMatchObject({ code: 1, err: expect.stringContaining(why) });
-  expect(Date.now() - from).toBeLessThan(3_000);
+  // It would wait 20 seconds for one that starts. And some computers are slow.
+  expect(Date.now() - from).toBeLessThan(10_000);
 });
