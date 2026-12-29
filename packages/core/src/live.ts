@@ -32,8 +32,17 @@ export class Live {
     return live;
   }
 
-  /** Nothing while a person has it. */
+  /** Nothing while a person has it. Starts it when nobody needed it since then. */
   async runner(): Promise<Runner | undefined> {
+    if (await this.now()) return this.#now;
+    await this.#change(async () => {
+      if (!this.#now && !this.#lent && !this.#ended) await this.#again();
+    });
+    return this.#now;
+  }
+
+  /** The one that runs, if there is one. */
+  async now(): Promise<Runner | undefined> {
     await this.#changing;
     return this.#now;
   }
@@ -43,25 +52,26 @@ export class Live {
   }
 
   /**
-   * Lets a person have it in an ordinary window. `left` is called when they close that, and the agent has it
-   * again. False where there is no screen for one.
+   * Lets a person have it in an ordinary window. `left` is called when they close that. The agent's own starts
+   * when it needs one: on a Mac it would look as if theirs never went away. False where there is no screen.
    */
   lend(tab: string | undefined, left: () => void): Promise<boolean> {
     return this.#change(async () => {
       const { host } = this.#options;
+      if (!host.lend || this.#lent) return false;
+      if (!this.#now) await this.#again();
       const before = this.#now;
-      if (!host.lend || !before) return false;
+      if (!before) return false;
       this.#now = undefined;
       const lent = await host.lend(before, tab).catch(async (error) => {
         await this.#again();
         throw error;
       });
       this.#lent = lent;
-      void lent.closed.then(async () => {
+      void lent.closed.then(() => {
         // Closed by Matcha, and not by them.
         if (this.#lent !== lent) return;
-        // If this fails, the agent's next command says why.
-        await this.takeBack().catch(() => {});
+        this.#lent = undefined;
         left();
       });
       return true;

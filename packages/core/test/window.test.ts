@@ -31,8 +31,23 @@ describe('a person that an agent needs', () => {
     const answer = matcha.call(agent, 'answer', { ask });
     windows[0]?.leave();
     expect(await answer).toMatchObject({ state: 'done', tab: 't1' });
+
+    // Nothing starts before someone needs it, and then only one does.
+    const [work] = (await matcha.call<'status'>(agent, 'status', {})).environments;
+    expect(work).toMatchObject({ open: false, tabs: [] });
+    expect(browsers).toHaveLength(1);
+    const look = () => matcha.call(agent, 'look', { tab: 't1' });
+    await Promise.all([look(), look()]);
     expect(browsers).toHaveLength(2);
-    await matcha.call(agent, 'look', { tab: 't1' });
+  });
+
+  it('gets another one, also when the agent did nothing in between', async () => {
+    const { matcha, ask, windows } = await asking();
+    windows[0]?.leave();
+    await matcha.call(agent, 'answer', { ask });
+    const again = { kind: 'help', about: 'Now the code', tab: 't1' };
+    expect(await matcha.call(agent, 'ask', again)).toMatchObject({ window: true });
+    expect(windows).toHaveLength(2);
   });
 
   it('can have it on their phone instead', async () => {

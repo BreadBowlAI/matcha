@@ -228,9 +228,10 @@ export class Matcha {
         environments: await Promise.all(
           mine.map(async ({ id, temporary = false, only_me = false }) => {
             const live = await this.#live.get(keyOf(who.tenant, id))?.catch(() => undefined);
-            const tabs = (await (await live?.runner())?.tabs()) ?? [];
-            const info = { env: id, temporary, only_me, open: live !== undefined, tabs };
-            return live?.isLent ? { ...info, with_person: true } : info;
+            const runner = await live?.now();
+            const tabs = (await runner?.tabs()) ?? [];
+            const info = { env: id, temporary, only_me, open: runner !== undefined, tabs };
+            return live?.isLent ? { ...info, open: true, with_person: true } : info;
           }),
         ),
         asks: this.#asks
