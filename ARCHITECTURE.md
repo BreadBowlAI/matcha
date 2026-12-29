@@ -145,6 +145,8 @@ apps/cli ─► server ─► core ─► blanks, manifest ─► protocol
 | ------------------------------------------- | -------------------------------------------------------------------------------- |
 | `host.ts`                                   | Starts Chromium                                                                  |
 | `own-chromium.ts`, `explain.ts`             | Getting Chromium the first time, and saying what is in its way                   |
+| `unseen.ts`, `mac.ts`, `quiet.ts`           | Giving the agent's browser a window, and keeping that off everyone's screen      |
+| `ordinary.ts`                               | The window that a person has for themselves                                      |
 | `runner.ts`                                 | Opens, closes and remembers tabs. The parts below do the rest                    |
 | `tab.ts`                                    | One tab: looking, waiting, finding things by name                                |
 | `acting.ts`                                 | Clicking, typing and choosing, and saying what that changed                      |

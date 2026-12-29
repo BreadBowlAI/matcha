@@ -9,8 +9,10 @@ import { censored } from './censored.ts';
 import { explain } from './explain.ts';
 import { hasScreen, openOrdinary } from './ordinary.ts';
 import { OwnChromium } from './own-chromium.ts';
+import { keepQuiet } from './quiet.ts';
 import { ChromiumRunner } from './runner.ts';
 import { readSession, writeSession } from './session.ts';
+import { type Unseen, unseenPlace } from './unseen.ts';
 
 export interface ChromiumOptions {
   /** Where an environment keeps its browser files. Treat this folder like a password. */
@@ -23,8 +25,10 @@ export interface ChromiumOptions {
   /** Turns off Chromium's own protection. For testing only. */
   unsafeNoSandbox?: boolean | undefined;
   saveEveryMs?: number | undefined;
-  /** Can a window be seen here? Left out: it looks for a screen itself. */
+  /** Can a person see a window here? Left out: it looks for a screen itself. */
   screen?: boolean | undefined;
+  /** False: the agent's browser has no window at all. Left out: one that nobody sees, where it can. */
+  window?: boolean | undefined;
 }
 
 /** Runs one Chromium per environment on this machine. */
@@ -46,11 +50,13 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
     const folder = options.folder(environment);
     const profile = join(folder, 'profile');
     await forgetTabs(profile);
+    await prepare(profile, 'person');
     // No rules about this network here: a person goes where they want, and the agent sees none of it.
     const lent = await openOrdinary(await pathOf(), {
       ...{ env: withShortTemp(process.env), address },
       args: [
-        ...[`--user-data-dir=${profile}`, '--hide-crash-restore-bubble', KEEP_COOKIES],
+        ...[`--user-data-dir=${profile}`, '--hide-crash-restore-bubble'],
+        ...[KEEP_COOKIES, KEEP_WHEN_CLOSED],
         // The one that Matcha drives has these too. Otherwise neither can read the other's cookies.
         ...['--password-store=basic', '--use-mock-keychain'],
         ...(options.unsafeNoSandbox ? ['--no-sandbox'] : []),
@@ -61,21 +67,18 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
     const tabs = session.tabs.map(({ storage, ...one }) =>
       one.id === tab || !storage ? one : { ...one, storage },
     );
-    const next = { ...session, tabs, cookies: [], window: true, front: tab };
-    await writeSession(sessionFile(folder), next);
+    await writeSession(sessionFile(folder), { ...session, tabs, cookies: [], front: tab });
     return lent;
   };
   return {
     ...(canShow && { lend }),
-    async start({ environment, secrets, toHide, keep, manifests, window }) {
+    async start({ environment, secrets, toHide, keep, manifests }) {
       const executablePath = await pathOf();
       const folder = options.folder(environment);
       // Before anything starts, because a newer Matcha may have written it.
       const session = await sessionOf(environment);
-      session.window = window ?? session.window;
-      const isSeen = session.window === true && canShow;
       const profile = join(folder, 'profile');
-      await switchOffHelpers(profile);
+      await prepare(profile, 'agent');
       const files = join(folder, 'files');
       // What was still in there after a crash belongs to nobody any more.
       await rm(files, { recursive: true, force: true });
@@ -84,9 +87,9 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
       await forgetTabs(profile);
       const { env, rules } = wayOut(process.env);
       if (!options.allowPrivateNetwork) rules.push(privateHostRules(await ownNames()));
-      const context = await chromium
-        .launchPersistentContext(profile, {
-          headless: !isSeen,
+      const launch = (place?: Unseen) => {
+        const context = chromium.launchPersistentContext(profile, {
+          headless: !place,
           chromiumSandbox: !options.unsafeNoSandbox,
           acceptDownloads: true,
           downloadsPath: files,
@@ -96,20 +99,39 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
           handleSIGHUP: false,
           viewport: screen ?? { width: 1280, height: 800 },
           executablePath,
-          env: withShortTemp(env),
+          env: { ...withShortTemp(env), ...place?.env },
           args: [
+            ...(place?.args ?? []),
             `--host-resolver-rules=${rules.join(', ')}`,
             KEEP_COOKIES,
             // Otherwise it draws what moves a frame further than where it says that it is, and then a
             // cover in a picture is beside what it should hide.
             '--disable-threaded-animation',
+            // Someone works on this computer, and a page may start a video.
+            '--mute-audio',
+            // They would take a piece of every page.
+            '--hide-scrollbars',
           ],
           ...(locale && { locale }),
           ...(timezone && { timezoneId: timezone }),
+        });
+        place?.hide(profile);
+        return context;
+      };
+      let place = options.window === false ? undefined : await unseenPlace(folder);
+      const context = await launch(place)
+        .catch((error: Error) => {
+          if (!place) throw error;
+          // It can still do most things without one.
+          place.end();
+          place = undefined;
+          return launch();
         })
         .catch((error: Error) => {
           throw new MatchaError('INTERNAL', explain(error.message, executablePath));
         });
+      if (place) keepQuiet(context);
+      context.once('close', () => place?.end());
       const censor = new Censor();
       censor.follow(await manifests());
       const runner = new ChromiumRunner({
@@ -125,7 +147,7 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
         allowPrivate: options.allowPrivateNetwork ?? false,
         saveEveryMs: options.saveEveryMs ?? 15_000,
         learns: !environment.only_me,
-        window: isSeen ? 'open' : canShow ? 'can' : undefined,
+        hasWindow: place !== undefined,
       });
       await runner.restore().catch(async (error) => {
         // Otherwise it stays, with nobody to close it.
@@ -181,6 +203,12 @@ export function wayOut(given: NodeJS.ProcessEnv): { env: NodeJS.ProcessEnv; rule
 const KEEP_COOKIES = '--restore-last-session';
 
 /**
+ * And that one does not count any more when a person closes the last window. This does. There is a setting
+ * for it too, but on a Mac, Chromium undoes that when someone else has written it.
+ */
+const KEEP_WHEN_CLOSED = '--enable-features=SessionRestoreInfobar:continue_session/true';
+
+/**
  * That one also brings back the tabs, and Matcha opens them itself. Chromium keeps them in "Sessions", and
  * newer ones in "Sessions_Encrypted" too. "Session Storage" is something else, and stays.
  */
@@ -206,16 +234,29 @@ async function ownNames(): Promise<string[]> {
 }
 
 /**
+ * What a page can ask of the person in front of the browser. For an agent there is nobody, and the page
+ * would wait for ever.
+ */
+const QUESTIONS = [
+  ...['notifications', 'geolocation', 'media_stream_camera', 'media_stream_mic', 'clipboard'],
+  ...['midi', 'midi_sysex', 'usb_guard', 'serial_guard', 'hid_guard', 'bluetooth_guard'],
+  ...['file_system_read_guard', 'file_system_write_guard', 'local_fonts', 'idle_detection'],
+  ...['window_placement', 'local_network_access', 'local_network', 'loopback_network'],
+];
+const NO = 2;
+
+/**
  * Chromium wants to help with passwords and forms. It asks Google whether a password was leaked,
  * and if so it opens a warning that nobody sees here and that takes every click from then on.
- * Matcha has a vault for this, so all of it is off.
+ * Matcha has a vault for this, so all of it is off. For an agent, so is what waits for a person.
  */
-async function switchOffHelpers(profile: string): Promise<void> {
+async function prepare(profile: string, who: 'agent' | 'person'): Promise<void> {
   const file = join(profile, 'Default', 'Preferences');
   await mkdir(join(profile, 'Default'), { recursive: true, mode: 0o700 });
   const old = await readFile(file, 'utf8')
     .then(JSON.parse)
     .catch(() => ({}));
+  const isAgent = who === 'agent';
   const settings = {
     ...old,
     credentials_enable_service: false,
@@ -223,8 +264,12 @@ async function switchOffHelpers(profile: string): Promise<void> {
       ...old.profile,
       password_manager_enabled: false,
       password_manager_leak_detection: false,
+      default_content_setting_values: isAgent
+        ? Object.fromEntries(QUESTIONS.map((name) => [name, NO]))
+        : {},
     },
     autofill: { ...old.autofill, profile_enabled: false, credit_card_enabled: false },
+    printing: { ...old.printing, enabled: !isAgent },
   };
   await writeFile(file, JSON.stringify(settings), { mode: 0o600 });
 }

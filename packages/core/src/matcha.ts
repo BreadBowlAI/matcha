@@ -120,11 +120,8 @@ export class Matcha {
       vault: parts.vault,
       environments: (tenant) => this.#environments(tenant),
       runner: (tenant, env) => this.#runner(tenant, env),
-      window: async (tenant, env) => {
-        const live = await this.#live.get(keyOf(tenant, env));
-        return live?.isLent ? 'open' : parts.runners.lend ? 'can' : undefined;
-      },
-      lend: async (tenant, env, tab) => (await this.#open(tenant, env)).lend(tab),
+      isLent: async (tenant, env) => (await this.#live.get(keyOf(tenant, env)))?.isLent ?? false,
+      lend: async (tenant, env, tab, left) => (await this.#open(tenant, env)).lend(tab, left),
       takeBack: async (tenant, env) => (await this.#live.get(keyOf(tenant, env)))?.takeBack(),
       unlock: (tenant, env, open) => this.#unlock(tenant, env, open),
       lock: (tenant) => this.#lock(tenant),
@@ -402,7 +399,7 @@ export class Matcha {
         only_me: isOnlyMe ? ('here' as const) : (await isThere()) ? 'elsewhere' : 'none',
       };
     },
-    vault: async (who) => ({ link: await this.#linkFor(who, () => '/vault') }),
+    vault: async (who) => ({ link: (await this.#links(who))('/vault') }),
     'sign-in': async (who, { env, ...how }) => {
       await this.#mayBeElsewhere(who, env, how.secret);
       const runner = await this.#runner(who.tenant, env);
@@ -481,7 +478,7 @@ export class Matcha {
       return { ...pass, what: program };
     },
 
-    ask: async (who, { env, kind, about, tab, name, site, username, as, tag: tags }) => {
+    ask: async (who, { env, kind, about, tab, live, name, site, username, as, tag: tags }) => {
       const wanted = { tenant: who.tenant, agent: who.agent, env, kind, about };
       const known = name ? await this.#mine(who.tenant, env, name) : undefined;
       if (kind === 'unlock' && !(await this.#exists(who.tenant, env)).only_me) {
@@ -512,13 +509,12 @@ export class Matcha {
       const secret = isNew
         ? { name, kind: kindOfSecret, sites: checkSites(site), username, tags }
         : known && { ...known, sites: kind === 'yes' ? checkSites(site) : known.sites };
-      let id = '';
-      const link = await this.#linkFor(who, () => {
-        const ask = this.#asks.make({ ...wanted, tab, ...(secret && { secret }) });
-        id = ask.id;
-        return `/ask/${ask.token}`;
-      });
-      return { ask: id, link };
+      const linkTo = await this.#links(who);
+      const ask = this.#asks.make({ ...wanted, tab, ...(secret && { secret }) });
+      const link = linkTo(`/ask/${ask.token}`);
+      const hasWindow =
+        kind === 'help' && !live && who.may === 'act' && (await this.person.openWindow(ask));
+      return { ask: ask.id, link, ...(hasWindow && { window: true }) };
     },
     answer: async (who, { ask: id, seconds }) => {
       const ask = this.#asks.get(who.tenant, id);
@@ -532,13 +528,8 @@ export class Matcha {
         ...infoOf(ask),
         ...(ask.note && { note: ask.note }),
         ...(given && { secret: given }),
+        ...(ask.kind === 'help' && ask.tab && { tab: ask.tab }),
       };
-    },
-
-    window: async (who, { env, off }) => {
-      const live = await this.#open(who.tenant, env);
-      await live.show(!off);
-      return { window: !off, tabs: await (await this.#runner(who.tenant, env)).tabs() };
     },
 
     'env.new': (who, input) => {
@@ -587,11 +578,11 @@ export class Matcha {
   };
 
   /** The first link also lets its person pick their password. Nobody else can do that. */
-  async #linkFor(who: Principal, path: () => string): Promise<string> {
+  async #links(who: Principal): Promise<(path: string) => string> {
     const first = await this.person.first(who.tenant);
     if (first && !who.is_local) throw noPassword();
     // What comes after the "#" is not sent, so it is in no log on the way.
-    return this.#parts.linkFor(path()) + (first ? `#first=${first}` : '');
+    return (path) => this.#parts.linkFor(path) + (first ? `#first=${first}` : '');
   }
 
   /** Only what a job needs: some logins, or a copy of another environment, or a part of one. */

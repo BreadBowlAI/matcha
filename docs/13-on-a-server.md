@@ -20,6 +20,9 @@ export MATCHA_URL=https://matcha.example.com MATCHA_KEY=…
 matcha status
 ```
 
+**On Linux, also install `xvfb`**, like with `sudo apt install xvfb`. Then the browser has a window that nobody sees, and that is
+what many sites want. Without it, everything else works the same.
+
 From here on the agent uses the same commands. Give each agent its own key. `--read-only` makes one that can only look, and
 `--env <name>` one that has only that environment.
 

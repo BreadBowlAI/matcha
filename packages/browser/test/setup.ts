@@ -8,7 +8,7 @@ const folders: string[] = [];
 afterAll(() => Promise.all(folders.map((folder) => rm(folder, { recursive: true, force: true }))));
 
 /** A real Chromium that keeps its environments in a folder of its own. */
-export async function testHost(screen = false) {
+export async function testHost(screen = false, window = true) {
   const root = await mkdtemp(join(tmpdir(), 'matcha-runner-'));
   folders.push(root);
   return chromiumHost({
@@ -16,6 +16,7 @@ export async function testHost(screen = false) {
     executablePath: process.env.MATCHA_CHROMIUM,
     allowPrivateNetwork: true,
     screen,
+    window,
     unsafeNoSandbox: process.env.MATCHA_UNSAFE_NO_SANDBOX === '1',
   });
 }

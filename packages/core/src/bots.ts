@@ -11,12 +11,6 @@ export const isBotCheck = (title: string, address = '') =>
 export const BOT_CHECK =
   'This is a check for robots, and not the page. Matcha does not try to get past it.';
 
-/** What to type next, from what the tab said about it. */
-export const nextAtCheck = (notices: string[], url: string, tab: string): string =>
-  notices.some((notice) => saysBotCheck([notice]) && / matcha window\b/.test(notice))
-    ? 'window'
-    : askAtCheck(url, tab);
-
 /** A tab says it with more: how to let a person do it there. */
 export const saysBotCheck = (notices: string[]): boolean =>
   notices.some((notice) => notice.startsWith(BOT_CHECK));

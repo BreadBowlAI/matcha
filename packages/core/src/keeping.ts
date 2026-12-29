@@ -9,7 +9,7 @@ import {
   writeAsking,
 } from '@matcha/manifest';
 import { type InputOf, MatchaError, type OutputOf } from '@matcha/protocol';
-import { BOT_CHECK, nextAtCheck, saysBotCheck } from './bots.ts';
+import { askAtCheck, BOT_CHECK, saysBotCheck } from './bots.ts';
 import { namesIn } from './hide.ts';
 import { isTab } from './names.ts';
 import type { Runner, WorkedOut } from './ports.ts';
@@ -53,7 +53,7 @@ export async function keepShortcut(
   const worked = await runner.workOut(tab, values, seen);
   if (saysBotCheck(worked.notices)) {
     throw new MatchaError('NOT_ALLOWED', BOT_CHECK, {
-      next: nextAtCheck(worked.notices, url, tab),
+      next: askAtCheck(url, tab),
     });
   }
   const ways = worked.ways.filter((one) => !request || one.requests.includes(request));

@@ -2,119 +2,120 @@ import { describe, expect, it } from 'vitest';
 import type { RunnerHost } from '../src/index.ts';
 import { agent, owner, theirPassword as password, setup } from './setup.ts';
 
-type Made = ReturnType<typeof setup>;
-
-/** A person who opened the agent's link, and gave their password. */
-const helping = async (made: Made = setup()) => {
-  const { matcha } = made;
-  const { ask, link } = await matcha.call(agent, 'ask', {
-    ...{ kind: 'help', about: 'Sign in', tab: 't1' },
-  });
-  const token = link.split('/').at(-1) ?? '';
-  const { pass } = await matcha.person.enter('local', password);
-  return { ...made, ask, token, pass, person: matcha.person };
+/** An agent that needs a hand with t1. */
+const asking = async (made = setup(), live = false, who = agent) => {
+  const wanted = { kind: 'help' as const, about: 'Sign in', tab: 't1', live };
+  const asked = await made.matcha.call<'ask'>(who, 'ask', wanted);
+  const token = asked.link.split('/').at(-1) ?? '';
+  const visit = async () => (await made.matcha.person.enter('local', password)).pass;
+  return { ...made, ...asked, token, visit, person: made.matcha.person };
 };
+const busy = (ask: string) => ({ code: 'PERSON_BUSY', next: `answer ${ask}` });
 
-describe('a browser with a window', () => {
-  it('starts again with one, and without', async () => {
-    const { matcha, start, browsers, released } = setup();
-    await matcha.call(agent, 'look', { tab: 't1' });
-    const tabs = [expect.objectContaining({ tab: 't1' })];
-    expect(await matcha.call(agent, 'window', {})).toMatchObject({ window: true, tabs });
-    expect(await matcha.call(agent, 'window', { off: true })).toMatchObject({ window: false });
-    expect(start.mock.calls.map(([{ window }]) => window)).toEqual([undefined, true, false]);
-    expect(browsers.map(({ stop }) => stop.mock.calls.length)).toEqual([1, 1, 0]);
-    // It is the same open environment all the time.
-    expect(released).not.toHaveBeenCalled();
-    await matcha.stop();
-    expect(released).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps a temporary environment', async () => {
-    const { matcha, environments } = setup();
-    const env = 'errand';
-    await matcha.call(owner, 'env.new', { env, temporary: true });
-    await matcha.call(owner, 'window', { env });
-    expect(environments.map(({ id }) => id)).toContain(env);
-    await matcha.call(owner, 'env.close', { env });
-    expect(environments.map(({ id }) => id)).not.toContain(env);
-  });
-
-  it('goes on as before when there is no window to be had', async () => {
-    const { matcha, start, released } = setup();
-    await matcha.call(agent, 'look', { tab: 't1' });
-    start.mockRejectedValueOnce(new Error('No screen after all.'));
-    await expect(matcha.call(agent, 'window', {})).rejects.toBeDefined();
-    await matcha.call(agent, 'look', { tab: 't1' });
-    expect(start.mock.calls.at(-1)?.[0].window).toBe(false);
-    expect(released).not.toHaveBeenCalled();
-  });
-
-  it('says so where there is no screen', async () => {
-    const runners: RunnerHost = { start: setup().start, copy: setup().copy };
-    const { matcha, person, token, pass, start } = await helping(setup([], { runners }));
-    await expect(matcha.call(agent, 'window', {})).rejects.toMatchObject({ code: 'NOT_SUPPORTED' });
-    expect(start).not.toHaveBeenCalled();
-    expect(await person.see(token, pass)).toMatchObject({ window: undefined });
-    await expect(person.window(token, pass)).rejects.toMatchObject({ code: 'NOT_SUPPORTED' });
-  });
-});
-
-describe('a window that a person has for themselves', () => {
-  it('is theirs until they are done', async () => {
-    const { matcha, ask, token, pass, person, windows, browsers, log } = await helping();
-    expect(await person.see(token, pass)).toMatchObject({ window: 'can', tab: 't1' });
-    await person.window(token, pass);
+describe('a person that an agent needs', () => {
+  it('gets the tab in a window, and closing it means done', async () => {
+    const { matcha, ask, window, windows, browsers, log } = await asking();
+    expect(window).toBe(true);
     expect(windows).toMatchObject([{ tab: 't1' }]);
-    expect(await person.see(token, pass)).toMatchObject({ window: 'open', tabs: [], tab: 't1' });
-    expect(log.at(-1)).toMatchObject({ call: 'opened a window', target: 't1' });
+    expect(log).toContainEqual(expect.objectContaining({ call: 'got a window', target: 't1' }));
 
     // Matcha has no browser meanwhile, and opens none on the same files.
-    const busy = { code: 'PERSON_BUSY', next: `answer ${ask}` };
-    await expect(matcha.call(agent, 'look', { tab: 't1' })).rejects.toMatchObject(busy);
-    await expect(matcha.call(agent, 'open', { url: 'a.test' })).rejects.toMatchObject(busy);
-    await expect(person.picture(token, pass, 't1')).rejects.toMatchObject(busy);
+    await expect(matcha.call(agent, 'look', { tab: 't1' })).rejects.toMatchObject(busy(ask));
+    await expect(matcha.call(agent, 'open', { url: 'a.test' })).rejects.toMatchObject(busy(ask));
     expect(await matcha.call(agent, 'status', {})).toMatchObject({
       environments: expect.arrayContaining([expect.objectContaining({ with_person: true })]),
-      asks: [{ ask }],
+      asks: [{ ask, state: 'waiting' }],
     });
     expect(browsers).toHaveLength(1);
 
-    await person.finish(token, pass, 'done');
+    const answer = matcha.call(agent, 'answer', { ask });
+    windows[0]?.leave();
+    expect(await answer).toMatchObject({ state: 'done', tab: 't1' });
+    expect(browsers).toHaveLength(2);
+    await matcha.call(agent, 'look', { tab: 't1' });
+  });
+
+  it('can have it on their phone instead', async () => {
+    const { matcha, ask, token, visit, person, windows, browsers } = await asking();
+    const pass = await visit();
+    expect(await person.see(token, pass)).toMatchObject({ in_window: true, tabs: [], tab: 't1' });
+    await expect(person.picture(token, pass, 't1')).rejects.toMatchObject(busy(ask));
+
+    await person.comeHere(token, pass);
     expect(windows[0]?.close).toHaveBeenCalledTimes(1);
     expect(browsers).toHaveLength(2);
+    const seen = await person.see(token, pass);
+    expect(seen).toMatchObject({ state: 'helping', tab: 't1' });
+    expect(seen.in_window).toBeUndefined();
+    await person.finish(token, pass, 'done');
     expect(await matcha.call(agent, 'answer', { ask })).toMatchObject({ state: 'done' });
-    await matcha.call(agent, 'look', { tab: 't1' });
   });
 
-  it('comes back when they close it, and their ask stays open', async () => {
-    const { matcha, ask, token, pass, person, windows } = await helping();
-    await person.window(token, pass);
-    windows[0]?.leave();
-    await expect.poll(() => person.see(token, pass)).toMatchObject({ window: 'can' });
-    await matcha.call(agent, 'look', { tab: 't1' });
-    const { state } = await matcha.call(agent, 'answer', { ask, seconds: 0 });
-    expect(state).toBe('helping');
-    await person.window(token, pass);
-    expect(windows).toHaveLength(2);
+  it('can also say on the page that they are done', async () => {
+    const { matcha, ask, token, visit, person, windows, browsers } = await asking();
+    await person.finish(token, await visit(), 'no', 'I lost my phone');
+    expect(windows[0]?.close).toHaveBeenCalledTimes(1);
+    expect(browsers).toHaveLength(2);
+    const said = { state: 'no', note: 'I lost my phone' };
+    expect(await matcha.call(agent, 'answer', { ask })).toMatchObject(said);
   });
 
-  it('is only for who was asked for help', async () => {
-    const { matcha, token, person, windows } = await helping();
-    await expect(person.window(token, 'a guess')).rejects.toMatchObject({ code: 'LOCKED' });
-    const { link } = await matcha.call(agent, 'ask', { kind: 'yes', about: 'Is that right?' });
-    const { pass } = await person.enter('local', password);
-    const yes = link.split('/').at(-1) ?? '';
-    await expect(person.window(yes, pass)).rejects.toMatchObject({ code: 'NOT_ALLOWED' });
+  it('gets the page just as it is when it may not load again', async () => {
+    const { window, windows, browsers, token, visit, person } = await asking(setup(), true);
+    expect(window).toBeUndefined();
     expect(windows).toEqual([]);
+    expect(browsers).toHaveLength(1);
+    expect((await person.see(token, await visit())).in_window).toBeUndefined();
   });
 
-  it('closes with Matcha', async () => {
-    const { matcha, token, pass, person, windows, browsers, released } = await helping();
-    await person.window(token, pass);
+  it.each([
+    ['there is no screen', () => ({ start: setup().start, copy: setup().copy }) as RunnerHost],
+    [
+      'the window does not open',
+      () => {
+        const lend = async (from: { stop(): Promise<void> }) => {
+          await from.stop();
+          throw new Error('No screen after all.');
+        };
+        return { start: setup().start, copy: setup().copy, lend } as RunnerHost;
+      },
+    ],
+  ])('still has the link when %s', async (_why, runners) => {
+    const made = await asking(setup([], { runners: runners() }));
+    const { matcha, window, ask, token, visit, person } = made;
+    expect(window).toBeUndefined();
+    await matcha.call(agent, 'look', { tab: 't1' });
+    await person.finish(token, await visit(), 'done');
+    expect(await matcha.call(agent, 'answer', { ask })).toMatchObject({ state: 'done' });
+  });
+
+  it('is not disturbed for anything else, or by who may only look', async () => {
+    const made = setup();
+    await made.matcha.call(agent, 'ask', { kind: 'yes', about: 'Is that right?' });
+    const { window } = await asking(made, false, { ...agent, may: 'read' });
+    expect(window).toBeUndefined();
+    expect(made.windows).toEqual([]);
+  });
+
+  it('loses the window when Matcha stops', async () => {
+    const { matcha, windows, browsers, released } = await asking();
     await matcha.stop();
     expect(windows[0]?.close).toHaveBeenCalledTimes(1);
     expect(browsers).toHaveLength(1);
     expect(released).toHaveBeenCalledTimes(1);
+  });
+
+  it('can keep a temporary environment open', async () => {
+    const { matcha, environments, windows } = setup();
+    const env = 'errand';
+    await matcha.call(owner, 'env.new', { env, temporary: true });
+    const { ask } = await matcha.call(owner, 'ask', {
+      ...{ env, kind: 'help', about: 'Sign in', tab: 't1' },
+    });
+    windows[0]?.leave();
+    await matcha.call(owner, 'answer', { ask });
+    expect(environments.map(({ id }) => id)).toContain(env);
+    await matcha.call(owner, 'env.close', { env });
+    expect(environments.map(({ id }) => id)).not.toContain(env);
   });
 });

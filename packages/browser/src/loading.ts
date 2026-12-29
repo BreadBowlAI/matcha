@@ -2,6 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { type Extra, type Lines, withExtras, withLines } from '@matcha/core';
 import { MatchaError, sameSite } from '@matcha/protocol';
 import type { CDPSession, Frame, JSHandle, Page, Request } from 'playwright-core';
+import { toFront } from './quiet.ts';
 
 const ASKS = ['document', 'xhr', 'fetch'];
 const COUNTS = [...ASKS, 'script'];
@@ -340,7 +341,7 @@ export class Loading {
     this.isNew = false;
     this.#isInside = frame !== this.#page.mainFrame();
     // After a click or two on a tab behind another, Chromium draws it once a second from then on.
-    await this.#page.bringToFront().catch(() => {});
+    await toFront(this.#page);
     await this.#watchIn(frame);
   }
 

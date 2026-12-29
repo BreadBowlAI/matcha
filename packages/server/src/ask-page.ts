@@ -57,13 +57,11 @@ const body = `<main id="yes" hidden>
     <div><p class="soft who"></p><h1 class="about"></h1></div>
     <div class="row"><button class="main" data-finish="done">Done</button><button data-finish="no">I can't</button></div>
   </div>
-  <div id="to-window" class="note" hidden>
-    <p>Does the site say that you are a robot, or not let you sign in? Then do it in an ordinary window. Nothing but you uses that one.</p>
-    <button id="open-window">Open a window</button>
-  </div>
   <div id="in-window" class="note" hidden>
-    <h2>It is in a window of its own now</h2>
-    <p>You find it on this computer, next to your other windows. Only you use it, and the agent waits. Do it there, then come back here and press <strong>Done</strong>.</p>
+    <h2>It is open in a window</h2>
+    <p>You find it on the computer that Matcha runs on. Do it there, and close that window when you are done.</p>
+    <p>Are you somewhere else?</p>
+    <button id="come-here">Do it here</button>
   </div>
   <div id="live">
     <div id="tabs" role="group" aria-label="Tabs"></div>
@@ -142,14 +140,11 @@ $('show-delete').onclick = async () => {
   try { await call('delete'); end('Deleted. The agent can carry on.'); } catch (error) { say(error.message); }
 };
 
-// The window opens where Matcha runs, and that is no use to someone on their phone.
-const isHere = ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
 let away = false;
 function tabs(now) {
-  away = now.window === 'open';
+  away = now.in_window === true;
   $('in-window').hidden = !away;
   $('live').hidden = away;
-  $('to-window').hidden = away || !(isHere && now.window === 'can');
   if (away) return;
   tab = now.tab;
   const buttons = now.tabs.map((item) => {
@@ -164,14 +159,11 @@ function tabs(now) {
   $('address').textContent = now.tabs.find((item) => item.tab === tab)?.url ?? '';
 }
 
-$('open-window').onclick = async () => {
-  $('open-window').disabled = true;
+$('come-here').onclick = async () => {
+  $('come-here').disabled = true;
   say('');
-  // Pictures would come from a browser that is not there any more.
-  away = true;
-  try { await sending; await call('window'); } catch (error) { say(error.message); }
-  await data('see').then(tabs, () => {});
-  $('open-window').disabled = false;
+  try { await call('here'); tabs(await data('see')); } catch (error) { say(error.message); }
+  $('come-here').disabled = false;
 };
 
 async function watch() {
@@ -179,7 +171,8 @@ async function watch() {
   while (!over && shown === 'help') {
     if (away) {
       await new Promise((resolve) => setTimeout(resolve, 1000));
-      if (!over && !$('open-window').disabled) await data('see').then(tabs, () => {});
+      // When they close it, this one is finished too.
+      if (!over && !$('come-here').disabled) await data('see').then(tabs, (error) => end(error.message));
       continue;
     }
     try {

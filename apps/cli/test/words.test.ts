@@ -172,6 +172,11 @@ describe('an answer', () => {
     expect(print('ask', near, 'main')).toContain('opens on this computer only');
     const far = { ask: 'a1', link: 'https://matcha.example.com/ask/x' };
     expect(print('ask', far, 'main')).not.toContain('this computer');
+    // It is in front of them already, so a link that only opens there is no use.
+    const shown = print('ask', { ...near, window: true }, 'main');
+    expect(shown).toMatch(/^It is open in a window on this computer now/);
+    expect(shown).not.toContain(near.link);
+    expect(print('ask', { ...far, window: true }, 'main')).toContain(far.link);
   });
 
   it('shows blanks one per line, and what became of them', () => {

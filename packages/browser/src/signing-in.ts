@@ -236,7 +236,7 @@ export function explain(
   if (stopped.why === 'waits') {
     return {
       problem: `The page took it, but wants something else first. It says: ${JSON.stringify(stopped.says)}`,
-      next: `ask help "Finish signing in to ${name}" --tab ${tab}`,
+      next: `ask help "Finish signing in to ${name}" --tab ${tab} --live`,
     };
   }
   if (stopped.why === 'not shown') {
@@ -257,7 +257,7 @@ export function explain(
   }
   const { asks } = stopped;
   const next: Record<string, string> = {
-    code: `ask help "Type the code for ${name}" --tab ${tab}`,
+    code: `ask help "Type the code for ${name}" --tab ${tab} --live`,
     password: `ask secret "The password for ${name}" --name ${name} --site ${sites[0]}`,
     'user name': look,
   };

@@ -31,7 +31,7 @@ import {
   parseAddress,
   type SecretInfo,
 } from '@matcha/protocol';
-import { BOT_CHECK, isBotCheck, nextAtCheck } from './bots.ts';
+import { askAtCheck, BOT_CHECK, isBotCheck } from './bots.ts';
 import { noTab } from './names.ts';
 import { cut, linesWith, mentions, START_OF_PAGE, withoutRefs } from './outline.ts';
 import type { Found, Look, Moved, Principal, Runner, SiteMaps } from './ports.ts';
@@ -168,7 +168,7 @@ export class Blanks {
           what: names.join(', '),
         },
         problems: problems.map((one) => ({ ...one, problem: BOT_CHECK })),
-        next: nextAtCheck(output.look.notices, output.look.url, output.look.tab),
+        next: askAtCheck(output.look.url, output.look.tab),
       };
     }
     const words = (isNew ? ['title'] : teachable)

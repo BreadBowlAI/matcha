@@ -1,6 +1,7 @@
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { checkFormat, sameSite, siteOf } from '@matcha/protocol';
 import type { BrowserContext, Page } from 'playwright-core';
+import { newPage } from './quiet.ts';
 
 /** Nothing is loaded from the site for this, but its address has to be there. */
 const OPEN_MS = 20_000;
@@ -23,8 +24,6 @@ export interface Session {
   origins: string[];
   /** Which login was used where, by site. */
   logins: Record<string, { secret: string; at: string }>;
-  /** It has a window, wherever there is a screen. */
-  window?: boolean | undefined;
   /** The tab that a person had in a window of their own. It loads by itself when they are done. */
   front?: string | undefined;
   /** Copied from another environment, and not put in yet. */
@@ -111,7 +110,7 @@ export async function onEach<T>(
 ): Promise<Map<string, T>> {
   const done = new Map<string, T>();
   if (origins.length === 0) return done;
-  const page = await context.newPage();
+  const page = await newPage(context);
   try {
     for (const origin of origins) {
       const result = await openBlank(page, origin, 5000).then(

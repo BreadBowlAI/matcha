@@ -43,6 +43,7 @@ import { readElements, type Written } from './elements.ts';
 import { Lending } from './lending.ts';
 import { fileIn, Loading, outlineOf } from './loading.ts';
 import { type Taken, takePieces } from './pieces.ts';
+import { newPage } from './quiet.ts';
 import type { Secrets } from './secrets.ts';
 import { shut } from './session.ts';
 import { steady } from './steady.ts';
@@ -632,7 +633,7 @@ export class Reader {
   }
 
   async #inPage<T>(work: (page: Page) => Promise<T>): Promise<T> {
-    const page = await this.#options.context.newPage();
+    const page = await newPage(this.#options.context);
     try {
       return await work(page);
     } finally {

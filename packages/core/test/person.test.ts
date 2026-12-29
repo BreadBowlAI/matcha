@@ -13,7 +13,7 @@ const askFor = async (request: RequestOf<'ask'>) => {
   const token = link.split('/').at(-1) ?? '';
   return { ...made, ask, token, person: made.matcha.person };
 };
-const help = { kind: 'help', about: 'Type the text code', tab: 't1' } as const;
+const help = { kind: 'help', live: true, about: 'Type the text code', tab: 't1' } as const;
 
 describe('asking a person', () => {
   it('waits for the answer, and passes on what they wrote', async () => {
@@ -144,7 +144,7 @@ describe('asking a person', () => {
   it('needs to know which tab, and which secret', async () => {
     const { matcha } = setup();
     for (const request of [
-      { kind: 'help', about: 'x' },
+      { kind: 'help', live: true, about: 'x' },
       { kind: 'secret', about: 'x' },
       { kind: 'secret', about: 'x', name: 'a', site: ['co.uk'] },
       { kind: 'secret', about: 'x', name: 'a', site: ['https://co.uk/login'] },

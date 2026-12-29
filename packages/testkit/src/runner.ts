@@ -953,7 +953,7 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
           signed_in: false,
           did: ['user name', 'password'],
           problem: 'The page asks for a code, and site-login has none.',
-          next: `ask help "Type the code for site-login" --tab ${tab}`,
+          next: `ask help "Type the code for site-login" --tab ${tab} --live`,
         });
       });
 
@@ -962,7 +962,7 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         // Without the code it would be a wrong try, so it is not sent.
         expect(await runner.signIn('site-login', tab)).toMatchObject({
           ...{ title: 'Sign in', signed_in: false, did: ['user name', 'password'] },
-          next: `ask help "Type the code for site-login" --tab ${tab}`,
+          next: `ask help "Type the code for site-login" --tab ${tab} --live`,
         });
         const { value } = vault[0] ?? {};
         Object.assign(vault[0] ?? {}, { code: codeSeed, value: 'not the password' });

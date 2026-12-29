@@ -114,8 +114,8 @@ interface Options {
   nextRequest: () => number;
   /** What a new tab asked its site for before anyone could listen. */
   early?: Request[];
-  /** Its browser has no window, and could have one. */
-  wantsWindow?: boolean;
+  /** Its browser has one, also when nobody sees it. */
+  hasWindow?: boolean | undefined;
 }
 
 type ToHide = Awaited<ReturnType<Secrets['toHide']>>;
@@ -160,7 +160,7 @@ export class Tab {
   /** The address we already said "you have a login for this" about. */
   hinted: string | undefined;
   readonly #name: string;
-  readonly #wantsWindow: boolean;
+  readonly #hasWindow: boolean;
   readonly #secrets: Secrets;
   readonly #censor: Censor;
   /** Secrets that nobody was told about yet. */
@@ -174,7 +174,7 @@ export class Tab {
   constructor(options: Options) {
     const { name, id, page, from, secrets, censor, nextRequest, early = [] } = options;
     this.#name = name;
-    this.#wantsWindow = options.wantsWindow ?? false;
+    this.#hasWindow = options.hasWindow ?? false;
     this.id = id;
     this.page = page;
     this.from = from;
@@ -382,11 +382,15 @@ export class Tab {
   }
 
   #atCheck(): string {
-    if (this.#wantsWindow) {
-      return `${BOT_CHECK} But many of these stop every browser without a window, also when a person sits there. Give it one, and look again: matcha ${commandIn(this.#name, 'window')}`;
-    }
     const ask = commandIn(this.#name, askAtCheck(this.page.url(), this.id));
-    return `${BOT_CHECK} Use another site, or let a person do it here: matcha ${ask}`;
+    return [
+      BOT_CHECK,
+      !this.#hasWindow &&
+        'Many of these stop every browser without a window. With Xvfb on this computer, this one has a window that nobody sees.',
+      `Use another site, or let a person do it: matcha ${ask}`,
+    ]
+      .filter(Boolean)
+      .join(' ');
   }
 
   /** What nobody could know from the text: that this is a file, or that there is a chart. */

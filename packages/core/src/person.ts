@@ -30,8 +30,8 @@ export interface Situation {
   state: string;
   tab?: string | undefined;
   tabs: TabInfo[];
-  /** For help: they can have the tab in an ordinary window on this machine, or they have it now. */
-  window?: 'can' | 'open' | undefined;
+  /** For help: it is in a window on the computer that Matcha runs on. */
+  in_window?: boolean | undefined;
   secret?: Ask['secret'];
   /** For secret: where the one with that name is used now, when this is for another site. */
   instead_of?: string[] | undefined;
@@ -62,8 +62,11 @@ interface Options {
   vault: Vault;
   environments: (tenant: string) => Promise<Environment[]>;
   runner: (tenant: string, env: string) => Promise<Runner>;
-  window: (tenant: string, env: string) => Promise<Situation['window']>;
-  lend: (tenant: string, env: string, tab: string | undefined) => Promise<void>;
+  isLent: (tenant: string, env: string) => Promise<boolean>;
+  /** `left` is called when they close it. False where there is no screen. */
+  lend: (
+    ...to: [tenant: string, env: string, tab: string | undefined, left: () => void]
+  ) => Promise<boolean>;
   takeBack: (tenant: string, env: string) => Promise<void>;
   /** Lets one environment in. `open` opens the only-me vault for it. */
   unlock: (tenant: string, env: string, open: () => Promise<void>) => Promise<void>;
@@ -250,8 +253,7 @@ export class PersonDoor {
   async see(token: string, pass: string): Promise<Situation> {
     const { ask, desk } = this.#open(token, pass);
     const isHelp = ask.kind === 'help';
-    const window = isHelp ? await this.#options.window(ask.tenant, ask.env) : undefined;
-    const isAway = window === 'open';
+    const isAway = isHelp && (await this.#options.isLent(ask.tenant, ask.env));
     const tabs = isHelp && !isAway ? await (await this.#runner(ask)).tabs() : [];
     if (ask.tab && !isAway && !tabs.some(({ tab }) => tab === ask.tab)) ask.tab = tabs.at(-1)?.tab;
     const items = ['unlock', 'secret'].includes(ask.kind) ? await desk.items() : [];
@@ -259,7 +261,8 @@ export class PersonDoor {
     const old = kind === 'secret' && items.find(({ name }) => name === secret?.name);
     const isMoved = old && secret && !staysOn(old.sites, secret.sites);
     return {
-      ...{ about, agent, env, kind, state: infoOf(ask).state, tab, tabs, secret, window },
+      ...{ about, agent, env, kind, state: infoOf(ask).state, tab, tabs, secret },
+      ...(isAway && { in_window: true }),
       ...(isMoved && { instead_of: old.sites }),
       items: kind === 'unlock' ? items.filter(({ only_me }) => only_me) : [],
     };
@@ -282,13 +285,25 @@ export class PersonDoor {
   }
 
   /**
-   * Some sites refuse a browser that a program drives, also when a person sits in front of it. So this
-   * gives them one that nobody drives. It is a window on the machine that Matcha runs on.
+   * Opens the tab on the screen of this machine, for whoever sits there. Closing that window means that they
+   * are done. Some sites refuse a browser that a program drives, also when a person sits in front of it, so
+   * this is one that nobody drives. It asks for no password, because it shows none.
    */
-  async window(token: string, pass: string): Promise<void> {
-    const { tenant, env, tab } = this.#help(token, pass);
-    await this.#options.lend(tenant, env, tab);
-    await this.#options.log(tenant, 'opened a window', tab ?? '', env);
+  async openWindow(ask: Ask): Promise<boolean> {
+    const { tenant, env, tab } = ask;
+    const left = () => {
+      if (ask.state === 'waiting') void this.#finish(ask, 'done').catch(() => {});
+    };
+    // When it doesn't open, there is still the link.
+    const isOpen = await this.#options.lend(tenant, env, tab, left).catch(() => false);
+    if (isOpen) await this.#options.log(tenant, 'got a window', tab ?? '', env);
+    return isOpen;
+  }
+
+  /** For someone who is not at that machine after all. */
+  async comeHere(token: string, pass: string): Promise<void> {
+    const { tenant, env } = this.#help(token, pass);
+    await this.#options.takeBack(tenant, env);
   }
 
   /** It goes straight to the vault. The agent only learns that it is there. */

@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Lent } from '@matcha/core';
 import { MatchaError } from '@matcha/protocol';
+import { lastWindowClosed } from './mac.ts';
 
 /** One that ends sooner than this never opened. */
 const OPEN_MS = 1_000;
@@ -31,7 +32,15 @@ export async function openOrdinary(
   const isOpen = await Promise.race([sleep(OPEN_MS, true), closed.then(() => false)]).catch(
     () => false,
   );
-  if (!isOpen) throw new MatchaError('INTERNAL', 'The window did not open. Use the page instead.');
+  if (!isOpen) throw new MatchaError('INTERNAL', 'The window did not open.');
+  if (process.platform === 'darwin' && child.pid) {
+    const over = new AbortController();
+    void closed.then(() => over.abort());
+    // If this doesn't work, they can still quit the program.
+    void lastWindowClosed(child.pid, over.signal)
+      .then(() => child.kill('SIGTERM'))
+      .catch(() => {});
+  }
   return {
     closed,
     async close() {

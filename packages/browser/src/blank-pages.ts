@@ -1,4 +1,5 @@
 import type { BrowserContext, Page } from 'playwright-core';
+import { newPage } from './quiet.ts';
 import { openBlank, shut } from './session.ts';
 
 const LOAD_MS = 20_000;
@@ -42,7 +43,7 @@ export class BlankPages {
   }
 
   async #make(address: string, host?: string): Promise<Page> {
-    const page = await this.#context.newPage();
+    const page = await newPage(this.#context);
     try {
       await openBlank(page, address, LOAD_MS, host);
       return page;

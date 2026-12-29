@@ -388,13 +388,20 @@ const printers: Printers = {
     left_out > 0 && `--- ${left_out} more letters. Use --max ${body.length + left_out} ---`,
   ],
 
-  ask: ({ ask, link }, { say }) => [
-    'Send this link to the person. They will need to open it themselves:',
-    link,
-    reachOf(link),
+  ask: ({ ask, link, window }, { say }) => [
+    window &&
+      'It is open in a window on this computer now. Tell the person to do it there, and to close that window when they are done.',
+    window && !isLocal(link) && `Are they somewhere else? Then send them this link: ${link}`,
+    ...(window
+      ? []
+      : [
+          'Send this link to the person. They will need to open it themselves:',
+          link,
+          reachOf(link),
+        ]),
     `Then wait for their answer. ${next(say(`answer ${ask} --seconds 300`))}`,
   ],
-  answer: ({ ask, env, kind, state, note, secret }, { say }) => [
+  answer: ({ ask, env, kind, state, note, secret, tab }, { say }) => [
     state === 'done'
       ? {
           help: 'They are done.',
@@ -410,12 +417,8 @@ const printers: Printers = {
           : 'No answer yet.',
     kind === 'unlock' && state === 'done' && next(`matcha ${commandIn(env, 'secrets')}`),
     note && `They wrote: ${note}`,
+    state === 'done' && tab && next(say(`look ${tab}`)),
     (state === 'waiting' || state === 'helping') && next(say(`answer ${ask}`)),
-  ],
-
-  window: ({ window, tabs }, { say }) => [
-    `The browser has ${window ? 'a' : 'no'} window now. Its tabs load again when you look at them.`,
-    ...tabs.slice(-1).map(({ tab }) => next(say(`look ${tab}`))),
   ],
 
   'env.new': (info) => [
@@ -432,9 +435,9 @@ const printers: Printers = {
 };
 
 /** Agents send links to phones, and this one would not open there. */
+const isLocal = (link: string) => /^http:\/\/(127\.0\.0\.1|localhost)\b/.test(link);
 const reachOf = (link: string) =>
-  /^http:\/\/(127\.0\.0\.1|localhost)\b/.test(link) &&
-  '(It opens on this computer only. For other devices, see: matcha help serve)';
+  isLocal(link) && '(It opens on this computer only. For other devices, see: matcha help serve)';
 
 const kindOf = ({ temporary, only_me }: { temporary: boolean; only_me: boolean }) => {
   const kinds = [temporary && 'temporary', only_me && 'only me'].filter(Boolean);

@@ -1038,7 +1038,7 @@ export const operations = {
   ask: operation({
     usage: 'ask <kind> <about>',
     about:
-      'Ask a person. Gives a link: send it to them, then use "answer". Kinds: help (they take over a tab), secret (they type in a user name and a password or key), yes (they decide), show (they see a secret of theirs), unlock (they let you into an only-me environment).',
+      'Ask a person, then use "answer". Kinds: help (they do something in a tab: it opens in a window on this computer, and closing that means done), secret (they type in a user name and a password or key), yes (they decide), show (they see a secret of theirs), unlock (they let you into an only-me environment). Send them the link it gives.',
     kind: 'read',
     input: z.object({
       env,
@@ -1047,6 +1047,12 @@ export const operations = {
         .describe('help, secret, yes, show or unlock'),
       about: z.string().min(1).max(500).describe('What you need, in plain words'),
       tab: z.string().optional().describe('For help: the tab to show them'),
+      live: z
+        .boolean()
+        .default(false)
+        .describe(
+          'For help: no window, only the link, with a live picture of the tab just as it is now. For a page that must not load again, like one that waits for a code',
+        ),
       name: secretName
         .optional()
         .describe('For secret: what to call it. For yes and show: the secret it is about'),
@@ -1064,7 +1070,11 @@ export const operations = {
         ),
       tag: tags,
     }),
-    output: z.object({ ask: z.string(), link: z.string() }),
+    output: z.object({
+      ask: z.string(),
+      link: z.string(),
+      window: z.boolean().optional().describe('It is open on the screen of this computer'),
+    }),
   }),
   answer: operation({
     usage: 'answer <ask>',
@@ -1077,19 +1087,8 @@ export const operations = {
     output: askInfo.extend({
       note: z.string().optional().describe('What the person wrote'),
       secret: secretInfo.optional().describe('The secret they gave, without its value'),
+      tab: z.string().optional().describe('For help: where they were'),
     }),
-  }),
-
-  window: operation({
-    usage: 'window',
-    about:
-      'Give the browser a window on the screen of this machine. Tabs and logins stay. Some sites stop every browser that has none. It keeps the window until you say --off.',
-    kind: 'write',
-    input: z.object({
-      env,
-      off: z.boolean().default(false).describe('Without a window again'),
-    }),
-    output: z.object({ window: z.boolean(), tabs: z.array(tabInfo) }),
   }),
 
   'env.new': operation({

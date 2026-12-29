@@ -20,7 +20,7 @@ about why they are the way they are.
 | Keep secrets                        | `secret new` `secret save` `secret share` `secret tag` `show` |
 | Use keys                            | `request` `exec`                                              |
 | Hide on a site, and write shortcuts | `censor` `manifest` `manifest set`                            |
-| Need a person                       | `ask` `answer` `window` `vault`                               |
+| Need a person                       | `ask` `answer` `vault`                                        |
 | Environments                        | `env new` `env show` `env close` `env delete`                 |
 
 ## What makes a command good for an agent

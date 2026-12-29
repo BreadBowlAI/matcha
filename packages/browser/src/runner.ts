@@ -60,6 +60,7 @@ import { ACT_MS } from './hands.ts';
 import { Learning } from './learning.ts';
 import { FRAME_MS, frameOf, soon } from './loading.ts';
 import { takePicture } from './pictures.ts';
+import { newPage, toFront } from './quiet.ts';
 import { Reader } from './reader.ts';
 import { checkUse, Secrets } from './secrets.ts';
 import {
@@ -102,8 +103,8 @@ interface Options {
   saveEveryMs: number;
   /** Remember what is done here, to learn how to do it again. Off where it should leave no trace. */
   learns: boolean;
-  /** It has one that people see, or it could have. */
-  window?: 'open' | 'can' | undefined;
+  /** Its tabs are in a window, also when nobody sees that one. */
+  hasWindow?: boolean;
 }
 
 /**
@@ -145,7 +146,7 @@ export class ChromiumRunner implements Runner {
     this.#context = context;
     this.#session = options.session;
     for (const tab of options.session.tabs) this.#asleep.set(tab.id, tab);
-    if (options.window === 'open') [this.#spare] = context.pages();
+    if (options.hasWindow) [this.#spare] = context.pages();
     const nextHidden = () => `h${this.#session.nextHidden++}`;
     const censor = options.censor ?? new Censor();
     this.#censor = censor;
@@ -247,7 +248,7 @@ export class ChromiumRunner implements Runner {
   async #newPage(): Promise<Page> {
     const spare = this.#spare;
     this.#spare = undefined;
-    return spare && !spare.isClosed() ? spare : this.#context.newPage();
+    return spare && !spare.isClosed() ? spare : newPage(this.#context);
   }
 
   async #shut(tab: Tab): Promise<void> {
@@ -258,8 +259,8 @@ export class ChromiumRunner implements Runner {
 
   /** A window closes with its last tab, and the browser with its last window. */
   async #keepOne(): Promise<void> {
-    if (this.#options.window !== 'open' || this.#tabs.size > 0) return;
-    this.#spare ??= await this.#context.newPage();
+    if (!this.#options.hasWindow || this.#tabs.size > 0) return;
+    this.#spare ??= await newPage(this.#context);
   }
 
   async go(id: string, url?: string): Promise<Look> {
@@ -622,7 +623,7 @@ export class ChromiumRunner implements Runner {
     const { page, trail, loading } = await this.#tab(id);
     trail.end();
     loading.isNew = false;
-    await page.bringToFront().catch(() => {});
+    await toFront(page);
     switch (input.do) {
       case 'click':
         await page.mouse.click(input.x, input.y);
@@ -652,7 +653,7 @@ export class ChromiumRunner implements Runner {
     await this.#context.addCookies(cookies);
     const { front } = this.#session;
     delete this.#session.front;
-    // They look at this window now, and an empty one looks broken. Nobody else has to wait for it.
+    // The agent looks there next, so it can load already. Nobody has to wait for it.
     if (front) void this.#tab(front).catch(() => {});
   }
 
@@ -698,12 +699,12 @@ export class ChromiumRunner implements Runner {
 
   /** `from` is the tab that opened it, if one did. */
   #adopt(page: Page, id: string, from?: Tab): Tab {
-    const { name, window } = this.#options;
+    const { name, hasWindow } = this.#options;
     const nextRequest = () => ++this.#lastRequest;
     const early = this.#early.filter((request) => frameOf(request) === page.mainFrame());
     this.#early = this.#early.filter((request) => !early.includes(request));
     const shared = { secrets: this.#secrets, censor: this.#censor, nextRequest };
-    const tab = new Tab({ name, id, page, from, ...shared, early, wantsWindow: window === 'can' });
+    const tab = new Tab({ name, id, page, from, ...shared, early, hasWindow });
     this.#tabs.set(id, tab);
     page.on('close', () => this.#leave(tab));
     page.on('framenavigated', (frame) => {

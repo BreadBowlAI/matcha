@@ -694,7 +694,7 @@ phone, a CAPTCHA, a payment, a password you don't have, or a decision that is
 theirs.
 
 ```sh
-matcha ask help "Type the code from your phone" --tab t1
+matcha ask help "Sign in to your bank" --tab t1
 matcha ask secret "Your GitHub login" --name github --site github.com
 matcha ask secret "Your Stripe key" --name stripe --site stripe.com --as key
 matcha ask yes 'Buy the $20 ticket for Friday?'
@@ -702,17 +702,20 @@ matcha ask show "The password you wanted" --name shop
 matcha ask unlock "Read your last bill" --env bank      # see: Only-me secrets
 ```
 
-**At a check for robots,** the answer has the command to type. Often it is `matcha window`: many sites stop every browser
-that has none. Is it still there after that? Then `ask help`: on that page the person can also open an ordinary window, and
-sign in there. Don't try to get past it yourself. Is the same thing on another site? Then that is quicker.
-
-Each one gives a link. **Send it to the person**, then wait:
+**`help` gives them the tab in a window on this computer.** Tell them to do it there, and to close the window when they are
+done. Each one also gives a link, for when they are somewhere else. **Send it to them**, then wait:
 
 ```sh
 matcha answer aB3xK --seconds 300
 ```
 
-While they are on a tab, leave that tab alone. Afterwards, `look` again.
+- **The tab loads again**, before and after. For a page that must not, like one that waits for a code or a form that you
+  filled in, add `--live`. Then there is no window, only the link, with the page just as it is.
+- **A code from their phone?** If you can talk with them, just ask for it, and `type` it yourself.
+- **At a check for robots,** `ask help` too. Don't try to get past it yourself. Is the same thing on another site? Then that
+  is quicker.
+
+While they are busy, leave that tab alone. Afterwards, `look` again.
 
 Do they want to see or change what is saved, or import or export logins?
 `matcha vault` gives a link for that.

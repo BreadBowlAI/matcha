@@ -6,7 +6,7 @@ People almost never touch Matcha. This page is about the other times.
 
 | The agent types                                                  | The person gets                                 |
 | ---------------------------------------------------------------- | ----------------------------------------------- |
-| `ask help "Type the code we texted" --tab t1`                    | The live tab, to click and type in              |
+| `ask help "Sign in to your bank" --tab t1`                       | The tab, in a window on their screen            |
 | `ask secret "Your GitHub login" --name github --site github.com` | A few fields. What they type goes to the vault  |
 | `ask yes 'Buy the $20 ticket?'`                                  | Yes or no, and room for a note                  |
 | `ask show "The password you wanted" --name shop`                 | Their own secret, to copy or delete             |
@@ -24,43 +24,51 @@ to the new site, and the page warns the person.
 **With a setup key, one ask lasts for ever.** The page has a field for the key behind one-time codes. Once that is
 filled in, the agent signs in to a two-step login alone, a month later, at night.
 
-## At a check for robots
+## One browser
 
-Matcha says that it is one, and what to type next. It doesn't try to get past it, and it never pretends to be another
-browser. There are three steps, and often the first is enough:
+There is one browser. **Either the agent has it, or the person does.**
 
-| Step                                                                | What it does                                                         |
-| ------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| 1. `matcha window`                                                  | Many checks stop every browser that has no window. This gives it one |
-| 2. `matcha ask help "Show the site that you are a person" --tab t1` | The person does the check on the live tab                            |
-| 3. They press **Open a window** on that page                        | An ordinary window, which no program drives, with the same logins    |
+```
+the agent works          it is stuck              the person           the agent goes on
+┌───────────────┐        ask help                 ┌───────────────┐    ┌───────────────┐
+│ nobody sees   │ ─────────────────────────────►  │ a window on   │ ─► │ nobody sees   │
+│ its window    │                                 │ their screen  │    │ its window    │
+└───────────────┘                                 └───────────────┘    └───────────────┘
+                                                  closing it = done
+```
 
-For step 3, some sites refuse any browser that a program drives, also when a person sits in front of it. So Matcha lets go,
-and the person signs in there. With **Done** the window closes, and the agent carries on with those logins. Meanwhile it can
-see nothing, and gets `PERSON_BUSY`.
+- **The agent's browser has a real window, and nobody sees it.** Many sites stop a browser that has none. On a Mac the program
+  is hidden, and on Linux it is on a screen that is only in memory (that needs `Xvfb`).
+- **The person's window is an ordinary one.** It has the same logins, and no program drives it. So they can also sign in where
+  a site refuses every browser that is driven. Meanwhile the agent sees nothing, and gets `PERSON_BUSY`.
+- **They need no password for it.** Whoever sits at that computer can use it already.
+- **The tab loads again** each time that it changes hands. What was typed there is gone. For a page that must not load again,
+  like one that waits for a code, there is `ask help … --live`: no window, and a live picture of the tab just as it is.
 
-- **It needs a screen** on the machine that Matcha runs on, and for step 3 the person has to sit there.
-- **The window stays** for that environment, until `matcha window --off`. The tabs load again each time.
-- Some sites still say no, or ask again on the next page. Then it is for the person to do, or for another site.
+**Somewhere else?** Then they open the link, press **Do it here**, and the window closes. They get the live picture on their
+phone. The same happens by itself where Matcha has no screen, like on a server.
+
+**At a check for robots,** Matcha says that it is one, and to ask a person. It doesn't try to get past it, and it never pretends
+to be another browser. Some sites still say no. Then it is for the person to do, or for another site.
 
 ## How it goes
 
 ```
-Agent    matcha ask help "Type the code" --tab t1
-Matcha   here is a link
-Agent    sends the link, in whatever chat it already has with the person
+Agent    matcha ask help "Sign in to your bank" --tab t1
+Matcha   opens a window, and gives a link too
+Agent    tells the person, in whatever chat it already has with them
 Agent    matcha answer aB3xK      waits, or does other work first
-Person   opens the link, gives their password, helps, presses Done
+Person   signs in, and closes the window
 Matcha   "They are done."
 Agent    looks at the tab and carries on
 ```
 
 **Matcha doesn't contact people. The agent does.** It already knows how to reach them. So there are no
-notifications to set up and no app to install. The page works on a phone.
+notifications to set up and no app to install. The link works on a phone.
 
 ## One password
 
-The person's page shows the **real** tab, secrets included. And the agent has the link too, because it sent
+The page behind a link shows the **real** tab, secrets included. And the agent has the link too, because it sent
 it. So the link alone opens nothing. It takes the person's password, and that opens their vault as well.
 
 - **The first time, they pick it.** Whoever does that owns the vault, so only a link that was made on Matcha's own machine
@@ -90,7 +98,7 @@ would notice, because their own would not work. To rule it out, type `matcha pas
 
 ## Who goes first?
 
-**The person does.** While they are on a tab, the agent can look at it but not touch it. Its commands get
+**The person does.** While they have the window, the agent waits. While they are on a tab with the link, the agent can look at it but not touch it. Its commands get
 `PERSON_BUSY`. If the person has been gone for 30 seconds, the agent can use the tab again.
 
 What the person types into password fields is hidden from the agent, like any typed password.

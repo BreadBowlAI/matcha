@@ -18,7 +18,7 @@ import {
   type OutputOf,
   parseAddress,
 } from '@matcha/protocol';
-import { BOT_CHECK, isBotCheck, nextAtCheck, sayable, saysBotCheck } from './bots.ts';
+import { askAtCheck, BOT_CHECK, isBotCheck, sayable, saysBotCheck } from './bots.ts';
 import { namesIn } from './hide.ts';
 import { checkNamed, isRef, isTab, type Use } from './names.ts';
 import {
@@ -444,7 +444,7 @@ class Walk {
   #hear(notices: string[]): void {
     this.notices.push(...notices);
     if (saysBotCheck(notices)) {
-      throw new Stuck(BOT_CHECK, nextAtCheck(notices, this.url, this.tab));
+      throw new Stuck(BOT_CHECK, askAtCheck(this.url, this.tab));
     }
   }
 
@@ -692,7 +692,7 @@ class Walk {
       }
       throw new Stuck(
         `${host} wants something first. Look at it. What it may share about someone, and which account to use, is for that person to say.`,
-        `ask help "Go on at ${sayable(here.url)}" --tab ${here.tab}`,
+        `ask help "Go on at ${sayable(here.url)}" --tab ${here.tab} --live`,
       );
     }
   }

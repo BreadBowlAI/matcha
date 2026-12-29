@@ -11,6 +11,7 @@ import { type Image, imagesOf } from './images.ts';
 import { FRAME_MS, linesTo, soon } from './loading.ts';
 import { inWindow, type Place, placeOfFrame, placesOf, WINDOW } from './places.ts';
 import { type Box, paintOver } from './png.ts';
+import { toFront } from './quiet.ts';
 import type { Secrets } from './secrets.ts';
 import type { Tab } from './tab.ts';
 
@@ -44,7 +45,7 @@ export async function takePicture(
 ): Promise<{ picture: string; hidden: string[]; notices: string[] }> {
   await tab.ready();
   const { page } = tab;
-  await page.bringToFront().catch(() => {});
+  await toFront(page);
   const { width, height } = page.viewportSize() ?? { width: 0, height: 0 };
   const window = { x: 0, y: 0, width, height };
   const part = ref === undefined ? undefined : await partOf(tab, ref, window);

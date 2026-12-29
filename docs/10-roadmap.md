@@ -26,7 +26,7 @@
 - [x] Blind mode: read and change things by name, learned by example, repaired by itself
 - [x] Reading from a site's own data, found while learning
 - [x] A person can help on the live tab, give a secret, look at one, or say yes or no
-- [x] A window when a site wants one, and an ordinary one for a person where no program may drive
+- [x] A real window that nobody sees, and an ordinary one for a person when an agent needs them
 - [x] A password manager for the person: search, look, change, delete, tags, import, export
 - [x] Only-me secrets: locked until their person lets an agent in, for one job
 - [x] MCP and HTTP as side doors, with keys that can be read-only

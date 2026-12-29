@@ -232,8 +232,6 @@ export interface RunnerHost {
     keep: (secret: Secret) => Promise<void>;
     /** What may not show of some sites, fresh each time. `Censor` knows what to do with them. */
     manifests: () => Promise<Ruling[]>;
-    /** With a window on the screen, or without. Left out: the way it was the last time. */
-    window?: boolean | undefined;
   }): Promise<Runner>;
   /**
    * Fills a new environment with the logins and site data of one that is running, or only
@@ -243,7 +241,7 @@ export interface RunnerHost {
   copy(from: Runner, to: Environment, sites?: string[]): Promise<{ notices: string[] }>;
   /**
    * Stops this browser, and opens this tab in an ordinary window, with the same logins. It is for a
-   * person, and MUST NOT be driven or looked at. After that, `start` gives a browser with a window.
+   * person, and MUST NOT be driven or looked at.
    * Leave out where there is no screen.
    */
   lend?(from: Runner, tab?: string): Promise<Lent>;

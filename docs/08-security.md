@@ -40,6 +40,7 @@ web page ─║ Chromium sandbox ║─ runner ─║ hiding ║─ gateway ─�
 | Untouched passkey | A page can ask for a passkey, but only the agent can say yes                       |
 | Keys              | Every command needs one. Read-only keys exist                                      |
 | The password      | A link alone opens nothing: not the live picture, and not the vault                |
+| Unseen windows    | On Linux, nobody else on the machine can look at the screen that an agent's is on  |
 | The first link    | Only one made on Matcha's own machine lets someone pick the first password         |
 | Two vaults        | What is only-me can't be opened by Matcha itself, until its person does            |
 | One unlock        | Opens one environment. When its browser stops or crashes, that one locks           |
@@ -49,10 +50,12 @@ web page ─║ Chromium sandbox ║─ runner ─║ hiding ║─ gateway ─�
 | This machine only | The server listens on `127.0.0.1` unless told otherwise                            |
 | Blocked addresses | No `file:` or `chrome:` pages. No private network addresses, unless you            |
 |                   | allow them. Chromium itself refuses those, also after a redirect. A window that a  |
-|                   | person opened for themselves goes anywhere, and the agent sees nothing of it       |
+|                   | person has for themselves goes anywhere, and the agent sees nothing of it          |
 
 Chromium's own password helper is off. It asks Google whether each password was leaked, and if so it opens a
 warning. Nobody sees that here, and it takes every click on the page from then on.
+
+A site that asks an agent's browser for something of the person, like the camera, the place or the clipboard, hears no.
 
 ## What we do NOT protect against
 
@@ -77,6 +80,8 @@ Please read this part.
   bank. Unlock for one job, and press Lock when it is done.
 - **Only-me secrets on other pages.** While they are locked, Matcha can't recognise them. If a page in `main` shows your
   bank password, the agent sees it.
+- **What you copied, on a Mac.** The agent's browser is a program of yours there. When it presses "Copy" on a page, that text
+  takes the place of what you copied last. No page can read it.
 - **A site you fill a secret into.** That site gets the secret. That is what filling means.
 - **Ordinary clicks.** Matcha can't know that a button means "buy". Tell your agent when to `ask yes`, or
   give it a read-only key when reading is enough.

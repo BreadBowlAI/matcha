@@ -1,8 +1,9 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { type AddressInfo, connect } from 'node:net';
+import { promisify } from 'node:util';
 import type { Runner } from '@matcha/core';
 import { chromium } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -17,6 +18,25 @@ interface Seen {
   cookies: string[];
   driven: boolean;
   headless: boolean;
+}
+
+/** Does a screen let someone in who has no key? */
+async function letsIn(display: string): Promise<boolean> {
+  const line = connect(`/tmp/.X11-unix/X${display.slice(1)}`);
+  // "l" is for which byte goes first, then the version, and nothing where a key would be.
+  line.write(Buffer.from([0x6c, 0, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
+  const [answer] = await once(line, 'data');
+  line.destroy();
+  return answer[0] === 1;
+}
+
+/** How many windows of any Chromium someone sees on this Mac. */
+async function windowsOnMac(): Promise<string> {
+  const code = `ObjC.import('CoreGraphics');
+    ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1, 0)))
+      .filter((one) => /chrom/i.test(one.kCGWindowOwnerName) && one.kCGWindowLayer === 0).length`;
+  const { stdout } = await promisify(execFile)('osascript', ['-l', 'JavaScript', '-e', code]);
+  return stdout.trim();
 }
 
 /** A site that knows who is signed in, and what kind of browser they came with. */
@@ -35,13 +55,20 @@ async function startSite() {
     const name = url.searchParams.get('as');
     if (name) response.setHeader('set-cookie', [`${name}=1`, `${name}-long=1; max-age=9999`]);
     response.setHeader('content-type', 'text/html');
+    // Like a person who signs in, and closes the window when they are done.
+    const person = `if (!navigator.webdriver) {
+      document.cookie = 'person=1';
+      document.cookie = 'person-long=1; max-age=9999';
+      setTimeout(close, 1500);
+    }`;
     const title = url.pathname === '/check' ? 'Just a moment...' : 'Shop';
     response.end(`<title>${title}</title><h1>Hello</h1><script>
       fetch('/seen?' + new URLSearchParams({
         path: location.pathname,
         driven: navigator.webdriver,
         headless: navigator.userAgent.includes('Headless'),
-      }))</script>`);
+      }));
+      ${url.pathname === '/person' ? person : ''}</script>`);
   }).listen(0, '127.0.0.1');
   await once(site, 'listening');
   const origin = `http://127.0.0.1:${(site.address() as AddressInfo).port}`;
@@ -59,6 +86,7 @@ describe.skipIf(!isMac && !existsSync(XVFB))('a browser with a window', { timeou
     site = await startSite();
     if (isMac) return;
     const args = ['-displayfd', '3', '-screen', '0', '1300x900x24'];
+    // It stands for the screen of a person.
     screen = spawn(XVFB, args, { stdio: ['ignore', 'ignore', 'ignore', 'pipe'] });
     const [name] = await once(screen.stdio[3] as NodeJS.ReadableStream, 'data');
     process.env.DISPLAY = `:${String(name).trim()}`;
@@ -70,41 +98,39 @@ describe.skipIf(!isMac && !existsSync(XVFB))('a browser with a window', { timeou
     else process.env.DISPLAY = before;
   });
 
-  const open = async (host: Awaited<ReturnType<typeof testHost>>, window?: boolean) =>
+  const open = async (host: Awaited<ReturnType<typeof testHost>>) =>
     host.start({
       environment: { tenant: 'local', id: 'shop', settings: {} },
       secrets: async () => [],
       toHide: async () => [],
       manifests: async () => [],
       keep: async () => {},
-      window,
     });
   const addresses = async (runner: Runner) => (await runner.tabs()).map(({ url }) => url);
 
-  it('keeps its tabs and logins, and stays that way', async () => {
-    const host = await testHost(true);
-    const plain = await open(host);
-    await plain.open(`${site.origin}/plain?as=sam`);
-    await site.next('/plain').toMatchObject({ headless: true });
-    await plain.stop();
-
-    const seen = await open(host, true);
-    expect(await addresses(seen)).toEqual([`${site.origin}/plain?as=sam`]);
-    await seen.open(`${site.origin}/seen-one`);
-    await site
-      .next('/seen-one')
-      .toMatchObject({ headless: false, driven: true, cookies: ['sam-long=1', 'sam=1'] });
-    await seen.stop();
-
-    const again = await open(host);
-    await again.open(`${site.origin}/again`);
-    await site.next('/again').toMatchObject({ headless: false });
-    await again.stop();
+  it('is not on the screen of a person', async () => {
+    const launch = vi.spyOn(chromium, 'launchPersistentContext');
+    const runner = await open(await testHost(true));
+    const { env } = launch.mock.calls.at(-1)?.[1] ?? {};
+    launch.mockRestore();
+    await runner.open(`${site.origin}/plain`);
+    await runner.open(`${site.origin}/more`);
+    await site.next('/more').toMatchObject({ headless: false, driven: true });
+    if (isMac) {
+      await expect.poll(windowsOnMac, { timeout: 15_000 }).toBe('0');
+    } else {
+      expect(env?.DISPLAY).toMatch(/^:\d+$/);
+      expect(env?.DISPLAY).not.toBe(process.env.DISPLAY);
+      // Nor can someone else on this machine look at it.
+      expect(await letsIn(env?.DISPLAY ?? '')).toBe(false);
+      expect(await letsIn(process.env.DISPLAY ?? '')).toBe(true);
+    }
+    await runner.stop();
   });
 
   it('has no tab that nobody asked for', async () => {
     const launch = vi.spyOn(chromium, 'launchPersistentContext');
-    const runner = await open(await testHost(true), true);
+    const runner = await open(await testHost(true));
     const context = await launch.mock.results.at(-1)?.value;
     launch.mockRestore();
     const count = () => expect.poll(() => context.pages().length);
@@ -144,16 +170,27 @@ describe.skipIf(!isMac && !existsSync(XVFB))('a browser with a window', { timeou
     await runner.stop();
   });
 
-  it('is what a check for robots needs first, and then a person', async () => {
+  it('says what helps at a check for robots', async () => {
+    const all = [{ window: true }, { window: false }];
+    for (const { window } of all) {
+      const runner = await open(await testHost(true, window));
+      const { notices } = await runner.open(`${site.origin}/check`);
+      expect(notices.join()).toMatch(/matcha ask help .* --tab t\d --env shop$/);
+      expect(notices.join().includes('Xvfb')).toBe(!window);
+      await runner.stop();
+    }
+  });
+
+  it('is over when a person closes theirs, and they stay signed in', async () => {
     const host = await testHost(true);
-    const plain = await open(host);
-    const { notices } = await plain.open(`${site.origin}/check`);
-    expect(notices.join()).toMatch(/matcha window --env shop$/);
-    await plain.stop();
-    const seen = await open(host, true);
-    const after = await seen.open(`${site.origin}/check`);
-    expect(after.notices.join()).toMatch(/matcha ask help .* --tab t\d --env shop$/);
-    await seen.stop();
+    const runner = await open(host);
+    const { tab } = await runner.open(`${site.origin}/person`);
+    const lent = await host.lend?.(runner, tab);
+    await lent?.closed;
+    const back = await open(host);
+    await back.open(`${site.origin}/after`);
+    await site.next('/after').toMatchObject({ cookies: ['person-long=1', 'person=1'] });
+    await back.stop();
   });
 
   it('can be an ordinary one for a person, with the same logins both ways', async () => {

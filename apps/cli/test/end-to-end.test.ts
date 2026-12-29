@@ -178,7 +178,7 @@ describe('matcha, from end to end', () => {
   it('hands a tab to the person, and leaves it alone meanwhile', async () => {
     const form = await matcha('open', `${site.origin}/login`);
     await matcha('click', 't6', refOf(form, 'Username'));
-    const asked = await matcha('ask', 'help', 'Type your name', '--tab', 't6');
+    const asked = await matcha('ask', 'help', 'Type your name', '--tab', 't6', '--live');
     const page = await visit(asked);
     const screen = page.getByAltText('The page, live. Click it, then type.');
     await expect
@@ -200,7 +200,9 @@ describe('matcha, from end to end', () => {
     await page.keyboard.type(password);
     await page.getByLabel(/Tell the agent something/).fill('All filled in');
     await page.getByRole('button', { name: 'Done' }).click();
-    expect(await matcha('answer', askOf(asked))).toBe('They are done.\nThey wrote: All filled in');
+    expect(await matcha('answer', askOf(asked))).toBe(
+      'They are done.\nThey wrote: All filled in\nNext: matcha look t6',
+    );
     await page.close();
     const filled = await matcha('look', 't6');
     expect(filled).toMatch(/textbox "Username".*: Sam/);
