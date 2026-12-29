@@ -53,10 +53,9 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
     await prepare(profile, 'person');
     // No rules about this network here: a person goes where they want, and the agent sees none of it.
     const lent = await openOrdinary(await pathOf(), {
-      ...{ env: withShortTemp(process.env), address },
+      ...{ profile, address, env: withShortTemp(process.env) },
       args: [
-        ...[`--user-data-dir=${profile}`, '--hide-crash-restore-bubble'],
-        ...[KEEP_COOKIES, KEEP_WHEN_CLOSED],
+        ...['--hide-crash-restore-bubble', KEEP_COOKIES, KEEP_WHEN_CLOSED],
         // The one that Matcha drives has these too. Otherwise neither can read the other's cookies.
         ...['--password-store=basic', '--use-mock-keychain'],
         ...(options.unsafeNoSandbox ? ['--no-sandbox'] : []),

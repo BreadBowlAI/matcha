@@ -40,8 +40,8 @@ export const setup: Record<string, (words: string[]) => Promise<void>> = {
         port: { type: 'string', default: '4319' },
         listen: { type: 'string', default: '127.0.0.1' },
         address: { type: 'string', default: process.env.MATCHA_ADDRESS },
-        // For when a command starts it: that command wants a browser at once.
-        ready: { type: 'boolean', default: false },
+        // For when a command starts it: the environment that it wants a browser in at once, if any.
+        ready: { type: 'string' },
       },
     });
     if (values.address && !URL.canParse(values.address)) {

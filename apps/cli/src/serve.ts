@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { MatchaClient } from '@matcha/client';
 import type { Access, Principal } from '@matcha/core';
 import { takeLock } from '@matcha/local';
-import { MAIN, type MatchaError } from '@matcha/protocol';
+import type { MatchaError } from '@matcha/protocol';
 import { z } from 'zod';
 import { type Here, hereFile, home, version } from './places.js';
 import { TAKEN } from './reach.ts';
@@ -18,8 +18,8 @@ export interface ServeOptions {
   listen: string;
   /** How people reach this Matcha from elsewhere, like https://matcha.example.ts.net */
   address?: string | undefined;
-  /** Starts the usual browser now, instead of with the first command that needs it. */
-  ready?: boolean;
+  /** A command started this. The browser of this environment starts now, if it says one. */
+  ready?: string | undefined;
 }
 
 const newWord = () => randomBytes(32).toString('base64url');
@@ -27,7 +27,7 @@ const newWord = () => randomBytes(32).toString('base64url');
 export async function serve({ port, listen, address, ready }: ServeOptions): Promise<void> {
   const release = await takeLock(join(home(), 'lock.db'), 'Matcha is already running here.').catch(
     (error: MatchaError) => {
-      if (!ready || error.code !== 'ENV_BUSY') throw error;
+      if (ready === undefined || error.code !== 'ENV_BUSY') throw error;
       console.log(error.message);
       process.exit(TAKEN);
     },
@@ -42,7 +42,7 @@ export async function serve({ port, listen, address, ready }: ServeOptions): Pro
   const linkFor = (path: string) => new URL(path, address ?? url).href;
   const { matcha, courier, chromium } = await compose(home(), linkFor);
   // When this fails, the first command tries again and says why.
-  if (ready) matcha.prepare('local', process.env.MATCHA_ENV ?? MAIN).catch(() => {});
+  if (ready) matcha.prepare('local', ready).catch(() => {});
 
   // The agent on this machine gets a key made for this run. Others need one from "key new".
   const [key, hello, proof] = [newWord(), newWord(), newWord()];

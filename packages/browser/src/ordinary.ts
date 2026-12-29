@@ -14,15 +14,24 @@ const CLOSE_MS = 10_000;
 export const hasScreen = (): boolean =>
   process.platform === 'darwin' || Boolean(process.env.DISPLAY || process.env.WAYLAND_DISPLAY);
 
+interface Ordinary {
+  /** The folder with the logins. */
+  profile: string;
+  args: string[];
+  address?: string | undefined;
+  env: NodeJS.ProcessEnv;
+}
+
 /**
  * Chromium the way a person starts it, with the logins in this profile. Matcha is not connected to it: it
  * can't look inside, and nothing in there comes from a program.
  */
 export async function openOrdinary(
   path: string,
-  { args, address, env }: { args: string[]; address?: string | undefined; env: NodeJS.ProcessEnv },
+  { profile, args, address, env }: Ordinary,
 ): Promise<Lent> {
-  const all = ['--no-first-run', '--no-default-browser-check', ...args];
+  const own = ['--no-first-run', '--no-default-browser-check', `--user-data-dir=${profile}`];
+  const all = [...own, ...args];
   // An address is never a flag, whatever a site has put in it.
   const child = spawn(path, [...all, '--', ...(address ? [address] : [])], {
     env,
@@ -37,7 +46,7 @@ export async function openOrdinary(
     const over = new AbortController();
     void closed.then(() => over.abort());
     // If this doesn't work, they can still quit the program.
-    void lastWindowClosed(child.pid, over.signal)
+    void lastWindowClosed(child.pid, profile, over.signal)
       .then(() => child.kill('SIGTERM'))
       .catch(() => {});
   }

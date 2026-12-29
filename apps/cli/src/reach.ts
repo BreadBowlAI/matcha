@@ -12,14 +12,17 @@ export const TAKEN = 3;
 /** How long that other one gets, before we look whether it is still there. */
 const OTHER_MS = 2_000;
 
-/** The Matcha to talk to: one on a server, or the one here, started if it isn't running. */
-export async function reach(): Promise<{ url: string; key: string }> {
+/**
+ * The Matcha to talk to: one on a server, or the one here, started if it isn't running. Then the browser of
+ * `env` starts with it.
+ */
+export async function reach(env?: string): Promise<{ url: string; key: string }> {
   const { MATCHA_URL: url, MATCHA_KEY: key } = process.env;
   if (url) {
     if (!key) throw new MatchaError('BAD_INPUT', 'MATCHA_URL is set, but MATCHA_KEY is not.');
     return { url, key };
   }
-  return (await running()) ?? (await start());
+  return (await running()) ?? (await start(env));
 }
 
 /** The Matcha on this machine, if there is one. */
@@ -40,15 +43,15 @@ export async function running(): Promise<Here | undefined> {
 }
 
 /** Starts the one here without waiting for it, so that it is ready when a command needs it. */
-export async function prepare(): Promise<void> {
-  if (!process.env.MATCHA_URL && !(await running())) launch();
+export async function prepare(env?: string): Promise<void> {
+  if (!process.env.MATCHA_URL && !(await running())) launch(env);
 }
 
-function launch(): ChildProcess {
+function launch(env = ''): ChildProcess {
   mkdirSync(home(), { recursive: true, mode: 0o700 });
   const log = openSync(logFile(), 'a', 0o600);
   const matcha = join(import.meta.dirname, 'matcha.js');
-  const child = spawn(process.execPath, [matcha, 'serve', '--port', '0', '--ready'], {
+  const child = spawn(process.execPath, [matcha, 'serve', '--port', '0', '--ready', env], {
     detached: true,
     stdio: ['ignore', log, log],
     cwd: home(),
@@ -58,9 +61,9 @@ function launch(): ChildProcess {
   return child;
 }
 
-async function start(): Promise<Here> {
+async function start(env?: string): Promise<Here> {
   const deadline = Date.now() + START_MS;
-  let ours = launch();
+  let ours = launch(env);
   let since = Date.now();
   while (Date.now() < deadline) {
     const here = await running();
@@ -71,7 +74,7 @@ async function start(): Promise<Here> {
     // Another command started one at the same moment, or an old one is still saving. Then ours
     // stops, and that is fine. It only gets another go in case that was an old one.
     if (end === TAKEN && Date.now() - since > OTHER_MS) {
-      ours = launch();
+      ours = launch(env);
       since = Date.now();
     }
     await sleep(25);

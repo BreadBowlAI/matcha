@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { type AddressInfo, connect } from 'node:net';
+import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
 import type { Runner } from '@matcha/core';
 import { chromium } from 'playwright-core';
@@ -223,7 +224,7 @@ describe.skipIf(!isMac && !existsSync(XVFB))('a browser with a window', { timeou
 });
 
 it('says so when an ordinary one does not open', async () => {
-  const nothing = { args: ['-e', '0'], env: process.env };
+  const nothing = { profile: tmpdir(), args: [], env: process.env };
   await expect(openOrdinary(process.execPath, nothing)).rejects.toThrow('did not open');
   await expect(openOrdinary('/no/such/browser', nothing)).rejects.toThrow('did not open');
 });
