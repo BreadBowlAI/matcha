@@ -1,4 +1,5 @@
 import type { BrowserContext, CDPSession, Page } from 'playwright-core';
+import type { Unseen } from './unseen.ts';
 
 /** Chromium takes a picture of the whole tab for this, so ask for as little as it can give. */
 const TINY = {
@@ -15,6 +16,7 @@ const TINY = {
  */
 class Quiet {
   readonly #context: BrowserContext;
+  readonly place: Unseen;
   /** To the browser itself, and not to one of its tabs. */
   #line: Promise<CDPSession> | undefined;
   #opening: Promise<unknown> = Promise.resolve();
@@ -22,8 +24,9 @@ class Quiet {
   readonly #cameras = new WeakMap<Page, Promise<CDPSession>>();
   #drawn: Page | undefined;
 
-  constructor(context: BrowserContext) {
+  constructor(context: BrowserContext, place: Unseen) {
     this.#context = context;
+    this.place = place;
   }
 
   /** One at a time, or nobody could tell whose tab it is that comes. */
@@ -65,9 +68,9 @@ async function cameraOn(page: Page): Promise<CDPSession> {
 
 const quiet = new WeakMap<BrowserContext, Quiet>();
 
-/** From now on, nothing in here comes to the front of someone's screen. */
-export const keepQuiet = (context: BrowserContext): void => {
-  quiet.set(context, new Quiet(context));
+/** From now on, nothing in here comes to the front of someone's screen, unless it has to. */
+export const keepQuiet = (context: BrowserContext, place: Unseen): void => {
+  quiet.set(context, new Quiet(context, place));
 };
 
 export const newPage = (context: BrowserContext): Promise<Page> =>
@@ -76,4 +79,16 @@ export const newPage = (context: BrowserContext): Promise<Page> =>
 /** Chromium draws this one as fast as it can from now on. */
 export const toFront = async (page: Page): Promise<void> => {
   await (quiet.get(page.context())?.draw(page) ?? page.bringToFront()).catch(() => {});
+};
+
+/**
+ * Puts a tab before the others for real, for what Chromium does in no other one. A person on a Mac sees it
+ * until someone calls what comes back, so call it soon.
+ */
+export const inFront = async (page: Page): Promise<() => void> => {
+  const bring = () => page.bringToFront();
+  const away = await quiet.get(page.context())?.place.show(bring);
+  if (away) return away;
+  await bring();
+  return () => {};
 };

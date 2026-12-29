@@ -9,6 +9,7 @@ import type { Runner } from '@matcha/core';
 import { chromium } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { openOrdinary } from '../src/ordinary.ts';
+import { inFront } from '../src/quiet.ts';
 import { testHost } from './setup.ts';
 
 const XVFB = '/usr/bin/Xvfb';
@@ -126,6 +127,21 @@ describe.skipIf(!isMac && !existsSync(XVFB))('a browser with a window', { timeou
       expect(await letsIn(env?.DISPLAY ?? '')).toBe(false);
       expect(await letsIn(process.env.DISPLAY ?? '')).toBe(true);
     }
+    await runner.stop();
+  });
+
+  it.runIf(isMac)('shows for a moment when it has to, and goes away again', async () => {
+    const launch = vi.spyOn(chromium, 'launchPersistentContext');
+    const runner = await open(await testHost(true));
+    const context = await launch.mock.results.at(-1)?.value;
+    launch.mockRestore();
+    await runner.open(`${site.origin}/plain`);
+    const windows = () => expect.poll(windowsOnMac, { timeout: 15_000 });
+    await windows().toBe('0');
+    const away = await inFront(context.pages()[0]);
+    expect(await windowsOnMac()).toBe('1');
+    away();
+    await windows().toBe('0');
     await runner.stop();
   });
 

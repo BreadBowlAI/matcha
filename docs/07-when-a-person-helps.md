@@ -38,7 +38,8 @@ the agent works          it is stuck              the person           the agent
 ```
 
 - **The agent's browser has a real window, and nobody sees it.** Many sites stop a browser that has none. On a Mac the program
-  is hidden, and on Linux it is on a screen that is only in memory (that needs `Xvfb`).
+  is hidden, and on Linux it is on a screen that is only in memory (that needs `Xvfb`). On a Mac it does show while the agent
+  uses a passkey: Chromium allows none in a window that is hidden.
 - **The person's window is an ordinary one.** It has the same logins, and no program drives it. So they can also sign in where
   a site refuses every browser that is driven. Meanwhile the agent sees nothing, and gets `PERSON_BUSY`.
 - **They need no password for it.** Whoever sits at that computer can use it already.

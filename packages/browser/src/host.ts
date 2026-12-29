@@ -129,7 +129,7 @@ export function chromiumHost(options: ChromiumOptions): RunnerHost {
         .catch((error: Error) => {
           throw new MatchaError('INTERNAL', explain(error.message, executablePath));
         });
-      if (place) keepQuiet(context);
+      if (place) keepQuiet(context, place);
       context.once('close', () => place?.end());
       const censor = new Censor();
       censor.follow(await manifests());

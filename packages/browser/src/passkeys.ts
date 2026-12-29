@@ -1,5 +1,6 @@
 import type { Passkey } from '@matcha/core';
 import type { BrowserContext, CDPSession, Page } from 'playwright-core';
+import { inFront } from './quiet.ts';
 
 export interface Touched {
   passkey: Passkey;
@@ -15,10 +16,12 @@ export interface Touched {
  * no page gets near the private half.
  */
 export class PasskeyDevice {
+  readonly #page: Page;
   readonly #session: CDPSession;
   readonly #id: string;
 
-  private constructor(session: CDPSession, id: string) {
+  private constructor(page: Page, session: CDPSession, id: string) {
+    this.#page = page;
     this.#session = session;
     this.#id = id;
   }
@@ -40,13 +43,13 @@ export class PasskeyDevice {
         defaultBackupState: true,
       },
     });
-    return new PasskeyDevice(session, authenticatorId);
+    return new PasskeyDevice(page, session, authenticatorId);
   }
 
   /**
    * Answers for one login while `work` runs. `work` can wait for the answer: it gets a function
-   * that says what was done with a passkey, if anything, within some time. The tab comes to the front
-   * for it: Chromium refuses passkeys to pages behind another one.
+   * that says what was done with a passkey, if anything, within some time. The tab is in front until then:
+   * Chromium refuses passkeys to pages that nobody could see.
    */
   async touch(
     passkeys: Passkey[],
@@ -55,8 +58,10 @@ export class PasskeyDevice {
     const authenticatorId = this.#id;
     let last: { id: string; made: boolean } | undefined;
     let wake = () => {};
+    let away = () => {};
     const heard = (made: boolean) => (event: { credential: { credentialId: string } }) => {
       last = { id: event.credential.credentialId, made: made || last?.made === true };
+      away();
       wake();
     };
     const [added, asserted] = [heard(true), heard(false)];
@@ -78,7 +83,6 @@ export class PasskeyDevice {
       this.#session.send('WebAuthn.setAutomaticPresenceSimulation', { authenticatorId, enabled });
 
     try {
-      await this.#session.send('Page.bringToFront');
       for (const { id, site, key, user, count } of passkeys) {
         await this.#session.send('WebAuthn.addCredential', {
           authenticatorId,
@@ -95,6 +99,7 @@ export class PasskeyDevice {
         });
       }
       await touching(true);
+      away = await inFront(this.#page);
       await work(answered);
       const found = last as { id: string; made: boolean } | undefined;
       if (!found) return undefined;
@@ -115,6 +120,7 @@ export class PasskeyDevice {
         },
       };
     } finally {
+      away();
       this.#session.off('WebAuthn.credentialAdded', added);
       this.#session.off('WebAuthn.credentialAsserted', asserted);
       // The tab may be closed by now, and then the device is gone with it.

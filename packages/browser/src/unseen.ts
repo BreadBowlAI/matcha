@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { keepHidden } from './mac.ts';
+import { keepHidden, untilShown } from './mac.ts';
 
 /** Where a browser can have a real window that nobody sees. Many sites stop one that has none. */
 export interface Unseen {
@@ -12,6 +12,11 @@ export interface Unseen {
   args: string[];
   /** Call it as soon as the browser with this profile starts, and not when it is ready. */
   hide(profile: string): void;
+  /**
+   * Lets it be seen, for what Chromium does in no window that is away. `bring` gets it there. What comes back
+   * puts it away again.
+   */
+  show(bring: () => Promise<unknown>): Promise<() => void>;
   /** For when that browser is gone. */
   end(): void;
 }
@@ -24,12 +29,44 @@ export async function unseenPlace(folder: string): Promise<Unseen | undefined> {
 }
 
 function hiddenProgram(): Unseen {
-  const over = new AbortController();
+  let profile = '';
+  let guard = new AbortController();
+  let shows = 0;
+  let isOver = false;
+  const hide = () => {
+    guard = new AbortController();
+    void keepHidden(profile, guard.signal).catch(() => {});
+  };
   return {
     env: {},
     args: [],
-    hide: (profile) => void keepHidden(profile, over.signal).catch(() => {}),
-    end: () => over.abort(),
+    hide(which) {
+      profile = which;
+      hide();
+    },
+    async show(bring) {
+      shows++;
+      guard.abort();
+      let isAway = false;
+      const away = () => {
+        if (isAway) return;
+        isAway = true;
+        shows--;
+        if (shows === 0 && !isOver) hide();
+      };
+      try {
+        await bring();
+        await untilShown(profile);
+        return away;
+      } catch (error) {
+        away();
+        throw error;
+      }
+    },
+    end() {
+      isOver = true;
+      guard.abort();
+    },
   };
 }
 
@@ -58,6 +95,10 @@ async function pretendScreen(folder: string): Promise<Unseen | undefined> {
     env: { DISPLAY: `:${name}`, XAUTHORITY: key, WAYLAND_DISPLAY: undefined },
     args: ['--ozone-platform=x11'],
     hide: () => {},
+    show: async (bring) => {
+      await bring();
+      return () => {};
+    },
     end: () => void child.kill(),
   };
 }

@@ -10,22 +10,29 @@ const ROUND_MS = 3 * 60_000;
 const FIND_MS = 25;
 const AGAIN_MS = 1000;
 const FILES_MS = 600;
+const SHOW_MS = 5000;
+/** Chromium hears of it a moment after everyone else. */
+const HEAR_MS = 150;
 
 /**
- * Puts one program away whenever a window of it shows. A Mac tells everyone which windows there are, and not
- * what is in them, so nobody has to allow this.
+ * Waits until one program has a window that shows, or puts it away whenever it has one. A Mac tells everyone
+ * which windows there are, and not what is in them, so nobody has to allow this.
  */
-const HIDE = `
+const LOOK = `
 ObjC.import('AppKit');
 ObjC.import('CoreGraphics');
 const ON_SCREEN = 1;
-function run([id]) {
+function run([what, id]) {
   const pid = Number(id), end = Date.now() + ${ROUND_MS};
   const shows = () =>
     (ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(ON_SCREEN, 0))) || []).some(
       (one) => one.kCGWindowOwnerPID === pid && one.kCGWindowLayer === 0 &&
         one.kCGWindowBounds.Width > 200 && one.kCGWindowBounds.Height > 200,
     );
+  if (what === 'wait') {
+    while (Date.now() < end && !shows()) delay(0.03);
+    return;
+  }
   let soon = Date.now() + 5000;
   while (Date.now() < end) {
     if (shows()) {
@@ -36,6 +43,9 @@ function run([id]) {
     delay(Date.now() < soon ? 0.03 : 0.15);
   }
 }`;
+
+const look = (what: 'hide' | 'wait', program: string, signal: AbortSignal) =>
+  run('osascript', ['-l', 'JavaScript', '-e', LOOK, what, program], { signal });
 
 /** Chromium does not say which program it is before its window is there. */
 async function programOf(profile: string, signal: AbortSignal): Promise<string> {
@@ -57,10 +67,17 @@ export async function keepHidden(profile: string, signal: AbortSignal): Promise<
   const program = await programOf(profile, signal);
   for (;;) {
     // When it can't, it tries again. Only the signal ends it.
-    await run('osascript', ['-l', 'JavaScript', '-e', HIDE, program], { signal }).catch(() =>
-      sleep(AGAIN_MS, undefined, { signal }),
-    );
+    await look('hide', program, signal).catch(() => sleep(AGAIN_MS, undefined, { signal }));
   }
+}
+
+/** Until the browser with this profile shows, or a few seconds have passed. */
+export async function untilShown(profile: string): Promise<void> {
+  const signal = AbortSignal.timeout(SHOW_MS);
+  await programOf(profile, signal)
+    .then((program) => look('wait', program, signal))
+    .catch(() => {});
+  await sleep(HEAR_MS);
 }
 
 /**
