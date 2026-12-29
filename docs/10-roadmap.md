@@ -3,7 +3,7 @@
 ## Working today
 
 - [x] Installs with one line, updates with one command, and gets its own Chromium
-- [x] 47 commands, with no setup. The browser starts and rests by itself
+- [x] About 50 commands, with no setup. The browser starts and rests by itself
 - [x] Acting says what changed. Errors name the next command
 - [x] A whole form in one command, with the names the page shows
 - [x] The same things from up to 50 pages in one command, also on sites it never saw
@@ -25,8 +25,8 @@
 - [x] Reading what is only written on a page, without opening it
 - [x] Blind mode: read and change things by name, learned by example, repaired by itself
 - [x] Reading from a site's own data, found while learning
-- [x] A person can help on the live tab, give a secret, look at one, or say yes or no
-- [x] A real window that nobody sees, and an ordinary one for a person when an agent needs them
+- [x] One browser: the agent has it in a window that nobody sees, or a person has it in an ordinary one
+- [x] A person can help in that window or on their phone, give a secret, look at one, or say yes or no
 - [x] A password manager for the person: search, look, change, delete, tags, import, export
 - [x] Only-me secrets: locked until their person lets an agent in, for one job
 - [x] MCP and HTTP as side doors, with keys that can be read-only

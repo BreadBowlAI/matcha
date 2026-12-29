@@ -25,15 +25,15 @@ rare exception.
 
 ## What that means
 
-| Rule                        | So                                                                                 |
-| --------------------------- | ---------------------------------------------------------------------------------- |
-| **Commands, not screens**   | Everything is a command an agent can type. There is no app to click through        |
-| **No setup**                | Any command starts what it needs                                                   |
-| **Say what happened**       | A click answers with what changed. A cut page says how much is missing             |
-| **No dead ends**            | Every error says why, and names the next command when there is one                 |
-| **Do as told**              | Matcha has no AI and no opinions. It doesn't guess what the agent meant            |
-| **Never wait for a person** | When one is needed, the agent gets a link to send, and can do other work meanwhile |
-| **Hide only secrets**       | If something is hidden, the agent is told so, and told its name                    |
+| Rule                        | So                                                                          |
+| --------------------------- | --------------------------------------------------------------------------- |
+| **Commands, not screens**   | Everything is a command an agent can type. There is no app to click through |
+| **No setup**                | Any command starts what it needs                                            |
+| **Say what happened**       | A click answers with what changed. A cut page says how much is missing      |
+| **No dead ends**            | Every error says why, and names the next command when there is one          |
+| **Do as told**              | Matcha has no AI and no opinions. It doesn't guess what the agent meant     |
+| **Never wait for a person** | When one is needed, the agent asks, and can do other work meanwhile         |
+| **Hide only secrets**       | If something is hidden, the agent is told so, and told its name             |
 
 ## Words we use
 

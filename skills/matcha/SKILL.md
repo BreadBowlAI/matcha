@@ -26,5 +26,6 @@ Things to remember:
 - For a job that should not touch other accounts: `matcha env new job --from main --site <site> --temporary`.
 - Files and pictures: `matcha download t1 "Invoice May"`, `matcha upload t1 Resume cv.pdf` and
   `matcha screenshot t1`. More in `matcha docs files`.
-- Only when you truly need a person: `matcha ask`, send them the link, then `matcha answer`.
+- Only when you truly need a person: `matcha ask`, then `matcha answer`. `ask help` opens a window on this computer, and
+  closing it means done. For the others, or when they are somewhere else, send them the link.
 - A login the person keeps to themselves, like a bank: `matcha docs only-me`.

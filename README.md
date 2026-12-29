@@ -59,8 +59,9 @@ matcha github.com/me/shop/issues/7 state=Closed            # give it a value to 
   nothing else.
 - **Blind mode.** A page is a form with blanks. Say once what a page says, and Matcha reads every page like it,
   often from the site's own data. It sees how you change something, and does it for you next time.
-- **A person only when needed.** For a code on your phone or a real decision, the agent sends you a
-  link. You help, and it carries on.
+- **A person only when needed.** Is the agent stuck at a sign-in? Then an ordinary window opens on your computer. Do your
+  part and close it, and the agent carries on. Not there? It sends you a link, for your phone.
+  [How that works](docs/07-when-a-person-helps.md#one-browser).
 - **You say what agents may see.** `matcha censor linkedin.com image email` hides photos and email addresses there: on
   pages, in screenshots and in data. The agent can still click on them. [How that works](docs/12-manifests.md).
 - **Do it once, and it is one command.** An agent searches a site, and types `matcha keep t1 find words=tea`. Matcha works
@@ -101,6 +102,9 @@ matcha open example.com
 The first line gets Matcha and Chromium, and tries them out. It never asks for your password. If your system is in the
 way, like Ubuntu is with [Chromium's sandbox](docs/08-security.md#the-chromium-sandbox), it says what to type.
 [The script](apps/install/src/install.sh) is short, and starts with what goes where.
+
+On Linux, also install `xvfb`, like with `sudo apt install xvfb`. Then the browser has a window that nobody sees. Many sites
+stop one that has none.
 
 For a newer version, type `matcha update`. In 0.4.0 and older that is not there yet: run the first line once more.
 

@@ -14,7 +14,7 @@ about why they are the way they are.
 | In one command                      | `<url> <blanks>` `read` `learn` `map` `all`                   |
 | Tabs                                | `open` `go` `back` `close`                                    |
 | See                                 | `look` `screenshot` `wait` `network` `html`                   |
-| Do                                  | `do` `run` `click` `type` `choose` `press` `scroll`           |
+| Do                                  | `do` `run` `keep` `click` `type` `choose` `press` `scroll`    |
 | Files                               | `download` `upload`                                           |
 | Sign in, and make accounts          | `sign-in` `sign-up` `secrets` `fill`                          |
 | Keep secrets                        | `secret new` `secret save` `secret share` `secret tag` `show` |
@@ -22,6 +22,7 @@ about why they are the way they are.
 | Hide on a site, and write shortcuts | `censor` `manifest` `manifest set`                            |
 | Need a person                       | `ask` `answer` `vault`                                        |
 | Environments                        | `env new` `env show` `env close` `env delete`                 |
+| Matcha itself                       | `docs` `help` `check` `stop` `update`                         |
 
 ## What makes a command good for an agent
 

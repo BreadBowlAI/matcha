@@ -50,7 +50,8 @@ the agent works          it is stuck              the person           the agent
 phone. The same happens by itself where Matcha has no screen, like on a server.
 
 **At a check for robots,** Matcha says that it is one, and to ask a person. It doesn't try to get past it, and it never pretends
-to be another browser. Some sites still say no. Then it is for the person to do, or for another site.
+to be another browser. On some sites it is enough that a person did the check once, and the agent can go on. Others still say no.
+Then it is for the person to do, or for another site.
 
 ## How it goes
 

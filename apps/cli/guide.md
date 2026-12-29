@@ -712,8 +712,8 @@ matcha answer aB3xK --seconds 300
 - **The tab loads again**, before and after. For a page that must not, like one that waits for a code or a form that you
   filled in, add `--live`. Then there is no window, only the link, with the page just as it is.
 - **A code from their phone?** If you can talk with them, just ask for it, and `type` it yourself.
-- **At a check for robots,** `ask help` too. Don't try to get past it yourself. Is the same thing on another site? Then that
-  is quicker.
+- **At a check for robots,** `ask help` too, and `look` again when they are done. Some sites let you in then, and others still
+  don't. Don't try to get past it yourself. Is the same thing on another site? Then that is quicker.
 
 While they are busy, leave that tab alone. Afterwards, `look` again.
 
