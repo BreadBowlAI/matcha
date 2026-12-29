@@ -1,14 +1,17 @@
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { type AddressInfo, connect } from 'node:net';
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { Runner } from '@matcha/core';
 import { chromium } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { openOrdinary } from '../src/ordinary.ts';
+import { OwnChromium } from '../src/own-chromium.ts';
 import { inFront } from '../src/quiet.ts';
 import { testHost } from './setup.ts';
 
@@ -64,7 +67,7 @@ async function startSite() {
       setTimeout(close, 1500);
     }`;
     const title = url.pathname === '/check' ? 'Just a moment...' : 'Shop';
-    response.end(`<title>${title}</title><h1>Hello</h1><script>
+    response.end(`<title>${title}</title><h1>Hello</h1><button onclick="this.after('Thanks')">Press</button><script>
       fetch('/seen?' + new URLSearchParams({
         path: location.pathname,
         driven: navigator.webdriver,
@@ -143,6 +146,24 @@ describe.skipIf(!isMac && !existsSync(XVFB))('a browser with a window', { timeou
     away();
     await windows().toBe('0');
     await runner.stop();
+  });
+
+  // On a Mac there is always something that draws.
+  it.skipIf(isMac)('is not ready before it draws, however long that takes', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'matcha-slow-'));
+    const [late, slow] = [join(folder, 'late'), join(folder, 'chromium')];
+    const path = process.env.MATCHA_CHROMIUM ?? (await new OwnChromium().path());
+    await writeFile(late, '#!/bin/sh\nsleep 6\nexec "$@"\n', { mode: 0o700 });
+    // Chromium only takes such a helper when it has no protection.
+    const flags = `--no-sandbox --no-zygote --gpu-launcher="${late}"`;
+    await writeFile(slow, `#!/bin/sh\nexec "${path}" ${flags} "$@"\n`, { mode: 0o700 });
+    const runner = await open(await testHost(true, true, slow));
+    const { tab, lines } = await runner.open(`${site.origin}/plain`);
+    const ref = /"Press" \[(e\d+)\]/.exec(lines.join('\n'))?.[1] ?? '';
+    const { added } = await runner.act(tab, { do: 'click', ref });
+    expect(added.join()).toContain('Thanks');
+    await runner.stop();
+    await rm(folder, { recursive: true, force: true });
   });
 
   it('has no tab that nobody asked for', async () => {

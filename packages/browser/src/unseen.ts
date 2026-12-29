@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import type { Page } from 'playwright-core';
 import { keepHidden, untilShown } from './mac.ts';
 
 /** Where a browser can have a real window that nobody sees. Many sites stop one that has none. */
@@ -12,6 +13,8 @@ export interface Unseen {
   args: string[];
   /** Call it as soon as the browser with this profile starts, and not when it is ready. */
   hide(profile: string): void;
+  /** Waits until things in its first tab can be clicked. */
+  ready(page: Page | undefined): Promise<void>;
   /**
    * Lets it be seen, for what Chromium does in no window that is away. `bring` gets it there. What comes back
    * puts it away again.
@@ -44,6 +47,7 @@ function hiddenProgram(): Unseen {
       profile = which;
       hide();
     },
+    ready: async () => {},
     async show(bring) {
       shows++;
       guard.abort();
@@ -95,12 +99,24 @@ async function pretendScreen(folder: string): Promise<Unseen | undefined> {
     env: { DISPLAY: `:${name}`, XAUTHORITY: key, WAYLAND_DISPLAY: undefined },
     args: ['--ozone-platform=x11'],
     hide: () => {},
+    ready: untilDrawn,
     show: async (bring) => {
       await bring();
       return () => {};
     },
     end: () => void child.kill(),
   };
+}
+
+const DRAW_MS = 30_000;
+
+/**
+ * Nothing can be clicked before Chromium draws. The first time on a computer without a graphics card, that can
+ * be 5 seconds after it says that it has started.
+ */
+async function untilDrawn(page: Page | undefined): Promise<void> {
+  const drawn = page?.evaluate(() => new Promise(requestAnimationFrame)).catch(() => {});
+  await Promise.race([drawn, sleep(DRAW_MS, undefined, { ref: false })]);
 }
 
 /**
