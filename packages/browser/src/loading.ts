@@ -461,6 +461,7 @@ function watchPage(): Watcher {
   /** Timers are never quite on time. */
   const LATE_MS = 25;
   const ACTIONS = ['pointerdown', 'keydown'];
+  const ENDS = ['pointerup', 'keyup'];
   /** When the action began that the page may react to. */
   let started = performance.now();
   /** When the last element came or went. Text alone can go on for ever, like a clock. */
@@ -496,7 +497,12 @@ function watchPage(): Watcher {
     last = started;
     isChanged = false;
   };
+  /** Many pages only react to this. On a slow machine it comes a good while after the beginning. */
+  const end = () => {
+    started = performance.now();
+  };
   for (const kind of ACTIONS) addEventListener(kind, begin, { capture: true, passive: true });
+  for (const kind of ENDS) addEventListener(kind, end, { capture: true, passive: true });
   /** Boxes fade or slide away first, and are only really gone at the end. */
   const isLeaving = ({ playState, effect }: Animation) => {
     if (playState !== 'running' || !(effect instanceof KeyframeEffect)) return false;
@@ -542,6 +548,7 @@ function watchPage(): Watcher {
     stop: () => {
       observer.disconnect();
       for (const kind of ACTIONS) removeEventListener(kind, begin, { capture: true });
+      for (const kind of ENDS) removeEventListener(kind, end, { capture: true });
     },
   };
 }

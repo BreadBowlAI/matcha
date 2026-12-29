@@ -81,3 +81,18 @@ test('says what to do about a page that can not be helped', async () => {
   });
   await page.close();
 });
+
+test('waits for what a page does when a key comes up, also when that takes a while', async () => {
+  const { page, loading } = await start();
+  await page.evaluate(() => {
+    addEventListener('keyup', () => setTimeout(() => document.body.append('Heard'), 250));
+  });
+  await loading.watch();
+  await page.keyboard.down('Shift');
+  // Like on a slow machine.
+  await page.waitForTimeout(200);
+  await page.keyboard.up('Shift');
+  await loading.settle(3000);
+  expect(await page.textContent('body')).toContain('Heard');
+  await page.close();
+});
