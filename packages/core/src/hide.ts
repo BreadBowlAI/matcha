@@ -199,8 +199,8 @@ function newSigns({ name, value, shown }: ToHide): Sign[] {
   // After so many letters it can be no other, and it goes on for as long as nothing ends it.
   const isLong = value.length > LONG && !/[\s"'<>]/.test(value);
   const way = () => {
-    const letters = [...(isLong ? value.slice(0, LONG) : value)];
-    return letters.map(waysToWrite).join('') + (isLong ? `[^\\s"'<>]*` : '');
+    const runs = (isLong ? value.slice(0, LONG) : value).match(RUNS) ?? [];
+    return runs.map(waysToWrite).join('') + (isLong ? `[^\\s"'<>]*` : '');
   };
   return [
     { name, shown, plain: value, signs, way },
@@ -244,42 +244,77 @@ const CURLED: Record<string, string> = { "'": '[‘’]', '"': '[“”]' };
 const IN_CODE: Record<string, string> = { '\n': 'n', '\r': 'r', '\t': 't' };
 
 /**
+ * One letter each, except for those that can be written as more of the same. Many of these in a row could
+ * be read in millions of ways, one letter at a time, and that would keep Matcha busy for hours.
+ */
+const RUNS = /\\+|'+|[\r\n]+|./gsu;
+/** What is around a letter can be written as "%5C" and so on, when it ends up in an address. */
+const mark = (sign: string, code: string) => `(?:${sign}|%(?:25){0,3}${code})`;
+const SLASH = mark('\\\\', '5[cC]');
+/** Data in data in data has more of them each time. */
+const MOST_SLASHES = 16;
+
+/** A pattern for one of `RUNS`. */
+function waysToWrite(run: string): string {
+  const times = run.length;
+  if (run.startsWith('\\')) {
+    const { codes, html } = waysOf('\\');
+    return `(?:${SLASH}(?:${codes.join('|')})?|${html}){${times},${times * (MOST_SLASHES + 1)}}`;
+  }
+  // A page can show many lines as one, and then a space is all that is left of them.
+  if (/^[\r\n]/.test(run)) {
+    return `(?:${[...new Set(run)].map((one) => wayOf(one, '')).join('|')}|[^\\S\\r\\n])+?`;
+  }
+  // In YAML there are two of each, and that is what the outline of a page is.
+  if (run.startsWith("'")) {
+    return `(?:${wayOf("'")}{${times}}|(?:${SLASH}{0,${MOST_SLASHES}}''){${times}})`;
+  }
+  return wayOf(run);
+}
+
+/**
  * A pattern for one letter, in every way that data, addresses and web pages write it: "/" is also
  * "\/", "\u002F", "%2f" and "&#x2F;". Sites mix these, and do some of them twice.
  */
-function waysToWrite(letter: string): string {
+function wayOf(letter: string, afterCode = ' ?'): string {
   if (/[A-Za-z0-9]/.test(letter)) return letter;
+  const { plain, units, codes, html } = waysOf(letter, afterCode);
+  const escaped = `${SLASH}{1,${MOST_SLASHES}}`;
+  const ways = [
+    `${SLASH}{0,${MOST_SLASHES}}(?:${plain})`,
+    units.map((unit) => escaped + unit).join(''),
+    html,
+    `${escaped}(?:${codes.join('|')})`,
+    letter === ' ' && '\\+',
+    CURLED[letter],
+  ];
+  return `(?:${ways.filter(Boolean).join('|')})`;
+}
+
+/** `codes` are what comes after a backslash. For one letter that can be two of `units`. */
+function waysOf(letter: string, afterCode = ' ?') {
   const hex = (code: number, length = 0) =>
     [...code.toString(16).padStart(length, '0')]
       .map((digit) => (/\d/.test(digit) ? digit : `[${digit}${digit.toUpperCase()}]`))
       .join('');
   const point = letter.codePointAt(0) ?? 0;
-  // What is around a letter can be written as "%5C" and so on, when it ends up in an address.
-  const mark = (sign: string, code: string) => `(?:${sign}|%(?:25){0,3}${code})`;
-  const [slash, and, end] = [mark('\\\\', '5[cC]'), mark('&', '26'), mark(';', '3[bB]')];
-  const escaped = `${slash}{1,16}`;
-  const units = letter.split('').map((unit) => `${escaped}u${hex(unit.charCodeAt(0), 4)}`);
+  const [and, end, number] = [mark('&', '26'), mark(';', '3[bB]'), mark('#', '23')];
+  const units = letter.split('').map((unit) => `u${hex(unit.charCodeAt(0), 4)}`);
   const bytes = [...new TextEncoder().encode(letter)].map((byte) => `%(?:25){0,3}${hex(byte, 2)}`);
-  const number = mark('#', '23');
-  const html = [`${number}0{0,6}${point}`, `${number}[xX]0{0,6}${hex(point)}`, HTML.get(letter)];
-  const ways = [
-    `${slash}{0,16}(?:${literally(letter)}|${bytes.join('')})`,
-    units.join(''),
-    `${and}(?:amp${end}){0,3}(?:${html.filter(Boolean).join('|')})${end}?`,
-    `${escaped}u\\{0{0,6}${hex(point)}\\}`,
-    point < 256 && `${escaped}x${hex(point, 2)}`,
+  const names = [`${number}0{0,6}${point}`, `${number}[xX]0{0,6}${hex(point)}`, HTML.get(letter)];
+  const codes = [
+    units.length === 1 && units[0],
+    `u\\{0{0,6}${hex(point)}\\}`,
+    point < 256 && `x${hex(point, 2)}`,
     // The way of style sheets, and of older code.
-    point < 256 && `${escaped}0{0,4}${hex(point)} ?`,
-    point < 256 && `${escaped}0{0,2}${point.toString(8)}`,
-    letter === ' ' && '\\+',
-    // In YAML, which is what the outline of a page is.
-    letter === "'" && "''",
-    CURLED[letter],
-    IN_CODE[letter] && escaped + IN_CODE[letter],
-    // A page can show many lines as one.
-    letter === '\n' && '\\s+',
-  ];
-  return `(?:${ways.filter(Boolean).join('|')})`;
+    point < 256 && `0{0,4}${hex(point)}${afterCode}`,
+    point < 256 && `0{0,2}${point.toString(8)}`,
+    IN_CODE[letter],
+  ].filter((one) => typeof one === 'string');
+  return {
+    ...{ plain: `${literally(letter)}|${bytes.join('')}`, units, codes },
+    html: `${and}(?:amp${end}){0,3}(?:${names.filter(Boolean).join('|')})${end}?`,
+  };
 }
 
 /** Things called "token", "password" and so on, in data and addresses: what is before, and the value. */

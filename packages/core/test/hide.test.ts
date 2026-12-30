@@ -104,6 +104,20 @@ describe('hide', () => {
     expect(performance.now() - started).toBeLessThan(TOO_LONG);
   });
 
+  it.each(["'", '\\', '\n', '\r\n', '"', '%', "'%27", '\\%5c', '\\5c'])(
+    'is quick with many of the same sign in a row: %j',
+    (sign) => {
+      // A page can put such a one in a password field, and then something like it in its text.
+      const odd = [{ name: 'odd', value: `ab${sign.repeat(24)}cd` }];
+      for (const times of [36, 49, 400]) {
+        expect(hide(`ab${sign.repeat(times)}x cd`, odd).names).toEqual([]);
+      }
+      const written = JSON.stringify(odd[0]?.value).replaceAll("'", "''");
+      expect(hide(written, odd).value).toBe('"[secret: odd]"');
+    },
+    TOO_LONG,
+  );
+
   it('hides all of a long one, and never looks into what it put there', () => {
     const long = `${'kX7pQ2-'.repeat(100)}end`;
     const both = [
