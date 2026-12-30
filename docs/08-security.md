@@ -47,6 +47,8 @@ web page ─║ Chromium sandbox ║─ runner ─║ hiding ║─ gateway ─�
 | One unlock        | Opens one environment. When its browser stops or crashes, that one locks           |
 | A program's pass  | Ends with the program, or with the key of its agent                                |
 | Commands to copy  | An address in one is in quotes, so a terminal never runs a part of it              |
+| Dragging          | Nothing goes from one site to another, and no text is moved. Half of a key would   |
+|                   | be nothing that Matcha knows as one                                                |
 | Proof             | The command line sends nothing before Matcha proves that it is the real one        |
 | This machine only | The server listens on `127.0.0.1` unless told otherwise                            |
 | Blocked addresses | No `file:` or `chrome:` pages. No private network addresses, unless you            |

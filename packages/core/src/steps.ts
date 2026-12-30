@@ -16,7 +16,9 @@ import {
   key,
   MatchaError,
   type OutputOf,
+  type Point,
   parseAddress,
+  pointIn,
 } from '@matcha/protocol';
 import { askAtCheck, BOT_CHECK, isBotCheck, sayable, saysBotCheck } from './bots.ts';
 import { namesIn } from './hide.ts';
@@ -43,7 +45,7 @@ import {
 } from './ports.ts';
 
 /** One word after "do", and what it asks for. */
-type Step = Doing | { do: 'give'; name: string; file: ForPage };
+type Step = Doing | { do: 'give'; name: string; file: ForPage } | { do: 'drag'; along: string[] };
 
 /** Whose account the steps are about. */
 export interface Login {
@@ -77,15 +79,20 @@ const isField = (step: Step): boolean => step.do === 'set' || step.do === 'own';
 
 /**
  * `Login` presses, `Username=ada` fills in, `file:Resume=cv.pdf` gives a file, `key:Enter` presses a
- * key, `go:/cart` goes to another page, and `see:Total` reads. The files come beside the words, in the
+ * key, `drag:Card=Done` drags, `go:/cart` goes to another page, and `see:Total` reads. The files come beside the words, in the
  * same order.
  */
 export function readSteps(words: string[], given: ForPage[] = []): Step[] {
   const files = [...given];
   const steps = words.map((word): Step => {
-    const [, kind, rest = ''] = /^(key|see|file|go):(.*)$/s.exec(word) ?? [];
+    const [, kind, rest = ''] = /^(key|see|file|go|drag):(.*)$/s.exec(word) ?? [];
     if (kind === 'see' && rest.trim()) return { do: 'see', text: rest.trim() };
     if (kind === 'go' && rest.trim()) return { do: 'go', address: rest.trim() };
+    if (kind === 'drag') {
+      const along = rest.split('=').map((one) => one.trim());
+      if (along.length > 1 && along.every(Boolean)) return { do: 'drag', along };
+      throw new MatchaError('BAD_INPUT', `"${word}" should be like drag:Card=Done.`);
+    }
     if (kind === 'file') {
       const name = rest.slice(0, Math.max(0, rest.indexOf('='))).trim();
       if (!name) {
@@ -134,6 +141,7 @@ function say(step: Step): string {
   if (step.do === 'via') return `via:${step.site}`;
   if (step.do === 'key') return step.key;
   if (step.do === 'see') return `see:${step.text}`;
+  if (step.do === 'drag') return `drag:${step.along.join('=')}`;
   if (!('address' in step)) return step.name;
   const { address } = step;
   return wordOf({ ...step, address: address.replace(/[?#].*/s, '') });
@@ -298,9 +306,18 @@ export async function act(
   action: Action,
   more: Parameters<Runner['act']>[2] = {},
 ): Promise<Change> {
-  if (!('ref' in action) || isRef(action.ref)) return runner.act(tab, action, more);
-  const { ref: name } = action;
+  if (action.do !== 'drag' && (!('ref' in action) || isRef(action.ref))) {
+    return runner.act(tab, action, more);
+  }
   try {
+    if (action.do === 'drag') {
+      return await runner.act(
+        tab,
+        { ...action, along: await placesFrom(runner, tab, action.along) },
+        more,
+      );
+    }
+    const { ref: name } = action;
     if (action.do !== 'choose') {
       const { ref } = await findIt(runner, tab, name, action.do === 'click' ? 'click' : 'set', 0);
       return await sayingName(name, ref, () => runner.act(tab, { ...action, ref }, more));
@@ -320,10 +337,35 @@ export async function act(
   }
 }
 
+/** What to drag, and where to. A place to put something is often no more than words, like the name of a list. */
+async function placesFrom(
+  runner: Runner,
+  tab: string,
+  along: (string | Point)[],
+  ms = 0,
+): Promise<(string | Point)[]> {
+  const places: (string | Point)[] = [];
+  for (const one of along) {
+    const place = typeof one === 'string' ? (pointIn(one) ?? one) : one;
+    if (typeof place !== 'string' || isRef(place)) {
+      places.push(place);
+      continue;
+    }
+    const now = await runner.find(tab, place, 'click', 0);
+    const found = refOf(now) || ms === 0 ? now : await runner.find(tab, place, 'click', ms);
+    const ref = refOf(found);
+    if (!ref) throw notFound(place, 'click', found as Exclude<Target, { ref: string }>);
+    places.push(ref);
+  }
+  return places;
+}
+const refOf = (found: Target) =>
+  'ref' in found ? found.ref : 'words' in found ? found.words : undefined;
+
 /** Something to look at, which does not have to be something to press. */
 export async function seenAs(runner: Runner, tab: string, name: string): Promise<string> {
   const found = await runner.find(tab, name, 'click', 0);
-  const ref = 'ref' in found ? found.ref : 'words' in found ? found.words : undefined;
+  const ref = refOf(found);
   if (ref) return ref;
   const { message } = notFound(name, 'click', found as Exclude<Target, { ref: string }>);
   throw new MatchaError('NOT_FOUND', message, { next: `look ${tab}` });
@@ -519,6 +561,7 @@ class Walk {
     }
     if (step.do === 'give') await this.#give(step.name, step.file);
     else if (step.do === 'key') await this.#act(step.key, { do: 'press', key: step.key });
+    else if (step.do === 'drag') return this.#drag(step.along);
     else return this.#see(step.text);
     return undefined;
   }
@@ -786,8 +829,18 @@ class Walk {
     }
   }
 
+  async #drag(names: string[]): Promise<string | undefined> {
+    return this.#fresh(async () => {
+      const along = await placesFrom(this.#runner, this.tab, names, this.#ms);
+      const isChanged = await this.#act(names.join('='), { do: 'drag', along });
+      return isChanged ? undefined : 'nothing changed';
+    });
+  }
+
   #click(name: string, passkey?: 'mine' | 'new'): Promise<string | undefined> {
     return this.#fresh(async () => {
+      const at = pointIn(name);
+      if (at) return (await this.#act(name, { do: 'point', at })) ? undefined : 'nothing changed';
       const { ref, as } = await findIt(this.#runner, this.tab, name, 'click', this.#ms);
       this.#from = { tab: this.tab, url: this.url };
       if (passkey) return this.#withPasskey(name, ref);

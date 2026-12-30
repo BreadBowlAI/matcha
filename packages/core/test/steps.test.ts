@@ -66,7 +66,10 @@ const button = (ref: string): Target => ({ ref, is: 'button' });
 describe('reading steps', () => {
   it('knows each kind', () => {
     expect(
-      readSteps(['Log in', 'Note=a = b', 'key:Enter', 'see: Total', 'Empty=', 'go:/cart']),
+      readSteps([
+        ...['Log in', 'Note=a = b', 'key:Enter', 'see: Total', 'Empty=', 'go:/cart'],
+        ...['drag:Buy tea = Done', 'drag:at:1,2=at:3,4=at:5,6'],
+      ]),
     ).toEqual([
       { do: 'click', name: 'Log in' },
       { do: 'set', name: 'Note', value: 'a = b' },
@@ -74,15 +77,24 @@ describe('reading steps', () => {
       { do: 'see', text: 'Total' },
       { do: 'set', name: 'Empty', value: '' },
       { do: 'go', address: '/cart' },
+      { do: 'drag', along: ['Buy tea', 'Done'] },
+      { do: 'drag', along: ['at:1,2', 'at:3,4', 'at:5,6'] },
     ]);
   });
 
-  it.each([['=ada'], [''], ['key:Control+V'], ['key:'], ['see:'], ['go: '], ['file:cv.pdf']])(
-    'refuses %j',
-    (word) => {
-      expect(() => readSteps([word])).toThrow(MatchaError);
-    },
-  );
+  it.each([
+    ['=ada'],
+    [''],
+    ['key:Control+V'],
+    ['key:'],
+    ['see:'],
+    ['go: '],
+    ['file:cv.pdf'],
+    ['drag:Card'],
+    ['drag:=Done'],
+  ])('refuses %j', (word) => {
+    expect(() => readSteps([word])).toThrow(MatchaError);
+  });
 
   it('puts each file with its own step', () => {
     const [cv, letter] = ['cv.pdf', 'letter.pdf'].map((name) => ({ name, data: '' }));
@@ -94,6 +106,34 @@ describe('reading steps', () => {
     ]);
     expect(() => readSteps(words, [cv] as ForPage[])).toThrow('The file for "file:Cover letter');
     expect(() => readSteps(['Name=Ada'], [cv] as ForPage[])).toThrow('more files than steps');
+  });
+});
+
+describe('pointing', () => {
+  it('presses a place in the window', async () => {
+    const { done, runner, run } = page({});
+    expect(await run('at:120,80')).toMatchObject({ did: ['at:120,80'], problems: [] });
+    expect(done).toHaveLength(1);
+    expect(runner.find).not.toHaveBeenCalled();
+    const [, action] = runner.act.mock.lastCall ?? [];
+    expect(action).toEqual({ do: 'point', at: { x: 120, y: 80 } });
+  });
+
+  it('drags by name, also to what is only words', async () => {
+    const things = { 'Buy tea': { ref: 'e3', is: 'button' } as Target };
+    const { runner, run } = page({ ...things, Done: { close: [], words: 'e9' } });
+    expect((await run('drag:Buy tea=Done=at:7,8')).did).toEqual(['drag:Buy tea=Done=at:7,8']);
+    const [, action] = runner.act.mock.lastCall ?? [];
+    expect(action).toEqual({ do: 'drag', along: ['e3', 'e9', { x: 7, y: 8 }] });
+  });
+
+  it('drags nothing when one of them is not there', async () => {
+    const { done, run } = page({ 'Buy tea': button('e3') });
+    expect(await run('drag:Buy tea=Done', 'Save')).toMatchObject({
+      problems: [{ problem: expect.stringContaining('Nothing to press here is called "Done"') }],
+      not_done: ['drag:Buy tea=Done', 'Save'],
+    });
+    expect(done).toEqual([]);
   });
 });
 

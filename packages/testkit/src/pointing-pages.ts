@@ -1,0 +1,136 @@
+import type { ServerResponse } from 'node:http';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+interface Asked {
+  url: URL;
+  response: ServerResponse;
+  page: (title: string, body: string) => void;
+}
+
+/** Pages that say little about what is on them. People see it, and use a mouse. */
+export async function answerPointing({ url, response, page }: Asked): Promise<void> {
+  const query = url.searchParams.get('q') ?? '';
+  switch (url.pathname) {
+    // Everything here can be pressed but the last ones, and nothing says so. It also tells if anything
+    // on the page is not as the site made it.
+    case '/pointing/unsaid':
+      return page(
+        'Unsaid',
+        `<style>.word { color: blue; cursor: pointer } i { display: inline-block; width: 16px; height: 16px;
+           background-image: linear-gradient(red, blue) }</style>
+         <div>Read the <span class="word" onclick="say.textContent = 'Terms'">terms</span> before you go on.</div>
+         <section>Ada Low <i class="like"></i> <i class="fa-solid fa-trash-2"></i></section>
+         <section>Sam Poe <i class="like"></i> <i class="fa-solid fa-trash-2"></i></section>
+         <div style="cursor: pointer"><div id="reply">Reply</div><div id="forward">Forward</div></div>
+         <div id="react">Follow</div>
+         <button id="svg"><svg class="lucide lucide-arrow-left" width="16" height="16"></svg></button>
+         <div id="all">Any of <b>this text</b></div>
+         <div id="long">${'Many words that only close a menu when they are pressed. '.repeat(3)}</div>
+         <p id="say"></p><p id="changed">As it was</p>
+         <script>
+           for (const one of document.querySelectorAll('i')) {
+             one.addEventListener('click', () => (say.textContent = one.className + ' ' + one.parentElement.textContent.trim()));
+           }
+           for (const one of [reply, forward, document.querySelector('#svg')]) {
+             one.addEventListener('click', () => (say.textContent = one.id));
+           }
+           react.__reactProps$x1 = { onClick: () => (say.textContent = 'Followed') };
+           document.addEventListener('click', ({ target }) => target.__reactProps$x1?.onClick());
+           long.addEventListener('click', () => {});
+           const isSame = () => !document.querySelector('[role], [aria-label]') && /native code/.test(Element.prototype.getAttribute);
+           new MutationObserver(() => {
+             if (!isSame()) changed.textContent = 'Someone was here';
+           }).observe(document.body, { attributes: true, childList: true, subtree: true });
+         </script>`,
+      );
+    // An icon that is another picture while the mouse is over it, and that one takes a moment to come.
+    case '/pointing/late-icon':
+      return page(
+        'Late icon',
+        `<style>#like { content: url("/pointing/picture?color=red"); height: 14px }
+           #like:hover { content: url("/pointing/picture?color=blue&ms=30") }</style>
+         <div onclick="say.textContent += event.target.id || 'beside. '"><span id="like" title="Like" style="cursor: pointer"></span></div>
+         <p id="say">Pressed: </p>`,
+      );
+    case '/pointing/picture':
+      await sleep(Number(url.searchParams.get('ms') ?? 0));
+      response.setHeader('content-type', 'image/svg+xml');
+      response.end(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14"><rect width="14" height="14" fill="${url.searchParams.get('color')}"/></svg>`,
+      );
+      return;
+    // Buttons that only show with a color which one is picked, and one that does nothing at all.
+    case '/pointing/sizes':
+      return page(
+        'Sizes',
+        `<div id="sizes"><button class="size size--active">Small</button> <button class="size not-active">Large</button></div>
+         <button>Do nothing</button> <button onclick="this.style.color = 'red'">Turn red</button> <a href="#" onclick="return false">Help</a>
+         <script>
+           for (const one of sizes.children) {
+             one.onclick = () => {
+               for (const other of sizes.children) other.className = other === one ? 'size size--active' : 'size not-active';
+             };
+           }
+         </script>`,
+      );
+    // Cards that go from one list to the other, in the browser's own way, and a slider that a site made itself.
+    case '/pointing/board':
+      return page(
+        'Board',
+        `<style>ul { width: 200px; min-height: 120px; float: left } li { height: 30px }
+           #bar { clear: both; position: relative; width: 200px; height: 20px; background: silver }
+           #knob { position: absolute; width: 20px; height: 20px; background: blue }</style>
+         <ul id="todo"><h2>To do</h2><li draggable="true">Buy tea</li><li draggable="true">Write cards</li></ul>
+         <ul id="done"><h2>Done</h2></ul>
+         <div id="bar"><div id="knob" title="Volume"></div></div><p id="say">0</p>
+         <script>
+           let held;
+           addEventListener('dragstart', (event) => { held = event.target; event.dataTransfer.setData('text/plain', held.textContent); });
+           for (const list of [todo, done]) {
+             list.addEventListener('dragover', (event) => event.preventDefault());
+             list.addEventListener('drop', (event) => { event.preventDefault(); list.append(held); });
+           }
+           knob.addEventListener('pointerdown', (down) => {
+             knob.setPointerCapture(down.pointerId);
+             const start = down.clientX - knob.offsetLeft;
+             knob.onpointermove = (move) => {
+               knob.style.left = Math.max(0, Math.min(180, move.clientX - start)) + 'px';
+               say.textContent = knob.offsetLeft;
+             };
+             knob.onpointerup = () => (knob.onpointermove = null);
+           });
+         </script>`,
+      );
+    // Says where it was pressed, and along which way something was drawn.
+    case '/pointing/paper':
+      return page(
+        'Paper',
+        `<style>body { margin: 0 } h1 { display: none }</style><canvas id="paper" width="600" height="300" style="display: block"></canvas>
+         <p id="say">Nothing</p>
+         <script>
+           let way;
+           paper.onmousedown = ({ clientX, clientY }) => (way = [[clientX, clientY]]);
+           paper.onmousemove = ({ clientX, clientY }) => way?.push([clientX, clientY]);
+           paper.onmouseup = ({ clientX, clientY }) => {
+             const highest = Math.min(...way.map(([, y]) => y));
+             say.textContent = way.length < 3 ? 'Pressed ' + clientX + ' ' + clientY
+               : 'Drawn from ' + way[0] + ' to ' + [clientX, clientY] + ' over ' + highest;
+             way = undefined;
+           };
+         </script>`,
+      );
+    // Has a key on it, a field for text, and another site.
+    case '/pointing/key':
+      return page(
+        'Key',
+        `<style>body { margin: 0; font: 20px/40px monospace } h1 { display: none } * { margin: 0 } p, textarea, iframe { display: block; height: 40px; width: 600px; border: 0; padding: 0 }</style>
+         <p id="key">${query}</p><textarea aria-label="Notes"></textarea>
+         <iframe src="${url.searchParams.get('other')}/pointing/other"></iframe>
+         <button onclick="getSelection().setBaseAndExtent(key.firstChild, 0, key.firstChild, 9)">Mark half</button>`,
+      );
+    case '/pointing/other':
+      return page('Other', '<textarea aria-label="Chat" style="width: 500px"></textarea>');
+    default:
+      return page('Nothing here', '');
+  }
+}

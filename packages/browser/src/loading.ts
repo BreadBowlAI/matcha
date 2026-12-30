@@ -3,6 +3,7 @@ import { type Extra, type Lines, withExtras, withLines } from '@matcha/core';
 import { MatchaError, sameSite } from '@matcha/protocol';
 import type { CDPSession, Frame, JSHandle, Page, Request } from 'playwright-core';
 import { toFront } from './quiet.ts';
+import { sayUnsaid } from './unsaid.ts';
 
 const ASKS = ['document', 'xhr', 'fetch'];
 const COUNTS = [...ASKS, 'script'];
@@ -71,6 +72,7 @@ export const framesOf = (page: Page) => page.frames().filter((frame) => frame.ur
  * inside it too, and gives nothing at all when one of those never answers. So hide it from sight.
  */
 export async function outlineOf(page: Page): Promise<string> {
+  await sayUnsaid(page);
   const read = await snapshotOf(page);
   // It can get stuck in its own code right after that.
   const outline = withLines(read, await soon(linesIn(page), USUAL_READ_MS, []));
@@ -133,17 +135,20 @@ export async function linesTo(page: Page): Promise<{ frame: Frame; line: CDPSess
 /** Code, long texts in fields, and files with only text. The page as text has all of it on one line. */
 async function linesIn(page: Page): Promise<Lines[]> {
   return page
-    .locator('pre, textarea')
+    .locator('pre, textarea, input')
     .evaluateAll((all) =>
       all.flatMap((one): Lines[] => {
         if (!one.checkVisibility()) return [];
-        const isField = one instanceof HTMLTextAreaElement;
+        const isField = one instanceof HTMLTextAreaElement || one instanceof HTMLInputElement;
+        if (one instanceof HTMLInputElement && !/^(?:text|search|url|tel|email)$/.test(one.type))
+          return [];
         // Many have a button to copy it right beside the code.
         const [code, ...others] = one.querySelectorAll('code');
         const box = code && others.length === 0 ? code : (one as HTMLElement);
         // biome-ignore lint/performance/useDomNodeTextContent: What shows, line by line.
         const text = isField ? one.value : box.innerText;
-        return /\n|\s{2}/.test(text.trim()) ? [{ text, isField }] : [];
+        const isOdd = /\n|\s{2}/.test(text.trim()) || (isField && /^ | $/.test(text));
+        return isOdd ? [{ text, isField }] : [];
       }),
     )
     .catch(() => []);
@@ -279,6 +284,13 @@ export class Loading {
     if ((await this.idleFor()) < ms) return false;
     const still = await this.#watcher?.evaluate((watcher) => watcher.stillFor()).catch(() => 0);
     return (still ?? 0) >= ms;
+  }
+
+  /** What was done last changed nothing at all, also not how anything looks, and it asked the site for nothing. */
+  async isUntouched(): Promise<boolean> {
+    if (this.isAway || this.asked || this.#page.frames().length > 1) return false;
+    const answer = this.#watcher?.evaluate((watcher) => watcher.isUntouched()).catch(() => false);
+    return (await answer) ?? false;
   }
 
   /** Its next page is on the way, and the site has not answered yet. */
@@ -483,6 +495,8 @@ interface Watcher {
   quiet(wanted: Required<Settling> & { start: number }): Promise<void>;
   idleFor(): number;
   stillFor(): number;
+  /** Since what was done last. Nobody can tell for what a page draws by itself. */
+  isUntouched(): boolean;
   stop(): void;
 }
 
@@ -579,6 +593,7 @@ function watchPage(): Watcher {
       }),
     idleFor: () => performance.now() - last,
     stillFor: () => performance.now() - changed,
+    isUntouched: () => !isChanged && !document.querySelector('canvas, video'),
     stop: () => {
       observer.disconnect();
       for (const kind of ACTIONS) removeEventListener(kind, begin, { capture: true });

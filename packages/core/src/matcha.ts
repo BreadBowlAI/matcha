@@ -14,6 +14,7 @@ import {
   operations,
   originOf,
   parseAddress,
+  pointIn,
   type RequestInfo,
   type RequestOf,
   type SecretInfo,
@@ -292,8 +293,11 @@ export class Matcha {
     click: async (who, input) => {
       // A passkey that could not be saved would lock its owner out, so check that first.
       if (input.passkey) await this.#mine(who.tenant, input.env, input.passkey);
-      return this.#act(who, input, { do: 'click', ref: input.ref });
+      const at = pointIn(input.ref);
+      return this.#act(who, input, at ? { do: 'point', at } : { do: 'click', ref: input.ref });
     },
+    drag: (who, input) =>
+      this.#act(who, input, { do: 'drag', along: input.places.map((one) => pointIn(one) ?? one) }),
     type: (who, input) => {
       const { ref, text, enter } = input;
       checkNamed(text);

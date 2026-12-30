@@ -283,7 +283,8 @@ export class Learning {
   async stepFor(tab: Tab, action: Action): Promise<Step | undefined> {
     if (!this.#options.learns) return undefined;
     if (action.do === 'press') return action.key.length > 1 ? action : undefined;
-    if (action.do === 'scroll') return undefined;
+    // A place in the window is another thing tomorrow.
+    if (!('ref' in action)) return undefined;
     const { page } = tab;
     const line = lineOf(tab.seen?.lines ?? [], action.ref) ?? '';
     const [, role, quoted] = /^\s*([\w-]+)(?: ("(?:[^"\\]|\\.)*"))?/.exec(line) ?? [];

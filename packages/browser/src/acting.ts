@@ -10,12 +10,20 @@ import {
   type Scope,
   type Target,
 } from '@matcha/core';
-import { type Action, commandIn, inQuotes, MatchaError, type TabInfo } from '@matcha/protocol';
+import {
+  type Action,
+  commandIn,
+  inQuotes,
+  MatchaError,
+  type Point,
+  type TabInfo,
+} from '@matcha/protocol';
 import type { Locator, Page } from 'playwright-core';
 import { type Cover, coverOf, pressBeside, spotOn } from './cover.ts';
 import { ACT_MS, click, hearKey, press, pressEnter, wasGone } from './hands.ts';
 import type { Learning } from './learning.ts';
 import { FRAME_MS, framesOf, soon } from './loading.ts';
+import { dragAlong, pressAt } from './pointing.ts';
 import type { Secrets } from './secrets.ts';
 import { firstLine, isStale, LOAD_MS, opens, placeOf, type Tab } from './tab.ts';
 
@@ -239,10 +247,12 @@ export class Acting {
     if (letters > MOST_CHANGED && placeOf(page.url()) !== seen.at) {
       return { ...done, ...(await tab.look()) };
     }
+    const isSame = !isQuick && now.length + gone.length === 0;
     return {
       ...done,
       ...info,
       ...this.#options.secrets.quiet({ added, gone, now }),
+      ...(isSame && (await loading.isUntouched()) && { untouched: true }),
       notices: tab.news(),
     };
   }
@@ -412,6 +422,33 @@ export class Acting {
     );
   }
 
+  /** Where they are in the window, all at the same time. */
+  async #pointsOf(tab: Tab, along: (string | Point)[]): Promise<Point[]> {
+    const refs = along.filter((one) => typeof one === 'string');
+    const things = await Promise.all(refs.map(async (ref) => [ref, await tab.thing(ref)] as const));
+    const found = new Map<string, Point>();
+    // The last one first. If all of them fit in the window, then the first is what stays in sight.
+    for (const [ref, thing] of things.toReversed()) {
+      await use(ref, () => thing.scrollIntoViewIfNeeded({ timeout: ACT_MS }));
+    }
+    const { width, height } = tab.page.viewportSize() ?? { width: Infinity, height: Infinity };
+    for (const [ref, thing] of things) {
+      const box = await thing.boundingBox({ timeout: ACT_MS });
+      const spot = await spotOn(thing);
+      const [x, y] = [box?.width ?? 0, box?.height ?? 0].map((size) => size / 2);
+      const { x: right = 0, y: down = 0 } = spot && 'x' in spot ? spot : { x, y };
+      const at = { x: (box?.x ?? -1) + right, y: (box?.y ?? -1) + down };
+      if (!box || at.x < 0 || at.y < 0 || at.x >= width || at.y >= height) {
+        throw new MatchaError(
+          'BAD_INPUT',
+          `${ref} is not in the window together with the rest, so it can't be dragged there in one go. Drag to something between them first.`,
+        );
+      }
+      found.set(ref, at);
+    }
+    return along.map((one) => (typeof one === 'string' ? (found.get(one) as Point) : one));
+  }
+
   async #do(tab: Tab, action: Action): Promise<void> {
     const { page } = tab;
     switch (action.do) {
@@ -448,6 +485,12 @@ export class Acting {
         break;
       case 'press':
         await this.#options.secrets.press(tab, action.key, () => press(page, action.key));
+        break;
+      case 'point':
+        await pressAt(page, action.at);
+        break;
+      case 'drag':
+        await dragAlong(page, await this.#pointsOf(tab, action.along));
         break;
       case 'scroll':
         await press(page, action.to === 'down' ? 'PageDown' : 'PageUp');

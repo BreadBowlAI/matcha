@@ -690,7 +690,7 @@ describe('matcha, from end to end', () => {
     expect(stuck.out).toContain('Mug 12');
     expect(await matcha('log')).toContain(`do ${tab} Mugs`);
     // A name also works where a ref does.
-    expect(await matcha('click', tab, 'Save')).toContain('Nothing changed on the page.');
+    expect(await matcha('click', tab, 'Save')).toMatch(/^(?:Nothing|No text) changed on the page/m);
     await matcha('close', tab);
   });
 

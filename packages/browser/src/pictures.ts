@@ -176,7 +176,10 @@ async function partOf(tab: Tab, ref: string, window: Box) {
   const width = Math.min(window.width, Math.ceil(box.x + box.width)) - x;
   const height = Math.min(window.height, Math.ceil(box.y + box.height)) - y;
   const isCut = box.width - width > 2 || box.height - height > 2;
-  const notices = isCut ? [`${ref} is bigger than the window, so this is only a part of it.`] : [];
+  const notices = [
+    ...(isCut ? [`${ref} is bigger than the window, so this is only a part of it.`] : []),
+    `The top left corner of this picture is at:${x},${y} in the window.`,
+  ];
   return { box: { x, y, width, height }, notices };
 }
 

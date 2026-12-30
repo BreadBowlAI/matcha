@@ -17,6 +17,18 @@ const tab = z.string().describe('A tab, like t1');
 const ref = z
   .string()
   .describe('A ref from the last look, like e3, or its name there, like "Check out"');
+/** A place in the window, in the pixels of a picture of it. */
+export interface Point {
+  x: number;
+  y: number;
+}
+/** `at:120,80`. A name can be "120,80" too, like the votes for something. */
+export function pointIn(text: string): Point | undefined {
+  const [, x, y] = /^at:(\d{1,5}),\s?(\d{1,5})$/.exec(text) ?? [];
+  return x === undefined ? undefined : { x: Number(x), y: Number(y) };
+}
+const IN_PICTURE =
+  'at:120,80 is the place that is 120 from the left and 80 from the top in "screenshot"';
 const why = z.string().max(200).optional().describe('Your reason, in a few words, for the log');
 const enter = z.boolean().default(false).describe('Press Enter afterwards');
 const site = z.string().describe('A host, like en.wikipedia.org or 127.0.0.1:3000');
@@ -111,6 +123,10 @@ const changed = tabInfo.extend({
   now: z
     .string()
     .describe('Otherwise the part that changed, as it is now. New lines start with "+"'),
+  untouched: z
+    .boolean()
+    .optional()
+    .describe('Nothing changed at all, also not how anything looks. A picture would be the same'),
   gone: z.array(z.string()).describe('The first lines that are not there any more'),
   more_gone: z.number().describe('How many more of those there are'),
   left_out: z.number().describe('Letters of the page, or of the part, that did not fit'),
@@ -417,7 +433,7 @@ export const operations = {
         .array(z.string())
         .min(1)
         .describe(
-          'Like "First name=Ada", Country=Norway, "I agree=on" or Continue. "Tea pot > Add to cart" is the one near those words. key:Enter presses a key, file:Resume=cv.pdf gives a file, go:/cart goes to that page, and see:Total waits for that text and shows it',
+          'Like "First name=Ada", Country=Norway, "I agree=on" or Continue. "Tea pot > Add to cart" is the one near those words. key:Enter presses a key, file:Resume=cv.pdf gives a file, drag:Card=Done drags one thing to another, at:120,80 presses that place in the picture, go:/cart goes to that page, and see:Total waits for that text and shows it',
         ),
       files: z.array(forPage).default([]).describe('For file: steps, in the same order'),
       seconds: stepSeconds,
@@ -507,7 +523,9 @@ export const operations = {
     input: z.object({
       env,
       tab,
-      ref,
+      ref: ref.describe(
+        `A ref from the last look, like e3, or its name there, like "Check out". ${IN_PICTURE}`,
+      ),
       passkey: secretName
         .optional()
         .describe(
@@ -546,6 +564,22 @@ export const operations = {
     about: 'Press a key.',
     kind: 'write',
     input: z.object({ env, tab, key }),
+    output: changed,
+  }),
+  drag: operation({
+    usage: 'drag <tab> <places>...',
+    about:
+      'Drag one thing to another: press it, move there, and let go. For cards, sliders, maps and drawings. With more places than two it goes along all of them.',
+    kind: 'write',
+    input: z.object({
+      env,
+      tab,
+      places: z
+        .array(z.string())
+        .min(2)
+        .max(200)
+        .describe(`From where, and to where: refs, names, or places. ${IN_PICTURE}`),
+    }),
     output: changed,
   }),
   scroll: operation({
@@ -1222,6 +1256,9 @@ export type Action =
   | { do: 'type'; ref: string; text: string; enter: boolean }
   | { do: 'choose'; ref: string; option: string }
   | { do: 'press'; key: string }
+  | { do: 'point'; at: Point }
+  /** Refs and places. Before someone looked them up, names too. */
+  | { do: 'drag'; along: (string | Point)[] }
   | { do: 'scroll'; to: 'up' | 'down' };
 
 /**

@@ -277,6 +277,8 @@ export interface Change extends TabInfo {
   now: string[];
   hidden: string[];
   notices: string[];
+  /** Nothing changed at all, also not how anything looks. */
+  untouched?: boolean;
   /** What was used, like: button "Buy". For the log. */
   what?: string | undefined;
 }

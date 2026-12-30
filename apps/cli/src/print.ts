@@ -199,6 +199,7 @@ const printers: Printers = {
   type: changed,
   choose: changed,
   press: changed,
+  drag: changed,
   scroll: (output, here) =>
     changed(output, here, 'No new text. A screenshot shows what is in the window now.'),
   upload: (output, here) => changed(output, here, 'The page has it. It shows nothing new.'),
@@ -601,9 +602,21 @@ function walked(
 function changed(
   output: OutputOf<'click'>,
   here: Here,
-  nothing = 'Nothing changed on the page.',
+  nothing = output.untouched
+    ? 'Nothing changed on the page, also not how it looks. A picture would be the same.'
+    : 'No text changed on the page.',
 ): Lines {
-  const { page, now, gone, more_gone, left_out, notices, hidden: _, ...tab } = output;
+  const {
+    page,
+    now,
+    gone,
+    more_gone,
+    left_out,
+    notices,
+    hidden: _,
+    untouched: __,
+    ...tab
+  } = output;
   if (page !== undefined) return opened({ ...output, page }, here);
   // Some steps need no page.
   if (tab.tab === '') return news(notices);

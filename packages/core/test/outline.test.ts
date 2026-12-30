@@ -361,6 +361,15 @@ describe('withLines', () => {
 - 'code [ref=e5]': "def f(x): if x: return \\"a: b\\" return 2"
 - paragraph [ref=e6]: Then f(1).`;
 
+  it('shows the spaces around what is in a field, which nobody would see', () => {
+    const page = '- textbox "Note" [ref=e1]: one two\n- textbox "Name" [ref=e2]: Ada';
+    const texts = [{ text: ' one two  ', isField: true }];
+    expect(tidy(withLines(page, texts))).toEqual([
+      'textbox "Note" [e1]: ␣one two␣␣',
+      'textbox "Name" [e2]: Ada',
+    ]);
+  });
+
   it('gives code its lines and its spaces back', () => {
     expect(tidy(withLines(page, [{ text: python, isField: false }]))).toEqual([
       ...['# How to', '```', 'def f(x):', '    if x:', '        return "a: b"', '', '    return 2'],

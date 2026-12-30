@@ -509,7 +509,8 @@ function shorten(link: string, address: string | undefined): string {
   const url = address ? URL.parse(link, address) : null;
   if (!url || !address) return link;
   // A place on this same page. Its address is often long, and says nothing new.
-  if (url.hash && url.href.startsWith(`${address.split('#')[0]}#`)) return url.hash;
+  // And "#" by itself is only there to be pressed.
+  if (url.href.startsWith(`${address.split('#')[0]}#`)) return url.hash;
   const isHere = url.origin === new URL(address).origin;
   const short = isHere ? url.pathname + url.search + url.hash : url.href;
   // What was hidden before this keeps its spaces.
@@ -602,7 +603,7 @@ export function withLines(outline: string, texts: Lines[]): string {
     const { role, name, marks } = place.node;
     const own = isField ? name : '';
     const start = `${' '.repeat(place.depth)}- ${role}${own}${marks}: `;
-    lines[place.at] = start + linesFrom(text).join(BREAK);
+    lines[place.at] = start + linesFrom(isField ? withEdges(text) : text).join(BREAK);
     // What can be pressed in there stays.
     const kept = place.inside.flatMap((one) => usedIn(one));
     for (let at = place.at + 1; at < place.end; at++) {
@@ -611,6 +612,9 @@ export function withLines(outline: string, texts: Lines[]): string {
   }
   return lines.filter((_, at) => !gone.has(at)).join('\n');
 }
+
+/** Nobody sees a space at the end, but a site that wants the same text back does. */
+const withEdges = (text: string) => text.replace(/^ +| +$/g, (spaces) => '␣'.repeat(spaces.length));
 
 const linesFrom = (text: string) =>
   seen(text)

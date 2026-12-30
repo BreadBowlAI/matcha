@@ -143,6 +143,10 @@ Everything useful on a page has a ref, like `e3`.
 - **Fields have more than one name**, because many sites name them badly. The words right before a field count too, the
   hint inside it, and the head of its column. The answer says what the page calls it. But "Name" is not "Name on card":
   a name that only begins the same is a question.
+- **What only people can see gets a name too.** Many pages never say that a word or an icon can be pressed. Matcha asks
+  Chromium what listens to the mouse, and shows it as a button. An icon without a name is called what its maker calls the
+  picture, like `button "trash"`. The page is not changed, and can't notice it.
+- **A place in the picture is a name for what has none**, like `at:120,80` on a map. `click` takes it, and `drag`.
 - `do` is not part of `matcha <url> <blanks>`, though they look alike. There, a bare word like `star` reads. Here, it
   presses. One word must never mean both. `run` is a command of its own for the same reason.
 
@@ -173,6 +177,7 @@ upload to a button that asks for nothing is an error, and not silence.
 | ------------------------ | ------------------------------------------------------- |
 | Run any JavaScript       | It could scramble a secret and sneak it past the hiding |
 | Control and Command keys | Copy and paste could carry a secret to another site     |
+| Dragging text            | The same. `drag` moves things, and only on one site     |
 
 ## Errors
 

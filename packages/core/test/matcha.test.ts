@@ -49,7 +49,7 @@ describe('who may do what', () => {
       await expect(matcha.call(reader, name as string, input), name).rejects.toThrow(/only read/);
     }
     const writes = Object.values(operations).filter(({ kind }) => kind === 'write');
-    expect(writes).toHaveLength(24);
+    expect(writes).toHaveLength(25);
     // Taking what is there already presses nothing.
     await matcha.call(reader, 'download', { tab: 't1' });
     await matcha.call(reader, 'screenshot', { tab: 't1' });

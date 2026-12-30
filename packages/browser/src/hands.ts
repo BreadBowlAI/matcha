@@ -15,12 +15,28 @@ export async function click(
   position?: { x: number; y: number },
 ): Promise<void> {
   const how = { timeout, noWaitAfter: true, ...(position && { position }) };
+  await restOn(thing, how);
   await thing.click(how).catch((error: unknown) => {
     const wasClicked = /(?:performing click action|click action done)[^\n]*\s*$/.test(
       String(error),
     );
     if (!wasClicked || wasGone(error)) throw error;
   });
+}
+
+/**
+ * Many pages show another picture while the mouse is over an icon. Until that is here, the icon has no size, and
+ * a press that comes right then goes next to it. People never see this: their mouse is there long before they press.
+ */
+async function restOn(
+  thing: Locator | ElementHandle,
+  how: { timeout: number; position?: { x: number; y: number } },
+): Promise<void> {
+  const isIcon = (one: Node) =>
+    !/[\p{L}\p{N}]/u.test(one.textContent ?? '') &&
+    !(one as Element).matches('input, select, textarea');
+  if (!(await (thing as ElementHandle).evaluate(isIcon).catch(() => false))) return;
+  await thing.hover({ ...how, noWaitAfter: true }).catch(() => {});
 }
 
 /** It went away before it was clicked, so no page has heard of this click. Only for a thing that is held. */

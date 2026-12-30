@@ -1,19 +1,20 @@
 # Decisions
 
-The 38 choices that make Matcha what it is. If you change one, change its row too. Smaller choices are explained in the
+The 40 choices that make Matcha what it is. If you change one, change its row too. Smaller choices are explained in the
 code, next to what they are about.
 
 ## The shape
 
-| #   | We chose                                                       | Instead of                                         | Because                                                                                |
-| --- | -------------------------------------------------------------- | -------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| 1   | Build for the agent, and treat a person as the exception       | An app for people that agents can also use         | People almost never touch it. Screens, setup and approvals would only slow agents down |
-| 2   | Commands first. MCP, HTTP and the help come from the same list | MCP first                                          | Agents already have a terminal. And with one list, nothing can drift apart             |
-| 3   | Stock Chromium, through Playwright                             | A Chromium fork                                    | A fork means C++ and huge builds. We need nothing that a fork gives                    |
-| 4   | Agents get Matcha's commands only                              | Raw browser control, or a "run JavaScript" command | Both can read every cookie, and carry secrets past the hiding                          |
-| 5   | A page is a text outline with refs                             | Screenshots first                                  | It is smaller and faster, and we can hide secrets in it                                |
-| 6   | Swappable parts, with tests that each part must pass           | Forking for other setups                           | Forks drift                                                                            |
-| 7   | One line installs one file with everything in it               | A package on npm                                   | The name `matcha` is someone else's there, and npm would later update to it            |
+| #   | We chose                                                                            | Instead of                                         | Because                                                                                            |
+| --- | ----------------------------------------------------------------------------------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| 1   | Build for the agent, and treat a person as the exception                            | An app for people that agents can also use         | People almost never touch it. Screens, setup and approvals would only slow agents down             |
+| 2   | Commands first. MCP, HTTP and the help come from the same list                      | MCP first                                          | Agents already have a terminal. And with one list, nothing can drift apart                         |
+| 3   | Stock Chromium, through Playwright                                                  | A Chromium fork                                    | A fork means C++ and huge builds. We need nothing that a fork gives                                |
+| 4   | Agents get Matcha's commands only                                                   | Raw browser control, or a "run JavaScript" command | Both can read every cookie, and carry secrets past the hiding                                      |
+| 5   | A page is a text outline with refs                                                  | Screenshots first                                  | It is smaller and faster, and we can hide secrets in it                                            |
+| 6   | Swappable parts, with tests that each part must pass                                | Forking for other setups                           | Forks drift                                                                                        |
+| 7   | One line installs one file with everything in it                                    | A package on npm                                   | The name `matcha` is someone else's there, and npm would later update to it                        |
+| 39  | Say what can be pressed when the page forgets to, and give an icon its maker's name | Show only what the page itself calls a button      | People see it, so the agent should too. Only Matcha's reader is told, and the page notices nothing |
 
 ## When it isn't sure
 
@@ -47,6 +48,7 @@ code, next to what they are about.
 | 33  | A secret in a field is only changed as a whole                               | Let agents press any key there                          | With a letter less it is not known any more, and what is left would show                           |
 | 34  | Hide the secrets we know first. A part of one is never a new key             | Look for what is new first, so that it gets a number    | A part of a password can look like a key. Whoever takes it for one shows the rest                  |
 | 35  | Find a secret letter by letter, in every way it can be written               | One pattern (a regular expression) for all of those     | A page could make such a pattern run for years                                                     |
+| 40  | A drag stays on one site, and never moves text                               | Drag like a person can                                  | Chromium carries what is selected, and half of a key is nothing that anybody knows as one          |
 
 ## Blind mode, manifests and shortcuts
 

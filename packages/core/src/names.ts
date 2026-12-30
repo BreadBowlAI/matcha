@@ -309,7 +309,16 @@ function findThing(
   // What has a role of its own is meant more often than a box that happens to be clickable.
   const real = found.filter(({ node }) => isPressed(node));
   if (real.length > 0) found = real;
-  found = found.filter(({ around }) => !found.some(({ node }) => around.includes(node)));
+  // Of two that are in each other, like a button in the head of a list that opens, the inner one says it. But the box
+  // to filter by in the head of a column is not what a press on that head means.
+  const isField = ({ node }: Thing) => fields.has(node.role);
+  const isIn = (one: Thing, other: Thing) => one.around.includes(other.node);
+  found = found.filter(
+    (one) =>
+      !found.some((other) =>
+        isField(one) ? isIn(one, other) : isIn(other, one) && !isField(other),
+      ),
+  );
   const places = words.slice(0, -1).toReversed();
   for (const one of places) found = near(found, one, roots);
   const [alone, ...more] = found;

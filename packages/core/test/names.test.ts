@@ -184,6 +184,15 @@ describe('finding things by name', () => {
     expect(find('Kind', 'click')).toEqual({ ref: 'e32' });
   });
 
+  it('presses a button in something that only has its name from that button', () => {
+    const tabs = `
+- tablist [ref=e1]:
+  - tab "Section" [ref=e2]
+  - tab "Submit" [ref=e3]:
+    - button "Submit" [ref=e4]`;
+    expect(findNamed(tabs, 'Submit', 'click')).toEqual({ ref: 'e4' });
+  });
+
   it('presses the button in the head of a table, and not the plain words at its foot', () => {
     const table = `
 - table [ref=e1]:

@@ -10,6 +10,7 @@ import { answerFiles } from './file-pages.ts';
 import { answerKeeping } from './keeping-pages.ts';
 import { answerLending } from './lending-pages.ts';
 import { answerPeople } from './people-pages.ts';
+import { answerPointing } from './pointing-pages.ts';
 import { answerSent } from './sending-pages.ts';
 
 const people = ['Jane Doe', 'Janet Roe', 'Sam Poe'];
@@ -184,6 +185,7 @@ async function respond(
   if (/^\/data(?:\/|$)/.test(url.pathname)) {
     return answerData({ url, request, response, page, redirect, json });
   }
+  if (url.pathname.startsWith('/pointing/')) return answerPointing({ url, response, page });
   if (url.pathname.startsWith('/keeping')) {
     return answerKeeping({ url, request, response, page, json });
   }
