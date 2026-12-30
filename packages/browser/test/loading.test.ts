@@ -68,6 +68,28 @@ test('stops waiting for a site that never answers, and the page from before is s
   expect(loading.isAway).toBe(false);
 });
 
+test('waits for what just faded away, also when it looks too late to see that', async () => {
+  const { page, loading } = await start();
+  await page.setContent(`<style>#box { transition: opacity 50ms } #box.out { opacity: 0 }</style>
+    <div id="box">Are you sure?</div><button onclick="box.className = 'out'">Close</button>`);
+  await loading.settle(3000);
+  const box = page.locator('#box');
+  const faded = box.evaluate(
+    (it) =>
+      new Promise<void>((resolve) => {
+        it.ontransitionend = () => {
+          setTimeout(() => it.remove(), 80);
+          resolve();
+        };
+      }),
+  );
+  await press(page, 'Close');
+  // A slow computer is only here by now.
+  await faded;
+  expect(await loading.settle(3000)).toBe(true);
+  expect(await box.count()).toBe(0);
+});
+
 test('stops the code of a page that is stuck in it, and says so', async () => {
   const { page, loading, say } = await start();
   await press(page, 'Get stuck');

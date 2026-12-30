@@ -506,6 +506,7 @@ function watchPage(): Watcher {
   const LATE_MS = 25;
   const ACTIONS = ['pointerdown', 'keydown'];
   const ENDS = ['pointerup', 'keyup'];
+  const FADED = ['transitionend', 'animationend'];
   /** When the action began that the page may react to. */
   let started = performance.now();
   /** When the last element came or went. Text alone can go on for ever, like a clock. */
@@ -566,6 +567,14 @@ function watchPage(): Watcher {
       ('transform' in end && getComputedStyle(target).position === 'fixed')
     );
   };
+  /** Whoever looks too late to see it leave still knows that it did, a moment ago. */
+  const left = ({ target }: Event) => {
+    if (!(target instanceof Element) || !target.textContent?.trim()) return;
+    const { opacity, visibility, height } = getComputedStyle(target);
+    const isUnseen = Number(opacity) < 0.2 || visibility === 'hidden' || height === '0px';
+    if (isUnseen) last = performance.now();
+  };
+  for (const kind of FADED) addEventListener(kind, left, { capture: true, passive: true });
   return {
     begin,
     quiet: ({ quiet, start, isPatient, fromNow }) =>
@@ -598,6 +607,7 @@ function watchPage(): Watcher {
       observer.disconnect();
       for (const kind of ACTIONS) removeEventListener(kind, begin, { capture: true });
       for (const kind of ENDS) removeEventListener(kind, end, { capture: true });
+      for (const kind of FADED) removeEventListener(kind, left, { capture: true });
     },
   };
 }
