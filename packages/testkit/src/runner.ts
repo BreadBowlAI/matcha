@@ -345,8 +345,12 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         expect(await kind('Switched off', 'click')).toEqual({ off: true });
         expect(await kind('Swap', 'set')).toMatchObject({ close: [] });
 
-        const slow = (await runner.open(`${site.origin}/later-button`)).tab;
-        expect(await runner.find(slow, 'Go on', 'click', 0)).toEqual({ close: [] });
+        // On a slow machine it can be there before the first look, and that shows nothing.
+        const slow = await vi.waitFor(async () => {
+          const { tab } = await runner.open(`${site.origin}/later-button`);
+          expect(await runner.find(tab, 'Go on', 'click', 0)).toEqual({ close: [] });
+          return tab;
+        }, 15_000);
         const found = await runner.find(slow, 'Go on', 'click', 5000);
         // What was found can be used right away, though nobody looked again.
         if (!('ref' in found)) throw new Error('It was not found.');
