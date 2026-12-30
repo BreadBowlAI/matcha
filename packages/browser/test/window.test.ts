@@ -35,13 +35,25 @@ async function letsIn(display: string): Promise<boolean> {
   return answer[0] === 1;
 }
 
-/** How many windows of any Chromium someone sees on this Mac. */
-async function windowsOnMac(): Promise<string> {
+/** The windows of any Chromium that someone sees on this Mac, and whose they are. */
+async function windowsOnMac(): Promise<string[]> {
   const code = `ObjC.import('CoreGraphics');
-    ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1, 0)))
-      .filter((one) => /chrom/i.test(one.kCGWindowOwnerName) && one.kCGWindowLayer === 0).length`;
-  const { stdout } = await promisify(execFile)('osascript', ['-l', 'JavaScript', '-e', code]);
-  return stdout.trim();
+    JSON.stringify(ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1, 0)))
+      .filter((one) => /chrom/i.test(one.kCGWindowOwnerName) && one.kCGWindowLayer === 0)
+      .map((one) => [one.kCGWindowOwnerPID, one.kCGWindowBounds.Width, one.kCGWindowBounds.Height]))`;
+  const run = promisify(execFile);
+  const { stdout } = await run('osascript', ['-l', 'JavaScript', '-e', code]);
+  const windows: number[][] = JSON.parse(stdout);
+  return Promise.all(
+    windows.map(async ([program, width, height]) => {
+      const whose = await run('ps', ['-ww', '-o', 'etime=,command=', '-p', `${program}`]).catch(
+        () => null,
+      );
+      const [age = ''] = whose?.stdout.trim().split(' ') ?? [];
+      const profile = /--user-data-dir=(\S+)/.exec(whose?.stdout ?? '')?.[1];
+      return `${program} ${width}x${height} since ${age} ${profile}`;
+    }),
+  );
 }
 
 /** A site that knows who is signed in, and what kind of browser they came with. */
@@ -122,7 +134,7 @@ describe.skipIf(!isMac && !existsSync(XVFB))('a browser with a window', { timeou
     await runner.open(`${site.origin}/more`);
     await site.next('/more').toMatchObject({ headless: false, driven: true });
     if (isMac) {
-      await expect.poll(windowsOnMac, { timeout: 15_000 }).toBe('0');
+      await expect.poll(windowsOnMac, { timeout: 15_000 }).toEqual([]);
     } else {
       expect(env?.DISPLAY).toMatch(/^:\d+$/);
       expect(env?.DISPLAY).not.toBe(process.env.DISPLAY);
@@ -140,12 +152,12 @@ describe.skipIf(!isMac && !existsSync(XVFB))('a browser with a window', { timeou
     launch.mockRestore();
     await runner.open(`${site.origin}/plain`);
     const windows = () => expect.poll(windowsOnMac, { timeout: 15_000 });
-    await windows().toBe('0');
+    await windows().toEqual([]);
     const away = await inFront(context.pages()[0]);
     // Another test can have a window there for a moment too.
-    await windows().toBe('1');
+    await windows().toHaveLength(1);
     away();
-    await windows().toBe('0');
+    await windows().toEqual([]);
     await runner.stop();
   });
 
