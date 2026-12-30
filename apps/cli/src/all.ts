@@ -13,7 +13,8 @@ export const allHelp = `matcha all <<'END'
 END
 
 Carries out several commands at once, one on each line, and gives all answers together.
-Lines about the same tab wait for each other, and stop when one does not work.`;
+Lines about the same tab wait for each other, and stop when one does not work.
+"new" is the tab that a line above opens: "open a.test", and then "screenshot new".`;
 
 /** A shell does more with these. Here they are most likely a mistake. */
 const SHELL = /^(&&?|\|\|?|;|>>?|<|2>&1)$/;
@@ -62,6 +63,29 @@ const isAct = ([first = '']: string[]) =>
   !(first in operations && operations[first as OperationName].kind === 'read');
 
 const TAB = /^t\d+$/;
+/** Nobody knows yet what a new tab will be called, and a guess could be someone else's. */
+const NEW = 'new';
+/** These leave a tab, when they are not about one that is there. */
+const OPENS = ['open', 'do', 'sign-in', 'sign-up'];
+const isAboutNew = ([first = '', second]: string[]) =>
+  second === NEW && first in operations && 'tab' in operations[first as OperationName].input.shape;
+
+interface Line {
+  words: string[];
+  at: number;
+}
+
+/** Lines that have to wait for each other: those about one tab, also when that opens only now. */
+function jobsOf(lines: Line[]): Line[][] {
+  let opens: number | undefined;
+  const jobs = Map.groupBy(lines, ({ words, at }) => {
+    if (opens !== undefined && isAboutNew(words)) return opens;
+    const tab = words.find((word) => TAB.test(word));
+    if (!tab && OPENS.includes(words[0] ?? '')) opens = at;
+    return tab ?? at;
+  });
+  return [...jobs.values()];
+}
 const shown = (words: string[]) => words.map(typed).join(' ');
 /** Enough of a line to know it by. */
 const LONGEST_LINE = 80;
@@ -69,7 +93,7 @@ const startOf = (line: string) =>
   line.length > LONGEST_LINE ? `${line.slice(0, LONGEST_LINE - 1)}…` : line;
 
 /** Which site a line is about, as far as its words say. */
-function siteOf([first]: { words: string[] }[]): string {
+function siteOf([first]: Line[]): string {
   const address = first?.words.find(isAddress);
   return address
     ? address.replace(/^\w+:\/\//, '').replace(/[/?#].*$/s, '')
@@ -83,18 +107,22 @@ export async function all(
 ): Promise<Said> {
   const lines = linesOf(text).map((words, at) => ({ words, at }));
   if (lines.length === 0) throw new UsageError('There are no commands to carry out.', 'help all');
-  const jobs = Map.groupBy(lines, ({ words, at }) => words.find((word) => TAB.test(word)) ?? at);
   // Some say little. The others can have what those leave over.
   const most = Math.max(LEAST_LETTERS, Math.floor((2 * MOST_LETTERS) / lines.length));
   const answers: Said[] = [];
-  await sideBySide([...jobs.values()], siteOf, async (job) => {
+  await sideBySide(jobsOf(lines), siteOf, async (job) => {
     let isStuck = false;
-    for (const { words, at } of job) {
-      answers[at] =
-        isStuck && isAct(words)
+    let opened: string | undefined;
+    for (const [nth, { words, at }] of job.entries()) {
+      const isNew = nth > 0 && isAboutNew(words);
+      const exact = isNew && opened ? words.with(1, opened) : words;
+      const answer: Said =
+        isStuck && (isAct(words) || (isNew && !opened))
           ? { err: 'Not done, because a line before it did not work in this tab.', code: 1 }
-          : ((await one(words, most)) ?? { err: 'This one only works by itself.', code: 2 });
-      isStuck ||= answers[at].code > 0;
+          : ((await one(exact, most)) ?? { err: 'This one only works by itself.', code: 2 });
+      answers[at] = answer;
+      isStuck ||= answer.code > 0;
+      if (nth === 0) opened = /^(t\d+) {2}/m.exec(answer.out ?? answer.err ?? '')?.[1];
     }
   });
   const said = lines.map(({ at }) =>

@@ -108,9 +108,9 @@ matcha screenshot t1 d1                # its first chart or map. Without d1, the
 ## Lines for `all`
 
 - Write them like any other command, with quotes around spaces. No `|`, `&&` or `$x`.
-- Lines about the same tab wait for each other: `click t1 Next`, and below it `look t1 --find price`. When one
-  does not work, the next ones in that tab are not done.
-- All answers together are at most 28,000 letters. **Read the last lines:** they say which commands were not done.
+- Lines about one tab wait for each other. `new` is the tab that a line above opens: `open a.test`, then
+  `screenshot new`. When one does not work, the next ones are not done.
+- All answers together are at most 28,000 letters. **Read the last lines:** they say what was not done.
 
 ## A page is a form with blanks in it
 

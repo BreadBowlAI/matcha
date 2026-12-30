@@ -445,6 +445,48 @@ lines"`;
   });
 });
 
+describe('the tab that a line above opens', () => {
+  const answers: Record<string, string> = {
+    'open a.test': 't7  Tea  https://a.test/\nlist: t1  Not a tab',
+    'do b.test Buy': 'Did: Buy.\nt8  Cart  https://b.test/',
+    'env new job': 'Made job.',
+  };
+  const doing = async (lines: string[]) => {
+    const begun: string[] = [];
+    const { out = '' } = await all(lines.join('\n'), async (words) => {
+      const line = words.join(' ');
+      begun.push(line);
+      // The others are ready long before these.
+      if (line in answers) await new Promise((done) => setTimeout(done, 20));
+      return line === 'open no.test'
+        ? { err: 'This site can not be found.', code: 1 }
+        : { out: answers[line] ?? 'ok', code: 0 };
+    });
+    return { begun, out };
+  };
+
+  it('is called "new", and is waited for', async () => {
+    const { begun, out } = await doing([
+      ...['open a.test', 'screenshot new', 'look t1', 'do b.test Buy', 'click new Pay'],
+      ...['env new job', 'look new --find Paid'],
+    ]);
+    expect(begun.toSorted()).toEqual([
+      ...['click t8 Pay', 'do b.test Buy', 'env new job', 'look t1', 'look t8 --find Paid'],
+      ...['open a.test', 'screenshot t7'],
+    ]);
+    expect(begun.indexOf('look t8 --find Paid')).toBeGreaterThan(begun.indexOf('click t8 Pay'));
+    expect(out).toContain('=== screenshot new\nok');
+  });
+
+  it('is not guessed when there is none', async () => {
+    const failed = await doing(['open no.test', 'look new', 'click new Buy']);
+    expect(failed.begun).toEqual(['open no.test']);
+    expect(failed.out.match(/Not done, because a line before it/g)).toHaveLength(2);
+    // Then Matcha says that there is no such tab.
+    expect((await doing(['look new', 'open a.test'])).begun).toContain('look new');
+  });
+});
+
 it('gives short answers whole, when several at once say too much', async () => {
   const long = Array.from({ length: 3000 }, (_, at) => `line ${at}`).join('\n');
   const { out = '' } = await all('look t1\nlook t2\nlook t3', async ([, tab]) => ({
