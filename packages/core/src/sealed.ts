@@ -1,16 +1,17 @@
 import { type FromPage, MatchaError } from '@matcha/protocol';
 import { mayGoIn, safeFile } from './files.ts';
-import { type Hidden, hide, type ToHide } from './hide.ts';
+import { type Hidden, hide, type ToHide, textsIn } from './hide.ts';
 import type { Runner } from './ports.ts';
 
 /** Wraps a runner so nothing leaves it with a secret inside. This is the only door out. */
 export function sealed(runner: Runner, toHide: () => Promise<ToHide[]>): Runner {
-  const seal = async <T>(work: () => Promise<T>): Promise<Hidden<T>> => {
+  const seal = async <T>(work: () => Promise<T>): Promise<Hidden<T> & { known: ToHide[] }> => {
     try {
       const result = await work();
       // After `stop`, for example. By then an only-me vault can be locked.
-      if (result === undefined) return { value: result, names: [] };
-      return hide(result, await toHide());
+      if (result === undefined) return { value: result, names: [], known: [] };
+      const known = await toHide();
+      return { ...hide(result, known), known };
     } catch (error) {
       const known = error instanceof MatchaError;
       const message = error instanceof Error ? error.message : String(error);
@@ -24,10 +25,13 @@ export function sealed(runner: Runner, toHide: () => Promise<ToHide[]>): Runner 
     }
   };
   const door = async <T>(work: () => Promise<T>) => (await seal(work)).value;
-  /** Also tells the agent which secrets were hidden. */
+  /** Also tells the agent which secrets were hidden. Most of them are already, when they get here. */
   const named = async <T extends { hidden: string[] }>(work: () => Promise<T>): Promise<T> => {
-    const { value, names } = await seal(work);
-    return { ...value, hidden: names };
+    const { value, names, known } = await seal(work);
+    const said = textsIn(value).flatMap((text) => [...text.matchAll(/\[secret: ([^\]]+)\]/g)]);
+    // A page can write anything.
+    const before = said.flatMap(([, name]) => known.filter((one) => one.name === name).slice(0, 1));
+    return { ...value, hidden: [...new Set([...before.map(({ name }) => name), ...names])] };
   };
 
   return {

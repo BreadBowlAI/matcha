@@ -152,7 +152,9 @@ export class ChromiumRunner implements Runner {
     this.#censor = censor;
     this.#secrets = new Secrets({ ...options, censor, nextHidden });
     this.#reader = new Reader({ context, allowPrivate, secrets: this.#secrets, censor });
-    this.#learning = new Learning({ reader: this.#reader, allowPrivate, learns });
+    this.#learning = new Learning({
+      ...{ reader: this.#reader, secrets: this.#secrets, allowPrivate, learns },
+    });
     this.#acting = new Acting({ name, secrets: this.#secrets, learning: this.#learning });
     this.#files = new Files({
       ...{ name, context, folder: options.files, acting: this.#acting, secrets: this.#secrets },

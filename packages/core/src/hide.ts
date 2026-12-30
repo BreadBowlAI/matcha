@@ -63,6 +63,34 @@ export function hide<T>(
   more = (text: string): string => text,
 ): Hidden<T> {
   const names = new Set<string>();
+  const value = swap(data, secrets, (text, found) => {
+    for (const name of found) names.add(name);
+    let output = text;
+    for (const [label, pattern] of shapes) {
+      output = output.replace(pattern, () => {
+        names.add(label);
+        return `[hidden: ${looksLike(label)}]`;
+      });
+    }
+    return more(output);
+  });
+  return { value, names: [...names] };
+}
+
+/**
+ * A text without these, for whoever looks for others in it. A part of a password can look like a key by
+ * itself. Whoever takes that for one shows the rest.
+ */
+export const without = (text: string, secrets: ToHide[]): string =>
+  swap(text, secrets, (left) => left, '…');
+
+/** Puts something in the place of these secrets, everywhere. `then` gets each text after that. */
+function swap<T>(
+  data: T,
+  secrets: ToHide[],
+  then: (text: string, names: string[]) => string,
+  instead?: string,
+): T {
   const known = new Map<string, ToHide>();
   for (const secret of secrets) {
     const { value } = secret;
@@ -96,7 +124,7 @@ export function hide<T>(
     let parts = [input];
     for (const one of signs) {
       if (!canHold(input, one)) continue;
-      const { name, shown = `[secret: ${name}]` } = one;
+      const { name, shown = `[secret: ${name}]` } = instead ? { ...one, shown: instead } : one;
       nameOf.set(shown, name);
       // Nearly always it is there as it is, and a pattern for all other ways takes long to make.
       for (const way of [() => one.plain, () => patternOf(one)]) {
@@ -107,15 +135,8 @@ export function hide<T>(
       }
     }
     // In the order of the text, and not longest first.
-    for (const [at, part] of parts.entries()) if (at % 2 === 1) names.add(nameOf.get(part) ?? part);
-    let output = parts.join('');
-    for (const [label, pattern] of shapes) {
-      output = output.replace(pattern, () => {
-        names.add(label);
-        return `[hidden: ${looksLike(label)}]`;
-      });
-    }
-    return more(output);
+    const names = parts.flatMap((part, at) => (at % 2 === 1 ? [nameOf.get(part) ?? part] : []));
+    return then(parts.join(''), names);
   };
 
   const walk = (value: unknown): unknown => {
@@ -129,10 +150,10 @@ export function hide<T>(
     return value;
   };
 
-  return { value: walk(data) as T, names: [...names] };
+  return walk(data) as T;
 }
 
-function textsIn(data: unknown): string[] {
+export function textsIn(data: unknown): string[] {
   if (typeof data === 'string') return [data];
   if (typeof data !== 'object' || data === null) return [];
   return [
@@ -251,6 +272,8 @@ function waysToWrite(letter: string): string {
     point < 256 && `${escaped}0{0,4}${hex(point)} ?`,
     point < 256 && `${escaped}0{0,2}${point.toString(8)}`,
     letter === ' ' && '\\+',
+    // In YAML, which is what the outline of a page is.
+    letter === "'" && "''",
     CURLED[letter],
     IN_CODE[letter] && escaped + IN_CODE[letter],
     // A page can show many lines as one.

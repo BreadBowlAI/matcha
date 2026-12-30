@@ -17,7 +17,7 @@ function setup() {
   const at = { text: '' };
   const field = {
     contentFrame: async () => null,
-    evaluate: async () => at.text,
+    evaluate: async () => ({ text: at.text, also: [] }),
     getAttribute: async () => 'password',
     ownerFrame: async () => ({ url: () => 'https://shop.test/login', parentFrame: () => null }),
     inputValue: async () => at.text,

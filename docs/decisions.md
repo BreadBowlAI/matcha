@@ -42,6 +42,7 @@ code, next to what they are about.
 | 31  | A key goes in a file only when the agent says so, with `secret write`        | Never, or copy it from the page                         | Some code signs with its key, or starts without Matcha. Then the agent need not read it            |
 | 32  | What is typed in a password field is not saved as a key                      | Look for a login's letters in what goes in a file       | Letters can be changed first, and each no would help to guess a password                           |
 | 33  | A secret in a field is only changed as a whole                               | Let agents press any key there                          | With a letter less it is not known any more, and what is left would show                           |
+| 34  | Hide the secrets we know first, and look for new ones in what is left        | Look for what is new first, so that it gets a number    | A part of a password can look like a key. Whoever takes it for one shows the rest                  |
 
 ## Blind mode, manifests and shortcuts
 

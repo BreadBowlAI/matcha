@@ -19,6 +19,7 @@ import { type Action, MatchaError, sameSite } from '@matcha/protocol';
 import type { Locator, Page } from 'playwright-core';
 import { ACT_MS, click, hearKey, press, pressEnter } from './hands.ts';
 import { plainAddress, type Reader } from './reader.ts';
+import type { Secrets } from './secrets.ts';
 import { steady } from './steady.ts';
 import { firstLine, LOAD_MS, type Tab } from './tab.ts';
 import type { Trail } from './trail.ts';
@@ -32,6 +33,7 @@ const AGAIN_MS = 500;
 
 interface Options {
   reader: Reader;
+  secrets: Secrets;
   allowPrivate: boolean;
   /** Remember what is done here, to learn how to do it again. Off where it should leave no trace. */
   learns: boolean;
@@ -216,7 +218,7 @@ export class Learning {
     for (const step of steps) {
       try {
         await tab.loading.watch();
-        await this.#take(tab.page, step, host);
+        await this.#take(tab, step, host);
       } catch (error) {
         return { did, problem: `Could not ${say(step)}. ${firstLine(error)}` };
       }
@@ -227,8 +229,11 @@ export class Learning {
     return { did };
   }
 
-  async #take(page: Page, step: Step, host: string): Promise<void> {
-    if (step.do === 'press') return press(page, step.key);
+  async #take(tab: Tab, step: Step, host: string): Promise<void> {
+    const { page } = tab;
+    if (step.do === 'press') {
+      return this.#options.secrets.press(tab, step.key, () => press(page, step.key));
+    }
     if (step.do === 'go') {
       const url = new URL(step.to, page.url());
       if (url.host !== host) throw new Error('That is another site.');

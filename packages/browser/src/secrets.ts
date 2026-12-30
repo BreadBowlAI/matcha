@@ -13,6 +13,7 @@ import {
   type KeyOnPage,
   keysOn,
   lettersIn,
+  type NewKey,
   NO_PASSKEY,
   newKeysIn,
   newKeysInData,
@@ -26,6 +27,7 @@ import {
   type ToHide,
   turnAt,
   type Unhidden,
+  without,
   withShapeIn,
 } from '@matcha/core';
 import {
@@ -64,6 +66,15 @@ const SMALL_FILE = 20_000;
 
 /** The keys that change what is in a field. All others only move around, or send it. */
 const WRITES = /^(?:.|Space|Backspace|Delete)$/;
+/** These only do that in some fields. */
+const SOMETIMES = /^(?:Enter|ArrowUp|ArrowDown)$/;
+
+interface Written {
+  text: string;
+  /** Other keys that change it. */
+  also: string[];
+}
+const NOTHING: Written = { text: '', also: [] };
 
 const lettersOf = (text: string) => text.replaceAll(/[^A-Za-z\d]+/g, '').toLowerCase();
 
@@ -105,6 +116,8 @@ export class Secrets {
   #kept = new Set<string>();
   /** The same, however a page draws them. */
   #keptLetters = new Set<string>();
+  /** The same, to hide them. */
+  #keptOnes: ToHide[] = [];
   readonly #typed = new Set<string>();
   /** What was in a field to type a password in. It never becomes a key. */
   readonly #passwords = new Set<string>();
@@ -144,6 +157,7 @@ export class Secrets {
 
   async #keptNow(): Promise<ToHide[]> {
     const secrets = await this.#options.toHide();
+    this.#keptOnes = secrets;
     this.#kept = new Set(secrets.map(({ value }) => value));
     this.#keptLetters = new Set([...this.#kept].map(lettersOf));
     return secrets;
@@ -170,7 +184,8 @@ export class Secrets {
     outline: string,
     from: (keys: KeyOnPage[]) => Promise<Shown[]>,
   ): Promise<Numbered[]> {
-    const { keys, ids } = keysOn(outline);
+    await this.#keptNow();
+    const { keys, ids } = keysOn(without(outline, this.#named()));
     this.#know(ids);
     return this.number(await from(keys.filter(({ value }) => !this.#known.has(value))));
   }
@@ -179,8 +194,30 @@ export class Secrets {
   async numberInSight(text: string, from: string[]): Promise<Numbered[]> {
     const hidden = this.unnamed.toHide().map(({ value }) => value);
     const had = new Set([...hidden, ...this.#known].map(lettersOf));
-    const keys = newKeysIn(text).filter(({ value }) => !had.has(lettersOf(value)));
-    return this.number(keys.map((key) => ({ ...key, from })));
+    const keys = await this.newIn(text);
+    const others = keys.filter(({ value }) => !had.has(lettersOf(value)));
+    return this.number(others.map((key) => ({ ...key, from })));
+  }
+
+  /** What looks like a secret in a text, and is no part of one that has a name already. */
+  async newIn(text: string): Promise<NewKey[]> {
+    await this.#keptNow();
+    return newKeysIn(without(text, this.#named()));
+  }
+
+  /**
+   * What is hidden by its name. Not a new key in a password field that nobody can type in: that gets a
+   * number, so that it can be saved.
+   */
+  #named(): ToHide[] {
+    const [codes, typed] = this.#filled();
+    const isKey = (value: string) =>
+      this.unnamed.has(value) || newKeysIn(value).some((key) => key.value === value);
+    const passwords = [...this.#passwords].map((value) => ({ name: 'typed password', value }));
+    return [
+      ...[...this.#keptOnes, ...codes, ...passwords],
+      ...typed.filter(({ value }) => !isKey(value)),
+    ];
   }
 
   /** An agent that wrote something, or that goes to its address, has it already. */
@@ -199,9 +236,12 @@ export class Secrets {
     }
   }
 
-  /** Hides what has a number, and everything else that looks like a secret. Not in addresses. */
+  /**
+   * Hides what has a name or a number, and then everything else that looks like a secret. Not in
+   * addresses.
+   */
   readonly quiet = <T>(data: T): T =>
-    hide(data, this.unnamed.toHide(), (text) =>
+    hide(data, [...this.#named(), ...this.unnamed.toHide()], (text) =>
       hideRandom(text, (value) => {
         if (this.#known.has(value) || this.#kept.has(value)) return value;
         // Nobody can tell any more where it was, but the agent can still ask to see it.
@@ -221,10 +261,12 @@ export class Secrets {
     return veil.hide(hide(data, await this.toHide()).value).value;
   }
 
-  quietAddress = (url: string) => hideTokens(hide(url, this.unnamed.toHide()).value);
+  quietAddress = (url: string) =>
+    hideTokens(hide(url, [...this.#named(), ...this.unnamed.toHide()]).value);
 
   /** What a list of tabs says of one. */
   async about({ url, title, ...rest }: TabInfo): Promise<TabInfo> {
+    await this.#keptNow();
     const seen = { url: this.quietAddress(url), title: hideTokens(this.quiet(title)) };
     const safe = await this.censored(seen, [url]).catch(() => ({
       // Nobody can read its manifest, and the list should still tell that it is there.
@@ -235,7 +277,8 @@ export class Secrets {
 
   /** Hides the secrets in what a site answered. `from` is like in `Shown`. */
   async hideIn(data: string, from: string[]): Promise<string> {
-    await this.number(withShapeIn(data).map((key) => ({ ...key, from })));
+    const named = await this.toHide();
+    await this.number(withShapeIn(without(data, named)).map((key) => ({ ...key, from })));
     // What has a name can be a part of something, like in "Bearer …".
     const { value } = hide(data, await this.toHide());
     await this.number(newKeysInData(value).map((key) => ({ ...key, from })));
@@ -249,9 +292,13 @@ export class Secrets {
     const all = [found.values, ...found.rows]
       .flatMap((row) => Object.entries(row))
       .flatMap(([name, value]) => (value && !isPlain(name, value) ? [{ name, value }] : []));
+    await this.#keptNow();
+    const named = this.#named();
     await this.number(
       all.flatMap(({ name, value }) =>
-        newKeysIn(value, name.replaceAll('_', ' ')).map((key) => ({ ...key, from: [found.url] })),
+        newKeysIn(without(value, named), name.replaceAll('_', ' ')).map((key) => ({
+          ...{ ...key, from: [found.url] },
+        })),
       ),
     );
     const quiet = <T extends string | null>(row: Record<string, T>): Record<string, T> =>
@@ -271,7 +318,9 @@ export class Secrets {
   /** The secrets in a file. Data is full of ids, so only what is sure to be one. */
   async numberInFile(text: string, from: string[]): Promise<void> {
     // In a long one there is always something called a key close by.
-    const all = text.length > SMALL_FILE ? withShapeIn(text) : newKeysIn(text);
+    await this.#keptNow();
+    const others = without(text, this.#named());
+    const all = text.length > SMALL_FILE ? withShapeIn(others) : newKeysIn(others);
     await this.number(all.filter(({ isSure }) => isSure).map((key) => ({ ...key, from })));
   }
 
@@ -323,20 +372,23 @@ export class Secrets {
    */
   async press(tab: Tab, key: string, press: () => Promise<void>): Promise<void> {
     await this.#oneByOne(tab.page, async () => {
-      if (WRITES.test(key)) await this.#checkField(tab);
+      if (WRITES.test(key) || SOMETIMES.test(key)) await this.#checkField(tab, key);
       await press();
     });
   }
 
-  async #checkField(tab: Tab): Promise<void> {
+  async #checkField(tab: Tab, key: string): Promise<void> {
     const known = [...(await this.#keptNow()), ...this.#filled().flat()];
-    const text = await soon(writtenIn(tab.page), ACT_MS, undefined);
-    if (text === undefined) {
+    const field = await soon(writtenIn(tab.page), ACT_MS, undefined);
+    if (field === undefined) {
       throw new MatchaError('NOT_DONE', 'The page is busy, so nothing was pressed.', {
         next: `look ${tab.id}`,
       });
     }
-    const name = hide(text, known).names.find((one) => known.some((item) => item.name === one));
+    if (!WRITES.test(key) && !field.also.includes(key)) return;
+    const name = hide(field.text, known).names.find((one) =>
+      known.some((item) => item.name === one),
+    );
     if (!name) return;
     throw new MatchaError(
       'NOT_ALLOWED',
@@ -446,6 +498,8 @@ export class Secrets {
           throw new MatchaError('BAD_INPUT', 'That is not a field that can be filled.');
         }
         if ((await field.inputValue()) !== value) {
+          // The start of it is not known as a secret, so nothing would hide that.
+          await field.fill('', { timeout: ACT_MS }).catch(() => {});
           throw new MatchaError('SITE_CHANGED', 'The field did not keep the full value.');
         }
       });
@@ -574,7 +628,7 @@ async function shownAt(tab: Tab | undefined, ref: string): Promise<Pick<Shown, '
 }
 
 /** What is in the field that the next key goes to. That can be in a page inside the page. */
-async function writtenIn(page: Page): Promise<string> {
+async function writtenIn(page: Page): Promise<Written> {
   for (let frame: Frame | null = page.mainFrame(); frame; ) {
     const found: JSHandle<Element | null> = await frame.evaluateHandle(() => {
       let at = document.activeElement;
@@ -583,17 +637,19 @@ async function writtenIn(page: Page): Promise<string> {
     });
     const field = found.asElement();
     frame = (await field?.contentFrame()) ?? null;
-    const text = await field?.evaluate((at) =>
-      at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement
-        ? at.value
-        : at instanceof HTMLElement && at.isContentEditable
-          ? (at.textContent ?? '')
-          : '',
-    );
+    const written = await field?.evaluate((at): Written => {
+      const lines = ['Enter'];
+      if (at instanceof HTMLTextAreaElement) return { text: at.value, also: lines };
+      if (at instanceof HTMLInputElement) {
+        return { text: at.value, also: at.type === 'number' ? ['ArrowUp', 'ArrowDown'] : [] };
+      }
+      const isText = at instanceof HTMLElement && at.isContentEditable;
+      return { text: isText ? (at.textContent ?? '') : '', also: lines };
+    });
     await found.dispose();
-    if (!frame) return text ?? '';
+    if (!frame) return written ?? NOTHING;
   }
-  return '';
+  return NOTHING;
 }
 
 /** Where an element lives: its own frame first, then every frame around it. */

@@ -250,6 +250,9 @@ so what would be saved is broken.
 
 A secret is always swapped **before** a long text is cut short. Half a secret would not be recognised.
 
+And the secrets that Matcha knows always go **first**. It looks for new ones only in what is left. A part of a password
+can look random by itself, and hiding just that part would show the rest.
+
 The first layer covers secrets this environment may _not_ use as well. Otherwise the environment that was given
 the least would show the most.
 
@@ -290,6 +293,8 @@ The rule: **no hiding, no feature.**
 A login's password goes in a field as a whole. An agent can put something else in its place, or nothing. But it can't press a key
 there that changes a part of it. With one letter less, Matcha would not know it any more, and the page could show the rest. An
 agent could even find out letter by letter what it is.
+
+Is a field too short for the password? Then Matcha empties it again, and says so.
 
 ### Secrets in a picture
 

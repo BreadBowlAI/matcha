@@ -697,6 +697,41 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         },
       );
 
+      it.for([
+        ['/reveal?swap=textarea', 'maple-tr33house', 'Enter'],
+        ['/reveal?type=number', '48151623', 'ArrowUp'],
+      ] as const)(
+        'knows the keys that change only some fields: %s',
+        async ([path, value, key], { runner, vault }) => {
+          vault.push({ name: 'shop', kind: 'login', sites: [site.host], value });
+          const { tab, ref } = await visit(runner, site.origin + path);
+          await runner.fill(tab, ref('Password'), 'shop');
+          // Here it only sends it, or does nothing.
+          await runner.act(tab, { do: 'press', key });
+          await runner.act(tab, click(ref('Show password')));
+          await runner.act(tab, click((await see(runner, tab)).ref('Password')));
+          const no = 'The field has [secret: shop] in it';
+          await expect(runner.act(tab, { do: 'press', key })).rejects.toThrow(no);
+          expect(await runner.perform(tab, [{ do: 'press', key: 'Backspace' }])).toEqual({
+            did: [],
+            problem: expect.stringContaining(no),
+          });
+          expect((await see(runner, tab)).page).toMatch(/"Password".*: \[secret: shop\]$/m);
+        },
+      );
+
+      it('leaves no part of a password in a field that is too short for it', async ({
+        runner,
+        vault,
+      }) => {
+        vault.push({ name: 'shop', kind: 'login', sites: [site.host], value: 'maple-tr33house' });
+        const { tab, ref } = await visit(runner, `${site.origin}/reveal?short`);
+        const filled = runner.fill(tab, ref('Password'), 'shop');
+        await expect(filled).rejects.toMatchObject({ code: 'SITE_CHANGED' });
+        const revealed = await runner.act(tab, click(ref('Show password')));
+        expect(JSON.stringify([revealed, await runner.look(tab)])).not.toContain('maple');
+      });
+
       it.for(['readonly', 'disabled'])(
         'saves a key that a page shows in a password field: %s',
         async (how, { runner, vault }) => {

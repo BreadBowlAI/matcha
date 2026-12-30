@@ -14,7 +14,6 @@ import {
   type KeyOnPage,
   type Kind,
   type Look,
-  newKeysIn,
   noTab,
   type Scope,
   type Target,
@@ -196,9 +195,13 @@ export class Tab {
       const box = kind === 'alert' ? 'an alert' : `a ${kind}`;
       // The page stands still until it is gone, so this is the one that says it.
       const from = [page.url()];
-      const keys = newKeysIn(says).map((key) => ({ ...key, from }));
-      this.#tell(await secrets.number(keys).catch(() => []));
-      const safe = await secrets.censored(secrets.quiet(says), this.addresses).catch(() => '…');
+      const safe = await secrets
+        .newIn(says)
+        .then(async (keys) => {
+          this.#tell(await secrets.number(keys.map((key) => ({ ...key, from }))));
+          return secrets.censored(secrets.quiet(says), this.addresses);
+        })
+        .catch(() => '…');
       notices.push(`The page showed ${box} and it was dismissed: ${safe}`);
       await dialog.dismiss().catch(() => {});
     });
@@ -628,8 +631,10 @@ export class Tab {
     const isHidden = this.#censor.at(from).hides('image');
     const all = isHidden ? withoutImages(found.html) : found.html;
     const parts = all.split(/(\s(?:href|src|srcset|action|class|style)="[^"]*")/);
-    const keys = parts.flatMap((part, at) => (at % 2 ? [] : newKeysIn(part)));
-    await this.#secrets.number(keys.map((key) => ({ ...key, from })));
+    const keys = await Promise.all(
+      parts.map((part, at) => (at % 2 ? [] : this.#secrets.newIn(part))),
+    );
+    await this.#secrets.number(keys.flat().map((key) => ({ ...key, from })));
     const html = parts.map((part, at) => (at % 2 ? part : this.#secrets.quiet(part))).join('');
     return { ...found, html };
   }

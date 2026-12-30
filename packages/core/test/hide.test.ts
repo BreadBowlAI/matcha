@@ -9,6 +9,7 @@ import {
   type Runner,
   sealed,
   toHideOf,
+  without,
 } from '../src/index.ts';
 
 const value = 'p&ss "w0rd"/<1>+é';
@@ -171,6 +172,20 @@ describe('hide', () => {
     expect(namesIn('[secret: cookie session] [secret: ]')).toEqual([]);
   });
 
+  it('finds one in the outline of a page, which writes each quote twice', () => {
+    const outline = `- 'heading "it''s: 4 o''clock" [level=2]'`;
+    expect(hide(outline, [{ name: 'shop', value: "it's: 4 o'clock" }]).value).toBe(
+      `- 'heading "[secret: shop]" [level=2]'`,
+    );
+  });
+
+  it('takes the known ones out of a text, and leaves all others for whoever looks for those', () => {
+    const key = `ghp_${'b'.repeat(36)}`;
+    expect(without(`${value} and ${encodeURIComponent(value)}, ${key}`, secrets)).toBe(
+      `… and …, ${key}`,
+    );
+  });
+
   it('leaves ordinary text alone', () => {
     const text = 'The task-list for skiing: see https://example.com/a?b=c';
     expect(hide(text, secrets)).toEqual({ value: text, names: [] });
@@ -225,6 +240,13 @@ describe('sealed', () => {
     await expect(other.tabs()).rejects.toMatchObject({
       next: 'go t1 https://a.test/?q=[secret: bank]',
     });
+  });
+
+  it('says what is hidden in an answer, also when the runner hid it before', async () => {
+    const lines = ['a [secret: bank], and [secret: other]', 'b [secret: bank]'];
+    const page = { look: async () => ({ lines, hidden: [] }) } as unknown as Runner;
+    // A page can write anything.
+    expect((await sealed(page, async () => secrets).look('t1')).hidden).toEqual(['bank']);
   });
 
   it('says nothing when it cannot read the vault', async () => {

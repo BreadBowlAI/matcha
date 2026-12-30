@@ -737,11 +737,11 @@ async function respond(
       return page(
         'Reveal',
         // Some sites put another field in its place.
-        `<input type="password" aria-label="Password" id="p">
+        `<input type="password" aria-label="Password" id="p" ${url.searchParams.has('short') ? 'maxlength="8"' : ''}>
          <button onclick="${
            url.searchParams.has('swap')
-             ? "const next = document.createElement('input'); next.ariaLabel = 'Password'; next.value = p.value; p.replaceWith(next)"
-             : "p.type = 'text'"
+             ? `const next = document.createElement('${url.searchParams.get('swap') || 'input'}'); next.ariaLabel = 'Password'; next.value = p.value; p.replaceWith(next)`
+             : `p.type = '${url.searchParams.get('type') ?? 'text'}'`
          }">Show password</button>
          <button onclick="const made = document.createElement('input'); made.ariaLabel = 'New key';
            made.value = '${newKey}'; document.body.append(made); made.select()">Make a key</button>`,
