@@ -733,6 +733,7 @@ async function respond(
     case '/button':
       return page('Button', `<button>${query}</button><p>${query} <button>Go</button></p>`);
     case '/reveal':
+      if (url.searchParams.has('frame')) return page('Reveal', '<iframe src="/reveal"></iframe>');
       return page(
         'Reveal',
         // Some sites put another field in its place.
@@ -741,12 +742,15 @@ async function respond(
            url.searchParams.has('swap')
              ? "const next = document.createElement('input'); next.ariaLabel = 'Password'; next.value = p.value; p.replaceWith(next)"
              : "p.type = 'text'"
-         }">Show password</button>`,
+         }">Show password</button>
+         <button onclick="const made = document.createElement('input'); made.ariaLabel = 'New key';
+           made.value = '${newKey}'; document.body.append(made); made.select()">Make a key</button>`,
       );
     case '/covered-key':
       return page(
         'Key',
-        `<input type="password" readonly aria-label="Key" value="${newKey}"><button>Copy</button>`,
+        `<input type="password" ${url.searchParams.get('how')} aria-label="Key" value="${newKey}">
+         <button>Copy</button>`,
       );
     case '/frame':
       return page('Frame', `<iframe src="${url.searchParams.get('src')}"></iframe>`);

@@ -138,7 +138,12 @@ export class Acting {
     await tab.ready();
     const secret = await this.#options.secrets.get(name);
     const field = await tab.hold(ref);
-    const put = await this.#options.secrets.preparePut(field, secret, code ? 'code' : 'value');
+    const put = await this.#options.secrets.preparePut(
+      page,
+      field,
+      secret,
+      code ? 'code' : 'value',
+    );
     tab.trail.end();
     const { username: text } = secret;
     if (user && !text) {
@@ -427,7 +432,7 @@ export class Acting {
         );
         break;
       case 'press':
-        await press(page, action.key);
+        await this.#options.secrets.press(tab, action.key, () => press(page, action.key));
         break;
       case 'scroll':
         await press(page, action.to === 'down' ? 'PageDown' : 'PageUp');

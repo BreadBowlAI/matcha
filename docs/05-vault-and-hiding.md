@@ -166,11 +166,9 @@ read the key. So can the agent. The guide tells it not to, but nothing stops it.
 | It says when Git would take the file along      | That is how most keys get out                                                             |
 | A line in the log, with the names               | The person can see which key went where: `matcha log`                                     |
 
-**What is typed in a password field can't be saved as a key.** It makes no difference who typed it, if letters in it were
-changed after that, or if the page shows it by now. Otherwise a page could talk an agent into saving your password as a key, and
-then into putting that in a file. It can still be saved as a login. A field that nobody can type in is different: some sites
-show a new key in one. This is no lock either: a site that has your password can show it somewhere else, in a form that nobody
-knows.
+**What is typed in a password field can't be saved as a key,** only as a login. Otherwise a page could talk an agent into saving
+your password as a key, and then into putting that in a file. A field that nobody can type in is different: some sites show a
+new key in one. This is no lock either: a site that has your password can show it in a form that nobody knows.
 
 Such a file is not given to a page either: [a key belongs on its own site only](#every-way-out-must-be-covered). Is the command
 killed in the middle of writing? Then `.env.matcha-unfinished` can be left, with the keys in it. The next `secret write` to that
@@ -258,12 +256,14 @@ the least would show the most.
 **Short values can't be hidden.** Hiding `1234` everywhere would scramble ordinary text. So the vault
 refuses anything under 6 letters. One-time codes are the exception: they are hidden for as long as they work.
 
-**Be honest about this:** stored secrets are well protected. Two things can be missed:
+**Be honest about this:** stored secrets are well protected. Three things can be missed:
 
 - brand-new ones that are short (under 16 letters), are made of words, or are full of signs. In raw data (JSON), also
   those that have an ordinary name there, like "value"
 - **only-me secrets while they are locked.** Matcha can't read them then, so it can't recognise them on a page. That is
   why agents use them only in browsers that stop when the vault locks.
+- **a password that a person types after pressing "Show password".** By then that is an ordinary field. When they type first
+  and press that after, it stays hidden.
 
 ## Every way out must be covered
 
@@ -277,12 +277,19 @@ refuses anything under 6 letters. One-time codes are the exception: they are hid
 | Errors and the log                   | Hidden                                                                            |
 | `wait` and `--find`                  | They only search what is left after hiding, so nobody can guess letter by letter  |
 | Copy and paste keys                  | Not offered                                                                       |
+| Keys that change text                | Not in a field with a secret in it. See below                                     |
 | Screenshots                          | Covered. See below                                                                |
 | Files from a page                    | Hidden in text. One that has a secret in it anywhere else is not given            |
 | Files for a page                     | Refused when a secret is in it. A key belongs on its own site only                |
 | The live picture                     | Not hidden. Only for [a person with the password](07-when-a-person-helps.md)      |
 
 The rule: **no hiding, no feature.**
+
+### Secrets in a field
+
+A login's password goes in a field as a whole. An agent can put something else in its place, or nothing. But it can't press a key
+there that changes a part of it. With one letter less, Matcha would not know it any more, and the page could show the rest. An
+agent could even find out letter by letter what it is.
 
 ### Secrets in a picture
 

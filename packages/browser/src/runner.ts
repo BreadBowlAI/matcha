@@ -367,7 +367,7 @@ export class ChromiumRunner implements Runner {
     tab.trail.end();
 
     const put = async (field: AskedField['field'], what: 'password' | 'code') =>
-      (await this.#secrets.preparePut(field, login, what === 'code' ? 'code' : 'value'))();
+      (await this.#secrets.preparePut(page, field, login, what === 'code' ? 'code' : 'value'))();
     const requests = () => tab.requests.at(-1)?.id;
     const parts = { page, loading, login, put, requests };
     let progress: Progress | undefined;

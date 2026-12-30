@@ -103,7 +103,8 @@ would notice, because their own would not work. To rule it out, type `matcha pas
 **The person does.** While they have the window, the agent waits. While they are on a tab with the link, the agent can look at it but not touch it. Its commands get
 `PERSON_BUSY`. If the person has been gone for 30 seconds, the agent can use the tab again.
 
-What the person types into password fields is hidden from the agent, like any typed password.
+What the person types into password fields is hidden from the agent, like any typed password. Not when they press
+"Show password" before they type: by then that is an ordinary field.
 
 ## Pictures, not a copy of the page
 

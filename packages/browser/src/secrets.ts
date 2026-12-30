@@ -62,6 +62,9 @@ const MOST_KNOWN = 50_000;
 /** Letters. New keys come in files that hold little else. */
 const SMALL_FILE = 20_000;
 
+/** The keys that change what is in a field. All others only move around, or send it. */
+const WRITES = /^(?:.|Space|Backspace|Delete)$/;
+
 const lettersOf = (text: string) => text.replaceAll(/[^A-Za-z\d]+/g, '').toLowerCase();
 
 interface Numbered {
@@ -103,10 +106,10 @@ export class Secrets {
   /** The same, however a page draws them. */
   #keptLetters = new Set<string>();
   readonly #typed = new Set<string>();
-  /** What was in a field to type a password in, however it was changed there. It never becomes a key. */
+  /** What was in a field to type a password in. It never becomes a key. */
   readonly #passwords = new Set<string>();
-  /** Where someone typed one. The field can be an ordinary one by now, and still have it. */
-  readonly #typedIn = new WeakMap<Frame, JSHandle<Document>>();
+  /** Keys and secrets go in one after the other, so that no key lands in what was just filled in. */
+  readonly #putting = new WeakMap<Page, Promise<unknown>>();
   /** One-time codes that were filled in, and when to stop hiding them. */
   readonly #codes = new Map<string, number>();
   /** The last turn each login used a code for. Sites take a code only once. */
@@ -122,14 +125,21 @@ export class Secrets {
    * typed, and login cookies. HttpOnly is how a site says that not even its own pages may read a cookie.
    */
   async toHide(): Promise<ToHide[]> {
-    const typed = [...this.#typed].map((value) => ({ name: 'typed password', value }));
-    for (const [code, until] of this.#codes) if (until < Date.now()) this.#codes.delete(code);
-    const codes = [...this.#codes.keys()].map((value) => ({ name: 'one-time code', value }));
     const cookies = (await this.#options.context.cookies().catch(() => []))
       .filter(({ httpOnly, value }) => httpOnly && value.length >= 16)
       .map(({ name, value }) => ({ name: `cookie ${name}`, value }));
     const secrets = await this.#keptNow();
+    const [codes, typed] = this.#filled();
     return [...secrets, ...codes, ...this.unnamed.toHide(), ...cookies, ...typed];
+  }
+
+  /** One-time codes that were filled in, and passwords that someone typed. */
+  #filled(): [codes: ToHide[], typed: ToHide[]] {
+    for (const [code, until] of this.#codes) if (until < Date.now()) this.#codes.delete(code);
+    return [
+      [...this.#codes.keys()].map((value) => ({ name: 'one-time code', value })),
+      [...this.#typed].map((value) => ({ name: 'typed password', value })),
+    ];
   }
 
   async #keptNow(): Promise<ToHide[]> {
@@ -289,29 +299,16 @@ export class Secrets {
 
   async rememberPasswords(page: Page): Promise<void> {
     const read = async (frame: Frame) => {
-      // Nothing at all means that this page is gone, or that nobody typed one in it yet.
-      const inFocus = await this.#typedIn
-        .get(frame)
-        ?.evaluate(writtenIn)
-        .catch(() => undefined);
-      if (inFocus) this.#neverKey(inFocus);
       const fields = await frame.locator('input[type=password]').all();
-      const values = await Promise.all(
+      return Promise.all(
         fields.map(async (field) => {
           const value = await field.inputValue({ timeout: 500 }).catch(() => '');
-          if (value === '') return { value, isTyped: false };
           // Some sites show a new key in one that nobody can type in.
-          const locked = await field.getAttribute('readonly', { timeout: 500 }).catch(() => null);
-          return { value, isTyped: locked === null };
+          const isTyped = value && (await field.isEditable({ timeout: 500 }).catch(() => true));
+          if (isTyped) this.#passwords.add(value.trim());
+          return value;
         }),
       );
-      const typed = values.filter(({ isTyped }) => isTyped);
-      for (const { value } of typed) this.#neverKey(value);
-      if (typed.length > 0 && inFocus === undefined) {
-        const here = await frame.evaluateHandle(() => document).catch(() => undefined);
-        if (here) this.#typedIn.set(frame, here);
-      }
-      return values.map(({ value }) => value);
     };
     // A page inside this one can be stuck for ever, and then it has nothing to read either.
     const all = await Promise.all(
@@ -320,12 +317,42 @@ export class Secrets {
     for (const value of all.flat()) if (value.length >= SHORTEST_SECRET) this.#typed.add(value);
   }
 
-  /** A page can show a part of it that looks like a key, and that part gets a number too. */
-  #neverKey(text: string): void {
-    const parts = [...randomIn(text), ...newKeysIn(text).map(({ value }) => value)];
-    for (const one of [text.trim(), ...parts]) {
-      if (one.length >= SHORTEST_SECRET) this.#passwords.add(one);
+  /**
+   * Presses a key. A secret in a field can only be changed as a whole: with a letter more or less, nobody
+   * would know it any more, and what is left of it would show.
+   */
+  async press(tab: Tab, key: string, press: () => Promise<void>): Promise<void> {
+    await this.#oneByOne(tab.page, async () => {
+      if (WRITES.test(key)) await this.#checkField(tab);
+      await press();
+    });
+  }
+
+  async #checkField(tab: Tab): Promise<void> {
+    const known = [...(await this.#keptNow()), ...this.#filled().flat()];
+    const text = await soon(writtenIn(tab.page), ACT_MS, undefined);
+    if (text === undefined) {
+      throw new MatchaError('NOT_DONE', 'The page is busy, so nothing was pressed.', {
+        next: `look ${tab.id}`,
+      });
     }
+    const name = hide(text, known).names.find((one) => known.some((item) => item.name === one));
+    if (!name) return;
+    throw new MatchaError(
+      'NOT_ALLOWED',
+      `The field has [secret: ${name}] in it, and that can only be changed as a whole. To put something else there, or nothing: matcha type ${tab.id} <ref> "…"`,
+      { next: `look ${tab.id}` },
+    );
+  }
+
+  async #oneByOne<T>(page: Page, work: () => Promise<T>): Promise<T> {
+    const before = this.#putting.get(page);
+    const now = (async () => {
+      await before?.catch(() => {});
+      return work();
+    })();
+    this.#putting.set(page, now);
+    return now;
   }
 
   async get(name: string): Promise<Secret> {
@@ -373,6 +400,7 @@ export class Secrets {
    * we did not check.
    */
   async preparePut(
+    page: Page,
     field: ElementHandle,
     secret: Secret,
     what: 'value' | 'code',
@@ -390,7 +418,10 @@ export class Secrets {
           },
         );
       }
-      return async () => putCode(field, await this.#freshCode(name, code));
+      return async () => {
+        const fresh = await this.#freshCode(name, code);
+        await this.#oneByOne(page, () => putCode(field, fresh));
+      };
     }
     if (!value) {
       const { has } = secretInfo(secret);
@@ -406,16 +437,18 @@ export class Secrets {
           : `${name} is a key. On a page it only goes in password fields. For an API, use "request" or "exec".`,
       );
     }
-    return async () => {
-      try {
-        await field.fill(value, { timeout: ACT_MS });
-      } catch {
-        throw new MatchaError('BAD_INPUT', 'That is not a field that can be filled.');
-      }
-      if ((await field.inputValue()) !== value) {
-        throw new MatchaError('SITE_CHANGED', 'The field did not keep the full value.');
-      }
-    };
+    return () =>
+      this.#oneByOne(page, async () => {
+        this.#passwords.add(value);
+        try {
+          await field.fill(value, { timeout: ACT_MS });
+        } catch {
+          throw new MatchaError('BAD_INPUT', 'That is not a field that can be filled.');
+        }
+        if ((await field.inputValue()) !== value) {
+          throw new MatchaError('SITE_CHANGED', 'The field did not keep the full value.');
+        }
+      });
   }
 
   /** A code that was not used yet and will not run out on the way. May wait for the next one. */
@@ -540,14 +573,27 @@ async function shownAt(tab: Tab | undefined, ref: string): Promise<Pick<Shown, '
   return { value: (link?.startsWith('otpauth:') ? link : shown)?.trim() ?? '', from };
 }
 
-/** What is in the field that someone is typing in. This runs inside the page. */
-function writtenIn(page: Document): string {
-  let at = page.activeElement;
-  while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
-  if (at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement) {
-    return at.readOnly ? '' : at.value;
+/** What is in the field that the next key goes to. That can be in a page inside the page. */
+async function writtenIn(page: Page): Promise<string> {
+  for (let frame: Frame | null = page.mainFrame(); frame; ) {
+    const found: JSHandle<Element | null> = await frame.evaluateHandle(() => {
+      let at = document.activeElement;
+      while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
+      return at;
+    });
+    const field = found.asElement();
+    frame = (await field?.contentFrame()) ?? null;
+    const text = await field?.evaluate((at) =>
+      at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement
+        ? at.value
+        : at instanceof HTMLElement && at.isContentEditable
+          ? (at.textContent ?? '')
+          : '',
+    );
+    await found.dispose();
+    if (!frame) return text ?? '';
   }
-  return at instanceof HTMLElement && at.isContentEditable ? (at.textContent ?? '') : '';
+  return '';
 }
 
 /** Where an element lives: its own frame first, then every frame around it. */

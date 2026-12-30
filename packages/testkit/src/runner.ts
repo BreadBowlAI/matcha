@@ -662,40 +662,60 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         expect(vault.at(-1)).toMatchObject({ name: 'new-key', value: newKey });
       });
 
-      it.for(['/reveal', '/reveal?swap'])(
-        'saves no password as a key, however it was changed: %s',
+      it.for(['/reveal', '/reveal?swap', '/reveal?frame'])(
+        'lets nobody take a password apart, or save it as a key: %s',
         async (path, { runner, vault }) => {
-          const value = 'x7Kq9mW2vT8bR3pLc5Yd';
+          const value = 'maple-tr33house';
           vault.push({ name: 'shop', kind: 'login', sites: [site.host], value });
           const { tab, ref } = await visit(runner, site.origin + path);
           await runner.fill(tab, ref('Password'), 'shop');
-          const save = (id: string | undefined, from: string) =>
-            runner.save(id, from, { name: 'way-out', as: 'key' }).then(() => 'saved', String);
-          const press = async (keys: string[]) => {
-            for (const key of keys) await runner.act(tab, { do: 'press', key });
-          };
           const field = async () => (await see(runner, tab)).ref('Password');
-          await press(['End', 'ArrowLeft', 'ArrowLeft', 'z', 'Home', 'Delete']);
-          expect(await save(tab, await field())).toContain('a field to type a password in');
-          // It is an ordinary field now, and Matcha hides what looks like a key in there.
+          const press = (key: string) => runner.act(tab, { do: 'press', key });
+          const isWhole = async () => {
+            for (const key of ['Home', 'ArrowRight', 'End']) await press(key);
+            for (const key of ['Backspace', 'Delete', 'Space', 'z']) {
+              await expect(press(key), key).rejects.toMatchObject({
+                code: 'NOT_ALLOWED',
+                message: expect.stringContaining('The field has [secret: shop] in it'),
+              });
+            }
+            expect((await see(runner, tab)).page).toMatch(/"Password".*: \[secret: shop\]$/m);
+            const saved = runner.save(tab, await field(), { name: 'way-out', as: 'key' });
+            await expect(saved).rejects.toThrow('a field to type a password in');
+          };
+          await isWhole();
+          // It is an ordinary field now, and has it all the same.
           await runner.act(tab, click(ref('Show password')));
-          expect(await save(tab, await field())).toContain('a field to type a password in');
           await runner.act(tab, click(await field()));
-          await press(['End', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft', 'Delete', 'Q']);
-          expect(await save(tab, await field())).toContain('a field to type a password in');
-          const { page } = await see(runner, tab);
-          const [number = ''] = /(?<=hidden )h\d+/.exec(page) ?? [];
-          expect(await save(undefined, number)).toContain('a field to type a password in');
-          expect(vault.map(({ name }) => name)).not.toContain('way-out');
-          // It is still one to sign in with.
+          await isWhole();
           const as = { name: 'shop-2', as: 'password' } as const;
           expect(await runner.save(tab, await field(), as)).toMatchObject({ kind: 'login' });
+          // Something else can go in there, and that is an ordinary text.
+          await runner.act(tab, { do: 'type', ref: await field(), text: 'green te', enter: false });
+          await press('a');
+          expect((await see(runner, tab)).page).toContain('green tea');
         },
       );
 
-      it('saves a key that a page shows in a password field', async ({ runner, vault }) => {
-        const { tab, ref } = await visit(runner, `${site.origin}/covered-key`);
-        await runner.save(tab, ref('Key'), { name: 'covered', as: 'key' });
+      it.for(['readonly', 'disabled'])(
+        'saves a key that a page shows in a password field: %s',
+        async (how, { runner, vault }) => {
+          const { tab, ref } = await visit(runner, `${site.origin}/covered-key?how=${how}`);
+          await runner.save(tab, ref('Key'), { name: 'covered', as: 'key' });
+          expect(vault.at(-1)).toMatchObject({ kind: 'api_key', value: newKey });
+        },
+      );
+
+      it('saves a new key in a page where someone signed in before', async ({ runner, vault }) => {
+        const { tab, ref } = await visit(runner, `${site.origin}/reveal`);
+        await runner.act(tab, {
+          do: 'type',
+          ref: ref('Password'),
+          text: 'hunter2222',
+          enter: false,
+        });
+        await runner.act(tab, click(ref('Make a key')));
+        await runner.save(tab, (await see(runner, tab)).ref('New key'), { name: 'new', as: 'key' });
         expect(vault.at(-1)).toMatchObject({ kind: 'api_key', value: newKey });
       });
 
