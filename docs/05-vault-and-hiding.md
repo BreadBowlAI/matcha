@@ -250,8 +250,9 @@ so what would be saved is broken.
 
 A secret is always swapped **before** a long text is cut short. Half a secret would not be recognised.
 
-And the secrets that Matcha knows always go **first**. It looks for new ones only in what is left. A part of a password
-can look random by itself, and hiding just that part would show the rest.
+And the secrets that Matcha knows always go **first**. A part of a password can look random by itself, and hiding just
+that part would show the rest. So a part of a known secret never counts as a new key. A new key that has a known secret in it,
+like a token that begins with its client id, is new as a whole.
 
 The first layer covers secrets this environment may _not_ use as well. Otherwise the environment that was given
 the least would show the most.

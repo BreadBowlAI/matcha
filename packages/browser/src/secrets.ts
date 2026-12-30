@@ -6,6 +6,7 @@ import {
   type CodeSeed,
   codeAt,
   type Found,
+  heldBy,
   hide,
   hideRandom,
   hideTokens,
@@ -13,6 +14,7 @@ import {
   type KeyOnPage,
   keysOn,
   lettersIn,
+  mayHold,
   type NewKey,
   NO_PASSKEY,
   newKeysIn,
@@ -27,7 +29,6 @@ import {
   type ToHide,
   turnAt,
   type Unhidden,
-  without,
   withShapeIn,
 } from '@matcha/core';
 import {
@@ -138,12 +139,16 @@ export class Secrets {
    * typed, and login cookies. HttpOnly is how a site says that not even its own pages may read a cookie.
    */
   async toHide(): Promise<ToHide[]> {
-    const cookies = (await this.#options.context.cookies().catch(() => []))
-      .filter(({ httpOnly, value }) => httpOnly && value.length >= 16)
-      .map(({ name, value }) => ({ name: `cookie ${name}`, value }));
+    const cookies = await this.#cookies();
     const secrets = await this.#keptNow();
     const [codes, typed] = this.#filled();
     return [...secrets, ...codes, ...this.unnamed.toHide(), ...cookies, ...typed];
+  }
+
+  async #cookies(): Promise<ToHide[]> {
+    return (await this.#options.context.cookies().catch(() => []))
+      .filter(({ httpOnly, value }) => httpOnly && value.length >= 16)
+      .map(({ name, value }) => ({ name: `cookie ${name}`, value }));
   }
 
   /** One-time codes that were filled in, and passwords that someone typed. */
@@ -185,7 +190,7 @@ export class Secrets {
     from: (keys: KeyOnPage[]) => Promise<Shown[]>,
   ): Promise<Numbered[]> {
     await this.#keptNow();
-    const { keys, ids } = keysOn(without(outline, this.#named()));
+    const { keys, ids } = keysOn(outline, this.#named());
     this.#know(ids);
     return this.number(await from(keys.filter(({ value }) => !this.#known.has(value))));
   }
@@ -194,15 +199,16 @@ export class Secrets {
   async numberInSight(text: string, from: string[]): Promise<Numbered[]> {
     const hidden = this.unnamed.toHide().map(({ value }) => value);
     const had = new Set([...hidden, ...this.#known].map(lettersOf));
-    const keys = await this.newIn(text);
+    const keys = await this.newIn([text]);
     const others = keys.filter(({ value }) => !had.has(lettersOf(value)));
     return this.number(others.map((key) => ({ ...key, from })));
   }
 
-  /** What looks like a secret in a text, and is no part of one that has a name already. */
-  async newIn(text: string): Promise<NewKey[]> {
+  /** What looks like a secret in these texts, and has no name yet. */
+  async newIn(texts: string[]): Promise<NewKey[]> {
     await this.#keptNow();
-    return newKeysIn(without(text, this.#named()));
+    const known = mayHold(texts.join('\n'), this.#named());
+    return texts.flatMap((text) => newKeysIn(text, '', known));
   }
 
   /**
@@ -277,12 +283,10 @@ export class Secrets {
 
   /** Hides the secrets in what a site answered. `from` is like in `Shown`. */
   async hideIn(data: string, from: string[]): Promise<string> {
-    const named = await this.toHide();
-    await this.number(withShapeIn(without(data, named)).map((key) => ({ ...key, from })));
-    // What has a name can be a part of something, like in "Bearer …".
-    const { value } = hide(data, await this.toHide());
-    await this.number(newKeysInData(value).map((key) => ({ ...key, from })));
-    return hideTokens(value, this.say);
+    await this.#keptNow();
+    const known = [...this.#named(), ...(await this.#cookies())];
+    await this.number(newKeysInData(data, known).map((key) => ({ ...key, from })));
+    return hideTokens(hide(data, await this.toHide()).value, this.say);
   }
 
   /** The same for what was read by name. The name says what it is, like the words beside it on a page. */
@@ -296,7 +300,7 @@ export class Secrets {
     const named = this.#named();
     await this.number(
       all.flatMap(({ name, value }) =>
-        newKeysIn(without(value, named), name.replaceAll('_', ' ')).map((key) => ({
+        newKeysIn(value, name.replaceAll('_', ' '), named).map((key) => ({
           ...{ ...key, from: [found.url] },
         })),
       ),
@@ -319,8 +323,8 @@ export class Secrets {
   async numberInFile(text: string, from: string[]): Promise<void> {
     // In a long one there is always something called a key close by.
     await this.#keptNow();
-    const others = without(text, this.#named());
-    const all = text.length > SMALL_FILE ? withShapeIn(others) : newKeysIn(others);
+    const known = mayHold(text, this.#named());
+    const all = text.length > SMALL_FILE ? withShapeIn(text, known) : newKeysIn(text, '', known);
     await this.number(all.filter(({ isSure }) => isSure).map((key) => ({ ...key, from })));
   }
 
@@ -386,9 +390,7 @@ export class Secrets {
       });
     }
     if (!WRITES.test(key) && !field.also.includes(key)) return;
-    const name = hide(field.text, known).names.find((one) =>
-      known.some((item) => item.name === one),
-    );
+    const [name] = heldBy(field.text, known);
     if (!name) return;
     throw new MatchaError(
       'NOT_ALLOWED',

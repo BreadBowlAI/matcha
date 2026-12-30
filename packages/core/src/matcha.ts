@@ -23,7 +23,7 @@ import {
 import { Asks, infoOf, randomId } from './asks.ts';
 import { Blanks } from './blanks.ts';
 import { downloadAll } from './downloads.ts';
-import { hide, hideRandom, namesIn, type ToHide, toHideOf } from './hide.ts';
+import { heldBy, hideRandom, namesIn, type ToHide, toHideOf } from './hide.ts';
 import { keepShortcut } from './keeping.ts';
 import { Live } from './live.ts';
 import { Manifests } from './manifests.ts';
@@ -508,7 +508,7 @@ export class Matcha {
         const found = real.find(({ name }) => name === secret);
         if (!found?.value) throw noSecret(secret);
         // One that someone saved as a key as well. Only a whole one: a no to a part would help to guess it.
-        if (hide(found.value, passwords).names.includes('of a login')) {
+        if (heldBy(found.value, passwords).length > 0) {
           throw new MatchaError(
             'NOT_ALLOWED',
             `${secret} has the password of a login in it, and those never go in a file. A program can use it without a file.`,

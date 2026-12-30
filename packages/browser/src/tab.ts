@@ -196,7 +196,7 @@ export class Tab {
       // The page stands still until it is gone, so this is the one that says it.
       const from = [page.url()];
       const safe = await secrets
-        .newIn(says)
+        .newIn([says])
         .then(async (keys) => {
           this.#tell(await secrets.number(keys.map((key) => ({ ...key, from }))));
           return secrets.censored(secrets.quiet(says), this.addresses);
@@ -631,11 +631,12 @@ export class Tab {
     const isHidden = this.#censor.at(from).hides('image');
     const all = isHidden ? withoutImages(found.html) : found.html;
     const parts = all.split(/(\s(?:href|src|srcset|action|class|style)="[^"]*")/);
-    const keys = await Promise.all(
-      parts.map((part, at) => (at % 2 ? [] : this.#secrets.newIn(part))),
-    );
-    await this.#secrets.number(keys.flat().map((key) => ({ ...key, from })));
-    const html = parts.map((part, at) => (at % 2 ? part : this.#secrets.quiet(part))).join('');
+    const texts = parts.filter((_, at) => at % 2 === 0);
+    const keys = await this.#secrets.newIn(texts);
+    await this.#secrets.number(keys.map((key) => ({ ...key, from })));
+    // All at once is much quicker than one by one.
+    const safe = this.#secrets.quiet(texts);
+    const html = parts.map((part, at) => (at % 2 ? part : safe[at / 2])).join('');
     return { ...found, html };
   }
 

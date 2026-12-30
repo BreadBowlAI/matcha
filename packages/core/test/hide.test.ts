@@ -104,13 +104,25 @@ describe('hide', () => {
     expect(performance.now() - started).toBeLessThan(TOO_LONG);
   });
 
-  it.each(["'", '\\', '\n', '\r\n', '"', '%', "'%27", '\\%5c', '\\5c'])(
-    'is quick with many of the same sign in a row: %j',
-    (sign) => {
+  it.each([
+    ...[["'"], ['\\'], ['\n'], ['\r\n'], ['"'], ['%'], ["'%27"], ['\\5c'], ['\\%5c', '%5c']],
+    ...[
+      ['\\.', '\\\\\\\\.'],
+      ["\\'", "\\\\\\'"],
+      ["'\\", "'\\\\\\\\"],
+      ['. ', '\\2e  '],
+      ['&amp;'],
+    ],
+  ])(
+    'is quick when nothing tells how to read a text: %j',
+    (sign, inText = sign) => {
       // A page can put such a one in a password field, and then something like it in its text.
-      const odd = [{ name: 'odd', value: `ab${sign.repeat(24)}cd` }];
-      for (const times of [36, 49, 400]) {
-        expect(hide(`ab${sign.repeat(times)}x cd`, odd).names).toEqual([]);
+      const signs = sign.repeat(56 / sign.length);
+      const odd = [{ name: 'odd', value: `ab${signs}cd1` }];
+      for (const times of [24, 36, 49, 400]) {
+        // All the letters are there, in the right order.
+        const text = `ab${inText.repeat(times)}-${signs.replaceAll(/[^a-z0-9]/g, '')}cd1`;
+        expect(hide(text, odd).names).toEqual([]);
       }
       const written = JSON.stringify(odd[0]?.value).replaceAll("'", "''");
       expect(hide(written, odd).value).toBe('"[secret: odd]"');
@@ -186,6 +198,36 @@ describe('hide', () => {
     expect(namesIn('[secret: cookie session] [secret: ]')).toEqual([]);
   });
 
+  it('leaves nothing of two that begin in each other', () => {
+    const both = [
+      { name: 'first', value: 'plum-tree-9' },
+      { name: 'other', value: 'tree-9-and-more' },
+    ];
+    expect(hide('a plum-tree-9-and-more b', both)).toEqual({
+      value: 'a [secret: first][secret: other] b',
+      names: ['first', 'other'],
+    });
+  });
+
+  it('hides a whole key, also when a password is a word in it', () => {
+    const shop = [{ name: 'shop', value: 'breadbowl' }];
+    expect(hide(`sk_live_breadbowl${'4eC39Hq'.repeat(3)}`, shop).value).toBe(
+      '[hidden: looks like a Stripe key]',
+    );
+  });
+
+  it('leaves the name of a secret as it is, also when it has a password in it', () => {
+    const both = [
+      { name: 'shop', value: 'github' },
+      { name: 'github-key', value: 'plum-tree-9' },
+    ];
+    const { value: once } = hide('plum-tree-9 and github', both);
+    expect(once).toBe('[secret: github-key] and [secret: shop]');
+    expect(hide(once, both).value).toBe(once);
+    // A page can write anything.
+    expect(hide('[secret: github]', both).value).toBe('[secret: [secret: shop]]');
+  });
+
   it('finds one in the outline of a page, which writes each quote twice', () => {
     const outline = `- 'heading "it''s: 4 o''clock" [level=2]'`;
     expect(hide(outline, [{ name: 'shop', value: "it's: 4 o'clock" }]).value).toBe(
@@ -193,10 +235,10 @@ describe('hide', () => {
     );
   });
 
-  it('takes the known ones out of a text, and leaves all others for whoever looks for those', () => {
+  it('takes the known ones out of a text, and nothing else', () => {
     const key = `ghp_${'b'.repeat(36)}`;
-    expect(without(`${value} and ${encodeURIComponent(value)}, ${key}`, secrets)).toBe(
-      `… and …, ${key}`,
+    expect(without(`a ${value}, b ${encodeURIComponent(value)}, ${key}`, secrets)).toBe(
+      `a  , b  , ${key}`,
     );
   });
 

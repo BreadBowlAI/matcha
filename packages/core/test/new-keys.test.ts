@@ -46,6 +46,27 @@ describe('new keys in a text', () => {
     expect(hideRandom(value)).toBe(value);
   });
 
+  it('never takes a part of a known secret for a new one', () => {
+    const password = `${key}"K^cb,_39v`;
+    const known = [
+      { name: 'shop', value: password },
+      { name: 'client', value: other },
+      { name: 'word', value: 'secret' },
+    ];
+    const newIn = (text: string) => newKeysIn(text, '', known).map(({ value }) => value);
+    expect(newIn(password)).toEqual([]);
+    expect(newIn(`It is x.${password}, and ${other}`)).toEqual([]);
+    expect(newIn(`Bearer:${other}`)).toEqual([]);
+    // By itself it is one. And one that begins with something known is new as a whole.
+    expect(newIn(`${password} or ${key}`)).toEqual([key]);
+    expect(newIn(`Token: ${other}.${key}`)).toEqual([`${other}.${key}`]);
+    expect(newIn(`shop_secret_${key}`)).toEqual([`shop_secret_${key}`]);
+    const inData = (data: unknown) =>
+      newKeysInData(JSON.stringify(data), known).map(({ value }) => value);
+    expect(inData({ token: `${other}.${key}` })).toEqual([`${other}.${key}`]);
+    expect(inData({ token: other, password, authorization: `Bearer ${other}` })).toEqual([]);
+  });
+
   it('is sure of those with a known shape, and of those that the words beside it call one', () => {
     expect(newKeysIn(`${github} and ${other}`)).toEqual([
       { value: github, what: 'looks like a GitHub token', isSure: true },

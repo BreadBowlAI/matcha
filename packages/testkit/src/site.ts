@@ -678,6 +678,13 @@ async function respond(
          <input id="shown" readonly aria-label="Key">`,
       );
 
+    case '/client-key':
+      return page(
+        'Client',
+        `<p>Client key: ${newKeys.field}</p>
+         <button onclick="made.textContent = 'Token: ${newKeys.field}.${newKey}'">Create token</button>
+         <p id="made"></p>`,
+      );
     case '/you':
       return page('Welcome', `<p>You are ${accountId}</p>`);
     case '/new-keys':

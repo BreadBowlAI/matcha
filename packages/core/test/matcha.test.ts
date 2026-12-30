@@ -414,7 +414,7 @@ describe('keys in a file', () => {
       secret: 'JBSWY3DPEHPK3PXPABCD',
     } as const;
     await vault.put('local', { id: 'home' }, { name: 'shop', kind: 'login', sites, value, code });
-    const copies = [value, `${value}x`, `a${value}`, btoa(value), 'jbswy3dpehpk3pxpabcd'];
+    const copies = [value, `${value}x`, `sk-${value}`, btoa(value), 'jbswy3dpehpk3pxpabcd'];
     for (const [index, copy] of copies.entries()) {
       const name = `copy-${index}`;
       await vault.put('local', place, { name, kind: 'api_key', sites, value: copy });

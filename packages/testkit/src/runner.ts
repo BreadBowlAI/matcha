@@ -741,6 +741,23 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         },
       );
 
+      it('saves all of a new key, also when it begins with one that has a name', async ({
+        runner,
+        vault,
+      }) => {
+        const { tab, ref } = await visit(runner, `${site.origin}/client-key`);
+        await runner.save(undefined, 'h1', { name: 'client', as: 'key' });
+        const made = await runner.act(tab, click(ref('Create token')));
+        expect(made.now.join()).toMatch(/Token: \[hidden h2: 41 letters\]$/);
+        await runner.save(undefined, 'h2', { name: 'token', as: 'key' });
+        const [client, token] = vault.slice(-2);
+        expect(client).toMatchObject({ name: 'client', value: newKeys.field });
+        expect(token).toMatchObject({ name: 'token', value: `${newKeys.field}.${newKey}` });
+        const { page } = await see(runner, tab);
+        expect(page).toContain('Client key: [secret: client]');
+        expect(page).toContain('Token: [secret: token]');
+      });
+
       it('saves a new key in a page where someone signed in before', async ({ runner, vault }) => {
         const { tab, ref } = await visit(runner, `${site.origin}/reveal`);
         await runner.act(tab, {

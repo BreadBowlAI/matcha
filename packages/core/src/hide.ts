@@ -1,5 +1,6 @@
 import { isRolled } from './dice.ts';
 import type { Secret } from './ports.ts';
+import { type Place, placesOf } from './ways.ts';
 
 /** Shorter values can't be hidden safely: they would match ordinary words. */
 export const SHORTEST_SECRET = 6;
@@ -56,6 +57,13 @@ export const namesIn = (text: string): string[] =>
 export const putIn = (text: string, value: (name: string) => string): string =>
   text.replaceAll(placeholder, (_, name: string) => value(name));
 
+/** Something to hide, and where it is. */
+interface Cover extends Place {
+  name: string;
+  /** What to show there. */
+  shown: string;
+}
+
 /** Swaps secrets for their names, in any plain data. `more` can hide even more in each text. */
 export function hide<T>(
   data: T,
@@ -63,96 +71,138 @@ export function hide<T>(
   more = (text: string): string => text,
 ): Hidden<T> {
   const names = new Set<string>();
-  const value = swap(data, secrets, (text, found) => {
-    for (const name of found) names.add(name);
-    let output = text;
-    for (const [label, pattern] of shapes) {
-      output = output.replace(pattern, () => {
-        names.add(label);
-        return `[hidden: ${looksLike(label)}]`;
-      });
-    }
-    return more(output);
+  const known = mayHold(textsIn(data).join('\n'), secrets);
+  const value = eachText(data, (given) => {
+    const text = given.replaceAll(CONTROL, '');
+    const found = shapes.flatMap(([name, pattern]) =>
+      [...text.matchAll(pattern)].map(
+        ({ index, 0: key }): Cover => ({
+          ...{ name, shown: `[hidden: ${looksLike(name)}]` },
+          ...{ from: index, to: index + key.length },
+        }),
+      ),
+    );
+    const covers = joined([...coversIn(text, known), ...found]);
+    for (const { name } of covers) names.add(name);
+    return more(put(text, covers));
   });
   return { value, names: [...names] };
 }
 
-/**
- * A text without these, for whoever looks for others in it. A part of a password can look like a key by
- * itself. Whoever takes that for one shows the rest.
- */
-export const without = (text: string, secrets: ToHide[]): string =>
-  swap(text, secrets, (left) => left, '…');
+/** A text without these. */
+export function without(text: string, secrets: ToHide[]): string {
+  const covers = joined(coversIn(text, mayHold(text, secrets)));
+  return put(
+    text,
+    covers.map((cover) => ({ ...cover, shown: ' ' })),
+  );
+}
 
-/** Puts something in the place of these secrets, everywhere. `then` gets each text after that. */
-function swap<T>(
-  data: T,
-  secrets: ToHide[],
-  then: (text: string, names: string[]) => string,
-  instead?: string,
-): T {
+/** The names of the secrets that a text has in it. */
+export const heldBy = (text: string, secrets: ToHide[]): string[] => [
+  ...new Set(coversIn(text, mayHold(text, secrets)).map(({ name }) => name)),
+];
+
+/** Those that can be in a text, or their names. The longest first. Once is quicker than line by line. */
+export function mayHold(text: string, secrets: ToHide[]): ToHide[] {
   const known = new Map<string, ToHide>();
   for (const secret of secrets) {
     const { value } = secret;
     // The first name wins, so a vault secret keeps its own name.
     if (value.length >= SHORTEST_SECRET && !known.has(value)) known.set(value, secret);
   }
-  // Nearly always there is nothing to hide, and looking once is quicker than line by line.
-  const everything = textsIn(data).join('\n').replaceAll(CONTROL, '');
-  // Longest first, so a secret inside a longer one can't leave the rest showing.
-  const signs = [...known.values()]
-    .sort((a, b) => b.value.length - a.value.length)
-    .flatMap(signsOf)
-    .filter((one) => canHold(everything, one));
-  const nameOf = new Map<string, string>();
-  /** Making one takes longer than using it, and pages have thousands of lines. */
-  const patterns = new Map<Sign, RegExp>();
-  let size = 0;
-  const patternOf = (one: Sign): RegExp => {
-    const known = patterns.get(one);
-    if (known) return known;
-    const pattern = new RegExp(one.way(), 'g');
-    // A page can be full of long ones, and all of them together would not fit in memory.
-    size += pattern.source.length;
-    if (size < MOST_PATTERN) patterns.set(one, pattern);
-    return pattern;
-  };
+  const input = text.replaceAll(CONTROL, '');
+  return [...known.values()]
+    .filter(
+      (secret) =>
+        input.includes(`[secret: ${secret.name}]`) ||
+        signsOf(secret).some((sign) => canHold(input, sign)),
+    )
+    .sort((a, b) => b.value.length - a.value.length);
+}
 
-  const text = (given: string): string => {
-    const input = given.replaceAll(CONTROL, '');
-    // Every second part is hidden already, and then nothing else looks at that.
-    let parts = [input];
-    for (const one of signs) {
-      if (!canHold(input, one)) continue;
-      const { name, shown = `[secret: ${name}]` } = instead ? { ...one, shown: instead } : one;
-      nameOf.set(shown, name);
-      // Nearly always it is there as it is, and a pattern for all other ways takes long to make.
-      for (const way of [() => one.plain, () => patternOf(one)]) {
-        parts = parts.flatMap((part, at) => {
-          if (at % 2 === 1 || !canHold(part, one)) return [part];
-          return part.split(way()).flatMap((left, index) => (index === 0 ? [left] : [shown, left]));
-        });
-      }
+/** Where these secrets are in a text. Some can be inside others, or begin in them. */
+export function coversIn(text: string, secrets: ToHide[]): Cover[] {
+  const covers = secrets.flatMap((secret) => {
+    const { name, shown = `[secret: ${name}]` } = secret;
+    return signsOf(secret)
+      .filter((sign) => canHold(text, sign))
+      .flatMap((sign) => placesWith(text, sign))
+      .map((place): Cover => ({ ...place, name, shown }));
+  });
+  if (covers.length === 0) return [];
+  // The name of a secret can have the password of another one in it.
+  const names = new Set(secrets.map(({ name }) => name));
+  const masks = [...text.matchAll(placeholder)].filter(([, name = '']) => names.has(name));
+  return covers.filter(
+    ({ from, to }) => !masks.some(({ index, 0: all }) => from >= index && to <= index + all.length),
+  );
+}
+
+function placesWith(text: string, sign: Sign): Place[] {
+  const { plain, isPacked } = sign;
+  const places: Place[] = [];
+  const read = (from: number, to: number) => {
+    const between = text.slice(from, to);
+    if (isPacked || !canHold(between, sign)) return;
+    const found = placesOf(between, plain);
+    places.push(...found.map((one) => ({ from: from + one.from, to: from + one.to })));
+  };
+  // Nearly always it is there as it is, and all other ways take longer to find.
+  let from = 0;
+  for (let at = text.indexOf(plain); at >= 0; at = text.indexOf(plain, from)) {
+    read(from, at);
+    from = at + plain.length;
+    places.push({ from: at, to: from });
+  }
+  read(from, text.length);
+  return places;
+}
+
+/**
+ * One after the other, so that nothing of any of them is left. What is inside another one is hidden
+ * with that.
+ */
+function joined(covers: Cover[]): Cover[] {
+  const all: Cover[] = [];
+  let last: Cover | undefined;
+  for (const cover of covers.toSorted((a, b) => a.from - b.from || b.to - a.to)) {
+    if (last && cover.to <= last.to) continue;
+    if (last && cover.from < last.to && cover.name === last.name) {
+      last.to = cover.to;
+      continue;
     }
-    // In the order of the text, and not longest first.
-    const names = parts.flatMap((part, at) => (at % 2 === 1 ? [nameOf.get(part) ?? part] : []));
-    return then(parts.join(''), names);
-  };
+    last = { ...cover, from: Math.max(cover.from, last?.to ?? 0) };
+    all.push(last);
+  }
+  return all;
+}
 
+function put(text: string, covers: Cover[]): string {
+  let from = 0;
+  const parts = covers.map((cover) => {
+    const before = text.slice(from, cover.from);
+    from = cover.to;
+    return before + cover.shown;
+  });
+  return parts.join('') + text.slice(from);
+}
+
+function eachText<T>(data: T, swap: (text: string) => string): T {
   const walk = (value: unknown): unknown => {
-    if (typeof value === 'string') return text(value);
+    if (typeof value === 'string') return swap(value);
     if (Array.isArray(value)) return value.map(walk);
     if (typeof value === 'object' && value !== null) {
       return Object.fromEntries(
-        Object.entries(value).map(([key, item]) => [text(key), walk(item)]),
+        Object.entries(value).map(([key, item]) => [swap(key), walk(item)]),
       );
     }
     return value;
   };
-
   return walk(data) as T;
 }
 
+/** All texts in there, also the names of fields. */
 export function textsIn(data: unknown): string[] {
   if (typeof data === 'string') return [data];
   if (typeof data !== 'object' || data === null) return [];
@@ -162,18 +212,12 @@ export function textsIn(data: unknown): string[] {
   ];
 }
 
-const literally = (text: string) => text.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-/** In letters. Some of them take a few hundred in a pattern. */
-const LONG = 64;
-const MOST_PATTERN = 3e6;
-
-interface Sign extends Pick<ToHide, 'name' | 'shown'> {
+interface Sign {
   plain: string;
   /** The letters that are the same in every way of writing it. */
   signs: string[];
-  /** The pattern for every way of writing it. */
-  way: () => string;
+  /** In base64, and nobody writes that in another way. */
+  isPacked: boolean;
 }
 
 /** Quick to tell, and when it is no, the secret is not there. */
@@ -194,22 +238,10 @@ function signsOf(secret: ToHide): Sign[] {
   return signs;
 }
 
-function newSigns({ name, value, shown }: ToHide): Sign[] {
-  const signs = value.split(/[^A-Za-z0-9]+/).filter(Boolean);
-  // After so many letters it can be no other, and it goes on for as long as nothing ends it.
-  const isLong = value.length > LONG && !/[\s"'<>]/.test(value);
-  const way = () => {
-    const runs = (isLong ? value.slice(0, LONG) : value).match(RUNS) ?? [];
-    return runs.map(waysToWrite).join('') + (isLong ? `[^\\s"'<>]*` : '');
-  };
-  return [
-    { name, shown, plain: value, signs, way },
-    ...packed(value).map((one) => ({
-      ...{ name, shown, plain: one, signs: [one] },
-      way: () => literally(one),
-    })),
-  ];
-}
+const newSigns = ({ value }: ToHide): Sign[] => [
+  { plain: value, signs: value.split(/[^A-Za-z0-9]+/).filter(Boolean), isPacked: false },
+  ...packed(value).map((one) => ({ plain: one, signs: [one], isPacked: true })),
+];
 
 /**
  * In base64 no letter stays the same. It packs three at a time, so when something comes first, like
@@ -229,93 +261,6 @@ function packed(value: string): string[] {
 export const writtenAs = (value: string): string[] => [
   ...new Set([value, value.replaceAll('/', '\\/'), encodeURIComponent(value), ...packed(value)]),
 ];
-
-/** What HTML calls them. */
-const HTML = new Map(
-  [
-    ...['&amp', '<lt', '>gt', '"quot', "'apos", '/sol', '\\bsol', '+plus', '=equals', '-hyphen'],
-    ...['_lowbar', '#num', '$dollar', '%percnt', '*ast', '!excl', '?quest', '@commat', ':colon'],
-    ...[';semi', ',comma', '.period', '(lpar', ')rpar', '[lsqb', ']rsqb', '{lcub', '}rcub'],
-    ...['|verbar', '^Hat', '`grave', ' nbsp'],
-  ].map((one) => [one.slice(0, 1), one.slice(1)]),
-);
-/** What a site that cares about looks makes of them. */
-const CURLED: Record<string, string> = { "'": '[‘’]', '"': '[“”]' };
-const IN_CODE: Record<string, string> = { '\n': 'n', '\r': 'r', '\t': 't' };
-
-/**
- * One letter each, except for those that can be written as more of the same. Many of these in a row could
- * be read in millions of ways, one letter at a time, and that would keep Matcha busy for hours.
- */
-const RUNS = /\\+|'+|[\r\n]+|./gsu;
-/** What is around a letter can be written as "%5C" and so on, when it ends up in an address. */
-const mark = (sign: string, code: string) => `(?:${sign}|%(?:25){0,3}${code})`;
-const SLASH = mark('\\\\', '5[cC]');
-/** Data in data in data has more of them each time. */
-const MOST_SLASHES = 16;
-
-/** A pattern for one of `RUNS`. */
-function waysToWrite(run: string): string {
-  const times = run.length;
-  if (run.startsWith('\\')) {
-    const { codes, html } = waysOf('\\');
-    return `(?:${SLASH}(?:${codes.join('|')})?|${html}){${times},${times * (MOST_SLASHES + 1)}}`;
-  }
-  // A page can show many lines as one, and then a space is all that is left of them.
-  if (/^[\r\n]/.test(run)) {
-    return `(?:${[...new Set(run)].map((one) => wayOf(one, '')).join('|')}|[^\\S\\r\\n])+?`;
-  }
-  // In YAML there are two of each, and that is what the outline of a page is.
-  if (run.startsWith("'")) {
-    return `(?:${wayOf("'")}{${times}}|(?:${SLASH}{0,${MOST_SLASHES}}''){${times}})`;
-  }
-  return wayOf(run);
-}
-
-/**
- * A pattern for one letter, in every way that data, addresses and web pages write it: "/" is also
- * "\/", "\u002F", "%2f" and "&#x2F;". Sites mix these, and do some of them twice.
- */
-function wayOf(letter: string, afterCode = ' ?'): string {
-  if (/[A-Za-z0-9]/.test(letter)) return letter;
-  const { plain, units, codes, html } = waysOf(letter, afterCode);
-  const escaped = `${SLASH}{1,${MOST_SLASHES}}`;
-  const ways = [
-    `${SLASH}{0,${MOST_SLASHES}}(?:${plain})`,
-    units.map((unit) => escaped + unit).join(''),
-    html,
-    `${escaped}(?:${codes.join('|')})`,
-    letter === ' ' && '\\+',
-    CURLED[letter],
-  ];
-  return `(?:${ways.filter(Boolean).join('|')})`;
-}
-
-/** `codes` are what comes after a backslash. For one letter that can be two of `units`. */
-function waysOf(letter: string, afterCode = ' ?') {
-  const hex = (code: number, length = 0) =>
-    [...code.toString(16).padStart(length, '0')]
-      .map((digit) => (/\d/.test(digit) ? digit : `[${digit}${digit.toUpperCase()}]`))
-      .join('');
-  const point = letter.codePointAt(0) ?? 0;
-  const [and, end, number] = [mark('&', '26'), mark(';', '3[bB]'), mark('#', '23')];
-  const units = letter.split('').map((unit) => `u${hex(unit.charCodeAt(0), 4)}`);
-  const bytes = [...new TextEncoder().encode(letter)].map((byte) => `%(?:25){0,3}${hex(byte, 2)}`);
-  const names = [`${number}0{0,6}${point}`, `${number}[xX]0{0,6}${hex(point)}`, HTML.get(letter)];
-  const codes = [
-    units.length === 1 && units[0],
-    `u\\{0{0,6}${hex(point)}\\}`,
-    point < 256 && `x${hex(point, 2)}`,
-    // The way of style sheets, and of older code.
-    point < 256 && `0{0,4}${hex(point)}${afterCode}`,
-    point < 256 && `0{0,2}${point.toString(8)}`,
-    IN_CODE[letter],
-  ].filter((one) => typeof one === 'string');
-  return {
-    ...{ plain: `${literally(letter)}|${bytes.join('')}`, units, codes },
-    html: `${and}(?:amp${end}){0,3}(?:${names.filter(Boolean).join('|')})${end}?`,
-  };
-}
 
 /** Things called "token", "password" and so on, in data and addresses: what is before, and the value. */
 export const tokens = ((): [inData: RegExp, inAddress: RegExp] => {
