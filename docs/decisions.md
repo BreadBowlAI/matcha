@@ -39,6 +39,7 @@ code, next to what they are about.
 | 20  | Environments are copied as plain data, for each site                         | Copy Chromium's folder                                  | A job should get GitHub without getting the bank                                                   |
 | 21  | Requests are sent from inside the browser                                    | A separate program with copied cookies                  | Some sites end a login that shows up in two places                                                 |
 | 22  | Chromium's sandbox is on, and private addresses are closed                   | Turn it off when it is in the way                       | Agents visit pages that nobody has checked                                                         |
+| 31  | A key goes in a file only when the agent says so, with `secret write`        | Never, or copy it from the page                         | Some code signs with its key, or starts without Matcha. Then the agent need not read it            |
 
 ## Blind mode, manifests and shortcuts
 

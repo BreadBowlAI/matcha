@@ -62,6 +62,12 @@ const to: Field = {
 const onDisk: Partial<Record<OperationName, Record<string, Field>>> = {
   download: { to },
   screenshot: { to },
+  'secret.write': {
+    replace: {
+      type: 'boolean',
+      description: 'Also over another value that is in the file. Nobody can get that one back',
+    },
+  },
 };
 
 function fieldsOf(name: OperationName): Record<string, Field> {
@@ -187,7 +193,7 @@ const parts: [title: string, commands: OperationName[]][] = [
   ['Files', ['download', 'upload']],
   ['Sign in', ['sign-in', 'sign-up', 'secrets', 'fill']],
   ['Keep secrets', ['secret.new', 'secret.save', 'secret.share', 'secret.tag', 'show']],
-  ['Use keys', ['request', 'exec']],
+  ['Use keys', ['request', 'exec', 'secret.write']],
   ['Hide things, and write shortcuts', ['censor', 'manifest', 'manifest.set']],
   ['When you need a person', ['ask', 'answer', 'vault']],
   ['Environments', ['env.new', 'env.show', 'env.close', 'env.delete']],

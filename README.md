@@ -54,6 +54,9 @@ matcha github.com/me/shop/issues/7 state=Closed            # give it a value to 
 - **Signed in, unseen.** The agent says `sign-in github`. Matcha types the password, the one-time code or the
   passkey. The agent never sees any of them. Every site does this in its own way, so
   [a few lines can say how](docs/12-manifests.md#signing-in-and-up).
+- **Keys for your code, unseen.** A site shows a new API key, and Matcha hides it. `matcha secret write .env STRIPE_KEY=stripe`
+  puts the real one in your `.env`, and the agent never has to read it. This works for AWS too, with both of its keys.
+  [What that does, and what not](docs/05-vault-and-hiding.md#keys-in-a-file).
 - **Not sure? Then it changes nothing.** Matcha says what it sees, and the agent decides.
 - **A fresh browser per job.** One command gives a job its own browser, signed in to the sites it needs and
   nothing else.
@@ -86,6 +89,7 @@ One question decides where everything lives: **if it gets lost, can signing in a
 matcha env new job --from main --site github.com --temporary   # a browser signed in to GitHub only
 matcha sign-in github --env job                                # if GitHub ever asks again
 matcha exec -- node pay.js                                     # a program that uses a key it never has
+matcha secret write .env STRIPE_KEY=stripe                     # or the real key, for code that needs it
 ```
 
 More in [environments](docs/03-environments.md) and [the vault](docs/05-vault-and-hiding.md).

@@ -15,10 +15,10 @@ Agent sees     [secret: aws-key]
 
 Only things that [signing in again can't bring back](03-environments.md#what-goes-where).
 
-| Kind      | What it holds                                              | How an agent uses it              |
-| --------- | ---------------------------------------------------------- | --------------------------------- |
-| **Login** | User name, password, setup key for codes, passkeys, in one | `sign-in github`                  |
-| **Key**   | One API key                                                | `request`, or `exec` for programs |
+| Kind      | What it holds                                              | How an agent uses it                                           |
+| --------- | ---------------------------------------------------------- | -------------------------------------------------------------- |
+| **Login** | User name, password, setup key for codes, passkeys, in one | `sign-in github`                                               |
+| **Key**   | One API key                                                | `request`, `exec` for programs, or `secret write` for a `.env` |
 
 Each secret is in one of two vaults. **Agents** can use one at any time. The other is **only me**: its person has to
 [unlock it first](03-environments.md#only-me-environments).
@@ -40,6 +40,9 @@ Everything below is that rule, for one kind each:
 | API key       | A header or the address of a request to its site | Matcha, on the way out                           |
 
 A field in a frame counts only if the frame **and** every page around it are on the secret's site.
+
+There is one way out of it: `secret write` puts an API key [in a file](#keys-in-a-file). Passwords, codes and passkeys have
+none.
 
 ## Signing in
 
@@ -124,7 +127,44 @@ node pay.js  ───────────── every other site: passed th
 - It works because programs know how to use a proxy. Matcha tells the program where the proxy is, and gives it
   a certificate made for this one run. Nothing else on the machine trusts that certificate.
 - Keys go in headers and addresses, not in the body. In a body, a key could end up in a comment.
-- **It can't work for keys that only sign**, like AWS secret keys. Those never travel, so there is nothing to swap.
+- **It can't work for keys that only sign**, like AWS secret keys. Those never travel, so there is nothing to swap. They go
+  in a file.
+
+## Keys in a file
+
+Some code needs the key itself: it signs with it, like with AWS. Or it starts without Matcha, on the computer of someone who
+never heard of it. So an agent can put real keys in a `.env` file:
+
+```sh
+matcha secret write .env AWS_ACCESS_KEY_ID=aws-id AWS_SECRET_ACCESS_KEY=aws-secret
+```
+
+```
+vault  ──►  the matcha command  ──►  .env
+                    │
+                    ▼
+the agent reads     Wrote AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY to .env.
+```
+
+Without this, an agent has to ask you to copy the key from the page yourself.
+
+**What it is good for:** the key gets there without going through the agent, so it is in no chat, no answer and no log.
+
+**What it is not:** a lock. From then on the key is in a file, like in any other project, and whoever can open the file can
+read the key. So can the agent. The guide tells it not to, but nothing stops it. When that matters, take `exec`.
+
+| Rule                                          | Why                                                                                 |
+| --------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Only API keys. No logins, and nothing only-me | A file stays open when the vault is locked                                          |
+| Only from the command line, on this machine   | Any other caller, like MCP or one with a key of its own, would have to be told them |
+| The command writes the file, not the server   | It can write only where whoever typed it can                                        |
+| Never over another value without `--replace`  | A `.env` is not in Git, so nobody could get the old one back                        |
+| All of the file or nothing                    | With a full disk, the keys that were in it are still there                          |
+| Not in a file for everybody, `.env.example`   | That one is made to be shared                                                       |
+| It says when Git would take the file along    | That is how most keys get out                                                       |
+| A line in the log, with the names             | The person can see which key went where: `matcha log`                               |
+
+Such a file is not given to a page either: [a key belongs on its own site only](#every-way-out-must-be-covered).
 
 ## A key that nobody saved yet
 
@@ -217,19 +257,20 @@ refuses anything under 6 letters. One-time codes are the exception: they are hid
 
 ## Every way out must be covered
 
-| Exit                                 | Status                                                                           |
-| ------------------------------------ | -------------------------------------------------------------------------------- |
-| Page text, titles, addresses         | Hidden                                                                           |
-| What changed after an action         | Hidden                                                                           |
-| Blanks, site maps and network data   | Hidden                                                                           |
-| Answers to `request` and to programs | Hidden                                                                           |
-| Errors and the log                   | Hidden                                                                           |
-| `wait` and `--find`                  | They only search what is left after hiding, so nobody can guess letter by letter |
-| Copy and paste keys                  | Not offered                                                                      |
-| Screenshots                          | Covered. See below                                                               |
-| Files from a page                    | Hidden in text. One that has a secret in it anywhere else is not given           |
-| Files for a page                     | Refused when a secret is in it. A key belongs on its own site only               |
-| The live picture                     | Not hidden. Only for [a person with the password](07-when-a-person-helps.md)     |
+| Exit                                 | Status                                                                            |
+| ------------------------------------ | --------------------------------------------------------------------------------- |
+| Page text, titles, addresses         | Hidden                                                                            |
+| What changed after an action         | Hidden                                                                            |
+| Blanks, site maps and network data   | Hidden                                                                            |
+| Answers to `request` and to programs | Hidden                                                                            |
+| What `secret write` answers          | Only the names. The keys are [in the file](#keys-in-a-file), for whoever opens it |
+| Errors and the log                   | Hidden                                                                            |
+| `wait` and `--find`                  | They only search what is left after hiding, so nobody can guess letter by letter  |
+| Copy and paste keys                  | Not offered                                                                       |
+| Screenshots                          | Covered. See below                                                                |
+| Files from a page                    | Hidden in text. One that has a secret in it anywhere else is not given            |
+| Files for a page                     | Refused when a secret is in it. A key belongs on its own site only                |
+| The live picture                     | Not hidden. Only for [a person with the password](07-when-a-person-helps.md)      |
 
 The rule: **no hiding, no feature.**
 

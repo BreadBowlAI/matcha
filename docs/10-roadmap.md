@@ -13,6 +13,7 @@
 - [x] When it isn't sure, it changes nothing, says what it sees, and lets the agent decide
 - [x] Secrets: make them, save them off a page, share them between environments. All unseen
 - [x] Keys in requests, and in programs that never hold them
+- [x] Keys in the `.env` of what the agent builds, without the agent reading them. Also for AWS
 - [x] Environments: copy one, or some sites of one, look inside, throw away
 - [x] Logins, tabs and site data survive a restart
 - [x] Hiding in pages, changes, network data, results, errors and the log

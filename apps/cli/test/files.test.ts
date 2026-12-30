@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import {
   chmod,
   mkdir,
@@ -8,6 +9,7 @@ import {
   rm,
   stat,
   symlink,
+  utimes,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -15,6 +17,7 @@ import { join } from 'node:path';
 import type { FromPage } from '@matcha/protocol';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { carry, needsDisk, type Saved, safeName } from '../src/files.ts';
+import { run } from '../src/run.ts';
 
 const from = (name: string, text = 'hello'): FromPage => ({
   name,
@@ -113,6 +116,165 @@ describe('files on the disk', () => {
     const before = await readdir(tmpdir());
     expect(await save([])).toEqual([]);
     expect(await readdir(tmpdir())).toEqual(before);
+  });
+});
+
+describe('keys in a file', () => {
+  const real = 'wJ7rXUtnFEMI/K7MDENG+bPxRfiCY';
+  let folder: string;
+  const at = (name: string) => join(folder, name);
+  const text = (name: string) => readFile(at(name), 'utf8');
+  /** Answers like Matcha does. */
+  const given = () =>
+    vi.fn(async (_: string, { keys }: { keys: string[] }) => ({
+      keys: keys.map((one) => {
+        const [variable = '', secret = ''] = one.split('=');
+        return { variable, secret, value: real };
+      }),
+    }));
+  const say = (words: string[], call = given()) =>
+    run(['secret', 'write', ...words], { carry, call: call as never });
+  const git = (...words: string[]) => execFileSync('git', ['-C', at('shop'), ...words]);
+
+  beforeAll(async () => {
+    folder = await realpath(await mkdtemp(join(tmpdir(), 'matcha-keys-')));
+    vi.stubEnv('MATCHA_HOME', at('home'));
+    for (const name of ['home', 'shop', 'plain']) await mkdir(at(name));
+  });
+  afterAll(async () => {
+    vi.unstubAllEnvs();
+    await rm(folder, { recursive: true, force: true });
+  });
+
+  it('get there, and nobody hears them', async () => {
+    const call = given();
+    const file = at('plain/.env');
+    const said = await say([file, 'KEY=aws-secret', 'ID=aws-id'], call);
+    expect(said).toEqual({ code: 0, out: expect.stringContaining(`Wrote KEY and ID to ${file}.`) });
+    expect(await text('plain/.env')).toBe(`KEY=${real}\nID=${real}\n`);
+    expect(call).toHaveBeenCalledWith('secret.write', {
+      ...{ file, keys: ['KEY=aws-secret', 'ID=aws-id'] },
+    });
+    // Nobody else on this computer can read it.
+    expect((await stat(file)).mode & 0o777).toBe(0o600);
+    const json = await say([file, 'KEY=aws-secret', '--json']);
+    expect(JSON.parse(json?.out ?? '')).toEqual({ file, written: ['KEY'], notices: [] });
+    for (const one of [said, json]) expect(JSON.stringify(one)).not.toContain(real);
+    expect(await readdir(at('plain'))).toEqual(['.env']);
+  });
+
+  it('stay with the command line when a server reads the words', async () => {
+    const call = given();
+    const line = [at('plain/.env'), 'KEY=aws-secret'];
+    for (const words of [
+      ['secret', 'write', ...line],
+      ['secret.write', ...line],
+      ['secret', '--json', 'write', ...line],
+      ['--json', 'secret', 'write', ...line],
+    ]) {
+      expect(await run(words, { call: call as never }), words.join(' ')).toBeUndefined();
+      const input = words.join(' ');
+      expect(await run(['all'], { input, call: call as never }), input).toBeUndefined();
+    }
+    expect(call).not.toHaveBeenCalled();
+  });
+
+  it('come together with others in "all", and still nobody hears them', async () => {
+    const input = `secret write ${at('plain/.env')} KEY=aws-secret --json`;
+    const said = await run(['all'], { input, carry, call: given() as never });
+    expect(said?.out).toContain('1 of 1 done');
+    expect(JSON.stringify(said)).not.toContain(real);
+  });
+
+  it('all get there when many come at the same time', async () => {
+    const file = at('plain/.env.many');
+    const names = Array.from({ length: 12 }, (_, index) => `KEY_${index}`);
+    const lines = names.map((name) => `secret write ${file} ${name}=aws-secret`);
+    const said = await run(['all'], { input: lines.join('\n'), carry, call: given() as never });
+    expect(said?.out).toContain('12 of 12 done');
+    const written = (await text('plain/.env.many')).trim().split('\n').sort();
+    expect(written).toEqual(names.map((name) => `${name}=${real}`).sort());
+    // What a crash left behind stops nobody for long.
+    await writeFile(`${file}.matcha`, 'A=1');
+    await utimes(`${file}.matcha`, new Date(0), new Date(0));
+    expect(await say([file, 'KEY_0=aws-secret'])).toMatchObject({ code: 0 });
+    expect(await readdir(at('plain'))).not.toContain('.env.many.matcha');
+  });
+
+  it('never go over another value, unless someone says so', async () => {
+    await writeFile(at('plain/.env.old'), 'A=1\nKEY=mine\n', { mode: 0o640 });
+    await chmod(at('plain/.env.old'), 0o640);
+    const words = [at('plain/.env.old'), 'KEY=aws-secret', 'NEW=aws-id'];
+    const said = await say([...words, '--env', 'job']);
+    expect(said).toMatchObject({ code: 1, err: expect.stringContaining('another value for KEY') });
+    expect(said?.err).toContain(`matcha secret write ${words.join(' ')} --replace --env job`);
+    expect(said?.err).not.toContain('mine');
+    expect(await text('plain/.env.old')).toBe('A=1\nKEY=mine\n');
+    const call = given();
+    expect(await say([...words, '--replace'], call)).toMatchObject({ code: 0 });
+    expect(call.mock.calls[0]?.[1]).not.toHaveProperty('replace');
+    expect(await text('plain/.env.old')).toBe(`A=1\nKEY=${real}\nNEW=${real}\n`);
+    // Who may read it is up to whoever made it.
+    expect((await stat(at('plain/.env.old'))).mode & 0o777).toBe(0o640);
+    // The same once more changes nothing, and is no reason to ask.
+    expect(await say(words)).toMatchObject({ code: 0 });
+  });
+
+  it('are not asked for when they have no good place', async () => {
+    const call = given();
+    await writeFile(at('plain/package.json'), '{ "name": "shop" }');
+    await writeFile(at('plain/picture.env'), Buffer.from([0xff, 0xd8, 0xff]));
+    await symlink(at('home'), at('plain/link'));
+    for (const [file, why] of [
+      ['plain/package.json', 'is not a .env file: line 1'],
+      ['plain/picture.env', 'It is not text.'],
+      ['plain/.env.example', 'is an example for everybody'],
+      ['nowhere/.env', 'There is no folder'],
+      ['plain', 'is not a file. Name the one in it'],
+      ['home/.env', 'belongs to Matcha'],
+      ['plain/link/.env', 'belongs to Matcha'],
+    ] as const) {
+      const said = await say([at(file), 'KEY=aws-secret'], call);
+      expect(said?.err, file).toContain(why);
+      expect(said?.code, file).toBeGreaterThan(0);
+    }
+    expect(call).not.toHaveBeenCalled();
+    expect(await text('plain/package.json')).toBe('{ "name": "shop" }');
+    expect(await readdir(at('home'))).toEqual([]);
+  });
+
+  it('go where a link leads, and leave the link', async () => {
+    await symlink(at('plain/.env.shared'), at('shop/linked.env'));
+    await writeFile(at('plain/.env.shared'), 'A=1\n');
+    await say([at('shop/linked.env'), 'KEY=aws-secret']);
+    expect(await text('plain/.env.shared')).toBe(`A=1\nKEY=${real}\n`);
+    expect((await readdir(at('shop'), { withFileTypes: true }))[0]?.isSymbolicLink()).toBe(true);
+    await rm(at('shop/linked.env'));
+  });
+
+  // Nothing is locked for whoever may do everything.
+  it.skipIf(process.getuid?.() === 0)('leave the file as it was when it fails', async () => {
+    await mkdir(at('locked'));
+    await writeFile(at('locked/.env'), 'A=1\n');
+    await chmod(at('locked'), 0o500);
+    const said = await say([at('locked/.env'), 'KEY=aws-secret']);
+    await chmod(at('locked'), 0o700);
+    expect(said).toMatchObject({ code: 1, err: expect.stringContaining('so it is as it was') });
+    expect(said?.err).not.toContain(real);
+    expect(await text('locked/.env')).toBe('A=1\n');
+    expect(await readdir(at('locked'))).toEqual(['.env']);
+  });
+
+  it('come with a warning when Git takes the file along', async () => {
+    const file = at('shop/.env');
+    const words = [file, 'KEY=aws-secret'];
+    git('init', '--quiet');
+    expect((await say(words))?.out).toContain(`! Git does not ignore ${file}`);
+    git('add', '.env');
+    expect((await say(words))?.out).toContain(`git rm --cached ${file}`);
+    git('rm', '--quiet', '--cached', '.env');
+    await writeFile(at('shop/.gitignore'), '.env\n');
+    expect((await say(words))?.out).not.toContain('Git');
   });
 });
 

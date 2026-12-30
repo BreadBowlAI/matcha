@@ -478,6 +478,36 @@ export class Matcha {
       const pass = await this.#parts.courier.admit({ tenant, agent, env, is_local, key });
       return { ...pass, what: program };
     },
+    'secret.write': async (who, { env, file, keys }) => {
+      // Whoever sits somewhere else has no file here, and would only get to see them.
+      if (!who.is_local) {
+        throw new MatchaError(
+          'NOT_ALLOWED',
+          "This key can use secrets, but never have them. So it can't put one in a file. A program can use them without that.",
+          { next: 'help exec' },
+        );
+      }
+      const place = await this.#exists(who.tenant, env);
+      const all = await this.#parts.vault.list(who.tenant);
+      for (const { secret: name } of keys) {
+        const known = await this.#mine(who.tenant, env, name);
+        if (!known) throw noSecret(name);
+        checkForFile(
+          known,
+          all.some((item) => item.name === name && item.only_me),
+        );
+      }
+      const real = await this.#parts.vault.granted(who.tenant, place);
+      const what = keys.map(({ variable, secret }) => `${variable}=${secret}`).join(' ');
+      return {
+        keys: keys.map(({ variable, secret }) => {
+          const value = real.find(({ name }) => name === secret)?.value;
+          if (!value) throw noSecret(secret);
+          return { variable, secret, value };
+        }),
+        what: `${what} in ${file}`,
+      };
+    },
 
     ask: async (who, { env, kind, about, tab, live, name, site, username, as, tag: tags }) => {
       const wanted = { tenant: who.tenant, agent: who.agent, env, kind, about };
@@ -1033,6 +1063,22 @@ const tagsOf = (all: SecretInfo[]) => [...new Set(all.flatMap(({ tags = [] }) =>
 
 const noSecret = (name: string) =>
   new MatchaError('NOT_FOUND', `There is no secret called ${name}.`, { next: 'secrets' });
+
+/** A file stays open for everything on this computer. So passwords and what is only-me never go in one. */
+function checkForFile({ name, kind, sites }: SecretInfo, isOnlyMe: boolean): void {
+  if (kind === 'login') {
+    throw new MatchaError('NOT_ALLOWED', `${name} is a login. Only keys can go in a file.`, {
+      next: `ask secret "An API key for ${sites[0]}" --name ${name}-key --site ${sites[0]} --as key`,
+    });
+  }
+  if (isOnlyMe) {
+    throw new MatchaError(
+      'NOT_ALLOWED',
+      `${name} is only-me, and a file stays open when that is locked again. A program can use it without a file.`,
+      { next: 'help exec' },
+    );
+  }
+}
 
 /** Why an environment can't use a secret, and how to change that. */
 function notShared({ name, only_me }: Kept, env: Place) {

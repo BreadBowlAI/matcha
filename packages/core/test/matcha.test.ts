@@ -1,6 +1,7 @@
 import { MatchaError, operations, type RequestOf } from '@matcha/protocol';
 import { describe, expect, it, vi } from 'vitest';
-import { agent, owner, setup } from './setup.ts';
+import type { Principal } from '../src/index.ts';
+import { agent, owner, setup, theirPassword } from './setup.ts';
 
 describe('who may do what', () => {
   it('shows and uses only the environments a key covers', async () => {
@@ -39,6 +40,7 @@ describe('who may do what', () => {
       ['secret.tag', { tag: 'tea', secrets: ['s'] }],
       ['request', { url: 'https://api.example.com' }],
       ['exec', { program: 'node' }],
+      ['secret.write', { file: '.env', keys: ['A=s'] }],
       ['env.new', { env: 'x' }],
       ['env.delete', { env: 'work' }],
       ['censor', { site: 'a.test', things: ['image'] }],
@@ -47,7 +49,7 @@ describe('who may do what', () => {
       await expect(matcha.call(reader, name as string, input), name).rejects.toThrow(/only read/);
     }
     const writes = Object.values(operations).filter(({ kind }) => kind === 'write');
-    expect(writes).toHaveLength(23);
+    expect(writes).toHaveLength(24);
     // Taking what is there already presses nothing.
     await matcha.call(reader, 'download', { tab: 't1' });
     await matcha.call(reader, 'screenshot', { tab: 't1' });
@@ -329,6 +331,85 @@ describe('programs', () => {
       matcha.call(owner, 'exec', { env: 'wrok', program: 'node' }),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
     expect(admit).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('keys in a file', () => {
+  const local = { ...owner, is_local: true };
+  const start = async () => {
+    const made = setup();
+    const place = { id: 'work' };
+    const sites = ['aws.test'];
+    for (const [name, value] of [
+      ['aws-id', 'AKIA1'],
+      ['aws-secret', 'wJ7r/K7M'],
+    ] as const) {
+      await made.vault.put('local', place, { name, kind: 'api_key', sites, value });
+    }
+    const write = (who: Principal, keys: string[], env = 'work') =>
+      made.matcha.call(who, 'secret.write', { env, file: '/shop/.env', keys });
+    return { ...made, place, sites, write };
+  };
+
+  it('come out for the command line here, and only their names are in the log', async () => {
+    const { write, log, browsers } = await start();
+    const keys = ['AWS_ACCESS_KEY_ID=aws-id', 'AWS_SECRET_ACCESS_KEY=[secret: aws-secret]'];
+    expect(await write(local, keys)).toEqual({
+      keys: [
+        { variable: 'AWS_ACCESS_KEY_ID', secret: 'aws-id', value: 'AKIA1' },
+        { variable: 'AWS_SECRET_ACCESS_KEY', secret: 'aws-secret', value: 'wJ7r/K7M' },
+      ],
+    });
+    expect(log.at(-1)).toMatchObject({
+      call: 'secret write',
+      target: 'AWS_ACCESS_KEY_ID=aws-id AWS_SECRET_ACCESS_KEY=aws-secret in /shop/.env',
+    });
+    expect(JSON.stringify(log)).not.toMatch(/AKIA1|wJ7r/);
+    expect(browsers).toHaveLength(0);
+  });
+
+  it('are for nobody else, also not with a key that may do everything', async () => {
+    const { write } = await start();
+    for (const who of [agent, owner, { ...owner, is_local: false }]) {
+      await expect(write(who, ['A=aws-id'])).rejects.toMatchObject({
+        ...{ code: 'NOT_ALLOWED', next: 'help exec' },
+      });
+    }
+  });
+
+  it('are never a login, one that is only-me, or one from somewhere else', async () => {
+    const { matcha, vault, secrets, sites, write } = await start();
+    await matcha.call(owner, 'secret.new', { env: 'work', name: 'shop', site: ['shop.test'] });
+    await expect(write(local, ['A=aws-id', 'B=shop'])).rejects.toMatchObject({
+      ...{ code: 'NOT_ALLOWED', message: 'shop is a login. Only keys can go in a file.' },
+      next: 'ask secret "An API key for shop.test" --name shop-key --site shop.test --as key --env work',
+    });
+    const elsewhere = { name: 'other', kind: 'api_key', sites, value: 'secret' } as const;
+    await vault.put('local', { id: 'home' }, elsewhere);
+    await expect(write(local, ['A=other'])).rejects.toMatchObject({
+      next: 'secret share other --env work',
+    });
+    await expect(write(local, ['A=gone'])).rejects.toMatchObject({
+      ...{ code: 'NOT_FOUND', next: 'secrets --env work' },
+    });
+    // Opened by its person, for one job.
+    const mine = secrets.find(({ name }) => name === 'aws-id');
+    await matcha.call(owner, 'env.new', { env: 'bank', only_me: true });
+    if (mine) Object.assign(mine, { only_me: true, environments: ['bank'] });
+    const { person } = matcha;
+    const { link } = await matcha.call(owner, 'ask', { kind: 'unlock', about: 'x', env: 'bank' });
+    const token = link.split('/').at(-1) ?? '';
+    const { pass } = await person.enter('local', theirPassword);
+    await person.unlock(token, pass, [mine?.id ?? '']);
+    await expect(write(local, ['A=aws-id'], 'bank')).rejects.toThrow('aws-id is only-me');
+  });
+
+  it('need a name that a program can read, and each one once', async () => {
+    const { write } = await start();
+    for (const keys of [['aws-id'], ['aws-id=AWS_ID'], ['1A=aws-id'], ['A='], ['A B=aws-id']]) {
+      await expect(write(local, keys), keys.join()).rejects.toThrow('STRIPE_KEY=stripe');
+    }
+    await expect(write(local, ['A=aws-id', 'A=aws-secret'])).rejects.toThrow('twice');
   });
 });
 

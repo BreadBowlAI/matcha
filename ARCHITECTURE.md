@@ -96,6 +96,7 @@ be sure that the page is done.
 - **A program with keys** (`matcha exec`) starts in `apps/cli/src/exec.ts`. Its requests come in through
   `CONNECT` in `packages/server/src/http.ts` and go out through `packages/courier/src/programs.ts`.
 - **A file** is read and saved by the command itself, in `apps/cli/src/files.ts`, so these commands skip the small door.
+  Keys for a `.env` (`matcha secret write`) stop there too, and `env-file.ts` finds their place in it.
   How a page gives one is in `packages/browser/src/files.ts`, and where to put one is in `uploading.ts`.
 - **A copy of an environment** is `packages/browser/src/session.ts`: what is in one, and how to write it in another.
 - **A person helping**, or looking into their vault, comes in through `packages/server/src/person.ts` and

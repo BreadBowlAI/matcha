@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { type IncomingMessage, request } from 'node:http';
 import { createServer } from 'node:https';
 import type { AddressInfo, Socket } from 'node:net';
@@ -148,6 +148,7 @@ describe('matcha, from end to end', () => {
     expect(recovery).toMatch(/^([A-Z2-7]{4}-){7}[A-Z2-7]{4}$/);
     await page.getByRole('button', { name: 'I wrote it down' }).click();
     await expect.poll(() => page.getByRole('heading').innerText()).toContain('Your login');
+    await page.getByText('The agent can use this, but never see it.').waitFor();
     await page.getByLabel('User name or email').fill('sam');
     await page.getByLabel('Password', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'Save' }).click();
@@ -605,6 +606,8 @@ describe('matcha, from end to end', () => {
     );
     const page = await visit(asked);
     await page.getByLabel('Key', { exact: true }).fill(shopKey);
+    // An agent can do more with a key than with a login, so that is what it says.
+    await page.getByText('It can also put it in a file').waitFor();
     expect(await page.getByLabel('User name or email').isVisible()).toBe(false);
     await page.getByRole('button', { name: 'Save' }).click();
     expect(await matcha('answer', askOf(asked))).toContain(`shop  key  for ${address}`);
@@ -630,6 +633,45 @@ describe('matcha, from end to end', () => {
     expect(await matcha('log')).toContain(`agent: program used shop on ${address}`);
     expect(await run(['exec', 'no-such-program'])).toMatchObject({ code: 2 });
     shop.close().closeAllConnections();
+  });
+
+  it('puts a key in a .env file, where a program without Matcha finds it', async () => {
+    const work = await realpath(await mkdtemp(join(tmpdir(), 'matcha-work-')));
+    const file = join(work, '.env');
+    await writeFile(file, '# My shop\nPORT=3000\nAPI_KEY=[secret: api]\n');
+    const said = await matcha('secret', 'write', file, 'API_KEY=api', 'SHOP_KEY=shop');
+    expect(said).toMatch(
+      /^Wrote API_KEY and SHOP_KEY to .*\.env\.\nThe real keys are in there now/,
+    );
+    expect(await readFile(file, 'utf8')).toBe(
+      `# My shop\nPORT=3000\nAPI_KEY=${newKey}\nSHOP_KEY=${shopKey}\n`,
+    );
+    const program = 'console.log(process.env.API_KEY.length, process.env.SHOP_KEY.length)';
+    const command = process.execPath;
+    const done = await run([`--env-file=${file}`, '-e', program], { command });
+    expect(done.out).toBe(`${newKey.length} ${shopKey.length}`);
+    // None of the ways around the file tells what is in it.
+    await matcha('secret', 'write', file, 'API_KEY=api', '--json');
+    const all = await run(['all'], { input: `secret write ${file} API_KEY=api --json` });
+    expect(all.out).toContain('1 of 1 done');
+    const log = await matcha('log');
+    expect(log).toContain(`secret write API_KEY=api SHOP_KEY=shop in ${file}`);
+    // Nor does a page get it.
+    const [tab = ''] = (await matcha('open', `${site.origin}/files/give`)).split(' ');
+    const given = await run(['upload', tab, 'Resume', file]);
+    expect(given).toMatchObject({ code: 1, err: expect.stringContaining('has a secret in it') });
+    await matcha('close', tab);
+
+    const login = await run(['secret', 'write', file, 'PASSWORD=site']);
+    expect(login).toMatchObject({ code: 1, err: expect.stringContaining('site is a login') });
+    // Whoever has a key of their own uses secrets, and does not get them.
+    const { url } = await here();
+    const made = await run(['key', 'new', 'writer']);
+    const env = { MATCHA_URL: url, MATCHA_KEY: made.out };
+    const other = await run(['secret', 'write', file, 'API_KEY=api'], { env });
+    expect(other).toMatchObject({ code: 1, err: expect.stringContaining('never have them') });
+    await matcha('key', 'remove', 'writer');
+    await rm(work, { recursive: true });
   });
 
   it('does a whole form in one command, and stops where it does not work', async () => {
@@ -719,7 +761,9 @@ click t99 "${'a very long name '.repeat(8)}"`;
     });
     await client.connect(transport as Parameters<typeof client.connect>[0]);
     const { tools } = await client.listTools();
-    expect(tools.map(({ name }) => name)).toContain('secret_new');
+    const names = tools.map(({ name }) => name);
+    expect(names).toContain('secret_new');
+    expect(names).not.toContain('secret_write');
     const call = async (name: string, args: object) => {
       const result = await client.callTool({ name, arguments: { ...args } });
       const [first] = result.content as { text: string }[];
@@ -731,6 +775,11 @@ click t99 "${'a very long name '.repeat(8)}"`;
       isError: true,
       data: { error: { code: 'NOT_FOUND', next: 'status' } },
     });
+    // This is the key of the command line, which may write keys in files. Here they would be told.
+    for (const name of ['secret_write', 'secret.write']) {
+      const asked = await call(name, { file: '.env', keys: ['API_KEY=api'] });
+      expect(asked).toMatchObject({ isError: true, data: { error: { code: 'NOT_FOUND' } } });
+    }
     const contentOf = async (name: string, args: object) =>
       (await client.callTool({ name, arguments: { ...args } })).content as object[];
     const [about, report] = await contentOf('download', { tab: `${site.origin}/files/report.csv` });

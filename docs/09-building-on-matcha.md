@@ -43,7 +43,8 @@ nothing else changes.
 
 1. **Everything has an owner.** Every call carries a `Principal` with a `tenant`. Locally it is always `local`.
 2. **Plain data only** across the runner line. No functions, no open files. It must work over a network.
-3. **IDs, not paths.** Core never sees a file path.
+3. **IDs, not paths.** Core never opens a file by its path. `secret write` says which one it is for, and that only goes in the
+   log.
 4. **No hidden globals.** Two copies of core can run in one process.
 5. **Same tests for all.** Your `Vault` must pass the same tests as ours. Import them from `@matcha/testkit`.
 
@@ -53,6 +54,8 @@ nothing else changes.
 - Hiding happens **inside** the runner. If your runner is remote, hide before sending. It asks for the manifests of its
   owner each time, through the `manifests` that `RunnerHost.start` gets.
 - Only the runner and the courier may ask the vault for a real value. Neither gives one back.
+- The one exception is `secret write`. It gives API keys to a caller with `is_local`, because that is the command line which
+  puts them in a file. So never set `is_local` for anyone who is not on the machine itself.
 
 ## If a part is missing
 

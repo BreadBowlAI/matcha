@@ -20,15 +20,29 @@ const ref = z
 const why = z.string().max(200).optional().describe('Your reason, in a few words, for the log');
 const enter = z.boolean().default(false).describe('Press Enter afterwards');
 const site = z.string().describe('A host, like en.wikipedia.org or 127.0.0.1:3000');
-/** Its name, also when it is written the way that other text has it: [secret: github]. */
+/** The way that other text has the name of a secret. */
+const IN_TEXT = /^\[secret: ([^\]]+)\]$/;
+/** Its name, also when it is written like that: [secret: github]. */
 const secret = (about: string) =>
   z
     .string()
-    .transform((text) => /^\[secret: ([^\]]+)\]$/.exec(text)?.[1] ?? text)
+    .transform((text) => IN_TEXT.exec(text)?.[1] ?? text)
     .describe(about);
 export const secretName = z
   .string()
   .regex(/^[a-z0-9][a-z0-9-]{0,62}$/, 'Use small letters, numbers and dashes.');
+/** `STRIPE_KEY=stripe`: the name that a program looks for, and the secret that it gets there. */
+const keyInFile = z
+  .string()
+  .regex(
+    /^[A-Za-z_]\w*=./,
+    'First the name that your code reads, and then the secret: STRIPE_KEY=stripe.',
+  )
+  .transform((text) => {
+    const at = text.indexOf('=');
+    const name = text.slice(at + 1);
+    return { variable: text.slice(0, at), secret: IN_TEXT.exec(name)?.[1] ?? name };
+  });
 const username = z.string().optional().describe('The user name or email, if you know it');
 
 /** Letters of any language, so that nobody's tags turn into nothing. */
@@ -1032,6 +1046,34 @@ export const operations = {
     output: z.object({
       pass: z.string().describe('The password of the proxy that this program has to use'),
       certificate: z.string().describe('What this program has to trust, as PEM'),
+    }),
+  }),
+  'secret.write': operation({
+    usage: 'secret write <file> <keys>...',
+    about:
+      'Put the real keys in a .env file, for the code that you work on. You will not see them. For code that starts without Matcha, or that signs with its key, like for AWS. Says so when Git would take the file along.',
+    kind: 'write',
+    input: z.object({
+      env,
+      file: z
+        .string()
+        .min(1)
+        .describe(
+          'Like .env, in the folder you are in. It is made when it is not there. What else is in it stays',
+        ),
+      keys: z
+        .array(keyInFile)
+        .min(1)
+        .refine(
+          (keys) => new Set(keys.map(({ variable }) => variable)).size === keys.length,
+          'One name is in there twice.',
+        )
+        .describe('The name that your code reads, and which secret goes there: STRIPE_KEY=stripe'),
+    }),
+    output: z.object({
+      keys: z
+        .array(z.object({ variable: z.string(), secret: z.string(), value: z.string() }))
+        .describe('With the real keys. Only for the command line, which puts them in the file'),
     }),
   }),
 

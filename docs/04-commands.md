@@ -18,7 +18,7 @@ about why they are the way they are.
 | Files                               | `download` `upload`                                           |
 | Sign in, and make accounts          | `sign-in` `sign-up` `secrets` `fill`                          |
 | Keep secrets                        | `secret new` `secret save` `secret share` `secret tag` `show` |
-| Use keys                            | `request` `exec`                                              |
+| Use keys                            | `request` `exec` `secret write`                               |
 | Hide on a site, and write shortcuts | `censor` `manifest` `manifest set`                            |
 | Need a person                       | `ask` `answer` `vault`                                        |
 | Environments                        | `env new` `env show` `env close` `env delete`                 |

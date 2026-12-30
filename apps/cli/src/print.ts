@@ -9,7 +9,7 @@ import {
   type TabInfo,
   typed,
 } from '@matcha/protocol';
-import type { Saved } from './files.ts';
+import type { Saved, Written } from './files.ts';
 
 /** The environment an answer came from. */
 interface Here {
@@ -22,7 +22,9 @@ type Lines = (string | false | undefined)[];
 /** Files are on the disk by then, so where they are is all there is to say. */
 type Shown<N extends OperationName> = N extends 'download' | 'screenshot'
   ? Omit<OutputOf<N>, 'files'> & { files: Saved[] }
-  : OutputOf<N>;
+  : N extends 'secret.write'
+    ? Written
+    : OutputOf<N>;
 type Printer<N extends OperationName> = (output: Shown<N>, here: Here) => Lines;
 
 /** Short text for agents. `--json` gives the exact data instead. */
@@ -372,8 +374,12 @@ const printers: Printers = {
     `Saved in ${name}: ${letters} letters, for ${sites.join(', ')}. It is hidden from now on.`,
     has.includes('code') &&
       'It makes the codes now. Put one in with: fill <tab> <ref> <name> --code',
-    has.includes('key') &&
-      `Write [secret: ${name}] where the key goes: in a header of "request", or in the .env file of a program you start with "exec".`,
+    ...(has.includes('key')
+      ? [
+          `To use it, write [secret: ${name}] where the key goes: in a header of "request", or in a program that you start with "exec".`,
+          `Is it for the .env of your code, or does it sign with the key, like for AWS? Then: ${say(`secret write .env <VARIABLE>=${name}`)}`,
+        ]
+      : []),
     tagLine(name, sorted, say),
   ],
   show: ({ shown }) => shown.map(({ number, value }) => `${number}  ${value}`),
@@ -386,6 +392,11 @@ const printers: Printers = {
     pageStarts,
     body || '(nothing)',
     left_out > 0 && `--- ${left_out} more letters. Use --max ${body.length + left_out} ---`,
+  ],
+  'secret.write': ({ file, written, notices }) => [
+    `Wrote ${listed(written)} to ${file}.`,
+    'The real keys are in there now. Your code can read them as usual. Never open or print that file yourself.',
+    ...news(notices),
   ],
 
   ask: ({ ask, link, window }, { say }) => [

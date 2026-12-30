@@ -138,7 +138,7 @@ export async function run(words: string[], around: Around): Promise<Said | undef
       return await all(text, (line, some) => run(line, { ...same, most: some }));
     }
     const command = findCommand(wantsJson ? words.filter((_, at) => at !== json) : words);
-    if (command.name === 'exec') return undefined;
+    if (command.name === 'exec' || (!carry && command.name === 'secret.write')) return undefined;
     const input = readWords(command.name, command.rest, read);
     const takesEnv = 'env' in operations[command.name].input.shape;
     if (env && takesEnv && !['env.new', 'env.delete'].includes(command.name)) input.env ??= env;
