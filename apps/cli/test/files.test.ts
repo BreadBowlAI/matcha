@@ -281,6 +281,8 @@ describe('keys in a file', () => {
   it('come with a warning when Git takes the file along', async () => {
     const file = at('shop/.env');
     const words = [file, 'KEY=aws-secret'];
+    // Git can be set up to ignore .env everywhere, or to trust every folder.
+    for (const whose of ['SYSTEM', 'GLOBAL']) vi.stubEnv(`GIT_CONFIG_${whose}`, '/dev/null');
     git('init', '--quiet');
     expect((await say(words))?.out).toContain(`! Git does not ignore ${file}`);
     git('add', '.env');
