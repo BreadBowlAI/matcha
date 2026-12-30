@@ -19,6 +19,10 @@ export const setupHelp = `Setting up
   matcha serve [--port 4319] [--listen 127.0.0.1] [--address https://…]
       Run Matcha until it is stopped. --address is how people reach it from
       elsewhere: links in "ask" start with it.
+  matcha mcp [--folder <path>]
+      For a program that takes tools (MCP) and starts them by itself. In Claude
+      Code: claude mcp add --scope user matcha -- matcha mcp
+      --folder is where files may come from and go to. Usually the project.
   matcha key new <agent> [--env <name>]... [--read-only]
       Make a key for an agent on another machine. Give it to the agent as
       MATCHA_KEY, together with MATCHA_URL.
@@ -50,6 +54,12 @@ export const setup: Record<string, (words: string[]) => Promise<void>> = {
     const { serve } = await import('./serve.ts');
     const { listen, address, ready } = values;
     await serve({ port: Number(values.port), listen, address, ready });
+  },
+
+  async mcp(words) {
+    const { values } = parseArgs({ args: words, options: { folder: { type: 'string' } } });
+    const { plug } = await import('./plug.ts');
+    await plug(values.folder);
   },
 
   async check() {

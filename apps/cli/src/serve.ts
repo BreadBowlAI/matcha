@@ -6,6 +6,7 @@ import type { MatchaClient } from '@matcha/client';
 import type { Access, Principal } from '@matcha/core';
 import { takeLock } from '@matcha/local';
 import type { MatchaError } from '@matcha/protocol';
+import type { ServerOptions } from '@matcha/server';
 import { z } from 'zod';
 import { type Here, hereFile, home, version } from './places.js';
 import { TAKEN } from './reach.ts';
@@ -74,8 +75,21 @@ export async function serve({ port, listen, address, ready }: ServeOptions): Pro
     news = undefined;
     return { ...said, err };
   };
+  const mcp: ServerOptions['mcp'] = async ({ call, request, response, body }) => {
+    // Only loaded when someone comes this way. Matcha starts much sooner without it.
+    const [{ mcpServer }, { StreamableHTTPServerTransport }] = await Promise.all([
+      import('./mcp.ts'),
+      import('@modelcontextprotocol/sdk/server/streamableHttp.js'),
+    ]);
+    // No session id: each request stands alone, and the key decides who is calling.
+    const one = mcpServer({ version, call: call as MatchaClient['call'] });
+    const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true });
+    response.on('close', () => void one.close());
+    await one.connect(transport as Parameters<typeof one.connect>[0]);
+    await transport.handleRequest(request, response, body);
+  };
   const server = matchaServer({
-    ...{ matcha, access, hosts, typed, connect, version },
+    ...{ matcha, access, hosts, typed, mcp, connect, version },
     proof: { hello, proof },
   });
   await new Promise<void>((resolve, reject) => {

@@ -42,6 +42,13 @@ export interface ServerOptions {
   owner?: string;
   /** Carries out a whole typed line, and says what to print. */
   typed?: (line: unknown, call: Call) => Promise<object>;
+  /** Answers an agent that takes tools. */
+  mcp?: (asked: {
+    call: Call;
+    request: IncomingMessage;
+    response: ServerResponse;
+    body: unknown;
+  }) => Promise<void>;
   /** Whoever says `hello` at /health is told the `proof`, and so knows that this is not a fake. */
   proof?: { hello: string; proof: string };
   /** Told to whoever has a key, so that a program can say when it is older or newer. */
@@ -53,7 +60,7 @@ export interface ServerOptions {
 /**
  * POST /typed          a line as it was typed. The command line uses this
  * POST /v1/<command>   plain JSON
- * POST /mcp            the same commands, for agents without a command line
+ * POST /mcp            a tool that takes the same commands, for agents without a command line
  * GET  /ask/<link>     the page where a person helps
  * GET  /vault          the vault, for the person it belongs to
  * GET  /health
@@ -65,6 +72,7 @@ export function matchaServer({
   hosts = [],
   owner = 'local',
   typed,
+  mcp,
   connect,
   proof,
   version = '',
@@ -98,19 +106,13 @@ export function matchaServer({
       return send(response, 405, problem(new MatchaError('BAD_INPUT', 'Use POST.')));
     }
     const body = await readJson(request, BIGGEST_WITH_FILES);
-    if (path === '/mcp') {
-      // Only loaded when someone comes this way. Matcha starts much sooner without it.
-      const { answerMcp, mcpServer } = await import('./mcp.ts');
-      return answerMcp(mcpServer(matcha, who, version), { request, response, body });
-    }
-    if (path === '/typed' && typed) {
-      const call: Call = (name, input) =>
-        matcha.call(who, name, input).catch((error: unknown) => {
-          note(error);
-          throw error instanceof MatchaError ? error : new MatchaError('INTERNAL', BROKEN);
-        });
-      return send(response, 200, await typed(body, call));
-    }
+    const call: Call = (name, input) =>
+      matcha.call(who, name, input).catch((error: unknown) => {
+        note(error);
+        throw error instanceof MatchaError ? error : new MatchaError('INTERNAL', BROKEN);
+      });
+    if (path === '/mcp' && mcp) return mcp({ call, request, response, body });
+    if (path === '/typed' && typed) return send(response, 200, await typed(body, call));
     const name = /^\/v1\/([a-z.-]+)$/.exec(path)?.[1];
     if (!name)
       return send(response, 404, problem(new MatchaError('NOT_FOUND', 'No such address.')));

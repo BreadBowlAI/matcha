@@ -206,10 +206,28 @@ gets its own, which says:
 
 ## HTTP and MCP
 
-The same commands, for agents without a terminal.
+The same commands, for agents and programs without a terminal.
 
 ```
-matcha look t1       POST /v1/look  {"tab":"t1"}       MCP tool "look"
+matcha look t1       POST /v1/look  {"tab":"t1"}       MCP tool "matcha"  {"commands":"look t1"}
 ```
 
-These are side doors. They come free from the same list, and nothing is made only for them.
+These are side doors. They come from the same list, so they can do the same, and say it in the same words.
+
+**MCP** is how many agents take tools. `matcha mcp` is one, on the computer of its agent. In Claude Code:
+
+```sh
+claude mcp add --scope user matcha -- matcha mcp
+```
+
+For other agents, let their settings start `matcha mcp`. On another machine it is [at `/mcp`](13-on-a-server.md).
+
+- **One tool, not one for each command.** An agent reads about every tool that it has, also when it needs none. And one call
+  takes many commands, one on each line.
+- **Nothing to read first.** What the tool says about itself is enough to begin. The rest is in `docs` and `help`.
+- **Pictures are in the answer.** On the command line, an agent has to open the file too.
+- **Files only from one folder, and only to it:** the project that the agent works on, or `--folder <path>`. What Matcha
+  itself saved may be given to a page too. Nothing is saved in a hidden file, because programs obey some of those. Only
+  `secret write` may write one. Such an agent often can't read your disk by itself, and a page could talk it into giving
+  something away. So your whole home folder is only used when you say so.
+- **Not there:** what needs a terminal, like `exec`, `serve` and `stop`.

@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import type { FromPage } from '@matcha/protocol';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { carry, needsDisk, type Saved, safeName } from '../src/files.ts';
+import { carryIn } from '../src/plug.ts';
 import { run } from '../src/run.ts';
 
 const from = (name: string, text = 'hello'): FromPage => ({
@@ -23,6 +24,72 @@ const from = (name: string, text = 'hello'): FromPage => ({
   data: btoa(text),
   size: text.length,
   hidden: [],
+});
+
+describe('files for an agent without a terminal', () => {
+  let root: string;
+  const at = (name: string) => join(root, name);
+  const refused = { code: 'NOT_ALLOWED' };
+
+  beforeAll(async () => {
+    root = await realpath(await mkdtemp(join(tmpdir(), 'matcha-plug-')));
+    vi.stubEnv('MATCHA_HOME', at('home'));
+    vi.stubEnv('TMPDIR', at('tmp'));
+    for (const name of ['home', 'tmp', 'work', 'work/.git', 'worktree']) await mkdir(at(name));
+    for (const name of ['mine.txt', 'work/cv.pdf', 'worktree/b.txt'])
+      await writeFile(at(name), 'x');
+    await symlink(at('mine.txt'), at('work/link.txt'));
+    await symlink(root, at('work/up'));
+  });
+  afterAll(async () => {
+    vi.unstubAllEnvs();
+    await rm(root, { recursive: true, force: true });
+  });
+  /** Says if Matcha was asked at all, because after that it is too late. */
+  const tried = (folder?: string) => {
+    const call = vi.fn(async () => ({ files: [from('a.txt')], keys: [] }));
+    const use = carryIn(folder);
+    return { call, use: (name: 'do', input: object) => use(name, { ...input }, call) };
+  };
+
+  it('gives only what is in the folder', async () => {
+    const { call, use } = tried(at('work'));
+    await use('upload' as 'do', { files: [at('work/cv.pdf')] });
+    await use('do', { steps: [`file:CV=${at('work/cv.pdf')}`, 'Send'] });
+    expect(call).toHaveBeenCalledTimes(2);
+    for (const path of ['mine.txt', 'work/../mine.txt', 'work/link.txt', 'work/up/mine.txt']) {
+      await expect(use('upload' as 'do', { files: [at(path)] })).rejects.toMatchObject(refused);
+      await expect(use('do', { steps: [`file:CV=${at(path)}`] })).rejects.toMatchObject(refused);
+    }
+    // Its name only begins the same.
+    const beside = use('upload' as 'do', { files: [at('worktree/b.txt')] });
+    await expect(beside).rejects.toMatchObject(refused);
+    expect(call).toHaveBeenCalledTimes(2);
+  });
+
+  it('saves only in there, and where people see it', async () => {
+    const { call, use } = tried(at('work'));
+    await use('download' as 'do', { tab: 't1', to: `${at('work/new/deep')}/` });
+    expect(await readdir(at('work/new/deep'))).toEqual(['a.txt']);
+    const others = ['x.txt', 'work/up/x.txt', 'work/.git/hooks/x', 'work/.envrc', 'work/up/new/x'];
+    for (const to of others) {
+      const wanted = use('download' as 'do', { tab: 't1', to: at(to) });
+      await expect(wanted, to).rejects.toMatchObject(refused);
+    }
+    const keys = use('secret.write' as 'do', { file: at('.env'), keys: ['A=b'] });
+    await expect(keys).rejects.toMatchObject(refused);
+    expect(call).toHaveBeenCalledTimes(1);
+    await use('secret.write' as 'do', { file: at('work/.env'), keys: [] });
+  });
+
+  it('can give what it saved itself, also without a folder', async () => {
+    const { use } = tried();
+    const { files } = await use('download' as 'do', { tab: 't1' });
+    const [{ path = '' } = {}] = files as unknown as Saved[];
+    await use('upload' as 'do', { files: [path] });
+    const other = use('upload' as 'do', { files: [at('work/cv.pdf')] });
+    await expect(other).rejects.toThrow('matcha mcp --folder');
+  });
 });
 
 describe('files on the disk', () => {

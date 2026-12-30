@@ -2,7 +2,7 @@
   "name": "@matcha/server",
   "version": "0.1.0",
   "private": true,
-  "description": "Matcha over HTTP and MCP.",
+  "description": "Matcha over HTTP.",
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
@@ -22,7 +22,6 @@
   "dependencies": {
     "@matcha/core": "workspace:*",
     "@matcha/protocol": "workspace:*",
-    "@modelcontextprotocol/sdk": "catalog:",
     "zod": "catalog:"
   }
 }

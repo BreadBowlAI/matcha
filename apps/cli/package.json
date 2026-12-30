@@ -26,12 +26,12 @@
     "@matcha/protocol": "workspace:*",
     "@matcha/server": "workspace:*",
     "@matcha/vault": "workspace:*",
+    "@modelcontextprotocol/sdk": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
     "@matcha/blanks": "workspace:*",
     "@matcha/testkit": "workspace:*",
-    "@modelcontextprotocol/sdk": "catalog:",
     "playwright-core": "catalog:"
   }
 }

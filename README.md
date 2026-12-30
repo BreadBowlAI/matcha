@@ -123,6 +123,14 @@ Put this in your agent's instructions, or copy [`skills/matcha`](skills/matcha/S
 
 That is all. The [guide](apps/cli/guide.md) is built in, so it always matches the version you have.
 
+Does your agent take tools (MCP)? Then it can have Matcha as one, with the same commands, and it needs no instructions:
+
+```sh
+claude mcp add --scope user matcha -- matcha mcp      # in Claude Code
+```
+
+For other agents, let their settings start `matcha mcp`. [More about it](docs/04-commands.md#http-and-mcp).
+
 ## Your own vault
 
 `matcha vault` gives you a link to a page with everything in the vault. The first time, you pick a password. Then you can

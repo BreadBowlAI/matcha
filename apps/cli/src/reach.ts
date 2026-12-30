@@ -3,7 +3,7 @@ import { closeSync, mkdirSync, openSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { MatchaError } from '@matcha/protocol';
+import { MAIN, MatchaError } from '@matcha/protocol';
 import { type Here, hereFile, home, logFile, PROOF_MS } from './places.js';
 
 const START_MS = 20_000;
@@ -85,4 +85,14 @@ async function start(env?: string): Promise<Here> {
     'INTERNAL',
     `Matcha could not start. Its log, ${logFile()}, ends with:\n${last}`,
   );
+}
+
+/**
+ * The environment whose browser can start while Matcha does, when a command is about a page. An agent reads
+ * the guide before its first command, and by then everything can be running.
+ */
+export function browserFor(first: string, request: object = {}): string | undefined {
+  const isAboutPage = first === 'docs' || ['url', 'urls', 'tab'].some((one) => one in request);
+  const { env = process.env.MATCHA_ENV ?? MAIN } = request as { env?: string };
+  return isAboutPage ? env : undefined;
 }

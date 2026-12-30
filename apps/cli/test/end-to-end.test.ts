@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { accountId, jane, newKey, REPORT, startTestSite, type TestSite } from '@matcha/testkit';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -821,44 +822,93 @@ click t99 "${'a very long name '.repeat(8)}"`;
     expect(err).toBe('');
   });
 
-  it('works for an agent that has MCP and no command line', async () => {
-    const { url, key } = await here();
+  /** An agent that takes tools. It says what it typed there, and gets what it sees. */
+  const plugged = async (transport: unknown) => {
     const client = new Client({ name: 'test', version: '1' });
+    await client.connect(transport as Parameters<typeof client.connect>[0]);
+    const { tools } = await client.listTools();
+    expect(tools.map(({ name }) => name)).toEqual(['matcha']);
+    const say = async (commands: string, input?: string) => {
+      const { content, isError } = await client.callTool({
+        name: 'matcha',
+        arguments: { commands, ...(input && { input }) },
+      });
+      const [first, ...parts] = content as { type: string; text: string }[];
+      heard += JSON.stringify([first, ...parts.filter(({ type }) => type !== 'image')]);
+      return { isError, text: first?.text ?? '', parts };
+    };
+    return { say, close: () => client.close() };
+  };
+  const PICTURE = { type: 'image', mimeType: 'image/png' };
+
+  it('works for an agent on another machine that has MCP and no command line', async () => {
+    const { url, key } = await here();
     const transport = new StreamableHTTPClientTransport(new URL('/mcp', url), {
       requestInit: { headers: { authorization: `Bearer ${key}` } },
     });
-    await client.connect(transport as Parameters<typeof client.connect>[0]);
-    const { tools } = await client.listTools();
-    const names = tools.map(({ name }) => name);
-    expect(names).toContain('secret_new');
-    expect(names).not.toContain('secret_write');
-    const call = async (name: string, args: object) => {
-      const result = await client.callTool({ name, arguments: { ...args } });
-      const [first] = result.content as { text: string }[];
-      heard += first?.text;
-      return { isError: result.isError ?? false, data: JSON.parse(first?.text ?? 'null') };
-    };
-    expect((await call('look', { tab: 't5' })).data).toMatchObject({ title: 'Your account' });
-    expect(await call('look', { tab: 't99' })).toMatchObject({
-      isError: true,
-      data: { error: { code: 'NOT_FOUND', next: 'status' } },
+    const { say, close } = await plugged(transport);
+    const two = await say('look t5\nscreenshot t5');
+    expect(two.text).toMatch(/^=== look t5\nt5 {2}Your account/);
+    expect(two.parts).toMatchObject([PICTURE]);
+    expect(await say('look t99')).toMatchObject({
+      ...{ isError: true, text: 'There is no tab t99.\nNext: matcha status' },
     });
+    const report = await say(`download ${site.origin}/files/report.csv`);
+    expect(report.text).toMatch(/^report\.csv {2}\(23 bytes\)/);
+    expect(report.parts).toMatchObject([{ type: 'resource', resource: { text: REPORT } }]);
     // This is the key of the command line, which may write keys in files. Here they would be told.
-    for (const name of ['secret_write', 'secret.write']) {
-      const asked = await call(name, { file: '.env', keys: ['API_KEY=api'] });
-      expect(asked).toMatchObject({ isError: true, data: { error: { code: 'NOT_FOUND' } } });
+    const cv = join(home, 'cv.txt');
+    await writeFile(cv, 'I am Ada');
+    const refused = [
+      ...['secret write .env API_KEY=api', `upload t5 Resume ${cv}`, `do t5 file:Resume=${cv}`],
+      ...[`screenshot t5 --to ${home}/`, 'secret write .env API_KEY=api --json'],
+    ];
+    for (const line of refused) {
+      const { isError, text } = await say(line);
+      expect({ isError, text }, line).toEqual({
+        ...{ isError: true, text: expect.stringContaining('is on another machine') },
+      });
     }
-    const contentOf = async (name: string, args: object) =>
-      (await client.callTool({ name, arguments: { ...args } })).content as object[];
-    const [about, report] = await contentOf('download', { tab: `${site.origin}/files/report.csv` });
-    expect(about).toEqual({
-      type: 'text',
-      text: '{"files":[{"name":"report.csv","size":23,"hidden":[]}],"problems":[],"notices":[]}',
-    });
-    expect(report).toMatchObject({ type: 'resource', resource: { text: REPORT } });
-    const [, picture] = await contentOf('screenshot', { tab: 't5' });
-    expect(picture).toMatchObject({ type: 'image', mimeType: 'image/png' });
-    await client.close();
+    for (const line of ['exec -- env', 'stop', 'serve']) {
+      expect((await say(line)).text).toContain('only works in a terminal');
+    }
+    await close();
+  });
+
+  it('plugs into a program on this machine, that starts it', async () => {
+    const work = await realpath(await mkdtemp(join(tmpdir(), 'matcha-plugged-')));
+    await writeFile(join(work, 'cv.txt'), 'I am Ada');
+    const env = {
+      ...(process.env as Record<string, string>),
+      ...{ MATCHA_HOME: home, MATCHA_ALLOW_PRIVATE_NETWORK: '1', MATCHA_NO_UPDATE_CHECK: '1' },
+      CLAUDE_PROJECT_DIR: work,
+    };
+    const { say, close } = await plugged(
+      new StdioClientTransport({ command: main, args: ['mcp'], env }),
+    );
+    const form = await say(`open ${site.origin}/files/give`);
+    const tab = form.text.slice(0, form.text.indexOf(' '));
+    const all = await say(`matcha all <<'END'
+matcha do ${tab} file:Photos=cv.txt
+screenshot ${tab}
+END`);
+    expect(all.text).toMatch(/=== 2 of 2 done$/);
+    expect(all.text).toContain('Did: Photos.');
+    expect(all.parts).toMatchObject([PICTURE]);
+    expect((await say(`upload ${tab} Resume ${home}/here.json`)).text).toContain(`not in ${work}`);
+    // The file is there, and the start of what is in it is in the answer.
+    const report = await say(`download ${site.origin}/files/report.csv --to papers/`);
+    expect(report.text).toContain(`Saved ${join(work, 'papers/report.csv')}`);
+    expect(report.parts).toMatchObject([{ resource: { text: REPORT } }]);
+    expect(await readFile(join(work, 'papers/report.csv'), 'utf8')).toBe(REPORT);
+    const code = (await say(`open ${site.origin}/code`)).text.split(' ')[0];
+    const note = await say(`type ${code} Note -`, 'A long\ntext "with quotes"');
+    expect(note.text).toMatch(/Note.*: A long ⏎ text "with quotes"/);
+    expect((await say('look t1 | head -3')).text).toContain('There is no shell here');
+    await close();
+    // The browser goes on for others.
+    expect(await matcha('status')).toContain(tab);
+    await rm(work, { recursive: true });
   });
 
   it('gives files to a page, and saves the ones from there', async () => {

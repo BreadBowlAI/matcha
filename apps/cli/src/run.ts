@@ -67,7 +67,7 @@ const MOST_SHORTCUTS = 20;
 const EVERYTHING = 2_000_000;
 
 /** The guide is the one thing that every agent reads, so nobody has to guess that there are any. */
-async function shortcutsHere(call: Around['call']): Promise<string> {
+export async function shortcutsHere(call: Around['call']): Promise<string> {
   // The guide is good to read without a Matcha, too.
   const { manifests } = await call('manifest', {}).catch(() => ({ manifests: [] }));
   const all = manifests.flatMap(({ site, shortcuts, accounts = [] }) => [

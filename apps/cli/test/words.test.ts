@@ -402,7 +402,7 @@ lines"`;
       ['type', 't1', 'e5', 'two\nlines'],
     ]);
     expect(() => linesOf('open "a.test')).toThrow('never closed');
-    expect(() => linesOf('look t1 | grep tea')).toThrow('does not work inside "all"');
+    expect(() => linesOf('look t1 | grep tea')).toThrow('does not work between commands');
     expect(linesOf('do t1 "Tea > Buy" "|"')).toEqual([['do', 't1', 'Tea > Buy', '|']]);
   });
 

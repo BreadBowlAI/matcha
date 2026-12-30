@@ -19,7 +19,10 @@ Lines about the same tab wait for each other, and stop when one does not work.`;
 const SHELL = /^(&&?|\|\|?|;|>>?|<|2>&1)$/;
 
 /** Splits lines into words the way a shell does, with quotes and backslashes. */
-export function linesOf(text: string): string[][] {
+export function linesOf(
+  text: string,
+  instead = 'Put it after the last END, or use --find.',
+): string[][] {
   const lines: string[][] = [];
   let line: string[] = [];
   const end = () => {
@@ -35,7 +38,7 @@ export function linesOf(text: string): string[][] {
     if (!word || word === '\\\n') continue;
     if (SHELL.test(word)) {
       throw new UsageError(
-        `${word} does not work inside "all". Put it after the last END, or use --find.`,
+        `${word} does not work between commands like these. ${instead}`,
         'help all',
       );
     }

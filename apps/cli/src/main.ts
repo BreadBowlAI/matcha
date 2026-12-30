@@ -1,10 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { connect } from '@matcha/client';
-import { MAIN } from '@matcha/protocol';
 import { exec } from './exec.ts';
 import { carry } from './files.ts';
 import { version } from './places.js';
-import { prepare, reach } from './reach.ts';
+import { browserFor, prepare, reach } from './reach.ts';
 import { failed, run, type Said } from './run.ts';
 import { setup } from './setup.ts';
 import { UsageError } from './words.ts';
@@ -33,16 +32,6 @@ export async function main(words: string[], input?: string): Promise<Said> {
   } catch (error) {
     return failed(error);
   }
-}
-
-/**
- * The environment whose browser can start while Matcha does, when a command is about a page. An agent reads
- * the guide before its first command, and by then everything can be running.
- */
-function browserFor(first: string, request: object = {}): string | undefined {
-  const isAboutPage = first === 'docs' || ['url', 'urls', 'tab'].some((one) => one in request);
-  const { env = process.env.MATCHA_ENV ?? MAIN } = request as { env?: string };
-  return isAboutPage ? env : undefined;
 }
 
 function read(file?: string): string {

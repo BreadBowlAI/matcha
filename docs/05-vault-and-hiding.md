@@ -157,7 +157,7 @@ read the key. So can the agent. The guide tells it not to, but nothing stops it.
 | ----------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | Only API keys. No logins, and nothing only-me   | A file stays open when the vault is locked                                                |
 | Nothing with a whole password of a login in it  | Someone could have saved that as a key too                                                |
-| Only from the command line, on this machine     | Any other caller, like MCP or one with a key of its own, would have to be told them       |
+| Only from this machine                          | Any other caller, like one with a key of its own, would have to be told them              |
 | The command writes the file, not the server     | It can write only where whoever typed it can                                              |
 | Never over another value without `--replace`    | A `.env` is not in Git, so nobody could get the old one back                              |
 | All of the file or nothing, one after the other | With a full disk, or ten agents of one Matcha at once, nothing that was in it is gone     |

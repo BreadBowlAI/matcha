@@ -229,6 +229,9 @@ importers:
       '@matcha/vault':
         specifier: workspace:*
         version: link:../../packages/vault
+      '@modelcontextprotocol/sdk':
+        specifier: 'catalog:'
+        version: 1.32.3(zod@4.6.7)
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -239,9 +242,6 @@ importers:
       '@matcha/testkit':
         specifier: workspace:*
         version: link:../../packages/testkit
-      '@modelcontextprotocol/sdk':
-        specifier: 'catalog:'
-        version: 1.32.3(zod@4.6.7)
       playwright-core:
         specifier: 'catalog:'
         version: 1.66.1
@@ -383,9 +383,6 @@ importers:
       '@matcha/protocol':
         specifier: workspace:*
         version: link:../protocol
-      '@modelcontextprotocol/sdk':
-        specifier: 'catalog:'
-        version: 1.32.3(zod@4.6.7)
       zod:
         specifier: 'catalog:'
         version: 4.6.7

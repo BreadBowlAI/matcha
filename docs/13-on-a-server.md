@@ -39,7 +39,14 @@ Matcha only listens on its own machine, so nobody else can reach it until you ma
 
 ## Agents without a command line
 
-They can use MCP at `/mcp`, with the same key and the same commands.
+They can use MCP at `/mcp`, with the same key and [the same commands](04-commands.md#http-and-mcp). In Claude Code:
+
+```sh
+claude mcp add --scope user --transport http matcha https://matcha.example.com/mcp --header "Authorization: Bearer <key>"
+```
+
+Pictures and downloads are in the answer. Such an agent can give no file to a page, and write no key to one: its files are
+on another machine.
 
 ## Settings
 

@@ -2,10 +2,12 @@ import { textIn } from '@matcha/core';
 import type { FromPage } from '@matcha/protocol';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
-type Part = CallToolResult['content'][number];
+export type Part = CallToolResult['content'][number];
 
 /** All of a text ends up in front of the agent, so a long one would push everything else out. */
 const MOST_LETTERS = 60_000;
+/** Enough to see what it is, when the whole file is on the disk. */
+const FIRST_LETTERS = 10_000;
 /** In bytes, for the rest. Programs refuse an answer that is much bigger. */
 const MOST_BYTES = 5_000_000;
 
@@ -18,31 +20,35 @@ const kinds: [start: RegExp, kind: string][] = [
   [/^JVBERi0/, 'application/pdf'],
 ];
 
-/** An answer with files in it. MCP has a place for those of its own, beside the text. */
-export function partsOf(answer: { files: FromPage[]; notices: string[] }): Part[] {
+/** What is in the files of an answer. MCP has a place for that, beside the text. */
+export function partsOf(files: FromPage[], isSaved: boolean): { parts: Part[]; notices: string[] } {
   const parts: Part[] = [];
-  const notices = [...answer.notices];
+  const notices: string[] = [];
+  const most = isSaved ? FIRST_LETTERS : MOST_LETTERS;
   let left = MOST_BYTES;
-  for (const { name, data, size } of answer.files) {
+  for (const { name, data, size } of files) {
     const uri = `matcha://file/${encodeURIComponent(name)}`;
     const mimeType = kinds.find(([start]) => start.test(data))?.[1];
     const text = mimeType ? undefined : textIn(atob(data));
     if (text !== undefined) {
-      const start = text.slice(0, MOST_LETTERS);
+      const start = text.slice(0, most);
       parts.push({ type: 'resource', resource: { uri, text: start } });
       if (start.length < text.length) {
         notices.push(
           `${name} has ${text.length} letters, and these are the first ${start.length}.`,
         );
       }
+    } else if (mimeType?.startsWith('image/') && size <= left) {
+      left -= size;
+      parts.push({ type: 'image', data, mimeType });
+    } else if (isSaved) {
+      // It is on the disk, and nobody can read it as it is.
     } else if (size > left) {
       notices.push(`${name} is too big to give you here. The matcha command line can save it.`);
     } else {
       left -= size;
-      if (mimeType?.startsWith('image/')) parts.push({ type: 'image', data, mimeType });
-      else parts.push({ type: 'resource', resource: { uri, blob: data, mimeType } });
+      parts.push({ type: 'resource', resource: { uri, blob: data, mimeType } });
     }
   }
-  const files = answer.files.map(({ data: _, ...file }) => file);
-  return [{ type: 'text', text: JSON.stringify({ ...answer, files, notices }) }, ...parts];
+  return { parts, notices };
 }
