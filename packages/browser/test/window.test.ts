@@ -142,7 +142,8 @@ describe.skipIf(!isMac && !existsSync(XVFB))('a browser with a window', { timeou
     const windows = () => expect.poll(windowsOnMac, { timeout: 15_000 });
     await windows().toBe('0');
     const away = await inFront(context.pages()[0]);
-    expect(await windowsOnMac()).toBe('1');
+    // Another test can have a window there for a moment too.
+    await windows().toBe('1');
     away();
     await windows().toBe('0');
     await runner.stop();

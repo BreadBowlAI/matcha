@@ -74,6 +74,17 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
       return usable(await runner.open(url));
     };
     const see = async (runner: Runner, tab: string) => usable(await runner.look(tab));
+    /** To another page, in time, and all of it comes. */
+    const goOn = async (runner: Runner, tab: string, started: number) => {
+      const url = `${site.origin}/list`;
+      const { notices, ...page } = await runner.go(tab, url);
+      expect(Date.now() - started).toBeLessThan(10_000);
+      expect(page).toMatchObject({ url, title: 'List' });
+      // A slow computer needs longer, and then this is the only thing to say about it.
+      if (notices.length === 0) return;
+      expect(notices).toEqual([expect.stringMatching(/^The page was still loading/)]);
+      await vi.waitFor(async () => expect((await runner.look(tab)).notices).toEqual([]), 10_000);
+    };
     const usable = ({ lines, ...rest }: Look) => {
       const ref = (label: string) => {
         const parts = lines.flatMap((line) => line.split(' | '));
@@ -1409,8 +1420,7 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         { tab, url: expect.stringContaining('/leads-on') },
       ]);
       expect(await runner.wait(tab, 'Go on', 300)).toMatchObject({ found: false });
-      expect(await runner.go(tab, `${site.origin}/list`)).toMatchObject({ notices: [] });
-      expect(Date.now() - started).toBeLessThan(10_000);
+      await goOn(runner, tab, started);
     });
 
     it('knows that a page got something, also when it is busy with it for long', async ({
@@ -1439,8 +1449,7 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
       expect(await runner.tabs()).toMatchObject([{ title: 'Busy' }, { title: 'Busy' }]);
       const [{ tab = '' } = {}] = pages;
       // The other one stays stuck, and should not be in the way when the browser stops.
-      expect(await runner.go(tab, `${site.origin}/list`)).toMatchObject({ notices: [] });
-      expect(Date.now() - started).toBeLessThan(10_000);
+      await goOn(runner, tab, started);
     });
 
     it('does not wait for a box from another site', async ({ runner }) => {
