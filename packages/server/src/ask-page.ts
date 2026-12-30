@@ -100,7 +100,7 @@ async function opened() {
   if (now.kind === 'secret') {
     const { name, kind, sites, username } = now.secret;
     $('secret-name').textContent = kind === 'login' ? 'Password' : 'Key';
-    if (kind !== 'login') $('secret-promise').textContent = 'The agent can use this without being told what it is. It can also put it in a file for the code that it works on, like .env.';
+    if (kind !== 'login' && !now.only_me) $('secret-promise').textContent = 'The agent can use this without being told what it is. It can also put it in a file for the code that it works on, like .env.';
     for (const part of [$('secret-code'), $('secret-user'), $('secret-user').labels[0]]) part.hidden = kind !== 'login';
     $('secret-user').value = username ?? '';
     $('secret-say').textContent = 'It will be saved as "' + name + '", and only works on ' + sites.join(', ') + '.' +

@@ -35,6 +35,8 @@ export interface Situation {
   secret?: Ask['secret'];
   /** For secret: where the one with that name is used now, when this is for another site. */
   instead_of?: string[] | undefined;
+  /** What this environment may use never goes in a file. */
+  only_me?: boolean | undefined;
   /** For unlock: the only-me secrets, to pick what this environment may use. */
   items: DeskItem[];
 }
@@ -260,10 +262,12 @@ export class PersonDoor {
     const { about, agent, env, kind, tab, secret } = ask;
     const old = kind === 'secret' && items.find(({ name }) => name === secret?.name);
     const isMoved = old && secret && !staysOn(old.sites, secret.sites);
+    const place = (await this.#options.environments(ask.tenant)).find(({ id }) => id === env);
     return {
       ...{ about, agent, env, kind, state: infoOf(ask).state, tab, tabs, secret },
       ...(isAway && { in_window: true }),
       ...(isMoved && { instead_of: old.sites }),
+      ...(place?.only_me && { only_me: true }),
       items: kind === 'unlock' ? items.filter(({ only_me }) => only_me) : [],
     };
   }

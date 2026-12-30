@@ -1,17 +1,21 @@
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
-  type FileHandle,
+  access,
+  constants,
+  lstat,
   mkdir,
   mkdtemp,
   open,
   readFile,
+  readlink,
   realpath,
   rename,
   rm,
   stat,
   writeFile,
 } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { homedir, tmpdir, userInfo } from 'node:os';
 import { basename, dirname, join, parse, resolve, sep } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
@@ -103,7 +107,7 @@ async function read(paths: string[]): Promise<ForPage[]> {
 }
 
 /** These go to everybody who gets the code. */
-const FOR_ALL = /\b(example|sample|template|dist)\b/i;
+const FOR_ALL = /(^|[._-])(examples?|samples?|templates?|te?mpl|tpl|dist|defaults?)([._-]|$)/i;
 
 /** Puts keys in a .env file. They come no further than this, also not in what --json says. */
 async function writeKeys(
@@ -112,40 +116,24 @@ async function writeKeys(
 ): Promise<Written> {
   const { replace = false, ...input } = asked;
   const { file } = input;
-  const path = whole(file);
-  if (FOR_ALL.test(basename(path))) {
-    throw new UsageError(
-      `${file} is an example for everybody who gets the code, so no real key goes in it. Take the file that your code reads, like .env.`,
-      'help secret write',
-    );
-  }
-  const folder = await realpath(dirname(path)).catch(() => {
-    throw new UsageError(`There is no folder ${dirname(path)}.`);
-  });
-  // Through a link, so that the file it leads to changes, and the link stays.
-  const real = await realpath(path).catch(() => join(folder, basename(path)));
-  if (await isOwn(real)) {
-    throw new MatchaError('NOT_ALLOWED', `${file} belongs to Matcha. Pick a file of your code.`);
-  }
-  const about = await stat(real).catch(() => undefined);
-  if (about && !about.isFile()) {
-    throw new UsageError(`${file} is not a file. Name the one in it, like ${join(file, '.env')}.`);
-  }
+  const { real, shown } = await envFileAt(file);
   const partsNow = async () =>
-    (await exists(real)) ? partsOf(await textIn(real, file), file) : [];
+    (await isThere(real)) ? partsOf(await textIn(real, file), file) : [];
   // Before the vault gives anything away.
   await partsNow();
   const { keys } = await call({ ...input, file: real });
-  await change(real, async () => {
+  await inTurn(real, async () => {
     const parts = await partsNow();
     const lost = replace ? [] : lostIn(parts, keys);
-    if (lost.length === 0) return withKeys(parts, keys);
-    const words = ['secret write', typed(file), ...input.keys.map(typed), '--replace'].join(' ');
-    throw new MatchaError(
-      'NOT_DONE',
-      `${file} has another value for ${lost.join(', ')} already. Nothing was written, because nobody could get that one back. Not needed any more? Then say so with --replace.`,
-      { next: commandIn(input.env ?? MAIN, words) },
-    );
+    if (lost.length > 0) {
+      const words = ['secret write', typed(file), ...input.keys.map(typed), '--replace'].join(' ');
+      throw new MatchaError(
+        'NOT_DONE',
+        `${file} has another value for ${lost.join(', ')} already. Nothing was written, because nobody could get that one back. Not needed any more? Then say so with --replace.`,
+        { next: commandIn(input.env ?? MAIN, words) },
+      );
+    }
+    await swap(real, withKeys(parts, keys, file));
   }).catch((error: Error) => {
     if (error instanceof MatchaError) throw error;
     throw new MatchaError(
@@ -153,12 +141,50 @@ async function writeKeys(
       `Could not write ${file}, so it is as it was. ${error.message}`,
     );
   });
-  const notice = await seenByGit(real, file);
+  const notice = await seenByGit(real, shown);
   return {
     file,
     written: keys.map(({ variable }) => variable),
     notices: notice ? [notice] : [],
   };
+}
+
+/** Where a .env file really is, when keys may go in it. `shown` is what to call it. */
+async function envFileAt(file: string): Promise<{ real: string; shown: string }> {
+  const path = whole(file);
+  const folder = await realpath(dirname(path)).catch(() => {
+    throw new UsageError(`There is no folder ${dirname(path)}.`);
+  });
+  // Through a link, so that the file it leads to changes, and the link stays.
+  const isLink = await lstat(path).then(
+    (about) => about.isSymbolicLink(),
+    () => false,
+  );
+  const real = await realpath(path).catch(async () => {
+    if (!isLink) return join(folder, basename(path));
+    const target = resolve(folder, await readlink(path));
+    throw new UsageError(`${file} leads to ${target}, and that is not there yet. Name that one.`);
+  });
+  if ([path, real].some((one) => FOR_ALL.test(basename(one)))) {
+    throw new UsageError(
+      `${file} is an example for everybody who gets the code, so no real key goes in it. Take the file that your code reads, like .env.`,
+      'help secret write',
+    );
+  }
+  if (await isOwn(real)) {
+    throw new MatchaError('NOT_ALLOWED', `${file} belongs to Matcha. Pick a file of your code.`);
+  }
+  if (await isThere(real)) {
+    if (!(await stat(real)).isFile()) {
+      throw new UsageError(
+        `${file} is not a file. Name the one in it, like ${join(file, '.env')}.`,
+      );
+    }
+    await access(real, constants.W_OK).catch(() => {
+      throw new UsageError(`${file} may only be read, so nothing was written.`);
+    });
+  }
+  return { real, shown: isLink ? real : file };
 }
 
 async function textIn(real: string, file: string): Promise<string> {
@@ -171,62 +197,92 @@ async function textIn(real: string, file: string): Promise<string> {
   }
 }
 
-const exists = (path: string) =>
+const isThere = (path: string) =>
   stat(path).then(
     () => true,
     () => false,
   );
 
-/**
- * All of it or nothing: with a full disk, the keys that were in there must not be gone. And one after
- * the other: two at the same time would each leave out what the other one wrote.
- */
-async function change(path: string, make: () => Promise<string>): Promise<void> {
-  const next = `${path}.matcha`;
-  const file = await alone(next);
+/** All of it or nothing: with a full disk, the keys that were in there must not be gone. */
+async function swap(path: string, text: string): Promise<void> {
+  // Whatever has this name is from a Matcha that was stopped in the middle of this.
+  const next = `${path}.matcha-unfinished`;
+  await rm(next, { force: true });
   try {
-    const text = await make();
-    const { mode } = await stat(path).catch(() => ({ mode: 0o600 }));
-    await file.writeFile(text);
-    await file.chmod(mode & 0o777);
-    await file.close();
+    const file = await open(next, 'wx', 0o600);
+    try {
+      const { mode } = await stat(path).catch(() => ({ mode: 0o600 }));
+      await file.writeFile(text);
+      await file.chmod(mode & 0o777);
+      await file.sync();
+    } finally {
+      await file.close();
+    }
     await rename(next, path);
   } catch (error) {
-    await file.close().catch(() => {});
     await rm(next, { force: true });
     throw error;
   }
 }
 
-/** This takes a few milliseconds, so whoever needs longer has crashed. */
-const CRASHED_MS = 5000;
+/** Each of them takes a few milliseconds. */
+const TURN_MS = 10_000;
 
-/** Makes a file that nobody else is making, and waits until that is so. */
-async function alone(path: string): Promise<FileHandle> {
-  for (;;) {
+/** One after the other: two at the same time would each leave out what the other one wrote. */
+async function inTurn(path: string, work: () => Promise<void>): Promise<void> {
+  const name = `${createHash('sha256').update(path).digest('hex').slice(0, 32)}.lock`;
+  const release = await lockIn(join(home(), 'locks'), name, path).catch((error: Error) => {
+    if (error instanceof MatchaError) throw error;
+    // Some agents may write nowhere but in their own folder and in this one.
+    return lockIn(join(tmpdir(), `matcha-${userInfo().uid}`), name, path);
+  });
+  try {
+    await work();
+  } finally {
+    await release();
+  }
+}
+
+async function lockIn(folder: string, name: string, path: string): Promise<() => Promise<void>> {
+  const { takeLock } = await quietly(() => import('@matcha/local'));
+  for (const end = Date.now() + TURN_MS; ; await sleep(10)) {
     try {
-      return await open(path, 'wx', 0o600);
+      return await takeLock(join(folder, name), `Other commands are writing ${path} right now.`);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      if (!(error instanceof MatchaError) || Date.now() > end) throw error;
     }
-    const { mtimeMs } = await stat(path).catch(() => ({ mtimeMs: Date.now() }));
-    if (Date.now() - mtimeMs > CRASHED_MS) await rm(path, { force: true });
-    else await sleep(10);
+  }
+}
+
+/** Older Nodes warn that their SQLite is new. That is nothing for whoever typed a command. */
+async function quietly<T>(work: () => Promise<T>): Promise<T> {
+  const { emitWarning } = process;
+  process.emitWarning = () => {};
+  try {
+    return await work();
+  } finally {
+    process.emitWarning = emitWarning;
   }
 }
 
 /** Does Git take this file along? Says nothing where there is no Git. */
 async function seenByGit(real: string, file: string): Promise<string | undefined> {
+  const env = { ...process.env, LC_ALL: 'C' };
   const git = (...words: string[]) =>
-    new Promise<number | string | undefined>((done) => {
+    new Promise<{ code: unknown; err: string }>((done) => {
       const all = ['-C', dirname(real), ...words, '--', basename(real)];
-      execFile('git', all, { timeout: 5000 }, (error) => done(error ? (error.code ?? '') : 0));
+      execFile('git', all, { env, timeout: 5000 }, (error, _, err) =>
+        done({ code: error ? error.code : 0, err }),
+      );
     });
-  if ((await git('ls-files', '--error-unmatch')) === 0) {
+  if ((await git('ls-files', '--error-unmatch')).code === 0) {
     return `Git keeps ${file} already, so the next commit would have the real keys in it. Do this first: git rm --cached ${typed(file)}, and put it in .gitignore.`;
   }
-  if ((await git('check-ignore', '--quiet')) !== 1) return undefined;
-  return `Git does not ignore ${file}, so a commit would have the real keys in it. Before anyone commits, put it in .gitignore.`;
+  const { code, err } = await git('check-ignore', '--quiet');
+  if (code === 0 || code === 'ENOENT' || /not a git repository/i.test(err)) return undefined;
+  return code === 1
+    ? `Git does not ignore ${file}, so a commit would have the real keys in it. Before anyone commits, put it in .gitignore.`
+    : `Git did not say if it ignores ${file}. Before anyone commits, see that it is in .gitignore, or a commit could have the real keys in it.`;
 }
 
 /** Finds out where files can go, and gives back what puts them there. */

@@ -153,18 +153,22 @@ Without this, an agent has to ask you to copy the key from the page yourself.
 **What it is not:** a lock. From then on the key is in a file, like in any other project, and whoever can open the file can
 read the key. So can the agent. The guide tells it not to, but nothing stops it. When that matters, take `exec`.
 
-| Rule                                          | Why                                                                                 |
-| --------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Only API keys. No logins, and nothing only-me | A file stays open when the vault is locked                                          |
-| Only from the command line, on this machine   | Any other caller, like MCP or one with a key of its own, would have to be told them |
-| The command writes the file, not the server   | It can write only where whoever typed it can                                        |
-| Never over another value without `--replace`  | A `.env` is not in Git, so nobody could get the old one back                        |
-| All of the file or nothing                    | With a full disk, the keys that were in it are still there                          |
-| Not in a file for everybody, `.env.example`   | That one is made to be shared                                                       |
-| It says when Git would take the file along    | That is how most keys get out                                                       |
-| A line in the log, with the names             | The person can see which key went where: `matcha log`                               |
+| Rule                                            | Why                                                                                       |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Only API keys. No logins, and nothing only-me   | A file stays open when the vault is locked                                                |
+| No password that was saved as a key             | Otherwise a page could talk an agent into that, in two steps                              |
+| Only from the command line, on this machine     | Any other caller, like MCP or one with a key of its own, would have to be told them       |
+| The command writes the file, not the server     | It can write only where whoever typed it can                                              |
+| Never over another value without `--replace`    | A `.env` is not in Git, so nobody could get the old one back                              |
+| All of the file or nothing, one after the other | With a full disk, or ten agents at once, nothing that was in it is gone                   |
+| It reads the result first, like programs do     | With an odd quote in the file, a key could end up in another name. Then it writes nothing |
+| Not in a file for everybody, `.env.example`     | That one is made to be shared                                                             |
+| It says when Git would take the file along      | That is how most keys get out                                                             |
+| A line in the log, with the names               | The person can see which key went where: `matcha log`                                     |
 
-Such a file is not given to a page either: [a key belongs on its own site only](#every-way-out-must-be-covered).
+Such a file is not given to a page either: [a key belongs on its own site only](#every-way-out-must-be-covered). Is the command
+killed in the middle of writing? Then `.env.matcha-unfinished` can be left, with the keys in it. The next `secret write` to that
+file takes it away.
 
 ## A key that nobody saved yet
 

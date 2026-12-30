@@ -404,6 +404,36 @@ describe('keys in a file', () => {
     await expect(write(local, ['A=aws-id'], 'bank')).rejects.toThrow('aws-id is only-me');
   });
 
+  it('are never a password that someone saved as a key', async () => {
+    const { vault, place, sites, write } = await start();
+    const value = 'tR7kq-Wm2xZ9_pLn4vB8sYcD';
+    const code = {
+      digits: 6,
+      period: 30,
+      algorithm: 'SHA-1',
+      secret: 'JBSWY3DPEHPK3PXPABCD',
+    } as const;
+    await vault.put('local', { id: 'home' }, { name: 'shop', kind: 'login', sites, value, code });
+    const copies = [
+      value,
+      `${value}x`,
+      value.slice(1, -1),
+      value.replace('Z9', '!'),
+      value.slice(3, 9),
+    ];
+    for (const [index, copy] of [...copies, 'jbswy3dpehpk3pxpabcd'].entries()) {
+      const name = `copy-${index}`;
+      await vault.put('local', place, { name, kind: 'api_key', sites, value: copy });
+      const said = write(local, ['A=aws-id', `B=${name}`]);
+      await expect(said, copy).rejects.toThrow(`${name} has a password in it`);
+      await expect(said).rejects.not.toThrow('shop');
+    }
+    // A word that is in both means nothing.
+    const url = 'postgres://shop-pLn4:other@db.test/shop';
+    await vault.put('local', place, { name: 'db', kind: 'api_key', sites, value: url });
+    expect(await write(local, ['A=db'])).toMatchObject({ keys: [{ value: url }] });
+  });
+
   it('need a name that a program can read, and each one once', async () => {
     const { write } = await start();
     for (const keys of [['aws-id'], ['aws-id=AWS_ID'], ['1A=aws-id'], ['A='], ['A B=aws-id']]) {

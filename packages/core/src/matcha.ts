@@ -487,26 +487,31 @@ export class Matcha {
           { next: 'help exec' },
         );
       }
+      const { vault } = this.#parts;
       const place = await this.#exists(who.tenant, env);
-      const all = await this.#parts.vault.list(who.tenant);
+      const all = await vault.list(who.tenant);
       for (const { secret: name } of keys) {
         const known = await this.#mine(who.tenant, env, name);
         if (!known) throw noSecret(name);
-        checkForFile(
-          known,
-          all.some((item) => item.name === name && item.only_me),
-        );
+        const isOnlyMe = all.some((item) => item.name === name && item.only_me);
+        checkForFile(known, isOnlyMe);
       }
-      const real = await this.#parts.vault.granted(who.tenant, place);
+      const [real, everything] = await Promise.all([
+        vault.granted(who.tenant, place),
+        vault.everything(who.tenant),
+      ]);
+      const logins = everything.filter(({ kind }) => kind === 'login');
+      const given = keys.map(({ variable, secret }) => {
+        const found = real.find(({ name }) => name === secret);
+        if (!found?.value) throw noSecret(secret);
+        // A field that a password was filled in can be saved as a key, and that must be no way out.
+        if (logins.some((login) => hasPartOf(found.value ?? '', login))) {
+          throw notForFile(found, `${secret} has a password in it, and those never go in a file.`);
+        }
+        return { variable, secret, value: found.value };
+      });
       const what = keys.map(({ variable, secret }) => `${variable}=${secret}`).join(' ');
-      return {
-        keys: keys.map(({ variable, secret }) => {
-          const value = real.find(({ name }) => name === secret)?.value;
-          if (!value) throw noSecret(secret);
-          return { variable, secret, value };
-        }),
-        what: `${what} in ${file}`,
-      };
+      return { keys: given, what: `${what} in ${file}` };
     },
 
     ask: async (who, { env, kind, about, tab, live, name, site, username, as, tag: tags }) => {
@@ -1065,12 +1070,9 @@ const noSecret = (name: string) =>
   new MatchaError('NOT_FOUND', `There is no secret called ${name}.`, { next: 'secrets' });
 
 /** A file stays open for everything on this computer. So passwords and what is only-me never go in one. */
-function checkForFile({ name, kind, sites }: SecretInfo, isOnlyMe: boolean): void {
-  if (kind === 'login') {
-    throw new MatchaError('NOT_ALLOWED', `${name} is a login. Only keys can go in a file.`, {
-      next: `ask secret "An API key for ${sites[0]}" --name ${name}-key --site ${sites[0]} --as key`,
-    });
-  }
+function checkForFile(secret: SecretInfo, isOnlyMe: boolean): void {
+  const { name, kind } = secret;
+  if (kind === 'login') throw notForFile(secret, `${name} is a login. Only keys can go in a file.`);
   if (isOnlyMe) {
     throw new MatchaError(
       'NOT_ALLOWED',
@@ -1078,6 +1080,27 @@ function checkForFile({ name, kind, sites }: SecretInfo, isOnlyMe: boolean): voi
       { next: 'help exec' },
     );
   }
+}
+
+const notForFile = ({ name, sites }: Pick<Secret, 'name' | 'sites'>, why: string) =>
+  new MatchaError('NOT_ALLOWED', why, {
+    next: `ask secret "An API key for ${sites[0]}" --name ${name}-key --site ${sites[0]} --as key`,
+  });
+
+/** A key and a password may well have a word in common, but not this much. */
+const LEAST_SAME = 8;
+
+/** Is half of a password in there? One that was filled in can have a letter more by now, or one less. */
+function hasPartOf(value: string, { value: password, code }: Secret): boolean {
+  const text = value.toLowerCase();
+  return [password, code?.secret].some((one) => {
+    if (!one) return false;
+    const half = Math.max(LEAST_SAME, Math.ceil(one.length / 2));
+    const size = Math.min(half, one.length, text.length);
+    return Array.from({ length: one.length - size + 1 }, (_, at) =>
+      one.toLowerCase().slice(at, at + size),
+    ).some((part) => text.includes(part));
+  });
 }
 
 /** Why an environment can't use a secret, and how to change that. */

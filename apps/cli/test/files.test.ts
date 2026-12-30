@@ -9,7 +9,6 @@ import {
   rm,
   stat,
   symlink,
-  utimes,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -194,11 +193,15 @@ describe('keys in a file', () => {
     expect(said?.out).toContain('12 of 12 done');
     const written = (await text('plain/.env.many')).trim().split('\n').sort();
     expect(written).toEqual(names.map((name) => `${name}=${real}`).sort());
-    // What a crash left behind stops nobody for long.
-    await writeFile(`${file}.matcha`, 'A=1');
-    await utimes(`${file}.matcha`, new Date(0), new Date(0));
+    // What a crash left behind goes away with the next one. What someone else made stays.
+    await writeFile(`${file}.matcha-unfinished`, `KEY_0=${real}`);
+    await writeFile(`${file}.matcha`, 'mine');
     expect(await say([file, 'KEY_0=aws-secret'])).toMatchObject({ code: 0 });
-    expect(await readdir(at('plain'))).not.toContain('.env.many.matcha');
+    const now = await readdir(at('plain'));
+    expect(now.filter((name) => name.startsWith('.env.many'))).toEqual([
+      '.env.many',
+      '.env.many.matcha',
+    ]);
   });
 
   it('never go over another value, unless someone says so', async () => {
@@ -225,10 +228,17 @@ describe('keys in a file', () => {
     await writeFile(at('plain/package.json'), '{ "name": "shop" }');
     await writeFile(at('plain/picture.env'), Buffer.from([0xff, 0xd8, 0xff]));
     await symlink(at('home'), at('plain/link'));
+    await writeFile(at('plain/.env.example'), 'KEY=\n');
+    await symlink('.env.example', at('plain/to-example'));
+    await symlink('later/.env', at('plain/to-nothing'));
     for (const [file, why] of [
       ['plain/package.json', 'is not a .env file: line 1'],
       ['plain/picture.env', 'It is not text.'],
       ['plain/.env.example', 'is an example for everybody'],
+      ['plain/env_sample', 'is an example for everybody'],
+      ['plain/.env.tmpl', 'is an example for everybody'],
+      ['plain/to-example', 'is an example for everybody'],
+      ['plain/to-nothing', `leads to ${at('plain/later/.env')}, and that is not there yet`],
       ['nowhere/.env', 'There is no folder'],
       ['plain', 'is not a file. Name the one in it'],
       ['home/.env', 'belongs to Matcha'],
@@ -240,7 +250,7 @@ describe('keys in a file', () => {
     }
     expect(call).not.toHaveBeenCalled();
     expect(await text('plain/package.json')).toBe('{ "name": "shop" }');
-    expect(await readdir(at('home'))).toEqual([]);
+    expect(await readdir(at('home'))).not.toContain('.env');
   });
 
   it('go where a link leads, and leave the link', async () => {
@@ -263,6 +273,9 @@ describe('keys in a file', () => {
     expect(said?.err).not.toContain(real);
     expect(await text('locked/.env')).toBe('A=1\n');
     expect(await readdir(at('locked'))).toEqual(['.env']);
+    // Someone said that nobody changes this one.
+    await chmod(at('locked/.env'), 0o400);
+    expect((await say([at('locked/.env'), 'KEY=aws-secret']))?.err).toContain('may only be read');
   });
 
   it('come with a warning when Git takes the file along', async () => {
@@ -275,6 +288,14 @@ describe('keys in a file', () => {
     git('rm', '--quiet', '--cached', '.env');
     await writeFile(at('shop/.gitignore'), '.env\n');
     expect((await say(words))?.out).not.toContain('Git');
+    // Git knows the file that a link leads to, and not the link.
+    await writeFile(at('shop/real.env'), '');
+    await symlink('real.env', at('shop/link.env'));
+    const linked = await say([at('shop/link.env'), 'KEY=aws-secret']);
+    expect(linked?.out).toContain(`Git does not ignore ${at('shop/real.env')}`);
+    vi.stubEnv('GIT_TEST_ASSUME_DIFFERENT_OWNER', '1');
+    expect((await say(words))?.out).toContain('Git did not say if it ignores');
+    vi.stubEnv('GIT_TEST_ASSUME_DIFFERENT_OWNER', undefined);
   });
 });
 
