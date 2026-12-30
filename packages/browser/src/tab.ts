@@ -581,11 +581,14 @@ export class Tab {
 
   /** Asks the page about a thing. Playwright would wait for one that has just gone away. */
   async ask<T>(ref: string, question: (element: Element) => T): Promise<T> {
-    const [element] = await (await this.thing(ref)).elementHandles();
+    const thing = await this.thing(ref);
+    let element: ElementHandle | undefined;
     try {
+      [element] = await thing.elementHandles();
       if (!element) throw stale(ref);
       return (await element.evaluate(question)) as T;
     } catch (error) {
+      // The whole page can go away at any moment in here. Then this one did too, and says so.
       await this.thing(ref);
       throw error;
     } finally {

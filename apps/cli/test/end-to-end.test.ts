@@ -59,7 +59,7 @@ describe('matcha, from end to end', () => {
   const matcha = async (...args: string[]) => {
     const { code, out, err } = await run(args);
     expect(err, args.join(' ')).toBe('');
-    expect(code).toBe(0);
+    expect(code, out).toBe(0);
     return out;
   };
   const refOf = (page: string, label: string) => {

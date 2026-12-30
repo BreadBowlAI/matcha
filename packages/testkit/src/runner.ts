@@ -364,7 +364,8 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         };
         expect(await kind('swap', 'click')).toBe('button');
         expect(await kind('Size', 'set')).toBe('list');
-        expect(await kind('Switched off', 'click')).toEqual({ off: true });
+        // On a slow computer it can be still by now, and then that is said too.
+        expect(await kind('Switched off', 'click')).toMatchObject({ off: true });
         expect(await kind('Swap', 'set')).toMatchObject({ close: [] });
 
         // On a slow machine it can be there before the first look, and that shows nothing.
