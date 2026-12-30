@@ -111,7 +111,11 @@ const COUNT =
 const NOTE =
   /^[^\p{L}\p{N}]*(?:(?:activate|press|click|select) to sort\b.*|opens in (?:a )?new (?:tab|window)|current(?: page)?|selected)[^\p{L}\p{N}]*$/iu;
 
+const EQUALS = /=\s*$/;
+
 function likeness(name: string, called: string): 0 | 1 | 2 {
+  // Whoever asks for "x =" means exactly that, and not "x".
+  if (EQUALS.test(called) && !EQUALS.test(name)) return 0;
   const [has, wanted] = [plain(name), plain(called)];
   if (!has || !wanted) return 0;
   if (has === wanted) return 2;

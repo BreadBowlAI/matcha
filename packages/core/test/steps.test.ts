@@ -185,6 +185,17 @@ describe('doing steps', () => {
     ]);
   });
 
+  it('takes a "=" that belongs to the name for no part of the value', async () => {
+    const x: Target = { ref: 'e1', is: 'field' };
+    const cell: Target = { ref: 'e2', is: 'field' };
+    const { done, run } = page({ x, 'x =': x, Cell: cell, e1: x, Go: button('e3') });
+    await run('x ==38', 'x = =38', 'x=38', 'x ===38', 'Cell==SUM(A1)', 'e1==38', 'Go');
+    expect(done).toEqual([
+      ...['type e1 38', 'type e1 38', 'type e1 38', 'type e1 =38'],
+      ...['type e2 =SUM(A1)', 'type e1 =38', 'click e3'],
+    ]);
+  });
+
   /** A form where another country empties the rest, as often as it is told to. */
   function address(times: number) {
     const now = { state: 'None', town: '' };

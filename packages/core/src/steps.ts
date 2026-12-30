@@ -583,7 +583,7 @@ class Walk {
       if (tries === TRIES) break;
       // This page does change other fields, so from here on it gets its time after each one.
       this.#isQuick = false;
-      for (const [name, value] of lost) await this.#set(name, value);
+      for (const [name, value] of lost) await this.#set(name, value, true);
       this.#filled.clear();
     }
     const names = lost.map(([name]) => JSON.stringify(name)).join(' and ');
@@ -860,10 +860,22 @@ class Walk {
     return undefined;
   }
 
-  #set(name: string, value: string): Promise<string | undefined> {
+  /**
+   * "x ==38" is 38 where the page says "x =" before the field, and "=38" where it only says "x". Someone who
+   * copies the whole name should not have to know that a step has a "=" of its own.
+   */
+  async #valueFor(name: string, given: string, ref: string): Promise<string> {
+    const [, value] = /^\s*=(.*)$/s.exec(given) ?? [];
+    if (value === undefined || isRef(name)) return given;
+    const found = await this.#runner.find(this.tab, `${name.trim()} =`, 'set', 0);
+    return 'ref' in found && found.ref === ref ? value : given;
+  }
+
+  #set(name: string, given: string, isExact = false): Promise<string | undefined> {
     return this.#fresh(async () => {
       const ms = this.#ms;
-      const { ref, is, isPick, as } = await holderOf(this.#runner, this.tab, [name, value], { ms });
+      const { ref, is, isPick, as } = await holderOf(this.#runner, this.tab, [name, given], { ms });
+      const value = isExact ? given : await this.#valueFor(name, given, ref);
       if (isPick) {
         if (is === 'off') await this.#put(name, { do: 'click', ref });
       } else if (is === 'on' || is === 'off') {

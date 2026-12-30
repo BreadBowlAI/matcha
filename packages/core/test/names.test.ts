@@ -63,6 +63,19 @@ describe('finding things by name', () => {
     expect(findNamed(form, name, 'set')).toEqual({ ref });
   });
 
+  it('knows "x =" from "x"', () => {
+    const sum = `- text: x =
+- textbox [ref=e1]
+- textbox "Cell" [ref=e2]
+- button "=" [ref=e3]
+`;
+    expect(findNamed(sum, 'x =', 'set')).toEqual({ ref: 'e1' });
+    expect(findNamed(sum, 'x', 'set')).toEqual({ ref: 'e1' });
+    expect(findNamed(sum, 'Cell', 'set')).toEqual({ ref: 'e2' });
+    expect(findNamed(sum, 'Cell =', 'set')).not.toHaveProperty('ref');
+    expect(findNamed(sum, '=', 'click')).toEqual({ ref: 'e3' });
+  });
+
   it('knows the choices of a group that lacks the one that is wanted', () => {
     const size = `- group "Size" [ref=e1]:
   - radio "Small" [ref=e2]
