@@ -57,7 +57,7 @@ describe('running a shortcut', () => {
   it('puts a secret in straight from the vault', async () => {
     const { browser, run, acts } = await start();
     await run('example.com', 'message', 'person=jane', 'text=[secret: shop]');
-    expect(browser.fill.mock.calls).toEqual([['t1', 'e2', 'shop', { code: false }]]);
+    expect(browser.fill.mock.calls).toEqual([['t1', 'e2', 'shop', { code: false, quick: true }]]);
     expect(JSON.stringify(acts())).not.toContain('secret');
   });
 

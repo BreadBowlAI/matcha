@@ -13,16 +13,18 @@ import {
 import { type Action, commandIn, inQuotes, MatchaError, type TabInfo } from '@matcha/protocol';
 import type { Locator, Page } from 'playwright-core';
 import { type Cover, coverOf, pressBeside, spotOn } from './cover.ts';
-import { ACT_MS, click, hearKey, press, pressEnter } from './hands.ts';
+import { ACT_MS, click, hearKey, press, pressEnter, wasGone } from './hands.ts';
 import type { Learning } from './learning.ts';
 import { FRAME_MS, framesOf, soon } from './loading.ts';
 import type { Secrets } from './secrets.ts';
-import { firstLine, LOAD_MS, opens, placeOf, type Tab } from './tab.ts';
+import { firstLine, isStale, LOAD_MS, opens, placeOf, type Tab } from './tab.ts';
 
 /** How long a page may take to show what it asked its site for. */
 const LATE_MS = 2_500;
 /** The same, when nothing changed at all. Most often nothing will. */
 const LATE_SIGN_MS = 800;
+/** How often to look if a thing is still there. */
+const GONE_MS = 100;
 /** Things. When more than this go away and nothing comes, the rest is still on its way. */
 const MOST_GONE = 10;
 const countOf = (lines: string[]) => lines.join(' | ').split(' | ').length;
@@ -56,6 +58,7 @@ interface How {
 interface More {
   passkey?: string | undefined;
   quick?: boolean;
+  again?: boolean;
   /** How long the choices in a list may take to show up. */
   ms?: number | undefined;
 }
@@ -80,11 +83,11 @@ export class Acting {
     return this.#act(tab, wanted, more);
   }
 
-  async #act(tab: Tab, wanted: Action, { passkey, quick, ms }: More = {}): Promise<Change> {
+  async #act(tab: Tab, wanted: Action, { passkey, quick, again, ms }: More = {}): Promise<Change> {
     const { learning, secrets, name } = this.#options;
     let action = wanted;
     if (wanted.do === 'choose') {
-      const list = await (await tab.thing(wanted.ref)).evaluate(listAt);
+      const list = await tab.ask(wanted.ref, listAt);
       if (typeof list === 'string') return this.#pick(tab, wanted, list, ms);
       if (list) action = { ...wanted, option: await this.#optionIn(list, wanted.option) };
     }
@@ -94,13 +97,16 @@ export class Acting {
     }
     const isPrivate = passkey !== undefined;
     const step = isPrivate ? undefined : await learning.stepFor(tab, action);
-    const work = () => this.#do(tab, action);
+    const ref = again && 'ref' in action ? action.ref : undefined;
+    const work = () => (ref ? whileThere(tab, ref, this.#do(tab, action)) : this.#do(tab, action));
     const change = await this.#change(
       tab,
       'ref' in action ? action.ref : undefined,
       passkey ? () => secrets.withPasskey(tab, passkey, work) : work,
       { isQuick: quick, isPatient: action.do === 'type' && !action.enter },
     );
+    // To pick something often changes other fields, and some of those ask the site first.
+    if (quick && action.do !== 'type') tab.loading.owes = true;
     if (isPrivate || tab.loading.isAway) tab.trail.end();
     else if (action.do !== 'scroll') {
       tab.trail.add((await learning.isClear(tab, step)) ? step : undefined);
@@ -132,7 +138,12 @@ export class Acting {
     tab: Tab,
     ref: string,
     name: string,
-    { user, enter, code }: { user?: string | undefined; enter?: boolean; code?: boolean },
+    {
+      user,
+      enter,
+      code,
+      quick,
+    }: { user?: string | undefined; enter?: boolean; code?: boolean; quick?: boolean },
   ): Promise<Change> {
     const { page } = tab;
     await tab.ready();
@@ -151,12 +162,13 @@ export class Acting {
         next: `type ${tab.id} ${user} <user name>`,
       });
     }
-    return this.#change(tab, ref, async () => {
+    const work = async () => {
       if (user && text) await this.#do(tab, { do: 'type', ref: user, text, enter: false });
       await put();
       if (enter) await pressEnter(page, field).catch(() => {});
       else await hearKey(page);
-    });
+    };
+    return this.#change(tab, ref, work, { isQuick: quick });
   }
 
   /** Presses something, like `act` does. For who does not want to hear what that changed. */
@@ -345,8 +357,7 @@ export class Acting {
       try {
         return await this.#act(tab, { do: 'click', ref: found.ref });
       } catch (error) {
-        const isStale = error instanceof MatchaError && error.code === 'REF_STALE';
-        if (!isStale || tries === TRIES) throw error;
+        if (!isStale(error) || tries === TRIES) throw error;
       }
     }
   }
@@ -410,7 +421,11 @@ export class Acting {
           await this.#uncover(tab, thing, action.ref);
           const spot = await spotOn(thing);
           if (spot && 'names' in spot) throw await this.#holds(action.ref, spot.names);
-          await click(thing, ACT_MS, spot).catch(async (error: unknown) => {
+          const held = await tab.hold(action.ref);
+          await click(held, ACT_MS, spot).catch(async (error: unknown) => {
+            // It was not clicked. Is it gone? Then this says so, and whoever knows its name can find the new one.
+            const still = await tab.thing(action.ref);
+            if (wasGone(error)) return click(still, ACT_MS, spot);
             const isCovered = /intercepts pointer events/.test(String(error));
             const cover = isCovered && (await coverOf(thing).catch(() => undefined));
             throw cover ? await this.#coveredBy(action.ref, cover) : error;
@@ -438,6 +453,27 @@ export class Acting {
         await press(page, action.to === 'down' ? 'PageDown' : 'PageUp');
         break;
     }
+  }
+}
+
+/**
+ * Stops when the thing goes away, like when the page draws it anew. Playwright would wait for it, and it never comes
+ * back. Only for what can be done again: it may have worked right before that.
+ */
+async function whileThere(tab: Tab, ref: string, work: Promise<void>): Promise<void> {
+  let isOver = false;
+  const gone = async () => {
+    for (;;) {
+      await sleep(GONE_MS);
+      if (isOver) return;
+      await tab.thing(ref);
+    }
+  };
+  try {
+    await Promise.race([work, gone()]);
+  } finally {
+    isOver = true;
+    work.catch(() => {});
   }
 }
 

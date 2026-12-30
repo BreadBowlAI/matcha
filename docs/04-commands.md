@@ -102,7 +102,21 @@ noticing? Then it asks.
 | Several logins for one site                     | One of them was used there last                  | Names them all                                      |
 | Whether it worked                               | Something shows it that was not there before     | Says that nothing shows it, and leaves the tab open |
 
-**10. Jobs don't wait for each other.** `matcha all` takes a command on each line and carries them out at the same
+**10. You say what to wait for, and Matcha sees when it is there.** Only the agent knows what it needs next, and only
+Matcha sees the page all the time. So there is no "wait 2 seconds" to guess. The next step says it: `see:Total` waits for
+that word, and `Continue` for that button. The more steps are in one command, the less there is to wait for:
+
+| After                     | It waits                                                                                         |
+| ------------------------- | ------------------------------------------------------------------------------------------------ |
+| Filling in a field        | Not at all. Once for all of them, before the next press, and then it looks if they are still so  |
+| A press                   | Until the page is quiet. It is done once, and what comes next could still show the old answer    |
+| `see:` with a word        | Until it is there, for 5 seconds at most, or for as long as `--seconds` says                     |
+| `see:`, and it can't come | 1.5 seconds. Only on a page where nobody did anything yet, and that has no line open to its site |
+
+A field says how things should be, so Matcha may fill it in again when the page changes it: with another country, many
+forms empty the state. A press is never done again.
+
+**11. Jobs don't wait for each other.** `matcha all` takes a command on each line and carries them out at the same
 time. Five forms on five sites take 2 seconds together, and 6 one after another. More important: they take one turn, and
 not five. This works because every command names its tab. Nothing is "the current page", so nothing gets in the way.
 

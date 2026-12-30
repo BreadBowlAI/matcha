@@ -694,6 +694,74 @@ describe('matcha, from end to end', () => {
     await matcha('close', tab);
   });
 
+  it('puts right what a page changes in a form, and only then presses', async () => {
+    const steps = ['Country=USA', 'State=Texas', 'Town=Waco', 'Gift=on', 'Send', 'see:Sent'];
+    // Before the state is picked, right after it, and when all is filled in.
+    for (const how of ['ms=0', 'ms=40', 'ms=90', 'ms=160', 'ms=250', 'ask&ms=60', 'ask&ms=700']) {
+      const done = await matcha('do', `${site.origin}/address?${how}`, ...steps);
+      expect(done, how).toContain('Sent 1, USA, Texas, Waco, true');
+      await matcha('close', /^(t\d+) {2}/m.exec(done)?.[1] ?? '');
+    }
+    // The end of the command is no reason to leave it half done.
+    const open = await matcha('do', `${site.origin}/address?ask&ms=700`, ...steps.slice(0, 3));
+    expect(open).toMatch(/"State".*: Texas.*"Town".*: Waco/s);
+    await matcha('close', /^(t\d+) {2}/m.exec(open)?.[1] ?? '');
+  });
+
+  it('fills in a form that the page draws anew after each choice', async () => {
+    const steps = ['Kind=Company', 'News=on', 'Name=Ada', 'Send', 'see:Sent'];
+    for (const ms of [0, 15, 60, 120, 300]) {
+      const done = await matcha('do', `${site.origin}/redraw?ms=${ms}`, ...steps);
+      expect(done, `${ms}`).toContain('Sent 1, Company, true, Ada');
+      await matcha('close', /^(t\d+) {2}/m.exec(done)?.[1] ?? '');
+    }
+  });
+
+  it('presses the new button when the page draws it anew right then, and only once', async () => {
+    const done = await matcha('do', `${site.origin}/long-list`, 'Buy', 'see:Bought');
+    expect(done).toContain('Bought 1');
+    await matcha('close', /^(t\d+) {2}/m.exec(done)?.[1] ?? '');
+  });
+
+  it('does not press when the page does not keep what was picked', async () => {
+    const steps = ['Country=USA', 'State=Texas', 'Gift=on', 'Send', 'see:Sent'];
+    const { out, code } = await run(['do', `${site.origin}/address?never`, ...steps]);
+    expect(code).toBe(1);
+    expect(out).toContain('"State" does not stay as filled in. The page changes that back.');
+    expect(out).toContain('Not done: Send see:Sent');
+    expect(out).not.toContain('Sent 1');
+    await matcha('close', /^(t\d+) {2}/m.exec(out)?.[1] ?? '');
+  });
+
+  it('makes several choices on a page that loads again for each one', async () => {
+    for (const ms of [0, 30, 80, 200]) {
+      const page = `${site.origin}/shelf?ms=${ms}`;
+      const steps = ['Sort by=Price', 'In stock=on', 'Show', 'see:Shown by'];
+      const done = await matcha('do', page, ...steps);
+      expect(done, `${ms}`).toContain('Shown by Price, true');
+      await matcha('close', /^(t\d+) {2}/m.exec(done)?.[1] ?? '');
+    }
+  });
+
+  it('waits for a word as long as it can still come, and no longer', async () => {
+    const order = `${site.origin}/order-late`;
+    const { out, code } = await run(['do', order, 'see:Total', 'Order']);
+    expect(code).toBe(1);
+    expect(out).toContain('"Total" did not show up, and nothing moves on this page any more.');
+    const tab = /^(t\d+) {2}/m.exec(out)?.[1] ?? '';
+    // Something was done now. What comes of that can take longer than a page takes to be quiet.
+    expect(await matcha('do', tab, 'Order', 'see:Order placed')).toContain('Order placed');
+    // Who says how long gets that long.
+    const longer = await run(['do', order, 'see:Total', '--seconds', '2']);
+    expect(longer.out).toContain('"Total" did not show up.');
+    // This page gets its news by itself.
+    const build = await matcha('do', `${site.origin}/build?ms=2500`, 'see:Passed');
+    expect(build).toContain('Passed');
+    for (const one of [out, longer.out, build]) {
+      await matcha('close', /^(t\d+) {2}/m.exec(one)?.[1] ?? '');
+    }
+  });
+
   it('does several jobs at once, in one command', async () => {
     const input = `matcha do ${site.origin}/slow-shop "Your name=Ada" Save see:Saved
 do ${site.origin}/slow-shop "Your name=Bob" Save see:Saved   # another tab

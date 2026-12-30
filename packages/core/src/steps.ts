@@ -20,7 +20,7 @@ import {
 } from '@matcha/protocol';
 import { askAtCheck, BOT_CHECK, isBotCheck, sayable, saysBotCheck } from './bots.ts';
 import { namesIn } from './hide.ts';
-import { checkNamed, isRef, isTab, type Use } from './names.ts';
+import { checkNamed, isRef, isTab, pickFrom, type Use } from './names.ts';
 import {
   brief,
   compare,
@@ -66,6 +66,14 @@ const AT_ONCE = 6;
 const TRIES = 3;
 const LOOK_AGAIN_MS = 300;
 const CLOSING_MS = 2_000;
+/** How long a step waits when nobody says how long. */
+const STEP_SECONDS = 5;
+
+/**
+ * These say how a thing should be, so they can be said again when the page changes it. All else is done once
+ * and can't be taken back, also to give a file: many sites send it right away.
+ */
+const isField = (step: Step): boolean => step.do === 'set' || step.do === 'own';
 
 /**
  * `Login` presses, `Username=ada` fills in, `file:Resume=cv.pdf` gives a file, `key:Enter` presses a
@@ -227,6 +235,19 @@ interface Holder {
   as?: string | undefined;
   /** It is the value itself, like the button for Large in a group called Size. */
   isPick: boolean;
+  picked?: string[];
+  isEmpty?: boolean;
+}
+
+/**
+ * Is it not as it was filled in any more? For words that is only sure when they are gone: many sites write them
+ * in their own way, like "5,000" for "5000". And some lists that a site made itself don't say what is picked.
+ */
+function isLost({ is, isPick, picked, isEmpty }: Holder, value: string): boolean {
+  if (isPick) return is === 'off';
+  if (is === 'on' || is === 'off') return is !== value;
+  if (picked) return pickFrom(picked, value) === undefined;
+  return isEmpty === true && value !== '';
 }
 
 /**
@@ -312,6 +333,8 @@ interface Way {
   /** A tab, or an address to open. */
   where: string;
   ms: number;
+  /** Waits less than that when what it waits for can't come any more. */
+  givesUp?: boolean;
   max?: number | undefined;
   /** It goes no further once it is somewhere else. */
   site?: string | undefined;
@@ -343,12 +366,18 @@ class Walk {
   readonly #runner: Runner;
   readonly #way: Way;
   readonly #ms: number;
+  readonly #patience: { givesUp: boolean };
   readonly #max: number;
   /** What was asked for already, in the order of the steps. */
   readonly #asked: Promise<DataAnswer>[] = [];
   /** The list that a name was read in, also when nothing is in it. */
   readonly #lists = new Map<string, DataAnswer>();
+  /** The next step says what to wait for, so this one need not wait for the page to be quiet. */
   #isQuick = false;
+  /** What was filled in since someone last looked if it is still so. */
+  readonly #filled = new Map<string, string>();
+  /** Some of that was picked, and nobody has seen yet what the page does with it. */
+  #isOpen = false;
   /** Where the last press was, to come back to. */
   #from = { tab: '', url: '' };
   /** Lines that were there before the last press, and those that nobody saw before it. */
@@ -359,6 +388,7 @@ class Walk {
     this.#runner = runner;
     this.#way = way;
     this.#ms = way.ms;
+    this.#patience = { givesUp: way.givesUp ?? false };
     this.#max = way.max ?? START_OF_PAGE;
   }
 
@@ -459,6 +489,7 @@ class Walk {
 
   /** Says what is good to know: another name that the page has for it, or that nothing happened. */
   async take(step: Step, next?: Step): Promise<string | undefined> {
+    if (!isField(step)) await this.settle();
     if (step.do === 'get') return this.#get(step);
     if (step.do === 'send') return this.#send(step);
     const { where, site } = this.#way;
@@ -476,7 +507,7 @@ class Walk {
       const { host } = new URL(this.url);
       throw new Stuck(`This is ${host || 'an empty page'} now, and the shortcut is for ${site}.`);
     }
-    // The next step waits for what it needs. But what is read next could still be the old answer.
+    // The next step waits for its own thing. But what is read next could still be the old answer.
     this.#isQuick = next !== undefined && next.do !== 'see' && !isAsking(next);
     if (step.do === 'maybe') return this.#maybe(step.steps, next);
     if (step.do === 'click') return this.#click(step.name, step.passkey);
@@ -484,7 +515,7 @@ class Walk {
     if (step.do === 'own') return this.#own(step);
     if (step.do === 'set') {
       const secret = secretIn(step.value);
-      return secret ? this.#put(step.name, secret) : this.#set(step.name, step.value);
+      return secret ? this.#secret(step.name, secret) : this.#set(step.name, step.value);
     }
     if (step.do === 'give') await this.#give(step.name, step.file);
     else if (step.do === 'key') await this.#act(step.key, { do: 'press', key: step.key });
@@ -492,8 +523,60 @@ class Walk {
     return undefined;
   }
 
-  async #act(name: string, action: Action): Promise<boolean> {
-    const more = { quick: this.#isQuick && action.do === 'type', ms: this.#ms };
+  /**
+   * To pick something can change other fields: with another country, the list of states is another one. So all
+   * fields are filled in first. Then this waits once, looks, and puts right what the page has changed.
+   */
+  async settle(): Promise<void> {
+    const filled = [...this.#filled];
+    this.#filled.clear();
+    if (!this.#isOpen) return;
+    this.#isOpen = false;
+    let lost: [string, string][] = [];
+    for (let tries = 0; tries <= TRIES; tries++) {
+      await this.#runner.settle(this.tab);
+      lost = await this.#lostOf(filled);
+      if (lost.length === 0) return;
+      if (tries === TRIES) break;
+      // This page does change other fields, so from here on it gets its time after each one.
+      this.#isQuick = false;
+      for (const [name, value] of lost) await this.#set(name, value);
+      this.#filled.clear();
+    }
+    const names = lost.map(([name]) => JSON.stringify(name)).join(' and ');
+    throw new Stuck(
+      `${names} ${lost.length > 1 ? 'do' : 'does'} not stay as filled in. The page changes that back.`,
+    );
+  }
+
+  /** One that is not there any more is not lost: with another choice, a form can have other fields. */
+  async #lostOf(filled: [name: string, value: string][]): Promise<[string, string][]> {
+    const lost: [string, string][] = [];
+    for (const [name, value] of filled) {
+      const holder = await holderOf(this.#runner, this.tab, [name, value]).catch(
+        (error: unknown) => {
+          if (error instanceof Stuck || error instanceof MatchaError) return undefined;
+          throw error;
+        },
+      );
+      if (holder && isLost(holder, value)) lost.push([name, value]);
+    }
+    return lost;
+  }
+
+  /** Fills in or picks, which is not the same as to press something: see `isField`. */
+  async #put(name: string, action: Action): Promise<void> {
+    const quick = this.#isQuick;
+    await this.#act(name, action, { quick, again: true });
+    if (quick && action.do !== 'type') this.#isOpen = true;
+  }
+
+  async #act(
+    name: string,
+    action: Action,
+    how: { quick?: boolean; again?: boolean } = {},
+  ): Promise<boolean> {
+    const more = { ...how, ms: this.#ms };
     const act = () => this.#runner.act(this.tab, action, more);
     return this.#follow('ref' in action ? await sayingName(name, action.ref, act) : await act());
   }
@@ -578,14 +661,17 @@ class Walk {
     } catch (error) {
       if (!(error instanceof MatchaError && error.code === 'NOT_FOUND')) throw error;
       // It may still be on its way.
-      await this.#runner.wait(this.tab, name, this.#ms);
+      await this.#runner.wait(this.tab, name, this.#ms, this.#patience);
       await give();
     }
   }
 
   async #see(text: string): Promise<string | undefined> {
-    const { found } = await this.#runner.wait(this.tab, text, this.#ms);
-    if (!found) throw new Stuck(`"${text}" did not show up.`);
+    const { found, isStill } = await this.#runner.wait(this.tab, text, this.#ms, this.#patience);
+    if (!found) {
+      const why = isStill ? ', and nothing moves on this page any more' : '';
+      throw new Stuck(`"${text}" did not show up${why}.`);
+    }
     const { lines } = await this.#runner.look(this.tab);
     const has = (line: string) => line.toLowerCase().includes(text.toLowerCase());
     const shown = lines.map(plain).filter(has);
@@ -614,7 +700,7 @@ class Walk {
         `${login.name} has no ${what === 'email' ? 'email address' : 'user name'}, and ${JSON.stringify(name)} wants one.`,
       );
     }
-    if (what !== 'code from email') return this.#put(name, login.name, what === 'code');
+    if (what !== 'code from email') return this.#secret(name, login.name, what === 'code');
     if (login.sent) return this.#set(name, login.sent);
     // First see if the site asks for it at all. It could have said no to what came before.
     await findIt(this.#runner, this.tab, name, 'set', this.#ms);
@@ -624,10 +710,13 @@ class Walk {
     );
   }
 
-  #put(name: string, secret: string, code = false): Promise<string | undefined> {
+  /** Nobody looks later if a secret is still there, so what may change it goes first. */
+  async #secret(name: string, secret: string, code = false): Promise<string | undefined> {
+    const quick = this.#isQuick;
+    await this.settle();
     return this.#fresh(async () => {
       const { ref, as } = await findIt(this.#runner, this.tab, name, 'set', this.#ms);
-      const put = () => this.#runner.fill(this.tab, ref, secret, { code });
+      const put = () => this.#runner.fill(this.tab, ref, secret, { code, quick });
       this.#follow(await sayingName(name, ref, put));
       return as && `${JSON.stringify(as)} here`;
     });
@@ -723,13 +812,15 @@ class Walk {
       const ms = this.#ms;
       const { ref, is, isPick, as } = await holderOf(this.#runner, this.tab, [name, value], { ms });
       if (isPick) {
-        if (is === 'off') await this.#act(name, { do: 'click', ref });
+        if (is === 'off') await this.#put(name, { do: 'click', ref });
       } else if (is === 'on' || is === 'off') {
         if (value !== 'on' && value !== 'off') throw new Stuck(`"${name}" can only be on or off.`);
-        if (value !== is) await this.#act(name, { do: 'click', ref });
+        if (value !== is) await this.#put(name, { do: 'click', ref });
       } else if (is === 'field') {
-        await this.#act(name, { do: 'type', ref, text: value, enter: false });
-      } else await this.#act(name, { do: 'choose', ref, option: value });
+        await this.#put(name, { do: 'type', ref, text: value, enter: false });
+      } else await this.#put(name, { do: 'choose', ref, option: value });
+      // Also when it was so already.
+      this.#filled.set(name, value);
       return as && `${JSON.stringify(as)} here`;
     });
   }
@@ -836,7 +927,8 @@ type Read = Record<string, string | null>;
 interface Taking<S extends Step> extends Omit<Way, 'where' | 'ms'> {
   tab: string;
   steps: S[];
-  seconds: number;
+  /** Whoever says how long knows why, so then it waits that long. */
+  seconds?: number | undefined;
   /** Puts in what is known by now, also from what a step before it read. */
   fill?: (step: S, read: Read) => S;
   /** The same for a step that is next. Throws when something is not known. */
@@ -849,7 +941,8 @@ export async function take<S extends Step>(
   runner: Runner,
   { tab: where, steps, seconds, max, site, login, fill = same, ready = same, isTidy }: Taking<S>,
 ): Promise<OutputOf<'run'>> {
-  const walk = new Walk(runner, { where, ms: seconds * 1000, max, site, login });
+  const ms = (seconds ?? STEP_SECONDS) * 1000;
+  const walk = new Walk(runner, { where, ms, givesUp: seconds === undefined, max, site, login });
   const did: string[] = [];
   let problem: { problem: string; next?: string | undefined; isUnsure: boolean } | undefined;
   let asked = 0;
@@ -859,10 +952,14 @@ export async function take<S extends Step>(
       if (!isAsked) {
         const group = togetherFrom(steps, at, (step) => walk.listFor(step) !== undefined);
         asked = at + group.length;
+        // What they ask about can still be changing.
+        if (group.length > 1) await walk.settle();
         for (const step of group.length > 1 ? group : [])
           walk.ask(ready(step, walk.read) as Asking);
       }
-      did.push(await stepOn(walk, one, { fill, ready, next: steps[at + 1] }));
+      const said = await stepOn(walk, one, { fill, ready, next: steps[at + 1] });
+      if (at === steps.length - 1) await walk.settle();
+      did.push(said);
     } catch (error) {
       if (!(error instanceof Stuck || error instanceof MatchaError)) throw error;
       // Then there is nothing to show either.

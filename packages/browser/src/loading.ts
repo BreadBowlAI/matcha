@@ -203,6 +203,10 @@ export class Loading {
   readonly #say: (news: string) => void;
   /** Since the last "watch" it asked for data or another page, or got a file to read. */
   asked = false;
+  /** The last things here were done without waiting for what comes of them. */
+  owes = false;
+  /** What stays open to its site, so news can come in at any time. */
+  readonly #lines = new Set<object>();
   /** It started to go to another page after it was quiet, like after "One moment". */
   movedOn = false;
   /** Nobody has done anything on this page yet. What it does now, it does each time that it opens. */
@@ -235,25 +239,46 @@ export class Loading {
     page.on('request', (request) => {
       if (request.isNavigationRequest() && frameOf(request) === page.mainFrame()) leave(request);
       const type = request.resourceType();
+      if (type === 'eventsource' && !isMeasure(request.url())) this.#lines.add(request);
       if (!COUNTS.includes(type) || !this.#isPart(request)) return;
       this.#requests.add(request);
       if (ASKS.includes(type)) this.asked = true;
     });
     page.on('response', (response) => {
       const request = response.request();
-      if (this.#next === request) this.isNew = request.method() === 'GET';
+      if (this.#next === request) {
+        this.isNew = request.method() === 'GET';
+        this.#lines.clear();
+      }
       arrived(request);
     });
     const answered = (request: Request) => {
       arrived(request);
+      this.#lines.delete(request);
       if (this.#requests.delete(request)) this.#answered = Date.now();
     };
+    page.on('websocket', (line) => {
+      if (isMeasure(line.url())) return;
+      this.#lines.add(line);
+      line.on('close', () => this.#lines.delete(line));
+    });
     page.on('requestfinished', answered);
     page.on('requestfailed', answered);
     page.on('domcontentloaded', () => {
       this.#watcher = undefined;
     });
     page.on('close', () => clearTimeout(timer));
+  }
+
+  /**
+   * What is not here now will not come by itself any more. That is only sure on a page where nobody has done
+   * anything yet, with no line open to its site, and where nothing at all has changed for this long.
+   */
+  async isDone(ms: number): Promise<boolean> {
+    if (this.isAway || !this.isNew || this.#lines.size > 0) return false;
+    if ((await this.idleFor()) < ms) return false;
+    const still = await this.#watcher?.evaluate((watcher) => watcher.stillFor()).catch(() => 0);
+    return (still ?? 0) >= ms;
   }
 
   /** Its next page is on the way, and the site has not answered yet. */
@@ -334,9 +359,12 @@ export class Loading {
    * count any more, like a request that never ends.
    */
   async watch(frame: Frame = this.#page.mainFrame()): Promise<void> {
-    this.#requests.clear();
-    this.#answered = 0;
-    this.asked = false;
+    // What nobody waited for is still to come, and whoever waits next wants that too.
+    if (!this.owes) {
+      this.#requests.clear();
+      this.#answered = 0;
+      this.asked = false;
+    }
     this.movedOn = false;
     this.isNew = false;
     this.#isInside = frame !== this.#page.mainFrame();
@@ -357,6 +385,7 @@ export class Loading {
    * pages never do. Says if it did go quiet.
    */
   async settle(ms: number, how: Settling = {}): Promise<boolean> {
+    this.owes = false;
     for (let isFirst = true; ; isFirst = false) {
       const isQuiet = await this.#settle(ms, how);
       this.movedOn = false;
@@ -453,6 +482,7 @@ interface Watcher {
   begin(): void;
   quiet(wanted: Required<Settling> & { start: number }): Promise<void>;
   idleFor(): number;
+  stillFor(): number;
   stop(): void;
 }
 
@@ -466,10 +496,13 @@ function watchPage(): Watcher {
   let started = performance.now();
   /** When the last element came or went. Text alone can go on for ever, like a clock. */
   let last = started;
+  /** When anything changed at all, also text, or how far a bar is. */
+  let changed = started;
   let isChanged = false;
   const roots = new WeakSet<Node>();
   const observer = new MutationObserver((changes) => {
     isChanged = true;
+    changed = performance.now();
     for (const { addedNodes, removedNodes } of changes) {
       for (const node of [...addedNodes, ...removedNodes]) {
         if (node instanceof Element) last = performance.now();
@@ -545,6 +578,7 @@ function watchPage(): Watcher {
         checkIn(0);
       }),
     idleFor: () => performance.now() - last,
+    stillFor: () => performance.now() - changed,
     stop: () => {
       observer.disconnect();
       for (const kind of ACTIONS) removeEventListener(kind, begin, { capture: true });

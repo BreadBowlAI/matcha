@@ -185,6 +185,7 @@ export function setup(readings: Found[] = [], more: Partial<Parts> = {}, map?: S
       })),
       find: vi.fn(async (): Promise<Target> => ({ ref: 'e1', is: 'button' })),
       wait: vi.fn(async () => ({ ...tab, found: true })),
+      settle: vi.fn(async () => {}),
       fill: vi.fn(act),
       upload: vi.fn(act),
       download: vi.fn(

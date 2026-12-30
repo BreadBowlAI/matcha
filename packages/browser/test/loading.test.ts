@@ -1,9 +1,10 @@
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { type Browser, chromium, type Page } from 'playwright-core';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
-import { click } from '../src/hands.ts';
+import { click, wasGone } from '../src/hands.ts';
 import { Loading } from '../src/loading.ts';
 
 const site = createServer((request, response) => {
@@ -13,6 +14,14 @@ const site = createServer((request, response) => {
     <button onclick="location = '/never'">Go on</button>
     <button onclick="for (;;);">Get stuck</button>
     <button onclick="setInterval(() => { for (;;); })">Get stuck again and again</button>`);
+});
+// It takes any line, and never says anything on it.
+site.on('upgrade', ({ headers }, socket) => {
+  const key = `${headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`;
+  const answer = createHash('sha1').update(key).digest('base64');
+  socket.write(
+    `HTTP/1.1 101 OK\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${answer}\r\n\r\n`,
+  );
 });
 let address = '';
 let browser: Browser;
@@ -95,4 +104,62 @@ test('waits for what a page does when a key comes up, also when that takes a whi
   await loading.settle(3000);
   expect(await page.textContent('body')).toContain('Heard');
   await page.close();
+});
+
+test('does not wait for a button that went away before it was clicked', async () => {
+  const { page } = await start();
+  const button = await page.getByRole('button', { name: 'Go on' }).elementHandle();
+  await page.evaluate(() => document.querySelector('button')?.remove());
+  if (!button) throw new Error('There is no button.');
+  await expect(click(button, 30_000)).rejects.toSatisfy(wasGone);
+});
+
+test('says that nothing more comes by itself only when that is sure', async () => {
+  const { page, loading } = await start();
+  const isDone = async () => {
+    // Longer than it has to be still for.
+    await page.waitForTimeout(300);
+    return loading.isDone(200);
+  };
+  await loading.isDone(200);
+  expect(await isDone()).toBe(true);
+
+  // Text alone counts here, like when something counts down.
+  const clock = await page.evaluate(() => {
+    const text = document.body.appendChild(new Text());
+    return Number(setInterval(() => (text.data = `${Date.now()}`), 20));
+  });
+  expect(await isDone()).toBe(false);
+  await page.evaluate((id) => clearInterval(id), clock);
+  expect(await isDone()).toBe(true);
+
+  // On an open line, the site can say something at any time.
+  for (const open of [
+    'new WebSocket(location.href.replace("http", "ws"))',
+    'new EventSource("/never")',
+  ]) {
+    await page.evaluate(`globalThis.line = ${open}; 0`);
+    await vi.waitFor(async () => expect(await loading.isDone(0)).toBe(false));
+    expect(await isDone(), open).toBe(false);
+    await page.reload();
+    await loading.isDone(200);
+    expect(await isDone(), open).toBe(true);
+  }
+
+  // Whoever did something here waits for what comes of it, and nobody knows how long that takes.
+  await loading.watch();
+  expect(await isDone()).toBe(false);
+});
+
+test('still waits for what the last step asked for, when nobody has waited for that yet', async () => {
+  const { page, loading } = await start();
+  await loading.watch();
+  await page.evaluate(() => void fetch('/never'));
+  await vi.waitFor(() => expect(loading.asked).toBe(true));
+  loading.owes = true;
+  await loading.watch();
+  expect(await loading.settle(300)).toBe(false);
+  // It was waited for now, and some never get an answer.
+  await loading.watch();
+  expect(await loading.settle(3000)).toBe(true);
 });

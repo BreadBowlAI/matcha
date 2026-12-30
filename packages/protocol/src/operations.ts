@@ -76,8 +76,10 @@ const stepSeconds = z
   .number()
   .min(0)
   .max(300)
-  .default(5)
-  .describe('How long each step may wait for its thing to show up');
+  .optional()
+  .describe(
+    'How long each step may wait for its thing to show up. Without it: 5, and less when nothing can come any more',
+  );
 
 const most = z.number().int().min(200).max(2_000_000);
 const mostOfEach = most.optional().describe('Most letters to show, of each see: and of the page');

@@ -426,10 +426,18 @@ export interface Watched {
  * and if the page has been still for so long that it will not come any more.
  */
 export type Target =
-  | { ref: string; as?: string; is: Kind }
-  | (Exclude<Named, { ref: string }> & { isStill?: boolean });
+  ({ ref: string; as?: string } & Held) | (Exclude<Named, { ref: string }> & { isStill?: boolean });
 /** A `menu` is a button that opens a list. */
 export type Kind = 'field' | 'list' | 'on' | 'off' | 'menu' | 'button';
+
+/** What a thing is, and what is in it as far as that can be told without saying what someone typed. */
+export interface Held {
+  is: Kind;
+  /** What is picked in a list. */
+  picked?: string[];
+  /** Nothing is filled in. */
+  isEmpty?: boolean;
+}
 
 /** What a person does with their mouse and keyboard. Places are in the picture's own pixels. */
 export type Hand =
@@ -457,7 +465,18 @@ export interface Runner {
   back(tab: string): Promise<Look>;
   close(tab: string): Promise<void>;
   look(tab: string): Promise<Look>;
-  wait(tab: string, text: string, ms: number): Promise<TabInfo & { found: boolean }>;
+  /**
+   * Waits for a text. With `givesUp` only as long as it can still come: `isStill` says that this is a new page,
+   * that nothing moves there any more, and that it has no line open to its site.
+   */
+  wait(
+    tab: string,
+    text: string,
+    ms: number,
+    how?: { givesUp?: boolean },
+  ): Promise<TabInfo & { found: boolean; isStill?: boolean }>;
+  /** Waits for all that came of what was done with `quick`. */
+  settle(tab: string): Promise<void>;
   /**
    * `passkey` names the login that answers if the page asks for one. Without it, a page that asks just
    * waits. `choose` picks from any list, also from one that the site made out of a button and a box.
@@ -467,8 +486,10 @@ export interface Runner {
     action: Action,
     more?: {
       passkey?: string | undefined;
-      /** Does not wait for the page to finish, because the next step will. */
+      /** Does not wait for what comes of it, because the next step says what to wait for. */
       quick?: boolean;
+      /** To do it once more does no harm. So it says `REF_STALE` as soon as the thing goes away. */
+      again?: boolean;
       /** How long the choices in a list may take to show up. */
       ms?: number;
     },
@@ -482,7 +503,7 @@ export interface Runner {
     tab: string,
     ref: string,
     secret: string,
-    more?: { user?: string | undefined; enter?: boolean; code?: boolean },
+    more?: { user?: string | undefined; enter?: boolean; code?: boolean; quick?: boolean },
   ): Promise<Change>;
   /** Does all of `fill` and more, on as many pages as it takes. Same checks. */
   signIn(secret: string, tab?: string): Promise<SignedIn>;

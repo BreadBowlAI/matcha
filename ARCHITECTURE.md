@@ -78,7 +78,8 @@ The agent types `matcha click t1 e3`. Open these files in this order, and you ha
 | 10   | The answer is printed as short text                                       | `apps/cli/src/print.ts`                  |
 
 Most of the time goes to the website. The command itself adds about 0.03 seconds, and a click about 0.1 more, to
-be sure that the page is done.
+be sure that the page is done. In `do`, fields don't wait: `settle` in `packages/core/src/steps.ts` waits once for all of
+them, and looks if they are still so, before anything is pressed.
 
 **Other paths** worth knowing:
 

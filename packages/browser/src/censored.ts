@@ -85,7 +85,8 @@ export function censored(
       ),
     close: (tab) => runner.close(tab),
     look: (tab) => inTab(tab, () => runner.look(tab)),
-    wait: (tab, text, ms) => inTab(tab, () => runner.wait(tab, text, ms)),
+    wait: (tab, ...args) => inTab(tab, () => runner.wait(tab, ...args)),
+    settle: (tab) => inTab(tab, () => runner.settle(tab)),
     act: (tab, action, more) =>
       inTab(tab, () => runner.act(tab, action, more), 'text' in action ? action.text : ''),
     glance: (url, words) =>

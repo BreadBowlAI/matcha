@@ -26,7 +26,7 @@ function page(things: Record<string, Target | (() => Target)>, more: string[] = 
       const thing = things[`${name}, to ${use}`] ?? things[name];
       return (typeof thing === 'function' ? thing() : thing) ?? { close: [] };
     }),
-    act: vi.fn(async (_tab: string, action: Action) => {
+    act: vi.fn(async (_tab: string, action: Action, _more?: { quick?: boolean }) => {
       tab = next;
       const { do: what, ...rest } = action;
       done.push([what, ...Object.values(rest).filter((one) => one !== false)].join(' '));
@@ -39,6 +39,7 @@ function page(things: Record<string, Target | (() => Target)>, more: string[] = 
       ...info,
       found: text.toLowerCase().includes(wanted.toLowerCase()),
     })),
+    settle: vi.fn(async () => {}),
     upload: vi.fn(async (_tab: string, place: string, [file]: ForPage[]) => {
       if (!things[place]) throw new MatchaError('NOT_FOUND', `No ${place} here.`);
       done.push(`upload ${place} ${file?.name}`);
@@ -101,9 +102,9 @@ describe('doing steps', () => {
     const { done, run } = page({
       Name: { ref: 'e1', is: 'field' },
       Country: { ref: 'e2', is: 'list' },
-      'I agree': { ref: 'e3', is: 'off' },
+      'I agree': () => ({ ref: 'e3', is: done.includes('click e3') ? 'on' : 'off' }),
       News: { ref: 'e4', is: 'on' },
-      Mail: { ref: 'e5', is: 'on' },
+      Mail: () => ({ ref: 'e5', is: done.includes('click e5') ? 'off' : 'on' }),
       Continue: button('e6'),
     });
     const steps = ['Name=Ada', 'Country=Norway', 'I agree=on', 'News=on', 'Mail=off'];
@@ -114,6 +115,111 @@ describe('doing steps', () => {
     expect(did).toEqual(['Name', 'Country', 'I agree', 'News', 'Mail', 'Tab', 'Continue']);
     expect({ problems, not_done }).toEqual({ problems: [], not_done: [] });
     expect(now.match(/^\+ /gm)).toHaveLength(6);
+  });
+
+  it('waits once for a whole form, right before the first press', async () => {
+    const { done, run, runner } = page({
+      Name: { ref: 'e1', is: 'field' },
+      Country: { ref: 'e2', is: 'list', picked: ['Norway'] },
+      News: () => ({ ref: 'e3', is: done.includes('click e3') ? 'on' : 'off' }),
+      Continue: button('e4'),
+    });
+    runner.settle.mockImplementation(async () => void done.push('wait'));
+    await run('Country=Norway', 'News=on', 'Name=Ada', 'Continue', 'see:Total');
+    expect(done).toEqual(['choose e2 Norway', 'click e3', 'type e1 Ada', 'wait', 'click e4']);
+    expect(runner.act.mock.calls.map(([, , more]) => more?.quick)).toEqual([
+      ...[true, true, true],
+      // After a press nobody can tell what is still the old page.
+      undefined,
+    ]);
+    // Words change no other field. And what is read next must not be the old answer.
+    done.length = 0;
+    runner.act.mockClear();
+    await run('Name=Ada', 'Continue');
+    await run('Country=Norway', 'see:Total');
+    expect(done).toEqual(['type e1 Ada', 'click e4', 'choose e2 Norway']);
+    expect(runner.act.mock.calls.map(([, , more]) => more?.quick)).toEqual([
+      true,
+      undefined,
+      false,
+    ]);
+  });
+
+  /** A form where another country empties the rest, as often as it is told to. */
+  function address(times: number) {
+    const now = { state: 'None', town: '' };
+    const form = page({
+      Country: { ref: 'e1', is: 'list', picked: ['USA'] },
+      State: () => ({ ref: 'e2', is: 'list', picked: [now.state] }),
+      Town: () => ({ ref: 'e3', is: 'field', isEmpty: now.town === '' }),
+      Send: button('e4'),
+    });
+    const { act } = form.runner;
+    const usual = act.getMockImplementation();
+    act.mockImplementation(async (tab, action) => {
+      if (action.do === 'choose' && action.ref === 'e2') now.state = `${action.option} (3 left)`;
+      if (action.do === 'type') now.town = action.text;
+      return (usual as NonNullable<typeof usual>)(tab, action);
+    });
+    let left = times;
+    form.runner.settle.mockImplementation(async () => {
+      if (left-- > 0) Object.assign(now, { state: 'None', town: '' });
+    });
+    return { ...form, now };
+  }
+  const steps = ['Country=USA', 'State=Texas', 'Town=Waco', 'Send'];
+
+  it('puts right what the page changed in other fields', async () => {
+    const { done, run, now } = address(1);
+    const { did, problems } = await run(...steps);
+    expect(done.slice(3)).toEqual(['choose e2 Texas', 'type e3 Waco', 'click e4']);
+    expect({ did, problems }).toEqual({ did: ['Country', 'State', 'Town', 'Send'], problems: [] });
+    expect(now).toEqual({ state: 'Texas (3 left)', town: 'Waco' });
+    // Also when no press comes after it.
+    const form = address(1);
+    await form.run(...steps.slice(0, 3));
+    expect(form.now).toEqual({ state: 'Texas (3 left)', town: 'Waco' });
+  });
+
+  it('does not press when a field does not stay as it was filled in', async () => {
+    const { done, run, runner, now } = address(1);
+    const usual = runner.act.getMockImplementation() as NonNullable<
+      ReturnType<typeof runner.act.getMockImplementation>
+    >;
+    runner.act.mockImplementation(async (tab, action) => {
+      const change = await usual(tab, action);
+      if (done.length > 3) now.state = 'None';
+      return change;
+    });
+    expect(await run(...steps)).toMatchObject({
+      did: ['Country', 'State', 'Town'],
+      problems: [{ name: 'Send', problem: expect.stringContaining('"State" does not stay as f') }],
+      not_done: ['Send'],
+    });
+    expect(done).not.toContain('click e4');
+  });
+
+  it('leaves alone what a page writes in its own way, and fields that went away', async () => {
+    const { done, run } = page({
+      Kind: { ref: 'e1', is: 'list', picked: ['Company'] },
+      Price: { ref: 'e2', is: 'field', isEmpty: false },
+      Note: { ref: 'e3', is: 'field', isEmpty: true },
+      Born: () => (done.length > 3 ? { close: [] } : { ref: 'e4', is: 'field' }),
+      Send: button('e5'),
+    });
+    const { problems } = await run('Born=1990', 'Kind=Company', 'Price=5000', 'Note=', 'Send');
+    expect(problems).toEqual([]);
+    expect(done).toHaveLength(5);
+  });
+
+  it('waits for what may change a secret, before that goes in', async () => {
+    const { matcha, browsers } = setup();
+    const steps = ['Kind=Company', 'Word=[secret: shop]', 'Go'];
+    await matcha.call(agent, 'do', { tab: 't1', steps });
+    const { settle, fill } = browsers[0] ?? {};
+    expect(settle).toHaveBeenCalledOnce();
+    const [settled = Infinity] = settle?.mock.invocationCallOrder ?? [];
+    expect(settled).toBeLessThan(fill?.mock.invocationCallOrder[0] ?? 0);
   });
 
   it('gives a file, and waits for its place if that is not there yet', async () => {
@@ -139,7 +245,7 @@ describe('doing steps', () => {
 
   it('picks from groups, and from lists that the site made itself', async () => {
     const { done, run } = page({
-      'Size > Large': { ref: 'e1', is: 'off' },
+      'Size > Large': () => ({ ref: 'e1', is: done.includes('click e1') ? 'on' : 'off' }),
       'Speed > Fast': { ref: 'e2', is: 'on' },
       Colour: button('e3'),
       'Shape, to click': { ref: 'e5', is: 'menu' },
@@ -270,6 +376,20 @@ describe('doing steps', () => {
       seen: [],
       problems: [{ name: 'see:Thank you', problem: '"Thank you" did not show up.' }],
     });
+    // The page can tell when there is nothing to wait for any more.
+    const { wait } = start.runner;
+    const nothing = { tab: 't1', url: '', title: '', found: false, isStill: true };
+    wait.mockResolvedValueOnce(nothing);
+    expect((await start.run('see:Thank you')).problems[0]?.problem).toBe(
+      '"Thank you" did not show up, and nothing moves on this page any more.',
+    );
+    // But who says how long gets that long.
+    expect(wait).toHaveBeenLastCalledWith('t1', 'Thank you', 0, { givesUp: false });
+    wait.mockResolvedValueOnce(nothing);
+    const { runner } = start;
+    const ask = { tab: 't1', steps: ['see:Thank you'], files: [], max: 50_000 };
+    await doSteps(runner as unknown as Runner, ask);
+    expect(wait).toHaveBeenLastCalledWith('t1', 'Thank you', 5000, { givesUp: true });
   });
 
   it('says when a press changed nothing', async () => {
@@ -377,7 +497,9 @@ describe('"do" for agents', () => {
     expect(await matcha.call(agent, 'do', steps('Word=[secret: shop]'))).toMatchObject({
       did: ['Name', 'Word'],
     });
-    expect(browsers[0]?.fill.mock.calls).toEqual([['t1', 'e1', 'shop', { code: false }]]);
+    expect(browsers[0]?.fill.mock.calls).toEqual([
+      ['t1', 'e1', 'shop', { code: false, quick: false }],
+    ]);
   });
 
   it('lets other commands use names too', async () => {

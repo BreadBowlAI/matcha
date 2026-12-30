@@ -628,6 +628,102 @@ async function respond(
         `<button id="go" disabled onclick="setTimeout(() => list.insertAdjacentHTML('beforeend', '<li>Thank you</li>'), 60)">Send</button>
          <ul id="list"></ul><script>setTimeout(() => { go.disabled = false }, 1500)</script>`,
       );
+    // With another country, the states are others too, and the town is asked for again. With ?ask the site
+    // says which states there are. With ?never no state stays picked.
+    case '/address': {
+      const [ms, isNever] = [Number(url.searchParams.get('ms')), url.searchParams.has('never')];
+      const wait = url.searchParams.has('ask') ? `fetch('/slow?ms=${ms}')` : `later(${ms})`;
+      const states = '<option>None</option><option>Ohio</option><option>Texas</option>';
+      return page(
+        'Address',
+        `<label>Country <select id="land"><option>Spain</option><option>USA</option></select></label>
+         <label>State <select id="state">${states}</select></label>
+         <label>Town <input id="town"></label><label><input type="checkbox" id="gift"> Gift</label>
+         <button onclick="said.textContent = ['Sent ' + ++times, land.value, state.value, town.value, gift.checked].join(', ')">Send</button>
+         <p id="said"></p><script>
+           let times = 0;
+           const later = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+           const anew = () => { state.innerHTML = '${states}'; town.value = ''; };
+           land.onchange = () => ${wait}.then(anew);
+           ${isNever ? 'state.onchange = () => { state.selectedIndex = 0; };' : ''}
+         </script>`,
+      );
+    }
+    // Every choice draws the whole form anew, a moment later. It shows what the page knew when that choice was
+    // made, so what was filled in meanwhile is gone.
+    case '/redraw': {
+      const ms = Number(url.searchParams.get('ms'));
+      return page(
+        'Redraw',
+        `<div id="form"></div><p id="said"></p><script>
+           let [now, times] = [{ kind: 'Person', news: false, name: '' }, 0];
+           const draw = () => {
+             form.innerHTML = '<label>Kind <select id="kind"><option>Person</option><option>Company</option></select></label>'
+               + '<label><input type="checkbox" id="news"> News</label><label>Name <input id="who"></label>'
+               + '<button id="send">Send</button>';
+             [kind.value, news.checked, who.value] = [now.kind, now.news, now.name];
+             const change = (what) => {
+               const next = { ...now, ...what };
+               fetch('/slow?ms=${ms}').then(() => { now = next; draw(); });
+             };
+             kind.onchange = () => change({ kind: kind.value });
+             news.onchange = () => change({ news: news.checked });
+             who.onchange = () => change({ name: who.value });
+             send.onclick = () => { said.textContent = ['Sent ' + ++times, kind.value, news.checked, who.value].join(', '); };
+           };
+           draw();
+         </script>`,
+      );
+    }
+    // Every choice loads the page again, a moment later, and only takes along what it was loaded with.
+    case '/shelf': {
+      const { sort = 'Popular', stock = 'false', ms = '0' } = Object.fromEntries(url.searchParams);
+      const go = (what: string) =>
+        `setTimeout(() => { location = '?' + new URLSearchParams({ sort: '${sort}', stock: '${stock}', ms: '${ms}', ${what} }) }, ${ms})`;
+      return page(
+        'Shelf',
+        `<label>Sort by <select onchange="const sort = this.value; ${go('sort')}">
+           ${['Popular', 'Price'].map((one) => `<option ${one === sort ? 'selected' : ''}>${one}</option>`).join('')}
+         </select></label>
+         <label><input type="checkbox" ${stock === 'true' ? 'checked' : ''}
+           onchange="const stock = this.checked; ${go('stock')}"> In stock</label>
+         <button onclick="said.textContent = 'Shown by ${sort}, ${stock}'">Show</button><p id="said"></p>`,
+      );
+    }
+    // Like many long lists: when it scrolls, it draws anew what comes into sight.
+    case '/long-list':
+      return page(
+        'Long list',
+        `<p id="say"></p><div style="height: 3000px"></div><div id="box"></div><script>
+           let times = 0;
+           const draw = () => {
+             box.innerHTML = '<button>Buy</button>';
+             box.firstChild.onclick = () => { say.textContent = 'Bought ' + ++times; };
+           };
+           draw();
+           addEventListener('scroll', draw, { once: true });
+         </script>`,
+      );
+    // Nobody has to do anything here. The news comes in by itself, over a line that stays open.
+    case '/build':
+      return page(
+        'Build',
+        `<p id="say">Running</p><script>
+           new EventSource('/news?ms=${Number(url.searchParams.get('ms'))}').onmessage = ({ data }) => { say.textContent = data; };
+         </script>`,
+      );
+    case '/news':
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      response.write(': hello\n\n');
+      setTimeout(() => response.write('data: Passed\n\n'), Number(url.searchParams.get('ms')));
+      return;
+    // The site says at once that it got the order, and the page takes its time to say so.
+    case '/order-late':
+      return page(
+        'Order',
+        `<button onclick="fetch('/api/people?q=').then(() => setTimeout(() => { say.textContent = 'Order placed' }, 2200))">Order</button>
+         <p id="say"></p>`,
+      );
     // Nothing gets through to the page while it is busy with this. Without a time, it never ends.
     case '/busy':
       return page(

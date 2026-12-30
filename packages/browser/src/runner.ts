@@ -327,8 +327,12 @@ export class ChromiumRunner implements Runner {
     return (await this.#tab(id)).look();
   }
 
-  async wait(id: string, text: string, ms: number): Promise<TabInfo & { found: boolean }> {
-    return (await this.#tab(id)).wait(text, ms);
+  async wait(id: string, text: string, ms: number, how: { givesUp?: boolean } = {}) {
+    return (await this.#tab(id)).wait(text, ms, how);
+  }
+
+  async settle(id: string): Promise<void> {
+    await (await this.#tab(id)).settle();
   }
 
   async find(id: string, name: string, use: Use, ms: number): Promise<Target> {
@@ -343,7 +347,7 @@ export class ChromiumRunner implements Runner {
     id: string,
     ref: string,
     name: string,
-    more: { user?: string | undefined; enter?: boolean; code?: boolean } = {},
+    more: { user?: string | undefined; enter?: boolean; code?: boolean; quick?: boolean } = {},
   ): Promise<Change> {
     return this.#acting.fill(await this.#tab(id), ref, name, more);
   }

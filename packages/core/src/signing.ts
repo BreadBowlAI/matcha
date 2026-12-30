@@ -135,7 +135,7 @@ interface Walking {
   login: Login;
   /** What goes in the blanks. */
   values?: Record<string, string>;
-  seconds: number;
+  seconds?: number | undefined;
   max?: number | undefined;
 }
 

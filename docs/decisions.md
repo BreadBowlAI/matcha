@@ -1,6 +1,6 @@
 # Decisions
 
-The 30 choices that make Matcha what it is. If you change one, change its row too. Smaller choices are explained in the
+The 38 choices that make Matcha what it is. If you change one, change its row too. Smaller choices are explained in the
 code, next to what they are about.
 
 ## The shape
@@ -17,13 +17,16 @@ code, next to what they are about.
 
 ## When it isn't sure
 
-| #   | We chose                                                     | Instead of                    | Because                                                                        |
-| --- | ------------------------------------------------------------ | ----------------------------- | ------------------------------------------------------------------------------ |
-| 8   | It changes nothing, says what it sees, and the agent decides | Pick the most likely one      | Asking costs a turn. A wrong press can cost an account, and nobody may notice  |
-| 9   | A name is the whole name that the page shows                 | The closest match             | "Delete" is not "Delete account", and "Name" is not "Name on card"             |
-| 10  | A change is sent once, and a login is tried once             | Try again                     | To read twice is harmless, and to order twice is not. And sites lock accounts  |
-| 11  | Exit code 0 only when it is really so                        | 0 when the command itself ran | A script goes on after 0, and would press "Pay" without a yes                  |
-| 12  | At a check for robots it gets a person. No disguise          | Look like another browser     | The site asks for a person, so a person answers. A disguise breaks every month |
+| #   | We chose                                                                 | Instead of                                                   | Because                                                                                                            |
+| --- | ------------------------------------------------------------------------ | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| 8   | It changes nothing, says what it sees, and the agent decides             | Pick the most likely one                                     | Asking costs a turn. A wrong press can cost an account, and nobody may notice                                      |
+| 9   | A name is the whole name that the page shows                             | The closest match                                            | "Delete" is not "Delete account", and "Name" is not "Name on card"                                                 |
+| 10  | A change is sent once, and a login is tried once                         | Try again                                                    | To read twice is harmless, and to order twice is not. And sites lock accounts                                      |
+| 11  | Exit code 0 only when it is really so                                    | 0 when the command itself ran                                | A script goes on after 0, and would press "Pay" without a yes                                                      |
+| 12  | At a check for robots it gets a person. No disguise                      | Look like another browser                                    | The site asks for a person, so a person answers. A disguise breaks every month                                     |
+| 36  | The agent says what to wait for, and Matcha sees when it is there        | Leave waiting to the agent, or wait the same after each step | Only the agent knows what comes next, and only Matcha sees the page all the time. A guess is too short or too long |
+| 37  | Fields are filled in without waiting, then looked at once, and put right | Wait after each field, or trust that it stayed               | A field says how things should be, so it may be said again. A press may not, so it waits until all is right        |
+| 38  | It stops waiting early only when it is sure that nothing can come        | Stop when the page looks quiet                               | A quiet page can still get news. To be wrong there costs the agent a turn, and that is slower than any wait        |
 
 ## Keys and sessions
 

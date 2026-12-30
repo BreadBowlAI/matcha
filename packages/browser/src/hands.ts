@@ -16,10 +16,16 @@ export async function click(
 ): Promise<void> {
   const how = { timeout, noWaitAfter: true, ...(position && { position }) };
   await thing.click(how).catch((error: unknown) => {
-    const wasClicked = /performing click action[^\n]*\s*$/.test(String(error));
-    if (!wasClicked) throw error;
+    const wasClicked = /(?:performing click action|click action done)[^\n]*\s*$/.test(
+      String(error),
+    );
+    if (!wasClicked || wasGone(error)) throw error;
   });
 }
+
+/** It went away before it was clicked, so no page has heard of this click. Only for a thing that is held. */
+export const wasGone = (error: unknown): boolean =>
+  /Element is not attached to the DOM/.test(String(error));
 
 /** Presses a key. A page that is busy with it for long has it too. */
 export async function press(page: Page, key: string): Promise<void> {

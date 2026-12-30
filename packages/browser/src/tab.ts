@@ -7,12 +7,12 @@ import {
   type Censor,
   type Extra,
   findNamed,
+  type Held,
   hide,
   hideTokens,
   inPlaceOf,
   isBotCheck,
   type KeyOnPage,
-  type Kind,
   type Look,
   noTab,
   type Scope,
@@ -416,7 +416,11 @@ export class Tab {
     ];
   }
 
-  async wait(text: string, ms: number): Promise<TabInfo & { found: boolean }> {
+  async wait(
+    text: string,
+    ms: number,
+    { givesUp = false }: { givesUp?: boolean } = {},
+  ): Promise<TabInfo & { found: boolean; isStill?: boolean }> {
     const deadline = Date.now() + ms;
     const wanted = text.toLowerCase();
     for (;;) {
@@ -425,7 +429,10 @@ export class Tab {
       // Hide first. Otherwise "found" would let someone guess a secret letter by letter.
       const { value } = hide(read, await this.#secrets.toHide());
       const found = this.#secrets.quiet(value).some((line) => line.toLowerCase().includes(wanted));
-      if (found || Date.now() >= deadline) return { ...(await this.info()), found };
+      const isStill = givesUp && !found && (await this.loading.isDone(STILL_MS));
+      if (found || isStill || Date.now() >= deadline) {
+        return { ...(await this.info()), found, ...(isStill && { isStill }) };
+      }
       await sleep(Math.min(300, Math.max(0, deadline - Date.now())));
     }
   }
@@ -458,7 +465,16 @@ export class Tab {
         if (!this.seen?.lines.some((line) => line.includes(`[${found.ref}]`))) {
           await this.remember();
         }
-        return { ...found, is: await (await this.thing(found.ref)).evaluate(kindOfThing) };
+        const about = await this.ask(found.ref, heldBy).catch((error: unknown) => {
+          // Some pages draw it anew all the time.
+          if (!isStale(error) || Date.now() > end + ACT_MS) throw error;
+        });
+        // It went away right then, and there may be another one in its place.
+        if (!about) continue;
+        const { picked, ...held } = about;
+        if (!picked) return { ...found, ...held };
+        const { value } = hide(picked, await this.#secrets.toHide());
+        return { ...found, ...held, picked: value.map((one) => this.#secrets.quiet(one)) };
       }
       if ('many' in found) return found;
       const isStill = (await this.loading.idleFor()) > STILL_MS;
@@ -561,6 +577,20 @@ export class Tab {
     const found = this.page.locator(`aria-ref=${ref}`);
     if ((await found.count().catch(() => 0)) !== 1) throw stale(ref);
     return found;
+  }
+
+  /** Asks the page about a thing. Playwright would wait for one that has just gone away. */
+  async ask<T>(ref: string, question: (element: Element) => T): Promise<T> {
+    const [element] = await (await this.thing(ref)).elementHandles();
+    try {
+      if (!element) throw stale(ref);
+      return (await element.evaluate(question)) as T;
+    } catch (error) {
+      await this.thing(ref);
+      throw error;
+    } finally {
+      await element?.dispose().catch(() => {});
+    }
   }
 
   /** The same, and it stays that one thing when the page changes. */
@@ -940,6 +970,9 @@ const isSent = (request: Request) => methods.some((one) => one === request.metho
 
 const isPicture = (request: Request) => /^(?:image|media)$/.test(request.resourceType());
 
+export const isStale = (error: unknown): boolean =>
+  error instanceof MatchaError && error.code === 'REF_STALE';
+
 const stale = (ref: string) =>
   new MatchaError('REF_STALE', `${ref} is not on the page any more. Look at the tab again.`);
 
@@ -959,18 +992,23 @@ export const firstLine = (error: unknown) =>
   (error instanceof Error ? error.message : String(error)).split('\n')[0] ?? '';
 
 /** Runs inside the page. */
-function kindOfThing(element: Element): Kind {
-  if (element.matches('select')) return 'list';
+function heldBy(element: Element): Held {
+  if (element instanceof HTMLSelectElement) {
+    return { is: 'list', picked: [...element.selectedOptions].map((one) => one.label.trim()) };
+  }
   if (element.matches('input[type=checkbox], input[type=radio]')) {
-    return (element as HTMLInputElement).checked ? 'on' : 'off';
+    return { is: (element as HTMLInputElement).checked ? 'on' : 'off' };
   }
   // Where several can be picked, pressing one again takes it away.
   const isOneOfMany = element.closest('[role=option]')?.closest('[aria-multiselectable=true]');
   const checked = element.getAttribute(isOneOfMany ? 'aria-selected' : 'aria-checked');
-  if (checked !== null) return checked === 'true' ? 'on' : 'off';
-  const isField = element.matches('input:not([readonly]), textarea:not([readonly])');
-  if (isField || (element as HTMLElement).isContentEditable) return 'field';
-  return element.matches('[aria-haspopup]:not([aria-haspopup=false]), [aria-expanded]')
-    ? 'menu'
-    : 'button';
+  if (checked !== null) return { is: checked === 'true' ? 'on' : 'off' };
+  if (element.matches('input:not([readonly]), textarea:not([readonly])')) {
+    return { is: 'field', isEmpty: (element as HTMLInputElement).value === '' };
+  }
+  if ((element as HTMLElement).isContentEditable) {
+    return { is: 'field', isEmpty: !element.textContent?.trim() };
+  }
+  const opens = element.matches('[aria-haspopup]:not([aria-haspopup=false]), [aria-expanded]');
+  return { is: opens ? 'menu' : 'button' };
 }
