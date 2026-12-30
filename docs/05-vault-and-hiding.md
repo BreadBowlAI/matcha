@@ -156,15 +156,21 @@ read the key. So can the agent. The guide tells it not to, but nothing stops it.
 | Rule                                            | Why                                                                                       |
 | ----------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | Only API keys. No logins, and nothing only-me   | A file stays open when the vault is locked                                                |
-| No password that was saved as a key             | Otherwise a page could talk an agent into that, in two steps                              |
+| Nothing with a whole password of a login in it  | Someone could have saved that as a key too                                                |
 | Only from the command line, on this machine     | Any other caller, like MCP or one with a key of its own, would have to be told them       |
 | The command writes the file, not the server     | It can write only where whoever typed it can                                              |
 | Never over another value without `--replace`    | A `.env` is not in Git, so nobody could get the old one back                              |
-| All of the file or nothing, one after the other | With a full disk, or ten agents at once, nothing that was in it is gone                   |
+| All of the file or nothing, one after the other | With a full disk, or ten agents of one Matcha at once, nothing that was in it is gone     |
 | It reads the result first, like programs do     | With an odd quote in the file, a key could end up in another name. Then it writes nothing |
 | Not in a file for everybody, `.env.example`     | That one is made to be shared                                                             |
 | It says when Git would take the file along      | That is how most keys get out                                                             |
 | A line in the log, with the names               | The person can see which key went where: `matcha log`                                     |
+
+**What is typed in a password field can't be saved as a key.** It makes no difference who typed it, if letters in it were
+changed after that, or if the page shows it by now. Otherwise a page could talk an agent into saving your password as a key, and
+then into putting that in a file. It can still be saved as a login. A field that nobody can type in is different: some sites
+show a new key in one. This is no lock either: a site that has your password can show it somewhere else, in a form that nobody
+knows.
 
 Such a file is not given to a page either: [a key belongs on its own site only](#every-way-out-must-be-covered). Is the command
 killed in the middle of writing? Then `.env.matcha-unfinished` can be left, with the keys in it. The next `secret write` to that

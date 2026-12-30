@@ -91,6 +91,15 @@ describe('a .env file', () => {
     expect(lost(text, ...all)).toEqual(['A', 'F']);
   });
 
+  it('may have names that start with a number', () => {
+    expect(put('2FA_SECRET=abc\n', key('KEY', '1'))).toBe('2FA_SECRET=abc\nKEY=1\n');
+  });
+
+  it('is called by its name when only some programs can read it', () => {
+    const text = 'DIR="C:\\d\\"\nB="\none two"\n';
+    expect(() => put(text, key('KEY', '1'))).toThrow(/^\.env is not a \.env file: line 3 /);
+  });
+
   it.each([
     ['{ "key": "sk_live_1" }', 1],
     ['A=1\n[default]\nB=2', 2],

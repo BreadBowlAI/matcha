@@ -23,7 +23,7 @@ import {
 import { Asks, infoOf, randomId } from './asks.ts';
 import { Blanks } from './blanks.ts';
 import { downloadAll } from './downloads.ts';
-import { hideRandom, namesIn, type ToHide, toHideOf } from './hide.ts';
+import { hide, hideRandom, namesIn, type ToHide, toHideOf } from './hide.ts';
 import { keepShortcut } from './keeping.ts';
 import { Live } from './live.ts';
 import { Manifests } from './manifests.ts';
@@ -500,13 +500,20 @@ export class Matcha {
         vault.granted(who.tenant, place),
         vault.everything(who.tenant),
       ]);
-      const logins = everything.filter(({ kind }) => kind === 'login');
+      const passwords = everything
+        .filter(({ kind }) => kind === 'login')
+        .flatMap(toHideOf)
+        .map(({ value }) => ({ name: 'of a login', value }));
       const given = keys.map(({ variable, secret }) => {
         const found = real.find(({ name }) => name === secret);
         if (!found?.value) throw noSecret(secret);
-        // A field that a password was filled in can be saved as a key, and that must be no way out.
-        if (logins.some((login) => hasPartOf(found.value ?? '', login))) {
-          throw notForFile(found, `${secret} has a password in it, and those never go in a file.`);
+        // One that someone saved as a key as well. Only a whole one: a no to a part would help to guess it.
+        if (hide(found.value, passwords).names.includes('of a login')) {
+          throw new MatchaError(
+            'NOT_ALLOWED',
+            `${secret} has the password of a login in it, and those never go in a file. A program can use it without a file.`,
+            { next: 'help exec' },
+          );
         }
         return { variable, secret, value: found.value };
       });
@@ -1071,8 +1078,12 @@ const noSecret = (name: string) =>
 
 /** A file stays open for everything on this computer. So passwords and what is only-me never go in one. */
 function checkForFile(secret: SecretInfo, isOnlyMe: boolean): void {
-  const { name, kind } = secret;
-  if (kind === 'login') throw notForFile(secret, `${name} is a login. Only keys can go in a file.`);
+  const { name, kind, sites } = secret;
+  if (kind === 'login') {
+    throw new MatchaError('NOT_ALLOWED', `${name} is a login. Only keys can go in a file.`, {
+      next: `ask secret "An API key for ${sites[0]}" --name ${name}-key --site ${sites[0]} --as key`,
+    });
+  }
   if (isOnlyMe) {
     throw new MatchaError(
       'NOT_ALLOWED',
@@ -1080,27 +1091,6 @@ function checkForFile(secret: SecretInfo, isOnlyMe: boolean): void {
       { next: 'help exec' },
     );
   }
-}
-
-const notForFile = ({ name, sites }: Pick<Secret, 'name' | 'sites'>, why: string) =>
-  new MatchaError('NOT_ALLOWED', why, {
-    next: `ask secret "An API key for ${sites[0]}" --name ${name}-key --site ${sites[0]} --as key`,
-  });
-
-/** A key and a password may well have a word in common, but not this much. */
-const LEAST_SAME = 8;
-
-/** Is half of a password in there? One that was filled in can have a letter more by now, or one less. */
-function hasPartOf(value: string, { value: password, code }: Secret): boolean {
-  const text = value.toLowerCase();
-  return [password, code?.secret].some((one) => {
-    if (!one) return false;
-    const half = Math.max(LEAST_SAME, Math.ceil(one.length / 2));
-    const size = Math.min(half, one.length, text.length);
-    return Array.from({ length: one.length - size + 1 }, (_, at) =>
-      one.toLowerCase().slice(at, at + size),
-    ).some((part) => text.includes(part));
-  });
 }
 
 /** Why an environment can't use a secret, and how to change that. */

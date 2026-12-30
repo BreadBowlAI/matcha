@@ -20,7 +20,7 @@ interface Part {
   comment: string;
 }
 
-const NAME = /[^\S\n]*(export[^\S\n]+)?([A-Za-z_][\w.-]*)[^\S\n]*=/y;
+const NAME = /[^\S\n]*(export[^\S\n]+)?(\w[\w.-]*)[^\S\n]*=/y;
 /**
  * Only a comment may come after the last quote. Otherwise it is not the last one, or the quotes are
  * part of the value: DIR="C:\data\" is all of it. One line comes before many, also when that means
@@ -94,10 +94,10 @@ export function withKeys(parts: Part[], keys: FileKey[], file: string): string {
   const ways = [QUOTES, QUOTES.toReversed()];
   for (const quotes of ways) {
     const text = filled(parts, keys, quotes);
-    if (isRight(before, text, keys)) return text;
+    if (isRight(before, text, keys, file)) return text;
   }
   const odd = keys.find((key) =>
-    ways.every((quotes) => !isRight('', filled([], [key], quotes), [key])),
+    ways.every((quotes) => !isRight('', filled([], [key], quotes), [key], file)),
   );
   throw new MatchaError(
     'NOT_SUPPORTED',
@@ -134,24 +134,24 @@ function filled(parts: Part[], keys: FileKey[], quotes: string[]): string {
  * Reads it back in the ways that programs do. Each key has to be there, and every other name has to
  * have what it had, in one of these ways at least.
  */
-function isRight(before: string, after: string, keys: FileKey[]): boolean {
+function isRight(before: string, after: string, keys: FileKey[], file: string): boolean {
   // In these a shell, or a tool that reads like one, puts something else.
   if (keys.some(({ value }) => value.includes("'") && /["\\$`]/.test(value))) return false;
   const given = Object.fromEntries(keys.map(({ variable, value }) => [variable, value]));
-  const was = READERS.map((read) => read(before));
-  return READERS.map((read) => read(after)).every((now) =>
+  const was = READERS.map((read) => read(before, file));
+  return READERS.map((read) => read(after, file)).every((now) =>
     Object.keys(Object.assign({}, ...was, now, given)).every((name) =>
       name in given ? now[name] === given[name] : was.some((old) => old[name] === now[name]),
     ),
   );
 }
 
-const valuesIn = (text: string, quotes: RegExp): NodeJS.Dict<string> =>
+const valuesIn = (text: string, file: string, quotes: RegExp): NodeJS.Dict<string> =>
   Object.fromEntries(
-    partsOf(text, '', quotes).flatMap(({ name, value }) => (name ? [[name, value]] : [])),
+    partsOf(text, file, quotes).flatMap(({ name, value }) => (name ? [[name, value]] : [])),
   );
-const READERS: ((text: string) => NodeJS.Dict<string>)[] = [
-  parseEnv,
-  (text) => valuesIn(text, QUOTED),
-  (text) => valuesIn(text, LONGEST),
+const READERS: ((text: string, file: string) => NodeJS.Dict<string>)[] = [
+  (text) => parseEnv(text),
+  (text, file) => valuesIn(text, file, QUOTED),
+  (text, file) => valuesIn(text, file, LONGEST),
 ];

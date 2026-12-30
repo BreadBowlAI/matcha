@@ -414,24 +414,30 @@ describe('keys in a file', () => {
       secret: 'JBSWY3DPEHPK3PXPABCD',
     } as const;
     await vault.put('local', { id: 'home' }, { name: 'shop', kind: 'login', sites, value, code });
-    const copies = [
-      value,
-      `${value}x`,
-      value.slice(1, -1),
-      value.replace('Z9', '!'),
-      value.slice(3, 9),
-    ];
-    for (const [index, copy] of [...copies, 'jbswy3dpehpk3pxpabcd'].entries()) {
+    const copies = [value, `${value}x`, `a${value}`, btoa(value), 'jbswy3dpehpk3pxpabcd'];
+    for (const [index, copy] of copies.entries()) {
       const name = `copy-${index}`;
       await vault.put('local', place, { name, kind: 'api_key', sites, value: copy });
       const said = write(local, ['A=aws-id', `B=${name}`]);
-      await expect(said, copy).rejects.toThrow(`${name} has a password in it`);
+      await expect(said, copy).rejects.toMatchObject({
+        message: expect.stringContaining(`${name} has the password of a login in it`),
+        next: 'help exec',
+      });
       await expect(said).rejects.not.toThrow('shop');
     }
-    // A word that is in both means nothing.
-    const url = 'postgres://shop-pLn4:other@db.test/shop';
-    await vault.put('local', place, { name: 'db', kind: 'api_key', sites, value: url });
-    expect(await write(local, ['A=db'])).toMatchObject({ keys: [{ value: url }] });
+  });
+
+  it('say nothing about a part of a password, or it could be guessed bit by bit', async () => {
+    const { vault, place, sites, write } = await start();
+    const value = 'maple-Tr33house';
+    await vault.put('local', { id: 'home' }, { name: 'bank', kind: 'login', sites, value });
+    const url = 'postgres://maple-Tr33@db.test/house';
+    const guesses = ['maple-', 'maple-T', 'maple-Tr33hous', 'maple-tr33house', url];
+    for (const [index, guess] of guesses.entries()) {
+      const name = `guess-${index}`;
+      await vault.put('local', place, { name, kind: 'api_key', sites, value: guess });
+      expect(await write(local, [`A=${name}`])).toMatchObject({ keys: [{ value: guess }] });
+    }
   });
 
   it('need a name that a program can read, and each one once', async () => {

@@ -735,8 +735,18 @@ async function respond(
     case '/reveal':
       return page(
         'Reveal',
+        // Some sites put another field in its place.
         `<input type="password" aria-label="Password" id="p">
-         <button onclick="p.type='text'">Show password</button>`,
+         <button onclick="${
+           url.searchParams.has('swap')
+             ? "const next = document.createElement('input'); next.ariaLabel = 'Password'; next.value = p.value; p.replaceWith(next)"
+             : "p.type = 'text'"
+         }">Show password</button>`,
+      );
+    case '/covered-key':
+      return page(
+        'Key',
+        `<input type="password" readonly aria-label="Key" value="${newKey}"><button>Copy</button>`,
       );
     case '/frame':
       return page('Frame', `<iframe src="${url.searchParams.get('src')}"></iframe>`);

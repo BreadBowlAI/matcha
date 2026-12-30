@@ -40,6 +40,7 @@ code, next to what they are about.
 | 21  | Requests are sent from inside the browser                                    | A separate program with copied cookies                  | Some sites end a login that shows up in two places                                                 |
 | 22  | Chromium's sandbox is on, and private addresses are closed                   | Turn it off when it is in the way                       | Agents visit pages that nobody has checked                                                         |
 | 31  | A key goes in a file only when the agent says so, with `secret write`        | Never, or copy it from the page                         | Some code signs with its key, or starts without Matcha. Then the agent need not read it            |
+| 32  | What is typed in a password field is never saved as a key                    | Look for a login's letters in what goes in a file       | Letters can be changed first, and each no would help to guess a password                           |
 
 ## Blind mode, manifests and shortcuts
 

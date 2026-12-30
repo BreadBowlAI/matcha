@@ -70,9 +70,9 @@ Please read this part.
   only `MATCHA_URL` and `MATCHA_KEY`.
 - **An API key in a file.** `secret write` puts the real key in a `.env`, because some code needs that. The agent is not
   told the key, but it can open the file like any other. So a page that tricks an agent on your computer could get it that
-  way, also a key that is in no file yet. Matcha refuses that for logins, also when a password was saved as a key, and for
-  all that is only-me. An agent that only has a `MATCHA_URL` and a `MATCHA_KEY` can't do it at all, so that is the way to
-  rule it out. `matcha log` says which key went where.
+  way, also a key that is in no file yet. Matcha refuses that for logins and for all that is only-me, and
+  [what is typed in a password field can't be saved as a key](05-vault-and-hiding.md#keys-in-a-file). An agent that only has a
+  `MATCHA_URL` and a `MATCHA_KEY` can't do it at all, so that is the way to rule it out. `matcha log` says which key went where.
 - **A shortcut from somebody else.** It can't run code, see a secret or leave its site. But it presses what it says, and asks
   the site for what it says, as the person who is signed in there. And your agents see its comments. So read it first, like anything that you run.
 - **A copied environment is a signed-in browser.** `--from main` without `--site` copies every login. Copy

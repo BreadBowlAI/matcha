@@ -662,6 +662,43 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         expect(vault.at(-1)).toMatchObject({ name: 'new-key', value: newKey });
       });
 
+      it.for(['/reveal', '/reveal?swap'])(
+        'saves no password as a key, however it was changed: %s',
+        async (path, { runner, vault }) => {
+          const value = 'x7Kq9mW2vT8bR3pLc5Yd';
+          vault.push({ name: 'shop', kind: 'login', sites: [site.host], value });
+          const { tab, ref } = await visit(runner, site.origin + path);
+          await runner.fill(tab, ref('Password'), 'shop');
+          const save = (id: string | undefined, from: string) =>
+            runner.save(id, from, { name: 'way-out', as: 'key' }).then(() => 'saved', String);
+          const press = async (keys: string[]) => {
+            for (const key of keys) await runner.act(tab, { do: 'press', key });
+          };
+          const field = async () => (await see(runner, tab)).ref('Password');
+          await press(['End', 'ArrowLeft', 'ArrowLeft', 'z', 'Home', 'Delete']);
+          expect(await save(tab, await field())).toContain('a field to type a password in');
+          // It is an ordinary field now, and Matcha hides what looks like a key in there.
+          await runner.act(tab, click(ref('Show password')));
+          expect(await save(tab, await field())).toContain('a field to type a password in');
+          await runner.act(tab, click(await field()));
+          await press(['End', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft', 'Delete', 'Q']);
+          expect(await save(tab, await field())).toContain('a field to type a password in');
+          const { page } = await see(runner, tab);
+          const [number = ''] = /(?<=hidden )h\d+/.exec(page) ?? [];
+          expect(await save(undefined, number)).toContain('a field to type a password in');
+          expect(vault.map(({ name }) => name)).not.toContain('way-out');
+          // It is still one to sign in with.
+          const as = { name: 'shop-2', as: 'password' } as const;
+          expect(await runner.save(tab, await field(), as)).toMatchObject({ kind: 'login' });
+        },
+      );
+
+      it('saves a key that a page shows in a password field', async ({ runner, vault }) => {
+        const { tab, ref } = await visit(runner, `${site.origin}/covered-key`);
+        await runner.save(tab, ref('Key'), { name: 'covered', as: 'key' });
+        expect(vault.at(-1)).toMatchObject({ kind: 'api_key', value: newKey });
+      });
+
       it('hides a new key wherever the page puts it, and lets no page add a line', async ({
         runner,
       }) => {

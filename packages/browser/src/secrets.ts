@@ -1,3 +1,5 @@
+/// <reference lib="dom" />
+// Some functions in this file run inside the page.
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
   type Censor,
@@ -34,7 +36,7 @@ import {
   siteOf,
   type TabInfo,
 } from '@matcha/protocol';
-import type { BrowserContext, ElementHandle, Frame, Page } from 'playwright-core';
+import type { BrowserContext, ElementHandle, Frame, JSHandle, Page } from 'playwright-core';
 import { findAsked } from './fields.ts';
 import { ACT_MS } from './hands.ts';
 import { FRAME_MS, framesOf, soon } from './loading.ts';
@@ -101,6 +103,10 @@ export class Secrets {
   /** The same, however a page draws them. */
   #keptLetters = new Set<string>();
   readonly #typed = new Set<string>();
+  /** What was in a field to type a password in, however it was changed there. It never becomes a key. */
+  readonly #passwords = new Set<string>();
+  /** Where someone typed one. The field can be an ordinary one by now, and still have it. */
+  readonly #typedIn = new WeakMap<Frame, JSHandle<Document>>();
   /** One-time codes that were filled in, and when to stop hiding them. */
   readonly #codes = new Map<string, number>();
   /** The last turn each login used a code for. Sites take a code only once. */
@@ -283,14 +289,43 @@ export class Secrets {
 
   async rememberPasswords(page: Page): Promise<void> {
     const read = async (frame: Frame) => {
+      // Nothing at all means that this page is gone, or that nobody typed one in it yet.
+      const inFocus = await this.#typedIn
+        .get(frame)
+        ?.evaluate(writtenIn)
+        .catch(() => undefined);
+      if (inFocus) this.#neverKey(inFocus);
       const fields = await frame.locator('input[type=password]').all();
-      return Promise.all(fields.map((field) => field.inputValue({ timeout: 500 }).catch(() => '')));
+      const values = await Promise.all(
+        fields.map(async (field) => {
+          const value = await field.inputValue({ timeout: 500 }).catch(() => '');
+          if (value === '') return { value, isTyped: false };
+          // Some sites show a new key in one that nobody can type in.
+          const locked = await field.getAttribute('readonly', { timeout: 500 }).catch(() => null);
+          return { value, isTyped: locked === null };
+        }),
+      );
+      const typed = values.filter(({ isTyped }) => isTyped);
+      for (const { value } of typed) this.#neverKey(value);
+      if (typed.length > 0 && inFocus === undefined) {
+        const here = await frame.evaluateHandle(() => document).catch(() => undefined);
+        if (here) this.#typedIn.set(frame, here);
+      }
+      return values.map(({ value }) => value);
     };
     // A page inside this one can be stuck for ever, and then it has nothing to read either.
     const all = await Promise.all(
       framesOf(page).map((frame) => soon(read(frame), FRAME_MS, []).catch(() => [])),
     );
     for (const value of all.flat()) if (value.length >= SHORTEST_SECRET) this.#typed.add(value);
+  }
+
+  /** A page can show a part of it that looks like a key, and that part gets a number too. */
+  #neverKey(text: string): void {
+    const parts = [...randomIn(text), ...newKeysIn(text).map(({ value }) => value)];
+    for (const one of [text.trim(), ...parts]) {
+      if (one.length >= SHORTEST_SECRET) this.#passwords.add(one);
+    }
   }
 
   async get(name: string): Promise<Secret> {
@@ -436,6 +471,15 @@ export class Secrets {
   ): Promise<SecretInfo & { letters: number }> {
     const { name, as, username, tags } = how;
     const { value, from } = isHidden(ref) ? this.#numbered(ref) : await shownAt(tab, ref);
+    if (tab) await this.rememberPasswords(tab.page);
+    // Keys can go in files. The value alone says nothing, or an agent could guess what is in one.
+    if (as === 'key' && this.#passwords.has(value)) {
+      throw new MatchaError(
+        'NOT_ALLOWED',
+        `${ref} is from a field to type a password in, so it can't become a key. It can be a login. If it is a key after all, a person can give it to you: matcha ask secret "…" --name ${name} --as key`,
+        { next: `secret save ${tab ? `${tab.id} ` : ''}${ref} ${name} --as password` },
+      );
+    }
     const host = URL.parse(from[0] ?? '')?.host ?? '';
     if (from.length === 0) {
       throw new MatchaError(
@@ -494,6 +538,16 @@ async function shownAt(tab: Tab | undefined, ref: string): Promise<Pick<Shown, '
   const link = await field.getAttribute('href');
   const shown = await field.inputValue().catch(() => field.textContent());
   return { value: (link?.startsWith('otpauth:') ? link : shown)?.trim() ?? '', from };
+}
+
+/** What is in the field that someone is typing in. This runs inside the page. */
+function writtenIn(page: Document): string {
+  let at = page.activeElement;
+  while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
+  if (at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement) {
+    return at.readOnly ? '' : at.value;
+  }
+  return at instanceof HTMLElement && at.isContentEditable ? (at.textContent ?? '') : '';
 }
 
 /** Where an element lives: its own frame first, then every frame around it. */
