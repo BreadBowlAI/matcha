@@ -431,6 +431,8 @@ async function respond(
          ${list('sizes', 'hidden', ['Extra small', 'Large (3 left)', 'Extra large'], '')}
          ${list('colours', 'role="listbox" aria-label="Colour" aria-multiselectable="true"', ['Red', 'Green', 'None'])}
          ${list('shapes', 'role="listbox" aria-label="Shape"', ['Round', 'None'])}
+         <select id="lands" aria-label="Countries" multiple onchange="say.textContent = 'Countries: ' +
+           [...selectedOptions].map((one) => one.textContent)"><option>Norway<option>Peru<option>Fiji</select>
          <input id="town" role="combobox" aria-label="Town">
          ${list('towns', 'role="listbox" hidden', [])}
          <button onclick="location = '/later'">Language</button>

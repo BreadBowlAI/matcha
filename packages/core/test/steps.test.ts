@@ -185,6 +185,24 @@ describe('doing steps', () => {
     ]);
   });
 
+  it('picks several in one list, and takes one away', async () => {
+    /** Pressing it turns it around, and leaves the others as they are. */
+    const option = (ref: string, wasOn: boolean) => (): Target => {
+      const isTurned = done.filter((one) => one === `click ${ref}`).length % 2 === 1;
+      return { ref, is: isTurned === wasOn ? 'off' : 'on' };
+    };
+    const { done, run } = page({
+      'Norway, to click': option('e1', false),
+      'Peru, to click': option('e2', true),
+      'Fiji, to click': option('e3', true),
+    });
+    expect((await run('Norway=on', 'Peru=on', 'Fiji=off')).problems).toEqual([]);
+    expect(done).toEqual(['click e1', 'click e3']);
+    expect((await run('Norway=yes')).problems).toEqual([
+      { name: 'Norway', problem: '"Norway" can only be on or off.' },
+    ]);
+  });
+
   it('takes a "=" that belongs to the name for no part of the value', async () => {
     const x: Target = { ref: 'e1', is: 'field' };
     const cell: Target = { ref: 'e2', is: 'field' };

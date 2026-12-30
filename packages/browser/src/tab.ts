@@ -1000,6 +1000,9 @@ function heldBy(element: Element): Held {
     return { is: (element as HTMLInputElement).checked ? 'on' : 'off' };
   }
   // Where several can be picked, pressing one again takes it away.
+  if (element instanceof HTMLOptionElement && element.matches('select[multiple] option')) {
+    return { is: element.selected ? 'on' : 'off' };
+  }
   const isOneOfMany = element.closest('[role=option]')?.closest('[aria-multiselectable=true]');
   const checked = element.getAttribute(isOneOfMany ? 'aria-selected' : 'aria-checked');
   if (checked !== null) return { is: checked === 'true' ? 'on' : 'off' };

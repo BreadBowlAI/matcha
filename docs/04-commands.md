@@ -140,6 +140,8 @@ Everything useful on a page has a ref, like `e3`.
   that box, and the text of the page starts with it. Pressing something behind it says what is open, and what closes it.
 - **Any list can be picked from.** Many sites make a drop-down out of a button and a box. `choose`, and `Size=Large` in
   `do`, open it and press the choice. If it is not there, the answer says what is.
+- **Where several can be picked, the others stay.** `click` or `choose` picks one more, and `click` takes it away again. In a
+  `do`, `Norway=on` and `Peru=off` say how it should be.
 - **Fields have more than one name**, because many sites name them badly. The words right before a field count too, the
   hint inside it, and the head of its column. The answer says what the page calls it. But "Name" is not "Name on card":
   a name that only begins the same is a question.

@@ -89,7 +89,7 @@ matcha screenshot t1 d1                # its first chart or map. Without d1, the
 | Write                     | What it does                                                    |
 | ------------------------- | --------------------------------------------------------------- |
 | `Continue`                | presses it                                                      |
-| `Country=Norway`          | fills in, or picks from a list. `on` and `off` are for switches |
+| `Country=Norway`          | fills in or picks. `Norway=on`: a switch, or one more in a list |
 | `"Tea pot > Add to cart"` | the one near those words, when several have the same name       |
 | `key:Enter`               | presses a key                                                   |
 | `file:Resume=cv.pdf`      | gives it a file                                                 |

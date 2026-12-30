@@ -17,7 +17,7 @@ import { lineOf, type Moved, type Taught, type Watched } from '@matcha/core';
 import { checkAddress } from '@matcha/courier';
 import { type Action, MatchaError, sameSite } from '@matcha/protocol';
 import type { Locator, Page } from 'playwright-core';
-import { ACT_MS, click, hearKey, press, pressEnter } from './hands.ts';
+import { ACT_MS, click, hearKey, pickIn, press, pressEnter } from './hands.ts';
 import { plainAddress, type Reader } from './reader.ts';
 import type { Secrets } from './secrets.ts';
 import { steady } from './steady.ts';
@@ -249,7 +249,7 @@ export class Learning {
     if (!found) throw new Error('It is not on the page.');
     if (step.do === 'click') await click(found);
     else if (step.do === 'choose') {
-      await found.selectOption({ label: step.option }, { timeout: ACT_MS });
+      await pickIn(found, step.option);
     } else {
       await found.fill(step.text, { timeout: ACT_MS });
       if (step.enter) await pressEnter(page, found);

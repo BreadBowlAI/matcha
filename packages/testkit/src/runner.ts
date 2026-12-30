@@ -191,6 +191,17 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         // Pressing it again would take it away.
         expect(await choose('Colour', 'Red')).toMatchObject({ added: [], gone: [] });
 
+        // The same in a list of the browser itself.
+        const press = async (name: string) => runner.act(tab, click(await refOf(name)));
+        expect((await choose('Countries', 'Fiji')).added.join()).toContain('Countries: Fiji');
+        expect((await choose('Countries', 'Norway')).added.join()).toContain(
+          'Countries: Norway,Fiji',
+        );
+        expect((await press('Peru')).added.join()).toContain('Countries: Norway,Peru,Fiji');
+        expect(await runner.find(tab, 'Norway', 'click', 0)).toMatchObject({ is: 'on' });
+        expect((await press('Norway')).added.join()).toContain('Countries: Peru,Fiji');
+        expect(await runner.find(tab, 'Norway', 'click', 0)).toMatchObject({ is: 'off' });
+
         // It shows what fits when you type. It could be another Oslo, also when it is the only one.
         await expect(choose('Town', 'Oslo')).rejects.toThrow('It has: "Oslo, Norway".');
         const town = await choose('Town', 'Oslo, Norway');

@@ -278,6 +278,8 @@ async function holderOf(
     // Many sites make a drop-down out of a button. Pressing any other button would be a guess.
     const opens = await runner.find(tab, name, 'click', 0);
     if ('ref' in opens && (isList || opens.is === 'menu')) return { ...opens, isPick: false };
+    // One of a list where several can be picked: "Norway=on".
+    if ('ref' in opens && ['on', 'off'].includes(opens.is)) return { ...opens, isPick: false };
     if (!isLast && !('many' in found)) continue;
     if (!('ref' in opens)) throw notFound(name, 'set', found);
     const close = 'close' in found && found.close.length > 0;

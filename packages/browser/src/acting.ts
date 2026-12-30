@@ -20,7 +20,7 @@ import {
 } from '@matcha/protocol';
 import type { Locator, Page } from 'playwright-core';
 import { type Cover, coverOf, pressBeside, spotOn } from './cover.ts';
-import { ACT_MS, click, hearKey, press, pressEnter, wasGone } from './hands.ts';
+import { ACT_MS, click, hearKey, pickIn, press, pressEnter, wasGone } from './hands.ts';
 import type { Learning } from './learning.ts';
 import { FRAME_MS, framesOf, soon } from './loading.ts';
 import { dragAlong, pressAt } from './pointing.ts';
@@ -479,9 +479,7 @@ export class Acting {
         });
         break;
       case 'choose':
-        await use(action.ref, async () =>
-          (await tab.thing(action.ref)).selectOption({ label: action.option }, { timeout: ACT_MS }),
-        );
+        await use(action.ref, async () => pickIn(await tab.thing(action.ref), action.option));
         break;
       case 'press':
         await this.#options.secrets.press(tab, action.key, () => press(page, action.key));
