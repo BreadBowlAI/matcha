@@ -1,0 +1,4 @@
+#!/bin/bash
+. "$(dirname "$0")/../around.sh"
+export AGENT_BROWSER_EXECUTABLE_PATH=$CHROMIUM AGENT_BROWSER_SESSION=$JOB_ID AGENT_BROWSER_ARGS=--no-sandbox
+timed "$tools/.bin/agent-browser" "$@"

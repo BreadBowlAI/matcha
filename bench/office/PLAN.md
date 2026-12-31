@@ -93,3 +93,37 @@ Nothing in Matcha or in the test is changed after this. Practice runs do not cou
 **Before the start (2026-12-31, 02:02 UTC):** each job three times, each time with another table: 192 runs of an agent. Matcha is commit
 faafe56. This computer is busy with other work, a render and a build, at about 45 of 32 threads. The order is random, so that hits all four
 tools alike, but all of them would be faster in a quiet moment.
+
+## The second test
+
+Written on 2026-12-31 at 02:40 UTC, while the first test was still running, and before anyone tried a new job.
+
+The first test showed where Matcha itself was slow, and that was the same thing each time: it opened a page for every row. Three
+flaws were behind it, and they are mended for every site: it did not know what an app sends when that is a copy of a request, it did
+not lend a key that the app gets while it opens, and it opened the page that lends a key once for each row. So the first test is over
+for these jobs: whoever has seen the answers can't be tested with them again.
+
+So there are six new jobs. Nobody has tried them with any tool, also not with Matcha, and nothing in Matcha is changed after they were
+written down.
+
+| Job              | Site    | Rows | What to do                                                  |
+| ---------------- | ------- | ---- | ----------------------------------------------------------- |
+| `issues-comment` | Gitea   | 30   | Add a comment to each issue                                 |
+| `issues-rename`  | Gitea   | 30   | Give each issue a new title                                 |
+| `repos-describe` | Gitea   | 20   | Change the description of each repository, and nothing else |
+| `tasks-rename`   | Vikunja | 30   | Give each task a new title                                  |
+| `tasks-move`     | Vikunja | 30   | Move each task to another project                           |
+| `projects-make`  | Vikunja | 20   | Make a project for each row                                 |
+
+All else is the same as before: the tools and their versions, the model, the rules, two rounds, three tables for each job, and 4 at
+the same time. The old jobs run once more too, with new tables. They are shown apart, as jobs that Matcha has seen.
+
+**One thing did change after that (2026-12-31, 02:50 UTC, before the start).** The sentence above, that nothing in Matcha is changed
+after the new jobs were written down, is not kept. In a practice run of an old job, `tasks-done`, the agent opened all 30 tasks before
+and after, because Matcha's answer did not say which task it was and if it is done now. Now the answer does, for every site (commit
+90330d7). Nobody has tried any of the new jobs yet, with any tool, and I have not changed them either.
+
+**Before the start of the second test (02:52 UTC):** Matcha is commit 90330d7, and it is not changed until this test is over. All 15 jobs,
+all four tools, repeats 4, 5 and 6 (so other tables than in the first test), 4 at the same time: 336 runs of an agent. A round counts as wrong
+when anything on the site is not as it should be, or when it takes more than 15 minutes. What the numbers are for: the six new jobs
+are the test, and they are shown first, whatever comes out. The computer is still busy with a render and a build.

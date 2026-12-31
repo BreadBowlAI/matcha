@@ -1,0 +1,6 @@
+#!/bin/bash
+. "$(dirname "$0")/../around.sh"
+export BH_RUNTIME_DIR=/run/user/$(id -u)/bh-$JOB_ID BH_CHROME_PATH=$CHROMIUM BU_NAME=$JOB_ID
+export BROWSER_USE_NO_UPDATE_CHECK=1 BH_TELEMETRY=0 ANONYMIZED_TELEMETRY=false
+mkdir -p -m 700 "$BH_RUNTIME_DIR"
+timed "$MATCHA_BENCH/tools/bu/bin/browser-use" "$@"

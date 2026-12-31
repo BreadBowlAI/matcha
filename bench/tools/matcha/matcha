@@ -1,0 +1,7 @@
+#!/bin/bash
+. "$(dirname "$0")/../around.sh"
+# The sandbox is off for all tools alike. Only because these sites run on this same computer.
+export MATCHA_HOME=$JOB_HOME/m MATCHA_NO_UPDATE_CHECK=1 MATCHA_CHROMIUM=$CHROMIUM
+export MATCHA_ALLOW_PRIVATE_NETWORK=1 MATCHA_UNSAFE_NO_SANDBOX=1
+matcha() { node "$MATCHA_PACKAGE/dist/matcha.js" "$@"; }
+timed matcha "$@"

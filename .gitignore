@@ -5,3 +5,4 @@ dist/
 .env.*
 .matcha/
 .vitest/
+__pycache__/

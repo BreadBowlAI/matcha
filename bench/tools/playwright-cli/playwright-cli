@@ -1,0 +1,10 @@
+#!/bin/bash
+. "$(dirname "$0")/../around.sh"
+export PLAYWRIGHT_MCP_EXECUTABLE_PATH=$CHROMIUM PLAYWRIGHT_MCP_HEADLESS=1 PLAYWRIGHT_MCP_SANDBOX=false
+guide=$tools/@playwright/cli/skills/playwright-cli
+docs() {
+  cat "$guide/SKILL.md"
+  printf '\nThe files in references/ are in %s\n' "$guide/references/"
+}
+# Its guide is a file. This gives it with a command, like the other tools do.
+if [ "$1" = docs ]; then timed docs; else timed "$tools/.bin/playwright-cli" "$@"; fi
