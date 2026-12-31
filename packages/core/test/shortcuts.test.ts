@@ -155,7 +155,7 @@ describe('running a shortcut', () => {
     const { run } = await start();
     await expect(run('other.test', 'message')).rejects.toMatchObject({
       code: 'NOT_FOUND',
-      next: 'docs shortcuts',
+      next: 'docs keep',
     });
     await expect(run('nonsense', 'message')).rejects.toThrow('not a tab or an address');
   });

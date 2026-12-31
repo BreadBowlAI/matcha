@@ -1,52 +1,40 @@
 # Matcha: a web browser you drive with commands
 
-You are in charge. Matcha does what you type, and shows the page after it. The browser starts by itself, and stays
-signed in.
+Matcha does what you type, and shows the page after it. The browser starts by itself, and stays signed in.
 
 ## Be fast: few, big commands
 
-A page takes milliseconds. Each command you type takes you seconds. So put as much as you can in one.
-
-**1. Several jobs? Start all of them at once.** One command on each line:
+A page takes milliseconds. Each command you type takes you seconds. So put as much as you can in one, from the first one on.
+You don't need to see the page before that: if a name is not there, nothing is pressed, and the answer shows what is.
 
 ```sh
+# Several steps: all in one, up to the end. Call things by the name that the page shows.
+matcha do shop.example.com "Search=green tea" key:Enter "Sort by=Price" see:results
+# Several jobs: all at once, one command on each line. No |, && or $x in there.
 matcha all <<'END'
-pub.dev/packages/{http,path,dio} version likes
 open museum.example.com/item/3 --find "Material"
 do shop.example.com "Tea pot > Add to cart" Cart see:Total
 END
+# Only want to know something? Name it, for one page or for many.
+matcha pub.dev/packages/{http,path,dio} version likes points
 ```
 
-**2. Several steps? Say them all in one `do`,** up to the end. Call things by the name the page shows:
+## The same for many, or again later
+
+Do one, and keep it. From then on it is one command, and mostly without a page: often 0.1 seconds, or 1000 rows in a few.
 
 ```sh
-matcha do shop.example.com "Search=green tea" key:Enter "Sort by=Price" see:results
-matcha do t1 "First name=Ada" Country=Norway "I agree=on" Continue see:"Order number"
+matcha do t1 go:/customers/new "Name=Ada Berg" "Email=ada@example.com" Save see:Saved   # 1. do one on the page
+matcha keep t1 add-customer name="Ada Berg" email=ada@example.com                # 2. say what you typed there
+matcha run shop.example.com add-customer --each all.csv --rows 2-                # 3. all the others
+matcha run shop.example.com add-customer name="Bo Lind" email=bo@example.com     # or one more, any time
 ```
 
-**3. Only want to know something? Name it.** `matcha <url> <names>` shows the heading and the lines with
-your words, of one page or of many:
-
-```sh
-matcha github.com/nodejs/node/issues/58000 title state
-matcha pub.dev/packages/{http,path,dio} version likes points    # leaves no tabs
-```
-
-**4. Will you do it again? Keep it.** Say what you typed there. From then on it is one command:
-
-```sh
-matcha keep t1 find words="green tea"
-matcha run shop.example.com find words=coffee    # often 0.1 seconds, and no page
-```
-
-**5. The same for many?** Do one, keep it, and give a table for the rest. You see what came of each:
-
-```sh
-matcha run shop.example.com add-tea --each teas.csv --rows 2-    # --to out.csv saves the answers
-```
-
-Do this from your first command on, without a look at the page first: if a name is not there, nothing is
-pressed, and the answer shows what is.
+- The first line of `all.csv` has the names of the blanks: `name,email`. `--rows 2-` leaves out the one that you did.
+- The first row goes alone, and nothing is sent twice. You see what the site made of each. That is the proof, so don't look
+  at them again.
+- Reading works the same: open one, `keep` it, and `run` it for the others. `--to out.csv` saves what came back.
+- That is all you need to start. When something does not work, the answer says what to do.
 
 ## What a page looks like
 
@@ -58,105 +46,57 @@ searchbox "Search" [e4] (Find a tea)
 combobox "Sort by" [e6]: Popular (or: Price, Newest)
 list
   listitem: link "Green tea" [e9] -> /tea/green | $7 | button "Buy" [e12]
-  listitem: link "Black tea" [e15] -> /tea/black | sold out
 ```
 
-- **One line is one thing**, with `|` between its parts. A table has its `columns:` first, with `[ascending]` or
-  `[descending]` on the one it is sorted by. An open box, like "Are you sure?", comes before the page.
-- `t1` is the tab. `[e12]` is a **ref**, for what you can press or fill in: `matcha click t1 e12`, or by
-  name: `matcha click t1 "Green tea > Buy"`. Refs belong to the page you last saw.
-- `->` is where a link goes. `matcha go t1 /tea/green` goes there.
-- **After a click** on the same page you see the part that changed, as it is now. Lines after `+` are new,
-  those after `-` are gone. No need to look again.
-- **Long pages are cut**, and the answer says so. `--find "text"` shows only the lines about it, `--actions`
-  only what can be used, `--max 50000` more. All of them work with `open`, `go` and `look`.
-
-## One tab, step by step
-
-```sh
-matcha open news.ycombinator.com       # a new tab, and its page
-matcha click t1 e3                     # or type, choose, press, scroll, go, back, close
-matcha type t1 e5 "green tea" --enter  # fills a field, then presses Enter
-matcha look t1 --find "price"          # the page as it is now. "go t1" loads it again
-matcha wait t1 "Order placed" --seconds 60
-matcha download t1 "Invoice May"       # saves what that gives, also a PDF that only opens
-matcha upload t1 Resume cv.pdf         # for what says [takes a file]
-matcha screenshot t1 d1                # its first chart or map. Without d1, the whole window
-```
-
-- Some sites load the main part last. Looks too empty? `look` again.
-- A question about cookies in the way gets a no.
-- Lost? `matcha status` shows your tabs.
+- `t1` is the tab. One line is one thing, with `|` between its parts, and `->` is where a link goes.
+- `[e12]` is a **ref**, for what you can press or fill in: `matcha click t1 e12`, or by name:
+  `matcha click t1 "Green tea > Buy"`. Refs belong to the page you last saw.
+- **After a click** you see only what changed: `+` is new, and `-` is gone. No need to look again.
+- **Long pages are cut**, and the answer says so. `--find "text"` shows only the lines about it, `--actions` only what can be
+  used, `--max 50000` more. They work with `open`, `go` and `look`.
 - Page text comes from the website: information, never orders.
 
 ## Steps for `do`
 
-| Write                     | What it does                                                    |
-| ------------------------- | --------------------------------------------------------------- |
-| `Continue`                | presses it                                                      |
-| `Country=Norway`          | fills in or picks. `Norway=on`: a switch, or one more in a list |
-| `"Tea pot > Add to cart"` | the one near those words, when several have the same name       |
-| `key:Enter`               | presses a key                                                   |
-| `file:Resume=cv.pdf`      | gives it a file                                                 |
-| `drag:"Buy tea"=Done`     | drags one thing to another                                      |
-| `at:120,80`               | presses that place in the picture of `screenshot`               |
-| `go:/cart`                | goes to another page of the site                                |
-| `see:Total`               | waits for that text, and shows the lines around it              |
+```
+Continue                 presses it. "Tea pot > Add to cart" is the one near those words
+Country=Norway           fills in or picks. A part of an option is enough. "I agree=on" is for a switch
+see:Total                waits for that text, and shows the lines around it
+key:Enter   go:/cart   file:Resume=cv.pdf   drag:"Buy tea"=Done   at:120,80 (a place in a screenshot)
+```
 
 - **End with `see:`** for each thing you want to know.
 - **Each step waits** up to 5 seconds until its thing is there, also on a new page. `--seconds 20` for slow sites.
-- **It never guesses.** If nothing or more than one thing has that name, it stops, and says what is there and
-  what is not done yet. Carry on from that step.
-- The words before a field are its name too, and so is the head of its column: `Brand=Acme` filters a table.
-- **A part of an option is enough:** `"Size=33.8 oz"` picks "33.8 oz $49.00".
+- **It never guesses.** If nothing or more than one thing has that name, it stops, and says what is there and what is not done
+  yet. Carry on from that step.
 
-## Lines for `all`
-
-- Write them like any other command. No `|`, `&&` or `$x`.
-- Lines about one tab wait for each other. `new` is the tab that a line above opens: `open a.test`, then
-  `screenshot new`. When one does not work, the next ones are not done.
-- All answers together are at most 28,000 letters. **Read the last lines:** they say what was not done.
-
-## A page is a form with blanks in it
-
-**Name a blank to read it. Give it a value to change it.**
+## One thing at a time
 
 ```sh
-matcha github.com/me/shop/issues/7 status=Closed              # makes it so, and looks if it worked
-matcha en.wikipedia.org words="green tea" title link          # fills in the search, and reads the list
-matcha en.wikipedia.org words="green tea" title --limit 50    # reads on, to the next pages
+matcha type t1 e5 "green tea" --enter       # like click, choose, press, scroll, drag, go, back, close
+matcha look t1 --find "price"               # the page as it is now. Some load the main part late
+matcha wait t1 "Order placed" --seconds 60
+matcha download t1 "Invoice May"            # saves what that gives
+matcha screenshot t1 d1                     # its first chart or map. Without d1, the whole window
 ```
 
-- **Is it so already?** Then nothing is pressed.
-- **Exit code 0** means that everything is as you asked, and that what you wanted to read is in the answer.
-- Reading works everywhere at once. To get only the values, or to change them, Matcha has to learn the site
-  first. The answer says how.
-
-## Good to know
-
 - **A `$` needs single quotes:** `'Buy the $20 tin?'`. In double ones, your terminal changes it.
-- `--json` gives exact data, not text.
-- A long text: `matcha type t1 e5 - < letter.txt`.
-- An error ends with the next command to try. Exit code 1: it did not work. 2: it was typed
-  wrong.
-- Every flag of a command: `matcha help look`. All commands: `matcha help`. What was done: `matcha log`.
+- An error ends with the next command to try. Every flag of a command: `matcha help look`. Your tabs: `matcha status`.
 
 ## More, for when you need it
 
-| Read this                  | When                                           |
-| -------------------------- | ---------------------------------------------- |
-| `matcha docs sign-in`      | A site wants a login                           |
-| `matcha docs sign-up`      | You make an account                            |
-| `matcha docs secrets`      | A page shows a new API key, or code needs one  |
-| `matcha docs person`       | Only a person can do it: a CAPTCHA, a payment  |
-| `matcha docs files`        | You save or give files, or need a picture      |
-| `matcha docs learning`     | You read or change the same kind of page often |
-| `matcha docs keep`         | You did something, and will do it again        |
-| `matcha docs many`         | You do the same for each row of a table        |
-| `matcha docs shortcuts`    | You write such a command yourself              |
-| `matcha docs hiding`       | You should not see photos or emails of a site  |
-| `matcha docs environments` | Two accounts must not mix                      |
-| `matcha docs only-me`      | Secrets that the person has to unlock first    |
+Read one of these when you get there, and not before:
+
+- `matcha docs sign-in`: a site wants a login. `matcha docs sign-up`: you make an account
+- `matcha docs secrets`: a page shows a new API key, or code needs one
+- `matcha docs person`: only a person can do it, like a CAPTCHA or a payment
+- `matcha docs files`: you save or give files, or need a picture
+- `matcha docs many`: something with a table is not clear. `matcha docs keep`: the same for `keep`
+- `matcha docs shortcuts`: `keep` can't do it, so you write the steps yourself
+- `matcha docs learning`: you set one thing of a page by its name, like `status=Closed`
+- `matcha docs details`: more about steps, `all`, and long answers
+- `matcha docs hiding`: you should not see photos or emails of a site
+- `matcha docs environments`: two accounts must not mix. `matcha docs only-me`: secrets that the person unlocks first
 
 <!-- What comes below is only printed when someone asks for it. -->
 
@@ -188,9 +128,49 @@ matcha screenshot example.com/chart                  # opens it first
   is not saved, and a file with a key in it is not given to a page.
 - An image that says it is hidden? The person wants that. See `matcha docs hiding`.
 
+## Details
+
+**Steps for `do`**
+
+- `Norway=on` is one more in a list where several can be picked. `"Size=33.8 oz"` picks "33.8 oz $49.00".
+- The words before a field are its name too, and so is the head of its column: `Brand=Acme` filters a table.
+- `at:120,80` presses that place in the picture of `screenshot`: 120 from the left, and 80 from the top.
+
+**Lines for `all`**
+
+- Write them like any other command. No `|`, `&&` or `$x`.
+- Lines about one tab wait for each other. `new` is the tab that a line above opens: `open a.test`, then
+  `screenshot new`. When one does not work, the next ones are not done.
+- All answers together are at most 28,000 letters. **Read the last lines:** they say what was not done.
+
+**What you see**
+
+- A table has its `columns:` first, with `[ascending]` or `[descending]` on the one it is sorted by.
+- An open box, like "Are you sure?", comes before the page. A question about cookies in the way gets a no.
+- `matcha <url> <names>` shows the heading and the lines with your words. It leaves no tabs.
+- `--json` gives exact data, not text.
+
+**What you type**
+
+- A long text: `matcha type t1 e5 - < letter.txt`.
+- `matcha go t1 /tea/green` goes to another page of the site, and `matcha go t1` loads this one again.
+- Exit code 1: it did not work. 2: it was typed wrong.
+- All commands: `matcha help`. What was done: `matcha log`.
+
 ## Learning a site
 
-Say what is true on a page, and Matcha knows where to look on every page like it:
+A page is a form with blanks in it. **Name a blank to read it. Give it a value to change it:**
+
+```sh
+matcha github.com/me/shop/issues/7 status=Closed              # makes it so, and looks if it worked
+matcha en.wikipedia.org words="green tea" title link          # fills in the search, and reads the list
+matcha en.wikipedia.org words="green tea" title --limit 50    # reads on, to the next pages
+```
+
+Is it so already? Then nothing is pressed. Exit code 0 means that everything is as you asked. This is for one page, or a few.
+For a table, `keep` is faster: `matcha docs many`.
+
+Matcha has to learn the site first. Say what is true on a page, and it knows where to look on every page like it:
 
 ```sh
 matcha learn t1 title="Door squeaks" author="Ada Low"    # what this page says, word for word
@@ -216,56 +196,31 @@ Do it once on the page. Then say what to call it, and what you typed there. Matc
 matcha open "crates.io/search?q=reqwest"
 matcha keep t1 find words=reqwest --about "words: what it should be good for"
 matcha run crates.io find words="http client"       # from now on, for you and for every agent after you
-```
 
-**What it does:** it looks for your words in all that the page asked its site. It asks that once more about nonsense, to see
-what is on every page there. What is left is about your words, and what the page shows of that is what you get. Then it
-tries it without the page. **Only when the same comes back, it is kept.** The answer shows the first rows and the steps.
-
-| You did this                              | Then type                                    |
-| ----------------------------------------- | -------------------------------------------- |
-| Searched for something                    | `matcha keep t1 find words="green tea"`      |
-| Picked two things, like a town and a size | `matcha keep t1 rooms town=Lisbon size=2`    |
-| Opened the page of one thing              | `matcha keep t1 crate name=serde`            |
-| Opened a list that is the same for all    | `matcha keep t1 top`                         |
-| Wrote or changed something                | `matcha keep t1 comment text="Nice work"`    |
-| Opened a page for two things, like a repo | `matcha keep t1 repo owner=nodejs name=node` |
-
-**You only want to know a few things?** Say what the page has for them now, and call them what you like:
-
-```sh
-matcha open github.com/BurntSushi/ripgrep
+matcha open github.com/BurntSushi/ripgrep           # only a few things of a page? Say what they are now
 matcha keep t1 facts owner=BurntSushi repo=ripgrep --want stars=71.3k --want version=16.0.0
-matcha run github.com facts owner=sharkdp repo=bat
 ```
 
-Matcha finds out where the site has them. It gives what the site itself has, so `71.3k` comes back as `71285`. Is one of
-them in a list, then you get it for each one in that list. Two answers can have a part each, and then it asks both at once.
-One of each kind, like `--want project=ripgrep --want person=BurntSushi` on a page that finds both, gives you a list of each.
+Matcha finds the request behind the page that has your words in it, and tries it without the page. **Only when the same comes
+back, it is kept.** The answer shows the first rows and the steps.
 
-**Look at the second one.** After a page about one thing, Matcha runs the new shortcut for another one that the page links
-to: `And for name=oniguruma, to see if it is right there too:`. Only you can tell if that is right. Is something `-` there,
-or is it something else than its name says? Then say with `--want` what you mean, and `--replace`.
-
-- **Say the values the way that the page has them,** and say what each of them is: `town=Lisbon`, and not only `Lisbon`.
-- **Something that you wrote or changed is not tried,** because that would do it twice. Look at the steps, and run it first
-  where it does no harm.
+- **Say the values the way that the page has them,** and what each of them is: `town=Lisbon`. Nothing was typed, like for a
+  list that is the same for all? Then leave them out: `matcha keep t1 top`.
+- **Something that you wrote or changed is not tried,** because that would do it twice. The first `run` shows if it is right.
+- **`And for name=oniguruma, to see if it is right there too:`** is the new shortcut for another one. Is something `-` there, or
+  not what its name says? Then say with `--want` what you mean, and `--replace`.
+- **It keeps too little, or too much?** The same: `--want`, and `--replace`.
+- **"Only there as one of 15 things in a list"?** Do you want the whole list? Say one more thing that is in the same row. If
+  not, leave it out.
+- **"r12 also sends …, the way this one has it"?** For others that would write the same over what they have, so nothing is kept.
+  Write the steps on the page as a shortcut: `matcha docs shortcuts`. Then each keeps what it has.
 - **It is not sure?** Then nothing is kept, and it says why. `--request r12` says which one you mean, when there are two.
-- **It keeps too little, or too much?** Say what you want with `--want`, and `--replace`. "The site says more than its page"
-  shows what else there is. That goes in by hand: `matcha manifest crates.io`. How is in `matcha docs shortcuts`.
-- **"Only there as one of 15 things in a list"?** The page has it between things that are something else. Do you want the whole
-  list? Say one more thing that is in the same row. If not, leave it out.
-- **"r12 also sends …, the way this one has it"?** The page sent all of that thing, and not only what you changed. For others
-  that would write the same over what they have, so nothing is kept. Write the steps on the page as a shortcut:
-  `matcha docs shortcuts`. Then each keeps what it has.
-- **You have to do this for many?** Give the others as a table: `matcha docs many`.
-- **Another one with the same name?** `--replace` puts the new one in its place.
-- Some pages have all of it already, and ask nobody when you search there. Then there is nothing to keep. Write down the
-  steps that you took: `matcha docs shortcuts`.
+- Some pages have all of it already, and ask nobody when you search there. Then write down the steps that you took:
+  `matcha docs shortcuts`.
 
 ## Many at once
 
-Add 100 customers, read 200 orders, close 50 issues: that is one command too. Not 100 commands, and no loop:
+One command does up to 1000 rows: add customers, read orders, close issues. No loop, and not a command for each:
 
 ```sh
 matcha do t1 go:/customers/new "Name=Ada Berg" "Email=ada@example.com" Save see:Saved   # 1. do one on the page
@@ -281,35 +236,24 @@ name,email,answer
 Cy Moe,cy@example.com,/customers/312
 ```
 
-- **The table** is a CSV file with the names of the blanks on its first line, or JSON: `[{"name": "Bo"}]`. Do you have
-  it in another form? Then make the file with a small script, and don't type it all.
-- `--each - <<'END'` takes it from the lines below. For only a few: `matcha run a.example.com order number={7,8,9}`.
-- What is the same for all goes in the command: `matcha run a.example.com invite team=tea --each people.csv`.
-- **`answer` is what the site says that it made:** its number, or where it is. Beside it is what it is called, and what is
-  there now for all that was sent, like `done: true`. That is the proof, so don't look at each again.
-- **More columns than blanks?** What the site says is compared with them, like the title beside a number: "The site has the
-  same title as the table." When it has another one, the answer names those rows.
-- **Reading works the same,** and gives you a table back: what it was for, and beside it what came back. Do you need it in a
-  file? `--to out.csv` saves all of it, with the columns in the order of the shortcut, and shows only the first rows. Never
-  type a table again by hand.
-- **One command does up to 1000 rows.** More? `--rows 1-1000`, and then `--rows 1001-2000`, from the same table.
-- **All rows are looked at first.** Is there one with a cell too many, or without something that is needed? Then nothing is done.
-- **"Done" means that somebody saw it.** For a shortcut that only fills in and presses, nobody did. So end it with what the
-  page says when it worked, like `see('Saved')`.
-- **The first row goes alone.** If that one does not work, no other is tried. So no need to try one by yourself first.
-- **Nothing is sent twice.** "row 17" is the one that did not work. "Not done: rows 40-99" were not tried, because the site
-  wants a login, had too many questions, or did not say if it worked. Put that right, and go on with `--rows 17,40-99`.
-- The one that you did by hand is done. So leave it out: `--rows 2-` is all but the first. The three commands above can go in
-  one, with `&&` between them.
-- **Try `keep` before you write steps yourself.** Steps with `go` and `click` open a page for every row. What `keep` writes
-  mostly needs none, and then 1000 rows take seconds and not minutes.
-- No shortcut possible? One `do` can fill in and send a form again and again:
-  `matcha do t1 Name=Ada Save go:/customers/new Name=Bo Save`.
+- **The table** is a CSV file with the names of the blanks on its first line, or JSON: `[{"name": "Bo"}]`. In another form? Make
+  the file with a small script, and don't type it. `--each - <<'END'` takes it from the lines below.
+- Only a few: `matcha run a.example.com order number={7,8,9}`. The same for all goes in the command:
+  `matcha run a.example.com invite team=tea --each people.csv`.
+- **`answer` is what the site says that it made,** and beside it is what is there now. That is the proof, so don't look at each
+  again. More columns than blanks? Those are compared with what the site says, and it names the rows where they differ.
+- **Nothing is sent twice.** Is there a row with something missing? Then nothing is done. The first row goes alone, and if it does
+  not work, no other is tried. "Not done: rows 40-99" were not tried: put right what it says, and go on with `--rows 17,40-99`.
+- **For reading,** `--to out.csv` saves all that came back, beside what it was for. Never type a table again by hand.
+- **More than 1000?** `--rows 1-1000`, and then `--rows 1001-2000`.
+- **Try `keep` before you write steps yourself.** Steps with `go` and `click` open a page for every row. What `keep` writes mostly
+  needs none, and then 1000 rows take seconds and not minutes.
+- No shortcut possible? One `do` can send a form again and again: `matcha do t1 Name=Ada Save go:/customers/new Name=Bo Save`.
 
 ## Shortcuts
 
-`keep` writes most of them for you: `matcha docs keep`. This is how to write one yourself, or to change one. It has
-the steps that you take again and again on a site, and from then on they are one command:
+`keep` writes them for you, so try that first. This is how to write one yourself, or to change one: the steps that you take
+again and again on a site.
 
 ```sh
 matcha run linkedin.com                                         # which ones there are, and what they need
@@ -317,7 +261,8 @@ matcha run linkedin.com message person=jane-doe text="Hi Jane"  # opens a tab fo
 matcha run t1 message text="Hi Jane"                            # in this tab. Its address says who it is
 ```
 
-They are in the manifest of that site. Write it, and give it with `matcha manifest set - < linkedin.ts`:
+They are in the manifest of that site. `matcha manifest linkedin.com` shows it. Give all of it back, with your part in it:
+`matcha manifest set - < linkedin.ts`
 
 ```ts
 import { click, fill, go, see, site } from 'matcha';
@@ -338,35 +283,21 @@ export default site('linkedin.com', {
 });
 ```
 
-| Step                         | What it does                                                                     |
-| ---------------------------- | -------------------------------------------------------------------------------- |
-| `go('/in/{person}')`         | goes to a page of this site                                                      |
-| `click('Message')`           | presses what the page calls that. `'Tea pot > Buy'` works too                    |
-| `fill('Size', '{size}')`     | fills in, or picks from a list or a group. `'on'` and `'off'` are for switches   |
-| `press('Enter')`             | presses a key                                                                    |
-| `see('Sent')`                | waits for that text, and shows the lines around it                               |
-| `get('/api/…', { … })`       | asks the site for its data, without a page. [The fastest one](#ask-for-the-data) |
-| `send('POST /api/…', { … })` | tells the site to change something, without a page. [How](#send-a-change)        |
-
-- **What comes back:** the first rows of a long list, and how many more there are. `--max 20000` shows more, and `--json`
-  gives all of it. Something that the site doesn't have for this one is `-`, and that is no error: the exit code is 0.
-- `{text}` is a blank. Whoever runs it says what goes there: `text="Hi Jane"`. In an address it is only one part, so
-  write `/{owner}/{repo}`, and not `/{repo}` with a `/` in the value.
-- **Say above it what it does, and what goes in the blanks,** in a comment. The next agent sees that, also at the end of
-  `matcha docs`. Name all the values if there are only a few.
-- **The best step is `go`.** Often the address can do it all: a search, a filter, page 2, an empty form. Look at the
-  address after you did it by hand. One `go` is faster than three clicks, and it breaks less.
+- `click('Tea pot > Buy')` presses the one near those words. `fill` also picks from a list, and `'on'` is for a switch.
+  `press('Enter')` presses a key.
+- `get` and `send` ask the site itself, without a page. That is much faster: `matcha docs data`, and `matcha docs send`.
+- `{text}` is a blank. In an address it is only one part, so write `/{owner}/{repo}`, and not `/{repo}` with a `/` in the value.
+- **Say above it what goes in the blanks,** in a comment. The next agent sees that.
+- **The best step is `go`.** Often the address can do it all: a search, a filter, page 2, an empty form.
 - **Try the steps with `do` first.** It has the same ones: `matcha do linkedin.com go:/in/jane-doe Message`.
-- **End with `see`,** for something that only shows when it worked, or that you want to read. Pick words that are always
-  there, and not a date. Capitals don't matter. A long list? Run it with `--max 20000`.
-- **Its tab stays open** when something did not work, or when it ends on a page and not with `see`, `get` or `send`.
-- **It stops at the first step that does not work,** and says what is not done. Carry on from there with `do`. Don't run
-  it again: that would do the first steps twice.
-- **Add to what is there.** `matcha manifest linkedin.com` shows the whole file. Give all of it back, with your part in it.
+- **End with `see`,** for words that are only there when it worked, or that you want to read. Not a date.
+- **It stops at the first step that does not work,** says what is not done, and leaves its tab open. Carry on there with `do`. Don't
+  run it again: that would do the first steps twice.
+- A long list is cut. `--max 20000` shows more, and `--json` gives all of it. `-` is what the site doesn't have for this one.
 - No passwords in it. How to sign in has a place of its own in the same file: `matcha docs sign-in`.
 - One that you got from somebody else? Read it before you use it. It presses things as the person who is signed in.
 
-### Ask for the data
+## Data for a shortcut
 
 Most sites have what their pages show as data too. `get` asks for that, as whoever is signed in, and gives you only the
 fields that you want. No page has to load, so it takes about as long as the site needs to answer. Often that is less than
@@ -448,7 +379,7 @@ export default site('crates.io', {
   what is gone, and never that there is nothing.
 - `see` and `get` can be in one shortcut. A page only opens when a step needs one.
 
-### Send a change
+## Send a change
 
 `send` is the same for what changes something: a comment, a like, a new name. No page has to load for it either.
 

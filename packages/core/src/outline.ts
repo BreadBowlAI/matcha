@@ -1030,9 +1030,9 @@ const MOST_GONE = 20;
 const FEW_GONE = 5;
 
 /** What to tell about a change: enough to not have to look again. */
-export function brief({ gone, now }: Pick<Difference, 'gone' | 'now'>) {
+export function brief({ gone, now }: Pick<Difference, 'gone' | 'now'>, max = START_OF_PAGE) {
   const few = gone.slice(0, now.length > 0 ? FEW_GONE : MOST_GONE);
-  const { text, left_out } = fitting(now, START_OF_PAGE);
+  const { text, left_out } = fitting(now, max);
   return { now: text, left_out, gone: few, more_gone: gone.length - few.length };
 }
 

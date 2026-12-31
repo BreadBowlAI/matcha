@@ -44,7 +44,7 @@ export async function runShortcut(
   const all = await known(url);
   if (all.length === 0) {
     throw new MatchaError('NOT_FOUND', `Nobody has written a shortcut for ${where} yet.`, {
-      next: 'docs shortcuts',
+      next: 'docs keep',
     });
   }
   if (name === undefined) return { ...nothingDone(where, url), shortcuts: all.map(helpOf) };

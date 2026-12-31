@@ -292,7 +292,7 @@ export class Reader {
     const read = (page: Page) => page.evaluate(readElements, { html, url, wanted, texts });
     const answer = await this.#blank.on(url, read);
     if ('data' in answer) return answer.data;
-    throw new MatchaError('BAD_INPUT', answer.problem, { next: 'docs manifest' });
+    throw new MatchaError('BAD_INPUT', answer.problem, { next: 'docs data' });
   }
 
   /** What pages have lent so far says who was signed in then. */

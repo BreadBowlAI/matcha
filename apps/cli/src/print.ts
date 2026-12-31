@@ -238,7 +238,7 @@ const printers: Printers = {
             'None. Do something on the page first, like a search. Or the site wrote it straight into the page: then read that.',
           left_out > 0 && `--- ${left_out} older ones. Narrow it with --find "text" ---`,
           requests.some(({ step }) => step?.startsWith('send(')) &&
-            'Put a blank, like {text}, where it says something else each time. More: matcha docs shortcuts',
+            'Put a blank, like {text}, where it says something else each time. More: matcha docs send',
         ]
       : [
           // Most want the data, and nothing else.
@@ -332,7 +332,7 @@ const printers: Printers = {
   manifest: ({ manifests }) => [
     ...manifests.flatMap((one) => [...manifestLines(one), one.code && `\n${one.code}`]),
     manifests.length === 0 &&
-      'There is none. To hide something: matcha censor <site> image email phone. To write shortcuts: matcha docs shortcuts',
+      'There is none. To hide something: matcha censor <site> image email phone. To make a shortcut: matcha docs keep',
   ],
   'manifest.set': (info) => [
     info.shortcuts.length + (info.accounts?.length ?? 0) > 0

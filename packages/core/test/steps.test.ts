@@ -494,6 +494,21 @@ describe('doing steps', () => {
     expect(rest).toContain('"Shop"\n(shown above)\n"Total $7"');
   });
 
+  it('shows little of the rest, however short the words are that it waited for', async () => {
+    const more = Array.from({ length: 300 }, (_, at) => `"Something else ${at}"`);
+    const { at, runner, run, leads } = page({ Save: button('e1') }, more);
+    const opened = await at('shop.example.com', 'see:Total');
+    expect(opened.page?.length).toBeLessThan(1200);
+    expect(opened.left_out).toBeGreaterThan(5000);
+    expect(opened.seen).toEqual([expect.stringContaining('Total $7')]);
+    // Who asks for more gets more. So does who sees nothing of what they wanted, or named nothing.
+    const ask = { tab: 'shop.example.com', steps: ['see:Total'], files: [], max: 50_000 };
+    expect((await doSteps(runner as unknown as Runner, ask)).page).toContain('else 299');
+    expect((await at('shop.example.com', 'see:Thanks')).page?.length).toBeGreaterThan(5000);
+    leads();
+    expect((await run('Save')).page?.length).toBeGreaterThan(5000);
+  });
+
   it('says when not all of it fits, and shows more when asked', async () => {
     const all = Array.from({ length: 300 }, (_, at) => `listitem: Total number ${at}, and more`);
     const few = await page({}, all).run('see:Total');

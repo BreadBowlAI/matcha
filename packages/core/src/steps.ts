@@ -917,7 +917,8 @@ class Walk {
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const plain = (line: string) => withoutRefs(line).replace(/^\s*\+?\s*/, '');
 
-const REST_OF_PAGE = 2000;
+/** Whoever says what they want to see gets that, and needs little of the rest. */
+const REST_OF_PAGE = 1000;
 /** Short lines are what others belong to, like "table". Those stay. */
 const isLong = (line: string) => line.trim().length > 40;
 
@@ -1089,6 +1090,7 @@ export async function take<S extends Step>(
     stuck.problem = withPage(stuck.problem, before, lines, steps);
   const change = compare(before.lines, lines);
   const isNew = !isTab(where) || walk.isElsewhere || problem !== undefined;
+  const most = max ?? (walk.seen.length > 0 && !problem ? REST_OF_PAGE : START_OF_PAGE);
   const said = new Set(walk.seen.flatMap((part) => part.split('\n')).filter(isLong));
   const page = startOf(
     lines.flatMap((line, at) => {
@@ -1096,10 +1098,9 @@ export async function take<S extends Step>(
       // Not twice. But nobody should think that nothing is there.
       return said.has(lines[at - 1] ?? '') ? [] : [line.replace(/\S.*/s, '(shown above)')];
     }),
-    // Whoever says what they want to see needs little of the rest.
-    max ?? (said.size > 0 && !problem ? REST_OF_PAGE : START_OF_PAGE),
+    most,
   );
-  const part = brief(change);
+  const part = brief(change, most);
   const text = isNew ? page.text : part.now;
   const shown = new Set(text.split('\n').map((line) => line.replace(/^\+/, '').trim()));
   const isShown = (part: string) => part.split('\n').every((line) => shown.has(line.trim()));

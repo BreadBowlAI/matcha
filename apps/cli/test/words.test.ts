@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { type OperationName, type OutputOf, operations } from '@matcha/protocol';
 import { describe, expect, it } from 'vitest';
 import { all, linesOf } from '../src/all.ts';
@@ -413,7 +413,7 @@ describe('an answer', () => {
       'r3  POST no answer  fetch  https://a.test/x',
       '    docs[].title: Tea',
       '    Not for a shortcut: It sends files. So take the steps on the page instead.',
-      'Put a blank, like {text}, where it says something else each time. More: matcha docs shortcuts',
+      'Put a blank, like {text}, where it says something else each time. More: matcha docs send',
     ]);
     expect(print('network', { requests: [], left_out: 0 }, 'main')).toMatch(/^None\. /);
     // One of them: only the data, unless there is more to say.
@@ -558,6 +558,14 @@ it('gives short answers whole, when several at once say too much', async () => {
   expect(out).toMatch(/\n=== 3 of 3 done$/);
 });
 
+/** A file, or all that people wrote in a folder. Not the tests, which may name what is not there. */
+function filesIn(place: string): string[] {
+  if (statSync(place).isFile()) return /\.(ts|md)$/.test(place) ? [place] : [];
+  return readdirSync(place)
+    .filter((name) => !['node_modules', 'dist', 'test'].includes(name))
+    .flatMap((name) => filesIn(join(place, name)));
+}
+
 describe('the guide', () => {
   const guide = readFileSync(resolve(import.meta.dirname, '../guide.md'), 'utf8');
   const typed = [...guide.matchAll(/(?:^|`|\$ )matcha ([^`\n]+)/gm)].map(([, line = '']) =>
@@ -590,16 +598,35 @@ describe('the guide', () => {
     const say = async (...words: string[]) =>
       (await run(words, { call: () => Promise.reject(new Error('not asked')) }))?.out ?? '';
     const start = await say('docs');
-    expect(start.length).toBeLessThan(8000);
+    expect(start.length).toBeLessThan(5500);
     expect(start).not.toContain('<!--');
     const parts = [...start.matchAll(/`matcha docs ([\w-]+)`/g)].map(([, part = '']) => part);
     expect(parts.length).toBeGreaterThan(4);
     for (const part of parts) {
       const text = await say('docs', part);
       expect(text, part).toMatch(/^## /);
+      // An agent often reads two or three of them, and pays for each letter.
+      expect(text.length, part).toBeLessThan(5500);
       expect(start).not.toContain(text);
     }
     expect(await say('docs', 'secrets')).toMatch(/^## Secrets/);
+  });
+
+  it('has every part that an answer or another part sends you to', async () => {
+    const sources = ['apps/cli/src', 'apps/cli/guide.md', 'packages', 'skills'].flatMap((place) =>
+      filesIn(resolve(import.meta.dirname, '../../..', place)),
+    );
+    const named = sources.flatMap((file) =>
+      [...readFileSync(file, 'utf8').matchAll(/(?:matcha |next: ['"`])docs ([a-z][\w-]*)/g)].map(
+        ([, part = '']) => part,
+      ),
+    );
+    expect(new Set(named).size).toBeGreaterThan(10);
+    for (const part of new Set(named)) {
+      const { out } =
+        (await run(['docs', part], { call: () => Promise.reject(new Error()) })) ?? {};
+      expect(out, part).toMatch(/^## /);
+    }
   });
 
   it('gives a program all that a shortcut gives', async () => {
