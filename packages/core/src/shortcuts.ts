@@ -23,6 +23,7 @@ import {
   MatchaError,
   type OutputOf,
 } from '@matcha/protocol';
+import { forEach, readTable } from './each.ts';
 import { namesIn } from './hide.ts';
 import { checkNamed, isTab, noTab } from './names.ts';
 import { NO_CHANGE } from './outline.ts';
@@ -36,7 +37,7 @@ export type ShortcutOf = Shortcut & { site: string };
 export async function runShortcut(
   runner: Runner,
   known: (address: string) => Promise<ShortcutOf[]>,
-  { tab: where, name, blanks, ...how }: Omit<InputOf<'run'>, 'env' | 'why'>,
+  { tab: where, name, blanks, each, ...how }: Omit<InputOf<'run'>, 'env' | 'why'>,
 ): Promise<OutputOf<'run'>> {
   checkPlace(where);
   const url = isTab(where) ? await addressOf(runner, where) : finishAddress(where);
@@ -48,8 +49,60 @@ export async function runShortcut(
   }
   if (name === undefined) return { ...nothingDone(where, url), shortcuts: all.map(helpOf) };
   const shortcut = pick(all, name, where);
+  const there = { shortcut, where, url };
+  const table = rowsIn(shortcut, blanks, each);
+  if (!table)
+    return runOne(runner, { ...there, values: valuesFor(there, readBlanks(blanks)), how });
+  // All of them are looked at before the first one is done.
+  const values = new Map(
+    table.rows.map((row, at) => [
+      row,
+      inRow(at, () => valuesFor(there, { ...table.given, ...row })),
+    ]),
+  );
+  const usesPage = shortcut.steps.some((step) => !isAsking(step));
+  const done = await forEach({
+    ...{ rows: table.rows, url, max: how.max },
+    // One tab can only do one thing after the other.
+    atOnce: !usesPage ? QUESTIONS : isTab(where) ? 1 : PAGES,
+    run: async (row, hears) => {
+      const mine = { values: values.get(row) ?? {}, how: { ...how, max: ALL, hears } };
+      const ran = await runOne(runner, { ...there, ...mine });
+      // Nobody goes on from a hundred tabs. Only where the first one got stuck, someone wants to look.
+      const isWanted = isTab(where) || (row === table.rows[0] && ran.problems.length > 0);
+      if (ran.tab && !isWanted) await runner.close(ran.tab).catch(() => {});
+      return ran;
+    },
+  });
+  return { ...done, notices: [...table.notices, ...done.notices] };
+}
+
+function inRow<T>(at: number, work: () => T): T {
+  try {
+    return work();
+  } catch (error) {
+    if (!(error instanceof MatchaError)) throw error;
+    const { code, message, next } = error;
+    throw new MatchaError(code, `Row ${at + 1}: ${message}`, { next });
+  }
+}
+
+/** As many as a browser asks one site at the same time. */
+const QUESTIONS = 6;
+/** As many as a person might open in tabs. */
+const PAGES = 4;
+const ALL = 2_000_000;
+
+interface One {
+  shortcut: ShortcutOf;
+  where: string;
+  url: string;
+  values: Record<string, string>;
+  how: Partial<Pick<Parameters<typeof take>[1], 'seconds' | 'max' | 'hears'>>;
+}
+
+function runOne(runner: Runner, { shortcut, where, url, values, how }: One) {
   const { site, steps } = shortcut;
-  const values = valuesFor(shortcut, readBlanks(blanks), where, url);
   const fill = (step: Doing, read: Row): Doing => {
     const known = Object.entries(read).filter((one): one is [string, string] => one[1] !== null);
     const next = filled(step, { ...values, ...Object.fromEntries(known) });
@@ -71,6 +124,60 @@ export async function runShortcut(
     throw new Stuck(`That would go to ${next.address}, and the shortcut is for ${site}.`);
   };
   return take(runner, { tab: where, steps, site, fill, ready, isTidy: true, ...how });
+}
+
+interface Rows {
+  rows: Record<string, string>[];
+  /** The same for all of them. */
+  given: Record<string, string>;
+  notices: string[];
+}
+
+/** From a table, or from a blank that has several values: number=1 number=2. Undefined when it is only one. */
+function rowsIn(shortcut: ShortcutOf, words: string[], table?: string): Rows | undefined {
+  const all = Map.groupBy(words, (word) => word.slice(0, Math.max(0, word.indexOf('='))).trim());
+  const [several, ...others] = [...all].filter(([, some]) => some.length > 1);
+  if (table === undefined) {
+    if (!several) return undefined;
+    const [name, some] = several;
+    if (others.length > 0) {
+      const names = `${name} and ${others.map(([other]) => other).join(' and ')}`;
+      throw new MatchaError(
+        'BAD_INPUT',
+        `${names} have several values each, and nobody can tell which belong together. Give a table: --each rows.csv`,
+      );
+    }
+    const given = readBlanks(words.filter((word) => !some.includes(word)));
+    return { given, rows: some.map((word) => readBlanks([word])), notices: [] };
+  }
+  if (several) {
+    throw new MatchaError(
+      'BAD_INPUT',
+      `${several[0]} is there more than once. Put it in the table.`,
+    );
+  }
+  const blanks = blanksOf(shortcut);
+  const blankFor = (name: string) =>
+    blanks.find((one) => one === name) ??
+    blanks.find((one) => one.toLowerCase() === name.toLowerCase());
+  const read = readTable(table);
+  const names = Object.keys(read[0] ?? {});
+  const unused = names.filter((name) => !blankFor(name));
+  if (unused.length === names.length) {
+    const needs = `${shortcut.name} needs ${blanks.join(' and ')}`;
+    throw new MatchaError('BAD_INPUT', `${needs}, and the table only has ${names.join(', ')}.`);
+  }
+  const rows = read.map((row) =>
+    Object.fromEntries(
+      Object.entries(row).flatMap(([name, value]) => {
+        const blank = blankFor(name);
+        return blank ? [[blank, value]] : [];
+      }),
+    ),
+  );
+  checkNamed(...rows.flatMap((row) => Object.values(row)));
+  const notices = unused.length > 0 ? [`Not used from the table: ${unused.join(', ')}.`] : [];
+  return { given: readBlanks(words), rows, notices };
 }
 
 export type Row = Record<string, string | null>;
@@ -167,10 +274,8 @@ export function checkBlanks(name: string, { wanted, had = [], given, usage }: Gi
 
 /** All of its blanks, before anything is done. What the address says already need not be said again. */
 function valuesFor(
-  shortcut: ShortcutOf,
+  { shortcut, where, url }: Pick<One, 'shortcut' | 'where' | 'url'>,
   given: Record<string, string>,
-  where: string,
-  url: string,
 ): Record<string, string> {
   const blanks = blanksOf(shortcut);
   const about = shortcut.about ? `\n${shortcut.about}` : '';

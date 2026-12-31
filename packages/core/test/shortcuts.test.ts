@@ -1,10 +1,11 @@
+import type { OutputOf } from '@matcha/protocol';
 import { describe, expect, it, vi } from 'vitest';
 import { BOT_CHECK } from '../src/bots.ts';
-import type { DataAnswer, Target } from '../src/ports.ts';
+import type { DataAnswer, Look, Target } from '../src/ports.ts';
 import { agent, owner, setup } from './setup.ts';
 
 const code = (inside: string, site = 'example.com') => `
-import { click, cookie, fill, get, go, image, press, see, site } from 'matcha';
+import { click, cookie, fill, get, go, image, press, see, send, site } from 'matcha';
 export default site('${site}', { ${inside} });
 `;
 const message = `message: [
@@ -388,6 +389,158 @@ describe('a shortcut that asks for data', () => {
       ...{ tab: '', notices: [missing.title], data: [{ values: { key: 'a' } }] },
       problems: [{ problem: 'example.com answered 500. It says: Oh no' }],
       not_done: ['get:https://example.com/books/a'],
+    });
+  });
+
+  describe('for every row of a table', () => {
+    const issues = `issue: [get('/{repo}/issues/{number}', { title: 'title', state: 'state' })],
+      write: [send('POST /{repo}/issues', { title: '{title}' })],
+      visit: [go('/in/{person}'), click('Message')]`;
+    const sent = (more: object = {}) => ({ ...answer(), status: 201, ...more });
+    const many = async () => {
+      const made = await start(issues);
+      made.browser.get.mockImplementation(async ({ address }) =>
+        address.endsWith('/404')
+          ? answer({ status: 404 })
+          : answer({ values: { title: address.slice(20), state: 'open' } }),
+      );
+      const runEach = (name: string, each: string, ...blanks: string[]) =>
+        made.matcha.call(agent, 'run', { tab: 'example.com', name, blanks, each, seconds: 0 });
+      return { ...made, runEach };
+    };
+
+    it('puts what comes back beside what it was for, in the order of the table', async () => {
+      const { runEach, run } = await many();
+      const csv = 'Repo,number,note\nshop,7,"old, and done"\ncafe,8,\n';
+      const done = await runEach('issue', csv);
+      const rows = [
+        { repo: 'shop', number: '7', title: 'shop/issues/7', state: 'open' },
+        { repo: 'cafe', number: '8', title: 'cafe/issues/8', state: 'open' },
+      ];
+      expect(done).toMatchObject({
+        ...{ tab: '', problems: [], not_done: [], each: { of: 2, done: 2, rows, left_out: 0 } },
+        notices: ['Not used from the table: note.'],
+      });
+      const json = '[{"repo":"shop","number":7},{"repo":"cafe","number":"8"}]';
+      expect((await runEach('issue', json)).each?.rows).toEqual(rows);
+      const lines = '{"repo":"shop","number":7}\n{"repo":"cafe","number":8}\n';
+      expect((await runEach('issue', lines)).each?.rows).toEqual(rows);
+      // What is the same for all of them need not be in every row.
+      expect((await runEach('issue', 'number\n7\n8', 'repo=shop')).each?.rows).toMatchObject([
+        { number: '7', title: 'shop/issues/7' },
+        { number: '8', title: 'shop/issues/8' },
+      ]);
+      // What a shell makes of number={7,8}.
+      const twice = await run('example.com', 'issue', 'repo=shop', 'number=7', 'number=8');
+      expect(twice.each?.rows).toHaveLength(2);
+    });
+
+    it('does nothing at all when something is wrong with any row', async () => {
+      const { browser, runEach, run } = await many();
+      const wrong = async (work: Promise<unknown>) => work.then(String, (error) => error.message);
+      expect(await wrong(runEach('write', 'repo,title\nshop,Tea\nshop,Tea, and more'))).toContain(
+        'Row 2 has 3 cells, and there are 2 names on top',
+      );
+      expect(await wrong(runEach('write', 'repo,title\nshop,Tea\nshop'))).toContain('Row 2 has 1');
+      expect(await wrong(runEach('write', 'repo,title\nshop,Tea\n..,Tea'))).toContain(
+        `Row 2: repo can't be ".." in an address.`,
+      );
+      expect(await wrong(runEach('write', 'repo,name\nshop,Tea'))).toContain('needs title');
+      expect(await wrong(runEach('write', 'a,b\n1,2'))).toBe(
+        'write needs repo and title, and the table only has a, b.',
+      );
+      expect(await wrong(runEach('write', 'repo,title\n'))).toContain('no rows');
+      expect(await wrong(runEach('write', '[["shop"]]'))).toContain('Row 1 should be like');
+      expect(await wrong(runEach('write', `repo,title${'\nshop,Tea'.repeat(1001)}`))).toContain(
+        'up to 1000',
+      );
+      const twice = run('example.com', 'write', 'repo=a', 'repo=b', 'title=c', 'title=d');
+      expect(await wrong(twice)).toContain('nobody can tell which belong together');
+      expect(browser.send).not.toHaveBeenCalled();
+    });
+
+    it('tries no other when the first one does not work', async () => {
+      const { browser, runEach } = await many();
+      browser.send.mockResolvedValue(sent({ status: 422, instead: 'No title' }));
+      const table = 'repo,title\na,1\nb,2\nc,3';
+      await expect(runEach('write', table)).rejects.toThrow(
+        /said no \(422\).*This was the first of 3, so the others were not tried\./s,
+      );
+      expect(browser.send).toHaveBeenCalledTimes(1);
+    });
+
+    it('goes on after one that is not there, and says which', async () => {
+      const { runEach } = await many();
+      const done = await runEach('issue', 'repo,number\nshop,1\nshop,404\nshop,3');
+      expect(done).toMatchObject({
+        problems: [{ name: 'row 2 (repo=shop number=404)', problem: 'example.com answered 404.' }],
+        each: { of: 3, done: 2, rows: [{ number: '1' }, { number: '3' }] },
+      });
+    });
+
+    it.each([
+      ['wants a login', { status: 401 }],
+      ['has had enough', { status: 429 }],
+      ['may have done it, and nobody can tell', { status: 502 }],
+    ])('leaves the others as they are when a site %s', async (_, more) => {
+      const { browser, runEach } = await many();
+      let count = 0;
+      browser.send.mockImplementation(async () => sent(++count === 3 ? more : {}));
+      const all = Array.from({ length: 50 }, (_, at) => `shop,Tea ${at}`).join('\n');
+      const done = await runEach('write', `repo,title\n${all}`);
+      expect(done.problems).toHaveLength(1);
+      // Those that were on their way already.
+      expect(browser.send.mock.calls.length).toBeLessThan(15);
+      const tried = browser.send.mock.calls.length;
+      expect(done.not_done).toEqual([`rows ${tried + 1} to 50`]);
+      expect(done.each).toMatchObject({ of: 50, done: tried - 1 });
+    });
+
+    it('sends each one once, and only a few at a time', async () => {
+      const { browser, runEach } = await many();
+      let [now, most] = [0, 0];
+      browser.send.mockImplementation(async () => {
+        most = Math.max(most, ++now);
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        now--;
+        return sent();
+      });
+      const all = Array.from({ length: 40 }, (_, at) => `shop,Tea ${at}`);
+      const done = await runEach('write', `repo,title\n${all.join('\n')}`);
+      expect(done).toMatchObject({ problems: [], each: { of: 40, done: 40, rows: [] } });
+      const titles = browser.send.mock.calls.map(([{ body }]) => JSON.stringify(body));
+      expect(new Set(titles).size).toBe(40);
+      expect(titles).toHaveLength(40);
+      expect(most).toBe(6);
+    });
+
+    it('leaves no tabs behind, and uses a tab that it was given for one after the other', async () => {
+      const { browser, runEach, matcha } = await many();
+      const lookAt = (tab: string): Look => ({
+        ...{ tab, url: 'https://example.com/in/a', title: '', hidden: [], notices: [], lines: [] },
+      });
+      let opened = 0;
+      browser.open.mockImplementation(async () => lookAt(`t${10 + opened++}`));
+      browser.look.mockImplementation((async (tab: string) => lookAt(tab)) as never);
+      browser.go.mockImplementation((async (tab: string) => lookAt(tab)) as never);
+      const table = 'person\na\nb\nc';
+      expect(await runEach('visit', table)).toMatchObject({ problems: [], each: { done: 3 } });
+      expect(browser.close.mock.calls.flat().toSorted()).toEqual(['t10', 't11', 't12']);
+      browser.close.mockClear();
+      const input = { tab: 't1', name: 'visit', each: table, blanks: [], seconds: 0 };
+      expect(await matcha.call(agent, 'run', input)).toMatchObject({ each: { done: 3 } });
+      expect(browser.go).toHaveBeenCalledTimes(3);
+      expect(browser.close).not.toHaveBeenCalled();
+    });
+
+    it('shows as many rows as fit', async () => {
+      const { matcha, browser } = await many();
+      browser.get.mockResolvedValue(answer({ values: { title: 'x'.repeat(90), state: 'open' } }));
+      const each = `repo,number\n${'shop,1\n'.repeat(20)}`;
+      const how = { tab: 'example.com', name: 'issue', blanks: [], max: 1000 };
+      const done = (await matcha.call(agent, 'run', { ...how, each })) as OutputOf<'run'>;
+      expect(done.each).toMatchObject({ of: 20, done: 20, left_out: 11 });
+      expect(done.each?.rows).toHaveLength(9);
     });
   });
 

@@ -185,6 +185,15 @@ export class Stuck extends Error {
 /** It may have been done, and nobody can tell. */
 class Unsure extends Stuck {}
 
+const TOO_MANY = 429;
+
+/** Does it say something about the whole site, or about what may be done there? Then the next one ends like it. */
+export const isForAll = (error: Error): boolean =>
+  error instanceof Unsure ||
+  error.message === BOT_CHECK ||
+  (error instanceof MatchaError &&
+    (['LOGIN_EXPIRED', 'NOT_ALLOWED', 'LOCKED'].includes(error.code) || error.cause === TOO_MANY));
+
 /** Says why something was not found, in a way that helps to say it better. */
 function notFound(name: string, use: Use, found: Exclude<Target, { ref: string }>): Stuck {
   if ('off' in found) {
@@ -945,14 +954,14 @@ function checkAnswer(
     throw new MatchaError('LOGIN_EXPIRED', problem, { next: 'secrets' });
   }
   const problem =
-    status === 429
+    status === TOO_MANY
       ? `${host} had too many questions. Wait a while.${said}`
       : status >= 400
         ? `${host} answered ${status}.${said}`
         : instead !== undefined
           ? `${host} did not answer with data.${said}`
           : undefined;
-  if (problem) throw new MatchaError('SITE_CHANGED', problem);
+  if (problem) throw new MatchaError('SITE_CHANGED', problem, { cause: status });
   if (Object.keys(missing).length < Object.keys(fields).length) return;
   // One of a list that is not in there. The site is as it should be.
   if (wantedIn(fields).length > 0) throw new MatchaError('NOT_FOUND', whyNothing(missing));
@@ -976,7 +985,7 @@ function checkSent(answer: SendAnswer, fields: Sending['fields']): void {
     const problem = `${host} answered ${status}, so something went wrong there.${before}`;
     throw new Unsure(`${problem} It may have worked all the same.`);
   }
-  if (status === 401 || status === 429) checkAnswer(answer, fields);
+  if (status === 401 || status === TOO_MANY) checkAnswer(answer, fields);
   if (status >= 400) throw new MatchaError('NOT_DONE', `${host} said no (${status}).${said}`);
   if (refused) {
     throw new MatchaError('NOT_DONE', `${host} says that it did not work: ${refused}`);
@@ -1002,12 +1011,15 @@ interface Taking<S extends Step> extends Omit<Way, 'where' | 'ms'> {
   ready?: (step: S, read: Read) => S;
   /** With the answer in hand, nobody needs the tab that was opened for it. */
   isTidy?: boolean;
+  /** Gets what went wrong, and not only the words for it. */
+  hears?: (error: Error) => void;
 }
 
 export async function take<S extends Step>(
   runner: Runner,
-  { tab: where, steps, seconds, max, site, login, fill = same, ready = same, isTidy }: Taking<S>,
+  { tab: where, steps, seconds, max, site, login, hears, ...how }: Taking<S>,
 ): Promise<OutputOf<'run'>> {
+  const { fill = same, ready = same, isTidy } = how;
   const ms = (seconds ?? STEP_SECONDS) * 1000;
   const walk = new Walk(runner, { where, ms, givesUp: seconds === undefined, max, site, login });
   const did: string[] = [];
@@ -1029,6 +1041,7 @@ export async function take<S extends Step>(
       did.push(said);
     } catch (error) {
       if (!(error instanceof Stuck || error instanceof MatchaError)) throw error;
+      hears?.(error);
       // Then there is nothing to show either.
       if (error instanceof MatchaError && !walk.before && did.length === 0) throw error;
       const isUnsure = error instanceof Unsure;

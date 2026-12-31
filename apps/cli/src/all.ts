@@ -43,10 +43,29 @@ export function linesOf(
         'help all',
       );
     }
-    line.push(plain(word));
+    line.push(...spread(word).map(plain));
   }
   end();
   return lines;
+}
+
+/** One piece of a word: something in quotes, or one letter. */
+const PIECE = /\\[\s\S]|'[^']*'|"(?:\\[\s\S]|[^"\\])*"|[\s\S]/g;
+
+/** number={7,8} is two words, like in a shell. Not in quotes, and not when there is no comma. */
+function spread(word: string): string[] {
+  const pieces: string[] = word.match(PIECE) ?? [];
+  const to = pieces.indexOf('}');
+  const from = pieces.lastIndexOf('{', to);
+  const inside = pieces.slice(from + 1, to);
+  if (to < 0 || from < 0 || !inside.includes(',')) return [word];
+  const [before, after] = [pieces.slice(0, from).join(''), pieces.slice(to + 1).join('')];
+  const choices: string[][] = [[]];
+  for (const piece of inside) {
+    if (piece === ',') choices.push([]);
+    else choices.at(-1)?.push(piece);
+  }
+  return choices.flatMap((choice) => spread(before + choice.join('') + after));
 }
 
 const plain = (word: string) =>

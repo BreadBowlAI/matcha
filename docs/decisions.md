@@ -1,6 +1,6 @@
 # Decisions
 
-The 40 choices that make Matcha what it is. If you change one, change its row too. Smaller choices are explained in the
+The 42 choices that make Matcha what it is. If you change one, change its row too. Smaller choices are explained in the
 code, next to what they are about.
 
 ## The shape
@@ -53,13 +53,14 @@ code, next to what they are about.
 
 ## Blind mode, manifests and shortcuts
 
-| #   | We chose                                                                                       | Instead of                               | Because                                                                                         |
-| --- | ---------------------------------------------------------------------------------------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| 23  | A page is fixed text with blanks, learned by saying what is true on it                         | Agents write selectors                   | An agent can always say what it sees. It gets selectors wrong, and can't tell when they break   |
-| 24  | One file for each site says what is hidden there, and which shortcuts it has                   | Settings in many places                  | It is all about that site, so it holds for every agent, and there is one place to look          |
-| 25  | That file is TypeScript, and read as data. Nobody runs it                                      | JSON, or code that really runs           | Agents and editors know TypeScript. Code from a stranger could do anything                      |
-| 26  | An agent can hide more, and only a person can show more. A mistake in the file closes the site | Ask each time, or leave out the bad line | A page could talk an agent into showing something                                               |
-| 27  | `get` only reads, and `send` only changes                                                      | One verb with a method                   | Whoever reads the file sees at once what changes something. And only a `get` may be asked again |
-| 28  | `keep` makes a shortcut of what was just done, and only when it says the same without the page | Record every click                       | What a page asks its site is the short way. And the next agent believes what is kept            |
-| 29  | Things are found by what they are called, and not by their place                               | "The third link"                         | On the next page the third link is another one                                                  |
-| 30  | What Matcha shows to be typed is safe to copy                                                  | Print names and addresses as they are    | A site picks those. One with `$(…)` in it would run in the terminal                             |
+| #   | We chose                                                                                           | Instead of                               | Because                                                                                          |
+| --- | -------------------------------------------------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| 23  | A page is fixed text with blanks, learned by saying what is true on it                             | Agents write selectors                   | An agent can always say what it sees. It gets selectors wrong, and can't tell when they break    |
+| 24  | One file for each site says what is hidden there, and which shortcuts it has                       | Settings in many places                  | It is all about that site, so it holds for every agent, and there is one place to look           |
+| 25  | That file is TypeScript, and read as data. Nobody runs it                                          | JSON, or code that really runs           | Agents and editors know TypeScript. Code from a stranger could do anything                       |
+| 26  | An agent can hide more, and only a person can show more. A mistake in the file closes the site     | Ask each time, or leave out the bad line | A page could talk an agent into showing something                                                |
+| 27  | `get` only reads, and `send` only changes                                                          | One verb with a method                   | Whoever reads the file sees at once what changes something. And only a `get` may be asked again  |
+| 28  | `keep` makes a shortcut of what was just done, and only when it says the same without the page     | Record every click                       | What a page asks its site is the short way. And the next agent believes what is kept             |
+| 29  | Things are found by what they are called, and not by their place                                   | "The third link"                         | On the next page the third link is another one                                                   |
+| 30  | What Matcha shows to be typed is safe to copy                                                      | Print names and addresses as they are    | A site picks those. One with `$(…)` in it would run in the terminal                              |
+| 42  | The same for many is one command with a table. The first row goes alone, and nothing is sent twice | A loop that the agent writes             | An agent takes seconds for each command, and a loop repeats a mistake as often as there are rows |

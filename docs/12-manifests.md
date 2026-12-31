@@ -155,6 +155,38 @@ matcha run t1 message text="Hi Jane"                            # in this tab. I
 An agent doesn't have to know that there are any. `matcha docs`, which it reads first, ends with the ones that are there.
 When it opens the site, the answer names them too. And a comment above a shortcut is shown to whoever uses it.
 
+### For every row of a table
+
+```
+ leads.csv                  the first one alone         then six at a time        what comes back
+┌─────────────────────┐    ┌───────────────────┐    ┌──────────────────────┐    ┌──────────────────────────┐
+│ name,email          │    │ does it work?     │    │                      │    │ Done: 98 of 99.          │
+│ Ada,ada@example.com │ ─► │ no: nothing else  │ ─► │ the same shortcut,   │ ─► │ ? row 17 (…): said no.   │
+│ Bo,bo@example.com   │    │     is tried      │    │ with every other row │    │ and a table of the rest  │
+│ …                   │    │                   │    │                      │    │                          │
+└─────────────────────┘    └───────────────────┘    └──────────────────────┘    └──────────────────────────┘
+```
+
+```sh
+matcha run crm.example.com add-lead --each leads.csv
+```
+
+An agent needs seconds for each command that it writes. A hundred of them take minutes, and so does a script that opens a
+hundred pages. Here it writes one line, however many rows there are.
+
+One mistake would be a hundred mistakes, so this is careful:
+
+| What is there                                                   | What Matcha does                                                   |
+| --------------------------------------------------------------- | ------------------------------------------------------------------ |
+| A row with a cell too many, or without something that is needed | Does nothing at all, and says which row                            |
+| The first row does not work                                     | Tries no other                                                     |
+| One is not there, or the site says no to it                     | Goes on, and says which ones and why                               |
+| The site wants a login, had enough, or did not say if it worked | Stops. The rows that nobody has tried are named                    |
+| Columns that no blank is called like                            | Leaves them out, and says so                                       |
+| Steps that need a page                                          | Four pages at a time, and closes them. In a tab: one after another |
+
+It never asks a site more than six things at a time. That is what a browser does too when it opens a single page.
+
 ### Kept from what you did
 
 Nobody has to write one. An agent does it once on the page, and then says what to call it and what it typed there:

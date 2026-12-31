@@ -564,7 +564,38 @@ const requestLines = (one: OutputOf<'network'>['requests'][number]): Lines => {
   ];
 };
 
+const MOST_PROBLEMS = 10;
+
+/** The numbers and what went wrong come first: whoever reads only the start should know if it is all done. */
+function ranEach({ each, problems, not_done, notices }: OutputOf<'run'>): Lines {
+  const { of = 0, done = 0, rows = [], left_out = 0 } = each ?? {};
+  // Often many went wrong in the same way.
+  const same = [...Map.groupBy(problems, ({ problem }) => problem)];
+  return [
+    done === of ? `Done: all ${of}.` : `Done: ${done} of ${of}.`,
+    ...same
+      .slice(0, MOST_PROBLEMS)
+      .map(([problem, all]) => `? ${all.map(({ name }) => name).join(', ')}: ${problem}`),
+    same.length > MOST_PROBLEMS && `? And ${same.length - MOST_PROBLEMS} more problems.`,
+    not_done.length > 0 && `Not done: ${not_done.join(', ')}. Nobody has tried them.`,
+    ...news(notices),
+    ...(rows.length > 0 ? [pageStarts, ...asCsv(rows)] : []),
+    left_out > 0 && `--- ${left_out} more rows. Use --max to see more, or --json ---`,
+  ];
+}
+
+/** Each name only once, and not again in every row. */
+function asCsv(rows: Record<string, string | null>[]): string[] {
+  const names = [...new Set(rows.flatMap((row) => Object.keys(row)))];
+  const inCell = (text: string) =>
+    /[",\r\n]|^\s|\s$/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+  const line = (cells: (string | null | undefined)[]) =>
+    cells.map((one) => inCell(one ?? '')).join(',');
+  return [line(names), ...rows.map((row) => line(names.map((name) => row[name])))];
+}
+
 function ran({ data = [], ...output }: OutputOf<'run'>, here: Here): Lines {
+  if (output.each) return ranEach(output);
   const said = [
     ...(data.length > 0 ? [pageStarts] : []),
     ...data.flatMap(({ values, rows, lists, left_out }) => [

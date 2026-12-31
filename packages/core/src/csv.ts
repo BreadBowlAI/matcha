@@ -212,19 +212,22 @@ export function nameFor(title: string, taken = new Set<string>()): string {
 }
 
 /** Rows of a CSV file. Text in quotes can hold commas, line breaks and doubled quotes. */
-function readCsv(text: string): string[][] {
+export function readCsv(
+  text: string,
+  { end: comma = ',', how = HOW }: { end?: string; how?: string } = {},
+): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
-  const cell = /("(?:[^"]|"")*"|[^",\r\n]*)(,|\r\n|\n|\r|$)/y;
+  const cell = new RegExp(`("(?:[^"]|"")*"|[^"${comma}\\r\\n]*)(${comma}|\\r\\n|\\n|\\r|$)`, 'y');
   const input = text.replace(/^\uFEFF/, '');
   while (cell.lastIndex < input.length) {
     const found = cell.exec(input);
     if (!found) {
-      throw new MatchaError('BAD_INPUT', `This file is broken at row ${rows.length + 1}. ${HOW}`);
+      throw new MatchaError('BAD_INPUT', `This file is broken at row ${rows.length + 1}. ${how}`);
     }
     const [, value = '', end] = found;
     row.push(value.startsWith('"') ? value.slice(1, -1).replaceAll('""', '"') : value);
-    if (end === ',') continue;
+    if (end === comma) continue;
     rows.push(row);
     row = [];
   }

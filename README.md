@@ -70,6 +70,8 @@ matcha github.com/me/shop/issues/7 state=Closed            # give it a value to 
 - **Do it once, and it is one command.** An agent searches a site, and types `matcha keep t1 find words=tea`. Matcha works
   out how the site was asked, tries that without the page, and from then on every agent has
   `matcha run shop.example.com find words=coffee`. No code to write. [How it is sure](docs/12-manifests.md#kept-from-what-you-did).
+- **A hundred times is one command too.** `matcha run crm.example.com add-lead --each leads.csv` does it for every row of a
+  table. The first row goes alone, and nothing is sent twice. [How that works](docs/12-manifests.md#for-every-row-of-a-table).
 - **Shortcuts.** That works for steps too: `matcha run linkedin.com message person=jane-doe text="Hi"`. Many need no page at
   all: they
   [ask the site for its data](docs/12-manifests.md#asking-for-data), or [send it a change](docs/12-manifests.md#sending-a-change).

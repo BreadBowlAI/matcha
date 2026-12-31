@@ -121,7 +121,12 @@ export function readWords(
     const value = joined.length > 0 ? joined.join('=') : words[++at];
     if (value === undefined) throw new UsageError(`${flag} needs a value.`, help);
     if (field.type === 'array') input[key] = [...((input[key] as string[]) ?? []), value];
-    else input[key] = readsInput(value, field) ? read() : convert(flag, value, field, help);
+    else
+      input[key] = readsInput(value, field)
+        ? read()
+        : isFile(field)
+          ? read(value)
+          : convert(flag, value, field, help);
   }
 
   for (const [at, field] of places.entries()) {
@@ -144,7 +149,7 @@ export function readWords(
       throw new UsageError(`<${field}> is missing. Usage: matcha ${usage}`, help);
     }
     if (readsInput(word, fields[field])) input[field] = read();
-    else input[field] = fields[field]?.description?.includes('its file') ? read(word) : word;
+    else input[field] = isFile(fields[field]) ? read(word) : word;
   }
   if (plain.length > 0) {
     throw new UsageError(`Too many words: ${plain.join(' ')}. Put quotes around text.`, help);
@@ -152,6 +157,7 @@ export function readWords(
   return input;
 }
 
+const isFile = (field?: Field) => /\bits file\b/i.test(field?.description ?? '');
 const readsInput = (word: string, field: Field | undefined) =>
   word === '-' && field?.description?.includes('standard input');
 

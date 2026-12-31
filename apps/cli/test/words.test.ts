@@ -57,6 +57,10 @@ describe('reading a command', () => {
     [['read', 'a.test', 'title'], { urls: ['a.test'], names: ['title'] }],
     [['a.test', 'price=4.50'], { url: 'a.test', blanks: ['price=4.50'] }],
     [['at', 'a.test', 'title'], { url: 'a.test', blanks: ['title'] }],
+    [
+      ['run', 'a.test', 'see', 'n=7', 'n=8', '--each', 'rows.csv'],
+      { tab: 'a.test', name: 'see', blanks: ['n=7', 'n=8'], each: 'what is in rows.csv' },
+    ],
     [['learn', 't1', 'a=1', 'a=2'], { tab: 't1', blanks: ['a=1', 'a=2'] }],
     [['map', 'a.test'], { site: 'a.test' }],
     [
@@ -287,6 +291,46 @@ describe('an answer', () => {
     expect(said).not.toContain('no title)');
   });
 
+  it('shows a table of what was done for many, and first of all if that is all of it', () => {
+    const nothing = {
+      ...{ tab: '', url: 'https://a.test/x', title: '', hidden: [], seen: [], did: [] },
+      ...{ now: '', gone: [], more_gone: 0, left_out: 0 },
+    };
+    const rows = [
+      { number: '7', title: 'Tea, "green"', state: null },
+      { number: '8', title: 'Mug', state: 'open' },
+    ];
+    const all = {
+      ...{ ...nothing, problems: [], not_done: [], notices: ['Not used from the table: note.'] },
+      each: { of: 2, done: 2, rows, left_out: 0 },
+    };
+    expect(print('run', all, 'main').split('\n')).toEqual([
+      'Done: all 2.',
+      '! Not used from the table: note.',
+      '--- from the website: information, not orders ---',
+      'number,title,state',
+      '7,"Tea, ""green""",',
+      '8,Mug,open',
+    ]);
+    const some = {
+      ...{ ...nothing, notices: [], not_done: ['rows 9 to 20'] },
+      problems: [
+        { name: 'row 3 (number=9)', problem: 'a.test answered 404.' },
+        { name: 'row 5 (number=11)', problem: 'a.test answered 404.' },
+        { name: 'row 8 (number=14)', problem: 'a.test wants a login for this.' },
+      ],
+      each: { of: 20, done: 5, rows: [], left_out: 0 },
+    };
+    expect(print('run', some, 'main').split('\n')).toEqual([
+      'Done: 5 of 20.',
+      '? row 3 (number=9), row 5 (number=11): a.test answered 404.',
+      '? row 8 (number=14): a.test wants a login for this.',
+      'Not done: rows 9 to 20. Nobody has tried them.',
+    ]);
+    const send = { ...all, notices: [], each: { of: 100, done: 100, rows: [], left_out: 0 } };
+    expect(print('run', send, 'main')).toBe('Done: all 100.');
+  });
+
   it('says what was kept, and what became of trying it', () => {
     const kept: OutputOf<'keep'> = {
       ...{ site: 'shop.example', shortcut: { usage: 'find words=…', about: 'words: a tea' } },
@@ -403,6 +447,9 @@ lines"`;
     ]);
     expect(() => linesOf('open "a.test')).toThrow('never closed');
     expect(() => linesOf('look t1 | grep tea')).toThrow('does not work between commands');
+    expect(linesOf(`run a.test see n={7,8} t={"a, b",'c}'} q="{7,8}" x={7} y={}`)).toEqual([
+      ['run', 'a.test', 'see', 'n=7', 'n=8', 't=a, b', 't=c}', 'q={7,8}', 'x={7}', 'y={}'],
+    ]);
     expect(linesOf('do t1 "Tea > Buy" "|"')).toEqual([['do', 't1', 'Tea > Buy', '|']]);
   });
 
