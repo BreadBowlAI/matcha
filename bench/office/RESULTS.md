@@ -58,6 +58,12 @@ In two of the eight all rows were right on the site at the end, and in two more 
 | one-issue      |     | 10     | 9              | 37            | 13             |
 | one-task       |     | 10     | 12             | 18            | 19             |
 
+**The login token.** Nobody planned to count this. It stood out when we read what the agents did, so we counted it afterwards. Vikunja keeps
+the token of whoever is signed in where code on the page can read it. In 78 of the 117 jobs there, the agents with the other three tools
+wrote code that takes it and sends requests with it: 31 of 39 with Playwright MCP, 24 with Playwright CLI and 23 with agent-browser. Once
+the token itself came back to the AI. The rules allowed code, so none of that is wrong. With Matcha it was 0 of 39: it sends such a
+token along by itself, and never shows it.
+
 **Matcha changed after this.** A review found that `keep` could write over things that somebody else had changed: some sites send a whole
 form again when one field changes, and then a shortcut would send the old text of all other fields along. Nothing went wrong here because
 of it. Now Matcha refuses to keep such a request, and says to take the steps on the page. Of these jobs that is `repos-describe`, so it

@@ -44,6 +44,26 @@ matcha github.com/nodejs/node/issues/58000 title state     # name a blank to rea
 matcha github.com/me/shop/issues/7 state=Closed            # give it a value to change it
 ```
 
+## How fast
+
+**1,000 tasks ticked off in 3.2 seconds.** Do one on the page and keep it. Then one command does the rest, without a page:
+
+```sh
+matcha do todo.example.com/tasks/7 "Mark task done!" see:"Mark as undone"
+matcha keep t1 done id=7
+matcha run todo.example.com done --each tasks.csv
+```
+
+| 1,000 times                  | Tick off a task | File an issue |
+| ---------------------------- | --------------- | ------------- |
+| **Matcha**                   | **3.2 s**       | **9.2 s**     |
+| A script, four pages at once | 2 min 8 s       | 42 s          |
+| A script, one page at a time | 6 min 52 s      | 2 min 11 s    |
+
+All rows were right, each time. We measured that ourselves, on one computer, with two real open-source apps on it. When an AI does the
+work, most of the time goes by while it thinks, and then the gap is far smaller. [Every run is here](bench/README.md), also those where
+Matcha loses, and how to do it again.
+
 ## The idea
 
 **The agent is in charge.** People almost never touch Matcha, so nothing in it waits for a person.
