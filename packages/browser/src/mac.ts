@@ -13,6 +13,8 @@ const FILES_MS = 600;
 const SHOW_MS = 5000;
 /** Chromium hears of it a moment after everyone else. */
 const HEAR_MS = 150;
+/** It takes a program a few looks to go away. One that still shows after so many does not hear it. */
+const LOOKS = 10;
 
 /**
  * Waits until one program has a window that shows, or puts it away whenever it has one. A Mac tells everyone
@@ -33,13 +35,18 @@ function run([what, id]) {
     while (Date.now() < end && !shows()) delay(0.03);
     return;
   }
-  let soon = Date.now() + 5000;
+  let soon = Date.now() + 5000, tries = 0;
   while (Date.now() < end) {
     if (shows()) {
       const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(pid);
-      if (app && !app.isNil()) app.hide;
+      // A new window can show while its program counts as hidden, and then to hide it does nothing. So it
+      // comes back first. Both in one go does not always work.
+      if (app && !app.isNil()) {
+        if (++tries % ${LOOKS} === 0) app.unhide;
+        else app.hide;
+      }
       soon = Date.now() + 2000;
-    }
+    } else tries = 0;
     delay(Date.now() < soon ? 0.03 : 0.15);
   }
 }`;
