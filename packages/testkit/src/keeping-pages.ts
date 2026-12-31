@@ -26,6 +26,40 @@ function leafPage({ id, name, from, price, sold }: (typeof teas)[number]): strin
     ${teas.map((one) => `<a href="${one.id}">${one.name}</a>`).join(' ')}${foot}`;
 }
 
+/** What someone can change of a tea, on a page of its own. And below that they can say something new. */
+function signOf({ id, name, from }: (typeof teas)[number], { request, response, page }: Shown) {
+  if (request.method === 'POST') {
+    response.writeHead(303, { location: request.headers.referer ?? '/keeping/written' });
+    return void response.end();
+  }
+  page(
+    name,
+    `<h1>${name}</h1>
+     <form method="post"><label>Name <input name="name" value="${name}"></label>
+       <label>Grown in <input name="from" value="${from}"></label>
+       <label>Sold out <input type="checkbox" name="sold_out"></label>
+       <input type="hidden" name="action" value="update"><button>Save</button></form>
+     <form method="post" action="/keeping/sign/${id}?say"><label>Your words <textarea name="text"></textarea></label>
+       <input type="hidden" name="action" value="say"><button>Say it</button></form>`,
+  );
+}
+
+/** Its code gets all of a tea, and sends all of it back, or only the part that is another one now. */
+const taskPage = (id: string) => `<h1 id="name"></h1>
+  <button id="all">Put away</button><button id="part">Hide</button><p id="told"></p>
+  <script>
+    const to = '/keeping/api/task/${id}';
+    const headers = { 'content-type': 'application/json' };
+    const save = (method, tea) => fetch(to, { method, headers, body: JSON.stringify(tea) })
+      .then(() => (told.textContent = 'Saved'));
+    fetch(to).then((answer) => answer.json()).then((tea) => {
+      document.getElementById('name').textContent = tea.name;
+      all.onclick = () => save('POST', { ...tea, done: true });
+      part.onclick = () => save('PATCH', { id: tea.id, price: tea.price, done: true });
+    });
+  </script>`;
+
+type Shown = Pick<Asked, 'request' | 'response' | 'page'>;
 interface Asked {
   url: URL;
   request: IncomingMessage;
@@ -189,6 +223,12 @@ export function answerKeeping({ url, request, response, page, json }: Asked) {
       response.writeHead(429, { 'content-type': 'text/html' });
       return void response.end('<p>Too many questions</p>');
   }
+  const sign = teas.find(({ id }) => path === `/sign/${id}`);
+  if (sign) return signOf(sign, { request, response, page });
+  const task = teas.find(({ id }) => path === `/task/${id}` || path === `/api/task/${id}`);
+  if (task && path.startsWith('/api'))
+    return json(200, { ...task, done: request.method !== 'GET' });
+  if (task) return page(task.name, taskPage(task.id));
   const leaf = teas.find(({ id }) => path === `/leaf/${id}`);
   if (leaf) return page(leaf.name, leafPage(leaf));
   const jar = teas.find(({ id }) => path === `/jar/${id}`);

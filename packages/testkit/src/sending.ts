@@ -1,5 +1,6 @@
 import type { Runner, RunnerHost } from '@matcha/core';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
+import { LONG_SECRET } from './sending-pages.ts';
 import { startTestSite, type TestSite } from './site.ts';
 
 /** Every RunnerHost must pass these too: sending something to a site, without a page. */
@@ -103,6 +104,39 @@ export function sendingContract(name: string, makeHost: () => Promise<RunnerHost
         ...{ answer: 'id 7', name: 'Tea', open: 'false' },
         token: expect.stringMatching(/^\[hidden h\d+: /),
       });
+    });
+
+    it('never shows half a secret', async () => {
+      const runner = await host.start({
+        environment: { tenant: 'local', id: `sending-${++count}`, settings: {} },
+        secrets: async () => [],
+        toHide: async () => [{ name: 'deploy', value: LONG_SECRET }],
+        keep: async () => {},
+        manifests: async () => [],
+      });
+      try {
+        const { made } = await send(runner, '/changed', { body: { all: { note: 'x' } } });
+        expect(made?.note).toMatch(/^Rotate the password .*\[secret/);
+        expect(made?.note).not.toContain('correct');
+      } finally {
+        await runner.stop();
+      }
+    });
+
+    it('knows which text went with which request', async ({ runner }) => {
+      const { tab, lines } = await runner.open(`${site.origin}/sending/cart`);
+      const [, ref = ''] = /"Fill it"[^\n]*?\[(e\d+)\]/.exec(lines.join('\n')) ?? [];
+      await runner.act(tab, { do: 'click', ref });
+      await vi.waitUntil(async () => (await runner.tabs())[0]?.title === 'All of it');
+      const carts = (await runner.requests(tab)).filter(({ url }) => url.endsWith('?cart'));
+      const sent = async (text: string) =>
+        (await runner.requests(tab, text)).filter((one) => one.sent);
+      expect(await sent('Green tea')).toMatchObject([
+        { request: carts[1]?.request, sent: [{ path: 'add' }] },
+      ]);
+      expect(await sent('Blue cup')).toMatchObject([
+        { request: carts[2]?.request, sent: [{ path: 'remove' }] },
+      ]);
     });
 
     it('says how it went, in each way that a site can say it', async ({ runner }) => {

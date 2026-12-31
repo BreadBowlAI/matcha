@@ -62,6 +62,9 @@ const renewedPage = `
     add.onclick = () => send('${PAGE_KEY}', 'Mow lawn').then(() => (say.textContent = 'Said Mow lawn'));
   </script>`;
 
+/** Longer than what is left of a line that is cut. */
+export const LONG_SECRET = 'correct-horse-Battery9-staple-Quux';
+
 /** A site that can be told things. It answers in all the ways that sites do. */
 export async function answerSent({ url, method, request, response, sent, page, json }: Sent) {
   const to = url.searchParams.get('to') ?? '';
@@ -117,7 +120,25 @@ export async function answerSent({ url, method, request, response, sent, page, j
     case '/made':
       return json(201, { note: { id: 7, by: 'ada', url: '/sending/notes/7?key=tok-1' }, ok: true });
     case '/changed':
-      return json(200, { id: 7, name: 'Tea', token: 'tok-55667788', open: false, by: 'ada' });
+      return json(200, {
+        ...{ id: 7, name: 'Tea', token: 'tok-55667788', open: false, by: 'ada' },
+        note: `Rotate the password of the build machine at the end of the week. It is ${LONG_SECRET} now`,
+      });
+    // The first of three has nothing in it, and Playwright does not see what is in the others.
+    case '/cart':
+      return page(
+        'Cart',
+        `<button id="fill">Fill it</button><script>
+          fill.onclick = async () => {
+            const headers = { 'content-type': 'application/json' };
+            const say = (body) => fetch('/sending/echo?cart', { method: 'POST', headers, body });
+            await say();
+            await say(new Blob(['{"add":"Green tea"}']));
+            await say(new Blob(['{"remove":"Blue cup"}']));
+            document.title = 'All of it';
+          };
+        </script>`,
+      );
     case '/empty':
       return answer(204, {});
     case '/ok':

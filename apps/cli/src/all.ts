@@ -55,17 +55,28 @@ const PIECE = /\\[\s\S]|'[^']*'|"(?:\\[\s\S]|[^"\\])*"|[\s\S]/g;
 /** number={7,8} is two words, like in a shell. Not in quotes, and not when there is no comma. */
 function spread(word: string): string[] {
   const pieces: string[] = word.match(PIECE) ?? [];
-  const to = pieces.indexOf('}');
-  const from = pieces.lastIndexOf('{', to);
-  const inside = pieces.slice(from + 1, to);
-  if (to < 0 || from < 0 || !inside.includes(',')) return [word];
-  const [before, after] = [pieces.slice(0, from).join(''), pieces.slice(to + 1).join('')];
-  const choices: string[][] = [[]];
-  for (const piece of inside) {
-    if (piece === ',') choices.push([]);
-    else choices.at(-1)?.push(piece);
+  for (const [from, sign] of pieces.entries()) {
+    const choices = sign === '{' ? choicesIn(pieces.slice(from + 1)) : undefined;
+    if (!choices || choices.all.length < 2) continue;
+    const before = pieces.slice(0, from).join('');
+    const after = pieces.slice(from + 1 + choices.length).join('');
+    // The first one goes first, so what is inside of a choice belongs to that one only.
+    return choices.all.flatMap((choice) => spread(before + choice + after));
   }
-  return choices.flatMap((choice) => spread(before + choice.join('') + after));
+  return [word];
+}
+
+/** Up to the "}" that ends it, and how many pieces that is. Undefined when nothing ends it. */
+function choicesIn(pieces: string[]): { all: string[]; length: number } | undefined {
+  const all = [''];
+  let depth = 0;
+  for (const [at, piece] of pieces.entries()) {
+    if (piece === '}' && depth-- === 0) return { all, length: at + 1 };
+    if (piece === '{') depth++;
+    if (piece === ',' && depth === 0) all.push('');
+    else all.push(`${all.pop()}${piece}`);
+  }
+  return undefined;
 }
 
 const plain = (word: string) =>

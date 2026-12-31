@@ -596,9 +596,14 @@ function ranEach({ each, problems, not_done, notices, files = [] }: Shown<'run'>
     not_done.length > 0 && `Not done: ${not_done.join(', ')}. Nobody has tried them.`,
     ...news(notices),
     ...files.flatMap(savedLines),
-    files.length > 0 && `All rows are in there. It begins like this:`,
+    files.length > 0 &&
+      (left_out > 0
+        ? `${left_out} rows were too much for one file, so they are not in there. Do those with --rows. It begins like this:`
+        : 'All rows are in there. It begins like this:'),
     ...(rows.length > 0 ? [pageStarts, ...linesOfCsv(rows)] : []),
-    left_out > 0 && `--- ${left_out} more rows. Use --max to see more, or --json ---`,
+    left_out > 0 &&
+      files.length === 0 &&
+      `--- ${left_out} more rows. Use --max to see more, or --json ---`,
   ];
 }
 

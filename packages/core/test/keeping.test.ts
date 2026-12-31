@@ -29,7 +29,7 @@ async function start(worked: Partial<WorkedOut>, answer: Partial<DataAnswer> = {
   browser.tabs.mockResolvedValue([{ tab: 't1', url: 'https://example.com/', title: 'Teas' }]);
   browser.workOut.mockResolvedValue({
     ...{ url: 'https://example.com/', notices: [], refused: [], unclear: [], silent: [] },
-    ...{ ways: [], ...worked },
+    ...{ ways: [], copied: [], ...worked },
   });
   browser.get.mockImplementation(async ({ address }) => ({
     ...{ url: address, status: 200, values: {}, rows: [], missing: {}, ...answer },
@@ -249,5 +249,28 @@ export default site('example.com', { everywhere: [email.hide()] });
     expect(await keep('find', ['words=tea'])).toMatchObject({
       ...{ site: 'example.com', steps: [expect.stringContaining("get('https://api.example.com/")] },
     });
+  });
+
+  it('keeps nothing that would write one thing over all others', async () => {
+    const copied = { request: 'r5', names: ['website', 'private', 'Say yes to all!'] };
+    const whole = await start({ copied: [{ ...copied, isLeftOut: false }] });
+    await expect(whole.keep('describe', ['about=tea'])).rejects.toMatchObject({
+      message:
+        'r5 also sends website, private and 1 more, the way this one has it. For others that would write it over what they have there, so nothing was kept. Take the steps on the page of each: write them as a shortcut with go, fill and click.',
+      next: 'docs shortcuts',
+    });
+    // Another one that was sent is not what someone meant.
+    const ways = [way(say('/api/draft'), 'r4')];
+    const draft = await start({ ways, copied: [{ ...copied, isLeftOut: false }] });
+    await expect(draft.keep('describe', ['text=tea'])).rejects.toMatchObject({ code: 'NOT_DONE' });
+    expect((await draft.keep('draft', ['text=tea'], { request: 'r4' })).steps).toHaveLength(1);
+
+    const part = await start({
+      ways: [way(say('/api/teas'), 'r5')],
+      copied: [{ ...copied, names: ['price'], isLeftOut: true }],
+    });
+    expect((await part.keep('say', ['text=tea'])).notices).toEqual([
+      'The page also sent price, the way this one has it. That is left out, so the others keep what they have there.',
+    ]);
   });
 });

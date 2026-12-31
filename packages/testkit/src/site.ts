@@ -745,6 +745,12 @@ async function respond(
     case '/slow':
       await new Promise((resolve) => setTimeout(resolve, Number(url.searchParams.get('ms'))));
       return page('Slow', '<p>Here at last</p>');
+    // Goes away by itself, a moment after someone wanted to go somewhere else.
+    case '/restless':
+      return page(
+        'Restless',
+        `<button onclick="setTimeout(() => { location.href = '/list'; }, 700)">Wait for it</button>`,
+      );
     // What another site's box does for itself says nothing about this page.
     case '/busy-box':
       return page(

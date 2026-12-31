@@ -115,6 +115,23 @@ export function lendingContract(name: string, makeHost: () => Promise<RunnerHost
       expect(opened(shop)).toBe(1);
     });
 
+    it('borrows again after someone did something, because that can be signing in', async ({
+      runner,
+      shop,
+    }) => {
+      const headers = { 'x-api-key': { page: pageOf(shop) } };
+      const address = `${site.origin}/lending/count?shop=${shop}`;
+      const count = () => runner.get({ address, headers, fields: { count: ['count'] } });
+      await count();
+      await count();
+      expect(opened(shop)).toBe(1);
+      const { tab, lines } = await runner.open(`${site.origin}/lending/login`);
+      const [, ref = ''] = /"Password"[^\n]*?\[(e\d+)\]/.exec(lines.join('\n')) ?? [];
+      await runner.act(tab, { do: 'type', ref, text: 'another one', enter: false });
+      await count();
+      expect(opened(shop)).toBe(2);
+    });
+
     it('asks for nothing when the page does not send that', async ({ runner, shop }) => {
       const wanted = search(shop, `${site.origin}/data`);
       await expect(runner.get(wanted)).rejects.toMatchObject({

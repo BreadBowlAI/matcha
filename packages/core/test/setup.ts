@@ -237,7 +237,15 @@ export function setup(readings: Found[] = [], more: Partial<Parts> = {}, map?: S
           _values: Record<string, string>,
           _seen: Record<string, string>,
         ): Promise<WorkedOut> => ({
-          ...{ url: tab.url, notices: [], refused: [], ways: [], unclear: [], silent: [] },
+          ...{
+            url: tab.url,
+            notices: [],
+            refused: [],
+            ways: [],
+            unclear: [],
+            silent: [],
+            copied: [],
+          },
         }),
       ),
       read: vi.fn(async (_visit: Visit) => readings.shift() ?? found({})),

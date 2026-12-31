@@ -1464,6 +1464,15 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
       await goOn(runner, tab, started);
     });
 
+    it('goes where someone wants to go, and not where the page before went by itself', async ({
+      runner,
+    }) => {
+      const { tab, ref } = await visit(runner, `${site.origin}/restless`);
+      await runner.act(tab, click(ref('Wait for it')));
+      const { title } = await runner.go(tab, `${site.origin}/slow?ms=1500`);
+      expect(title).toBe('Slow');
+    });
+
     it('does not wait for a box from another site', async ({ runner }) => {
       const { lines, notices } = await runner.open(`${site.origin}/busy-box`);
       expect(lines.join()).toContain('All here');

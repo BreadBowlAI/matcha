@@ -10,14 +10,18 @@ import {
   textOf,
   unescaped,
 } from './fields.ts';
-import { namesSent, type Sent } from './sending.ts';
+import { isTooLong, namesSent, type Sent } from './sending.ts';
 
 /** What some sites put around their data, so that other sites can't load it. */
 const AROUND = /^\s*(?:\)\]\}'?,?|for\s*\(;;\);|while\s*\(1\);)|^\s*[\w$.]+\((?=[[{])|\);?\s*$/g;
 
+/** Many ids have more digits than a number can hold here, and the last ones would be other ones. */
+const inFull = (_: string, value: unknown, { source }: { source?: string } = {}) =>
+  typeof value === 'number' && source && isTooLong(value) ? source : value;
+
 function parsed(text: string): unknown {
   try {
-    return JSON.parse(text);
+    return JSON.parse(text, inFull);
   } catch {
     return undefined;
   }
@@ -127,6 +131,7 @@ const MADE = 'answer';
  * What a site says about the thing that it just made or changed: its number and where it is, what it is
  * called, and what is there now for all that was sent. So nobody has to open it to see if it worked, and
  * if it was the right one. Nothing else, because an answer can be long, and have in it what nobody asked for.
+ * The texts are whole, because half a secret is not recognised. `inShort` cuts them, after that.
  */
 export function madeIn(data: unknown, body: Sent = null): Record<string, string> | undefined {
   if (!isGroup(data)) return undefined;
@@ -135,7 +140,7 @@ export function madeIn(data: unknown, body: Sent = null): Record<string, string>
     names.flatMap((name): [string, string][] => {
       const value = Object.hasOwn(thing, name) ? thing[name] : undefined;
       if (typeof value === 'object' || value === undefined) return [];
-      const says = short(plain(String(value)), LONGEST_TEXT);
+      const says = plain(String(value));
       return says ? [[name, says]] : [];
     });
   const sent = namesSent(body).filter((name) => !NUMBERS.includes(name) && name !== MADE);
@@ -145,6 +150,14 @@ export function madeIn(data: unknown, body: Sent = null): Record<string, string>
   const all = [...(about ? [[MADE, about]] : []), ...called, ...full.slice(0, MOST_PARTS)];
   return all.length > 0 ? Object.fromEntries(all) : undefined;
 }
+
+export const inShort = (made: Record<string, string>): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(made).map(([name, text]) => [
+      name,
+      name === MADE ? text : short(text, LONGEST_TEXT),
+    ]),
+  );
 
 /** The thing that it is about, which can be inside of others: { "data": { "note": { "id": 7 } } }. */
 function thingIn(data: Record<string, unknown>, name = '', deep = 0): Thing | undefined {

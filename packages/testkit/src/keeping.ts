@@ -294,6 +294,56 @@ export function keepingContract(name: string, makeHost: () => Promise<RunnerHost
       expect(said()).toBe(1);
     });
 
+    /** Does some of it on a page, and then says what someone would keep of that. */
+    const changed = async (
+      runner: Runner,
+      path: string,
+      values: Record<string, string>,
+      { texts = {}, press }: { texts?: Record<string, string>; press: string },
+    ) => {
+      const { tab, lines } = await runner.open(`${site.origin}/keeping${path}`);
+      const ref = (label: string) =>
+        new RegExp(`"${label}"[^\\n]*?\\[(e\\d+)\\]`).exec(lines.join('\n'))?.[1] ?? '';
+      for (const [label, text] of Object.entries(texts)) {
+        await runner.act(tab, { do: 'type', ref: ref(label), text, enter: false });
+      }
+      await runner.act(tab, { do: 'click', ref: ref(press) });
+      const { ways, copied } = await runner.workOut(tab, values, {});
+      return { ways: ways.map(({ steps }) => steps), copied };
+    };
+
+    it('does not take what a page had filled in about one thing for all others', async ({
+      runner,
+    }) => {
+      const how = { texts: { Name: 'Sencha of 2027' }, press: 'Save' };
+      const values = { tea: 'sencha', name: 'Sencha of 2027' };
+      const { ways, copied } = await changed(runner, '/sign/sencha', values, how);
+      expect(ways).toEqual([]);
+      expect(copied).toMatchObject([{ names: ['from', 'sold_out'], isLeftOut: false }]);
+      // This form comes empty for everyone, so there is nothing in it of that one.
+      const said = { texts: { 'Your words': 'So good' }, press: 'Say it' };
+      const words = { tea: 'sencha', text: 'So good' };
+      expect(await changed(runner, '/sign/sencha', words, said)).toMatchObject({
+        ways: [[{ address: '/keeping/sign/{tea}?say', body: { of: { all: { text: '{text}' } } } }]],
+        copied: [],
+      });
+    });
+
+    it('sees when an app sends all of a thing for one change', async ({ runner }) => {
+      const values = { tea: 'sencha' };
+      const all = await changed(runner, '/task/sencha', values, { press: 'Put away' });
+      expect(all).toMatchObject({
+        ways: [],
+        copied: [{ names: ['name', 'from', 'price', 'sold'], isLeftOut: false }],
+      });
+      const part = await changed(runner, '/task/sencha', values, { press: 'Hide' });
+      expect(part.copied).toMatchObject([{ names: ['price'], isLeftOut: true }]);
+      expect(part.ways[0]).toMatchObject([
+        { method: 'PATCH', body: { all: { id: '{tea}', done: true } } },
+      ]);
+      expect(part.ways[0]?.[0]).not.toHaveProperty('body.all.price');
+    });
+
     it('says that a site was too busy', async ({ runner }) => {
       const { ways, refused } = await stepsFor(runner, '/busy?q=matcha', { words: 'matcha' });
       expect(ways).toEqual([]);

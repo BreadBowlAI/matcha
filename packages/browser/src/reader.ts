@@ -31,6 +31,7 @@ import {
   type Asking,
   addressOf,
   along,
+  type Field,
   isLent,
   type Sending,
   type Wanted,
@@ -40,6 +41,7 @@ import { MatchaError, sameSite } from '@matcha/protocol';
 import type { BrowserContext, ElementHandle, Page, Request, Response } from 'playwright-core';
 import { BlankPages } from './blank-pages.ts';
 import { readElements, type Written } from './elements.ts';
+import { readForm } from './form.ts';
 import { Lending } from './lending.ts';
 import { fileIn, Loading, outlineOf } from './loading.ts';
 import { type Taken, takePieces } from './pieces.ts';
@@ -291,6 +293,16 @@ export class Reader {
     const answer = await this.#blank.on(url, read);
     if ('data' in answer) return answer.data;
     throw new MatchaError('BAD_INPUT', answer.problem, { next: 'docs manifest' });
+  }
+
+  /** What pages have lent so far says who was signed in then. */
+  forgetLoans(): void {
+    this.#lending.forget();
+  }
+
+  /** The form on a page that has most of these names in it. Nothing of that page runs. */
+  form(html: string, url: string, names: string[]): Promise<Field[]> {
+    return this.#blank.on(url, (page) => page.evaluate(readForm, { html, names }));
   }
 
   /**

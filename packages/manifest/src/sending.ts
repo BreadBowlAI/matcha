@@ -163,6 +163,13 @@ export function namesSent(body: Sent): string[] {
   return [...new Set(names)];
 }
 
+/** What each part of a form is called, or of other data. */
+export const namesAlong = (body: Sent | undefined): string[] => {
+  if (typeof body !== 'object' || body === null) return [];
+  if ('written' in body) return namesAlong(body.of);
+  return 'all' in body ? Object.keys(body.all) : [];
+};
+
 /** The data that it stands for. Nobody has looked up what is lent. */
 export function plainOf(sent: Sent): unknown {
   if (Array.isArray(sent)) return sent.map(plainOf);

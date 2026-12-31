@@ -176,15 +176,16 @@ hundred pages. Here it writes one line, however many rows there are.
 
 One mistake would be a hundred mistakes, so this is careful:
 
-| What is there                                                   | What Matcha does                                                   |
-| --------------------------------------------------------------- | ------------------------------------------------------------------ |
-| A row with a cell too many, or without something that is needed | Does nothing at all, and says which row                            |
-| The first row does not work                                     | Tries no other                                                     |
-| One is not there, or the site says no to it                     | Goes on, and says which ones and why                               |
-| The site wants a login, had enough, or did not say if it worked | Stops. The rows that nobody has tried are named                    |
+| What is there                                                   | What Matcha does                                                                                             |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| A row with a cell too many, or without something that is needed | Does nothing at all, and says which row                                                                      |
+| The first row does not work                                     | Tries no other                                                                                               |
+| One is not there, or the site says no to it                     | Goes on, and says which ones and why                                                                         |
+| The site wants a login, had enough, or did not say if it worked | Stops. The rows that nobody has tried are named                                                              |
 | Columns that no blank is called like                            | Compares them with what the site says, like the title of a task. Is one different? Then it says in which row |
-| The site says something about what it made or changed           | Shows [the parts that matter](#what-the-site-says-of-it) next to its row, so nobody has to look again |
-| Steps that need a page                                          | Four pages at a time, and closes them. In a tab: one after another |
+| The site says something about what it made or changed           | Shows [the parts that matter](#what-the-site-says-of-it) next to its row, so nobody has to look again        |
+| Steps that end with a press, and nobody looks what came of it   | Says so. A page can say no in words, and "done" would not be true                                            |
+| Steps that need a page                                          | Four pages at a time, and closes them. In a tab: one after another                                           |
 
 `--rows 2-` leaves out the first one, because someone did that on the page. And `--rows 40-99` goes on where it stopped.
 `--to out.csv` saves the table that comes back, so no agent has to type it again.
@@ -231,6 +232,7 @@ What the page shows of the answer is what somebody went there for. So those are 
 | The page says what it is, like "License: MIT"                | Goes by that name, and not by the place. On the next page it can be two lines further down   |
 | It took two questions: first who that is, then what they did | Makes two steps, and says how the first one finds the right one                              |
 | Something was sent, like a comment                           | Writes the step, and doesn't try it. That would do it twice                                  |
+| The page sent more than what was changed                     | [Sees that](#only-what-was-changed), and keeps nothing that would change others too          |
 | Two things could be meant                                    | Keeps nothing, and names them                                                                |
 | The same comes back for nonsense                             | Keeps nothing. It can't tell what is about the words                                         |
 | There is a manifest already                                  | Adds to it, and leaves every line and every note in it as it was                             |
@@ -286,6 +288,30 @@ If not, it keeps nothing, and says what the other things in that list are.
 
 **It asks for as little as it can.** Pages send a lot along that nobody needs, and some of that is only good for today. So the
 first try is without any of it. Only what the site really wants to see stays in the steps.
+
+### Only what was changed
+
+Someone ticks off one task, and the page of that task sends all of it: its title, its date, its price. For that one it makes
+no difference. But the same for a hundred others would write the title of the first one over all of theirs.
+
+So before `keep` writes down a change, it looks at everything that went along with it:
+
+| What went along                                                                    | Where Matcha knows it from                      |
+| ---------------------------------------------------------------------------------- | ----------------------------------------------- |
+| What the site had said about that thing before, just like that                     | The answers that the page got before the change |
+| The other fields of a form with something filled in, on a page of that thing       | That page, which it reads once more             |
+| A box that is not ticked. It is not sent, so for others it would take the tick out | The same form                                   |
+| The id of that thing, under another name                                           | Both                                            |
+
+What then?
+
+- **`PATCH` says by its own rules that only this changes.** So Matcha leaves the rest out, and says what it left out.
+- **For all others, nothing is kept.** It names what went along. The steps on the page are the right way then: there, each one
+  has its own title in the form.
+
+A form for something new comes empty, and is the same for everyone. So that one is kept, and that is most of them.
+
+It can only see what the page has told it. So look at the steps before you give it a table, and let the first row go alone.
 
 ### The steps
 

@@ -91,6 +91,10 @@ export class Lending {
     this.#options = options;
   }
 
+  forget(): void {
+    this.#loans.clear();
+  }
+
   /** Nothing that a page has lent is older than `ms` then. */
   async fill<T extends Along>(
     what: T,

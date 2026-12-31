@@ -436,6 +436,21 @@ describe('a shortcut that asks for data', () => {
       expect(twice.each?.rows).toHaveLength(2);
     });
 
+    it('reads an empty cell at the very end', async () => {
+      const { runEach } = await many();
+      const csv = 'repo,number,note\nshop,7,old\nshop,8,';
+      expect(await runEach('issue', csv)).toMatchObject({ each: { of: 2, done: 2 } });
+    });
+
+    it('takes a number the way it is written, also when it is a long one', async () => {
+      const { runEach } = await many();
+      const long = '[{"repo":"shop","number":1234567890123456789},{"repo":"shop","number":1.10}]';
+      expect((await runEach('issue', long)).each?.rows).toMatchObject([
+        { number: '1234567890123456789', title: 'shop/issues/1234567890123456789' },
+        { number: '1.10' },
+      ]);
+    });
+
     it('does nothing at all when something is wrong with any row', async () => {
       const { browser, runEach, run } = await many();
       const wrong = async (work: Promise<unknown>) => work.then(String, (error) => error.message);
@@ -617,6 +632,11 @@ describe('a shortcut that asks for data', () => {
       expect(other.notices).toEqual([
         'In row 2, the site has another title than the table. Are those the right ones?',
       ]);
+      // What is hidden there can be the same one.
+      browser.send.mockImplementation(say('[hidden: email]'));
+      expect((await runEach('number,title\n7,ada@tea.example\n8,bo@tea.example')).notices).toEqual([
+        'Not used from the table: title.',
+      ]);
     });
 
     it('leaves no tabs behind, and uses a tab that it was given for one after the other', async () => {
@@ -629,7 +649,11 @@ describe('a shortcut that asks for data', () => {
       browser.look.mockImplementation((async (tab: string) => lookAt(tab)) as never);
       browser.go.mockImplementation((async (tab: string) => lookAt(tab)) as never);
       const table = 'person\na\nb\nc';
-      expect(await runEach('visit', table)).toMatchObject({ problems: [], each: { done: 3 } });
+      expect(await runEach('visit', table)).toMatchObject({
+        ...{ problems: [], each: { done: 3 } },
+        // Pressing a button is not the same as seeing that it worked.
+        notices: [expect.stringMatching(/^No step looks at what came of it\./)],
+      });
       expect(browser.close.mock.calls.flat().toSorted()).toEqual(['t10', 't11', 't12']);
       browser.close.mockClear();
       const input = { tab: 't1', name: 'visit', each: table, blanks: [], seconds: 0 };

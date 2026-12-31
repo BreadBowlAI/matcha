@@ -1,3 +1,4 @@
+import { copiedIn, type Field, isOfOne } from './copies.ts';
 import {
   allAt,
   isCss,
@@ -15,6 +16,7 @@ import {
   addressOf,
   isNumber,
   type Leaf,
+  namesAlong,
   type Sending,
   type Sent,
   withAlong,
@@ -31,6 +33,8 @@ export interface Once {
   data?: unknown;
   /** After how many things that someone did in the tab. */
   turn?: number;
+  /** The address of the page that made it. */
+  from?: string;
 }
 
 /** Steps for a shortcut, worked out from what a page did when someone used it. */
@@ -52,6 +56,8 @@ export interface WaysFound {
   unclear: string[];
   /** Questions with all of the values in them, but the page shows nothing of the data that came back. */
   silent: string[];
+  /** What was sent along as it was, and belongs to that one thing. `isLeftOut` says that the way is without it. */
+  copied: { request: string; names: string[]; isLeftOut: boolean }[];
   /** Another one of the same kind that the page leads to, to see if it works for that one too. */
   another?: Record<string, string> | undefined;
 }
@@ -486,6 +492,8 @@ function whyNotTaken({ name, path, count, others }: Doubt, value = ''): string {
  * not the answer. It gives nothing when the site has nothing for it.
  *
  * With `seen`, it looks for that, and not for all that the page shows.
+ *
+ * `formOf` reads the form that some request was sent with, on the page that it came from.
  */
 export async function waysFrom(
   all: Once[],
@@ -493,6 +501,7 @@ export async function waysFrom(
   values: Record<string, string>,
   ask: (step: Asking, request: string) => Promise<unknown>,
   seen: Seen = {},
+  formOf: (request: string, names: string[]) => Promise<Field[]> = async () => [],
 ): Promise<WaysFound> {
   const names = Object.keys(values);
   const asked = Object.values(values);
@@ -506,6 +515,9 @@ export async function waysFrom(
   };
   const [ways, unclear]: [(WayFound & { rank: number })[], Set<string>] = [[], new Set()];
   const silent: Once[] = [];
+  const copied: WaysFound['copied'] = [];
+  /** The rank of the best change that nobody can take over. What counts for less is not what someone meant. */
+  let lost = 0;
   const added = new Set<string>();
   const add = (steps: WayFound['steps'], more: Omit<WayFound, 'steps'>, rank: number) => {
     // A page can ask the same twice.
@@ -557,21 +569,16 @@ export async function waysFrom(
   /** So a question of that page counts for less, also when the page asks it again after that. */
   const worth = (one: Once) => (wasThere(one) ? EARLIER : 1);
   const direct: { one: Once; step: Asking; shown: ShownParts }[] = [];
+  const changes: { one: Once; at: number; steps: WayFound['steps']; requests: string[] }[] = [];
   const chains: { one: Once; chain: Chain; shown?: ShownParts | undefined }[] = [];
   for (const [at, one] of [...all.entries()].toReversed()) {
     const put = withBlanks(one.step, values);
     const isDirect = has(put, names);
     if (put.step.do === 'send') {
       if (isSeen) continue;
-      const more = {
-        requests: [one.request],
-        score: 0,
-        others: [],
-        sample: { values: {}, rows: [] },
-      };
       for (const problem of put.unclear) unclear.add(problem);
       if (isDirect && put.unclear.length === 0) {
-        add([put.step], more, 1);
+        changes.push({ one, at, steps: [put.step], requests: [one.request] });
         sent = Math.max(sent, one.turn ?? 0);
       } else linkUp(one, at);
       continue;
@@ -632,9 +639,28 @@ export async function waysFrom(
       return;
     }
     const requests = [chain.first.request, one.request];
-    const nothing = { score: 0, others: [], sample: { values: {}, rows: [] } };
     if (shown) addShown(chain.steps, requests, one, shown, worth(one));
-    else add(chain.steps, { requests, ...nothing }, 0.5);
+    else await addChange({ one, at: all.indexOf(one), steps: chain.steps, requests }, 0.5);
+  }
+
+  /** Only what someone changed, and nothing that belongs to that one thing. */
+  async function addChange({ one, at, steps, requests }: (typeof changes)[number], rank = 1) {
+    const nothing = { score: 0, others: [], sample: { values: {}, rows: [] } };
+    const last = steps.map(finished).at(-1);
+    if (last?.do !== 'send') return;
+    const before = all.slice(0, at).filter(({ turn }) => turn !== undefined);
+    const copies = copiedIn(last, {
+      ...{ values, from: one.from, before: before.map(({ data }) => data).reverse() },
+      form: isOfOne(one.from, values) ? await formOf(one.request, namesAlong(last.body)) : [],
+    });
+    if (copies) {
+      const { names, without } = copies;
+      copied.push({ request: one.request, names, isLeftOut: without !== undefined });
+      if (without) add([...steps.slice(0, -1), without], { requests, ...nothing }, rank);
+      else lost = Math.max(lost, rank);
+      return;
+    }
+    add(steps, { requests, ...nothing }, rank);
   }
 
   /** What someone saw can come from two answers, like a thing and its price. */
@@ -680,6 +706,8 @@ export async function waysFrom(
     );
   }
 
+  // One after the other, so that the last one that was sent comes first.
+  for (const change of changes) await addChange(change);
   const most = (a: { shown?: ShownParts | undefined }, b: typeof a) =>
     (b.shown?.score ?? 0) - (a.shown?.score ?? 0);
   await Promise.all([
@@ -700,10 +728,13 @@ export async function waysFrom(
     ...chains.toSorted(most).map(addChained),
   ]);
   if (isSeen && ways.length === 0) putTogether();
-  const ranked = ways.toSorted((a, b) => b.rank - a.rank);
+  const ranked = ways
+    .filter(({ rank, steps }) => rank >= lost || steps.at(-1)?.do === 'send')
+    .toSorted((a, b) => b.rank - a.rank);
   return {
     ...{ ways: ranked.map(({ rank: _, ...way }) => way), unclear: [...unclear] },
     silent: silent.filter((one) => !wasThere(one)).map(({ request }) => request),
+    copied,
     ...(isOne && beside?.isLike && { another: beside.others }),
   };
 }

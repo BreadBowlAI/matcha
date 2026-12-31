@@ -58,13 +58,19 @@ export async function keepShortcut(
   }
   const ways = worked.ways.filter((one) => !request || one.requests.includes(request));
   const [first] = ways;
-  if (!first) throw nothingFound(tab, values, worked, request);
   const isSend = (way: WayFound) => way.steps.at(-1)?.do === 'send';
+  const whole = worked.copied.find(
+    (one) => !one.isLeftOut && (!request || one.request === request),
+  );
+  if (whole && (!first || isSend(first))) throw tooMuch(whole);
+  if (!first) throw nothingFound(tab, values, worked, request);
   if (isSend(first)) {
     if (!request) checkOnly(tab, ways.filter(isSend), worked);
     const { site, shortcut } = await shortcutFrom(shelf, first, { url, name, about });
     await shelf.keep(site, shortcut);
-    return { ...kept(site, shortcut, worked), tried: false, others: [] };
+    const left = worked.copied.find((one) => one.request === first.requests.at(-1));
+    const notices = [...worked.notices, ...(left ? [leftOut(left)] : [])];
+    return { ...kept(site, shortcut, { ...worked, notices }), tried: false, others: [] };
   }
 
   const problems: string[] = [];
@@ -275,6 +281,28 @@ function checkOnly(tab: string, sends: WayFound[], { silent }: WorkedOut): void 
     { next: `network ${tab} ${sends[0]?.requests.at(-1)}` },
   );
 }
+
+type Copied = WorkedOut['copied'][number];
+const MOST_NAMES = 4;
+/** A site chose these names, so only what can be nothing but a name is said. */
+function saidOf({ names }: Copied): string {
+  const plain = names.filter((name) => /^[\w.[\]-]{1,30}$/.test(name)).slice(0, MOST_NAMES);
+  const more = names.length - plain.length;
+  return [...plain, ...(more > 0 ? [`${more} more`] : [])]
+    .join(', ')
+    .replace(/, (?=[^,]*$)/, ' and ');
+}
+
+const leftOut = (one: Copied) =>
+  `The page also sent ${saidOf(one)}, the way this one has it. That is left out, so the others keep what they have there.`;
+
+/** The same for others would write what this one has over what they have. */
+const tooMuch = (one: Copied) =>
+  new MatchaError(
+    'NOT_DONE',
+    `${one.request} also sends ${saidOf(one)}, the way this one has it. For others that would write it over what they have there, so nothing was kept. Take the steps on the page of each: write them as a shortcut with go, fill and click.`,
+    { next: 'docs shortcuts' },
+  );
 
 const cantTell = (silent: string[]) =>
   `The site was asked for it with ${silent.at(-1)}, but Matcha can't tell what in the answer is about that, and what is on every page there.`;

@@ -457,6 +457,11 @@ lines"`;
     expect(linesOf(`run a.test see n={7,8} t={"a, b",'c}'} q="{7,8}" x={7} y={}`)).toEqual([
       ['run', 'a.test', 'see', 'n=7', 'n=8', 't=a, b', 't=c}', 'q={7,8}', 'x={7}', 'y={}'],
     ]);
+    expect(linesOf('run a.test n={1,{2,3}} m={a,b}{c,d} o={a{1,2}}')).toEqual([
+      ...[
+        ['run', 'a.test', 'n=1', 'n=2', 'n=3', 'm=ac', 'm=ad', 'm=bc', 'm=bd', 'o={a1}', 'o={a2}'],
+      ],
+    ]);
     expect(linesOf('do t1 "Tea > Buy" "|"')).toEqual([['do', 't1', 'Tea > Buy', '|']]);
   });
 

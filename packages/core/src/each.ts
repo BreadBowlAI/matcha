@@ -63,9 +63,13 @@ function fromJson(text: string): Row[] {
   });
 }
 
+/** A number stays the way it is written there: many ids have more digits than JavaScript can hold. */
+const asWritten = (_: string, value: unknown, { source }: { source?: string } = {}) =>
+  typeof value === 'number' ? (source ?? value) : value;
+
 function parsed(text: string): unknown {
   try {
-    return JSON.parse(text);
+    return JSON.parse(text, asWritten);
   } catch {
     return undefined;
   }
@@ -215,8 +219,9 @@ function compared(came: Shown[], { unused, numbers }: How): { notices: string[];
   for (const name of Object.keys(unused[0] ?? {})) {
     const found = came.flatMap((some, at) => {
       const says = some.flatMap((row) => {
-        const own = Object.keys(row).find(isCalled(name));
-        return (own && row[own]) || [];
+        const value = row[Object.keys(row).find(isCalled(name)) ?? ''];
+        // What is hidden there says nothing about it.
+        return value && !/\[(?:hidden|secret)\b/.test(value) ? value : [];
       });
       const given = unused[at]?.[name] ?? '';
       return says.length > 0 ? [{ at, is: says.some((one) => isSame(given, one)) }] : [];

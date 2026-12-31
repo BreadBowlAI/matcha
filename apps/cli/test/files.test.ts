@@ -124,6 +124,46 @@ describe('files on the disk', () => {
     expect(needsDisk(['run', 'a.test', 'see', 'to=x'])).toBe(false);
   });
 
+  it('never loses what was done, also when the table can not be saved', async () => {
+    const rows = [{ n: '7' }, { n: '8' }];
+    const output = {
+      each: { of: 2, done: 2, rows, left_out: 0 },
+      seen: [],
+      notices: [],
+      problems: [],
+    };
+    await mkdir(at('full'));
+    const run = (to: string, call: () => Promise<object>) =>
+      carry('run', { tab: 'a.test', name: 'see', to }, call);
+    // The folder is gone when it is done. A full disk is the same to it.
+    const kept = await run(at('full/out.csv'), async () => {
+      await rm(at('full'), { recursive: true });
+      return output;
+    });
+    expect(kept).toMatchObject({ each: { rows }, files: [] });
+    expect((kept as unknown as typeof output).notices).toEqual([
+      expect.stringMatching(
+        /^Could not save it\. ENOENT.* All of this was done, so don't run it again\.$/,
+      ),
+    ]);
+    // Nobody may write in there, and it says so before anything is sent.
+    await mkdir(at('closed'), { mode: 0o500 });
+    const call = vi.fn(async () => output);
+    await expect(run(at('closed/out.csv'), call)).rejects.toThrow('Nothing can be saved in');
+    expect(call).not.toHaveBeenCalled();
+  });
+
+  it('does not call it done when it stopped at the first row', async () => {
+    const problems = [{ name: 'Close', problem: 'The site answered 422.' }];
+    const data = [{ url: '', values: { id: '1' }, left_out: 0 }];
+    const stuck = { problems, data, seen: [], notices: [] };
+    const to = at('stuck.csv');
+    const call = async () => stuck;
+    const said = await carry('run', { tab: 'a.test', name: 'close', to }, call);
+    expect(said).toEqual({ ...stuck, files: [] });
+    await expect(readFile(to)).rejects.toThrow('ENOENT');
+  });
+
   beforeAll(async () => {
     folder = await realpath(await mkdtemp(join(tmpdir(), 'matcha-files-')));
     vi.stubEnv('MATCHA_HOME', at('home'));

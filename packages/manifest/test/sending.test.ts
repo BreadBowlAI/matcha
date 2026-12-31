@@ -3,7 +3,9 @@ import {
   type Asking,
   addressOf,
   blanksOf,
+  dataFrom,
   filled,
+  inShort,
   isLent,
   madeIn,
   plainOf,
@@ -399,12 +401,26 @@ describe('what a site says about the thing that it made', () => {
     [{ note: { id: 7, text: 'Buy tea' }, ok: true }, { answer: 'note id 7' }],
     [
       { data: { update: { note: { id: 7, name: `${'Tea '.repeat(30)}` }, errors: [] } } },
-      { answer: 'note id 7', name: `${'Tea '.repeat(20)}…` },
+      { answer: 'note id 7', name: 'Tea '.repeat(30).trim() },
     ],
     // What comes after the "?" can be a key.
     [{ url: '/done?token=abc#top' }, { answer: '/done' }],
   ])('is its number, where it is, and what it is called: %o', (data, says) => {
     expect(madeIn(data)).toEqual(says);
+  });
+
+  it('is cut only when someone asks for that, because half a secret is not recognised', () => {
+    const name = 'Tea '.repeat(30).trim();
+    const place = `/${'a/'.repeat(90)}`;
+    expect(inShort({ answer: place, name })).toEqual({
+      ...{ answer: place, name: `${'Tea '.repeat(20)}…` },
+    });
+  });
+
+  it('has all digits of a long number', () => {
+    const data = dataFrom('{"id":1234567890123456789,"count":12}');
+    expect(madeIn(data)).toEqual({ answer: 'id 1234567890123456789' });
+    expect(data).toEqual({ id: '1234567890123456789', count: 12 });
   });
 
   const all = (some: Record<string, Sent>): Sent => ({ all: some });

@@ -140,6 +140,27 @@ describe('browsers', () => {
   });
 });
 
+describe('a command that takes long', () => {
+  it('has its browser until it is done', async () => {
+    const { matcha, browsers } = setup([], { idleMs: 30 });
+    await matcha.call(agent, 'look', { tab: 't1' });
+    const [browser] = browsers;
+    let go = () => {};
+    browser?.requests.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => {
+        go = resolve;
+      });
+      return [];
+    });
+    const long = matcha.call(agent, 'network', { tab: 't1' });
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(browser?.stop).not.toHaveBeenCalled();
+    go();
+    await long;
+    await vi.waitFor(() => expect(browser?.stop).toHaveBeenCalled());
+  });
+});
+
 describe('answers stay short', () => {
   it('cuts long pages and says how much is left', async () => {
     const { matcha } = setup();

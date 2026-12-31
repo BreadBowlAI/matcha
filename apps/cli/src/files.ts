@@ -98,12 +98,22 @@ async function saveRows(
   const save = await placeFor(to as string);
   const output = await call({ ...input, max: ALL });
   const rows = output.each?.rows ?? rowsOf(output);
-  if (rows.length === 0) return { ...output, files: [] };
+  // Without `each` it stopped at the first one, and what went wrong is what someone has to see.
+  const isStuck = !output.each && output.problems.length > 0;
+  if (rows.length === 0 || isStuck) return { ...output, files: [] };
   const isJson = /\.json$/i.test(to as string);
   const text = isJson ? JSON.stringify(rows, undefined, 2) : linesOfCsv(rows).join('\n');
   const data = Buffer.from(`${text}\n`);
   const file = { name: `${input.name}.csv`, size: data.length, hidden: [] };
-  const files = await save([{ ...file, data: data.toString('base64') }]);
+  const files = await save([{ ...file, data: data.toString('base64') }]).catch((error: Error) => {
+    if (error instanceof MatchaError) return error.message;
+    throw error;
+  });
+  // All of it was done. So nobody may think that it was not, and do it again.
+  if (typeof files === 'string') {
+    const notice = `${files} So the rows are only here. All of this was done, so don't run it again.`;
+    return { ...output, notices: [...output.notices, notice], files: [] };
+  }
   const each = output.each ?? { of: 1, done: 1, left_out: 0 };
   const { data: _, ...rest } = output;
   return { ...rest, each: { ...each, rows: rows.slice(0, FIRST_ROWS) }, files };
@@ -327,9 +337,12 @@ async function placeFor(to?: string): Promise<(files: FromPage[]) => Promise<Sav
     if (there?.isDirectory() || /[\\/]$/.test(to)) folder = path;
     else if (there) throw new UsageError(`There is a file ${to} already. Pick another name.`);
     else [folder, called] = [dirname(path), basename(path)];
-    await mkdir(folder, { recursive: true }).catch((error: Error) => {
-      throw new UsageError(`Nothing can be saved in ${folder}. ${error.message}`);
-    });
+    try {
+      await mkdir(folder, { recursive: true });
+      await access(folder, constants.W_OK);
+    } catch (error) {
+      throw new UsageError(`Nothing can be saved in ${folder}. ${(error as Error).message}`);
+    }
   }
   return async (files) => {
     if (files.length === 0) return [];

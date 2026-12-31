@@ -255,6 +255,9 @@ or is it something else than its name says? Then say with `--want` what you mean
   shows what else there is. That goes in by hand: `matcha manifest crates.io`. How is in `matcha docs shortcuts`.
 - **"Only there as one of 15 things in a list"?** The page has it between things that are something else. Do you want the whole
   list? Say one more thing that is in the same row. If not, leave it out.
+- **"r12 also sends …, the way this one has it"?** The page sent all of that thing, and not only what you changed. For others
+  that would write the same over what they have, so nothing is kept. Write the steps on the page as a shortcut:
+  `matcha docs shortcuts`. Then each keeps what it has.
 - **You have to do this for many?** Give the others as a table: `matcha docs many`.
 - **Another one with the same name?** `--replace` puts the new one in its place.
 - Some pages have all of it already, and ask nobody when you search there. Then there is nothing to keep. Write down the
@@ -290,6 +293,8 @@ Cy Moe,cy@example.com,/customers/312
   file? `--to out.csv` saves all of it, with the columns in the order of the shortcut, and shows only the first rows. Never
   type a table again by hand.
 - **All rows are looked at first.** Is there one with a cell too many, or without something that is needed? Then nothing is done.
+- **"Done" means that somebody saw it.** For a shortcut that only fills in and presses, nobody did. So end it with what the
+  page says when it worked, like `see('Saved')`.
 - **The first row goes alone.** If that one does not work, no other is tried. So no need to try one by yourself first.
 - **Nothing is sent twice.** "row 17" is the one that did not work. "Not done: rows 40-99" were not tried, because the site
   wants a login, had too many questions, or did not say if it worked. Put that right, and go on with `--rows 17,40-99`.

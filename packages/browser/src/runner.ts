@@ -29,6 +29,7 @@ import { askApi, checkAddress } from '@matcha/courier';
 import {
   type Asking,
   dataFrom,
+  inShort,
   isPage,
   madeIn,
   type Picked,
@@ -340,8 +341,13 @@ export class ChromiumRunner implements Runner {
     return (await this.#tab(id)).find(name, use, ms);
   }
 
+  /** Someone else can be signed in after it. So what a page has lent before is not used any more. */
+  async #acts<T>(work: () => Promise<T>): Promise<T> {
+    return work().finally(() => this.#reader.forgetLoans());
+  }
+
   async act(id: string, action: Action, more: Parameters<Runner['act']>[2] = {}): Promise<Change> {
-    return this.#acting.act(await this.#tab(id), action, more);
+    return this.#acts(async () => this.#acting.act(await this.#tab(id), action, more));
   }
 
   async fill(
@@ -350,10 +356,14 @@ export class ChromiumRunner implements Runner {
     name: string,
     more: { user?: string | undefined; enter?: boolean; code?: boolean; quick?: boolean } = {},
   ): Promise<Change> {
-    return this.#acting.fill(await this.#tab(id), ref, name, more);
+    return this.#acts(async () => this.#acting.fill(await this.#tab(id), ref, name, more));
   }
 
-  async signIn(name: string, given?: string): Promise<SignedIn> {
+  signIn(name: string, given?: string): Promise<SignedIn> {
+    return this.#acts(() => this.#signIn(name, given));
+  }
+
+  async #signIn(name: string, given?: string): Promise<SignedIn> {
     const login = await this.#secrets.get(name);
     if (login.kind !== 'login') {
       throw new MatchaError('BAD_INPUT', `${name} is a key for an API, not a login.`, {
@@ -510,7 +520,7 @@ export class ChromiumRunner implements Runner {
       const about = wants || refused ? undefined : madeIn(data, wanted.body);
       // With their names, because those help to tell what has to be hidden.
       const safe = about && dataFrom(await this.#safeFrom(from)(JSON.stringify(about)));
-      const made = safe as Record<string, string> | undefined;
+      const made = safe ? inShort(safe as Record<string, string>) : undefined;
       return { ...answer, ...picked, ...(words && { refused: words }), ...(made && { made }) };
     } catch (error) {
       if (!(error instanceof MatchaError)) throw error;
@@ -585,6 +595,7 @@ export class ChromiumRunner implements Runner {
     return (await this.#tab(id)).workOut(values, seen, {
       ask: (step) => this.#reader.ask(step),
       elements: this.#elements,
+      form: (html, url, names) => this.#reader.form(html, url, names),
     });
   }
 
@@ -613,7 +624,7 @@ export class ChromiumRunner implements Runner {
 
   async perform(id: string, steps: Step[]): Promise<{ did: string[]; problem?: string }> {
     this.#secrets.knows(steps.map((step) => ('text' in step ? step.text : '')).join('\n'));
-    return this.#learning.perform(await this.#tab(id), steps);
+    return this.#acts(async () => this.#learning.perform(await this.#tab(id), steps));
   }
 
   async picture(id: string): Promise<Picture> {
@@ -630,7 +641,11 @@ export class ChromiumRunner implements Runner {
     return { data: image.toString('base64'), width, height };
   }
 
-  async hand(id: string, input: Hand): Promise<void> {
+  hand(id: string, input: Hand): Promise<void> {
+    return this.#acts(() => this.#hand(id, input));
+  }
+
+  async #hand(id: string, input: Hand): Promise<void> {
     const { page, trail, loading } = await this.#tab(id);
     trail.end();
     loading.isNew = false;

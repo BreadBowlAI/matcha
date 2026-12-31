@@ -27,6 +27,7 @@ import {
 import {
   type Asking,
   dataFrom,
+  type Field,
   isLent,
   isLentThere,
   isPage,
@@ -120,18 +121,25 @@ interface Options {
 
 type ToHide = Awaited<ReturnType<Secrets['toHide']>>;
 
+/** Chromium says that a page is given up a moment before it says what for. */
+const ELSEWHERE_MS = 100;
+
 /** What it takes to ask something again, without the page. */
 interface Again {
   ask: (step: Asking) => Promise<{ status: number; text: string; url: string }>;
   /** What a page says in words, as data. These texts have to be in it, if they are on the page. */
   elements: (html: string, url: string, texts: string[]) => Promise<object>;
+  /** The form on a page that has these names in it, with what the site has filled in. */
+  form: (html: string, url: string, names: string[]) => Promise<Field[]>;
 }
 
 interface Asked {
   /** Like r12. */
   id: string;
-  /** The page that made it. */
+  /** The page that made it. When it opens a page, that is the new one. */
   from: string;
+  /** What the tab showed then. */
+  on: string;
   /** The page did it by itself, so opening that page does it too. */
   byItself: boolean;
   /** After how many things that were done in this tab. */
@@ -214,7 +222,8 @@ export class Tab {
       const from = request.isNavigationRequest() ? request.url() : page.url();
       const byItself = this.loading.isNew && request.resourceType() !== 'ping';
       const { turn } = this.loading;
-      requests.push({ id: `r${nextRequest()}`, from, byItself, turn, request });
+      const on = page.url();
+      requests.push({ id: `r${nextRequest()}`, from, on, byItself, turn, request });
       if (isPicture(request)) censor.sawImage(from, request.url());
       if (requests.length > MOST_REQUESTS) {
         // Pictures and scripts are the first to go. The page and its data came before most of them.
@@ -302,7 +311,26 @@ export class Tab {
 
   async visit(address: string): Promise<void> {
     const { page } = this;
-    const isPage = await this.#load((how) => page.goto(address, how));
+    let isElsewhere = false;
+    const follow = (request: Request) => {
+      const isPage = request.isNavigationRequest() && frameOf(request) === page.mainFrame();
+      const isFirst = isPage && !request.redirectedFrom();
+      isElsewhere ||= isFirst && placeOf(request.url()) !== placeOf(address);
+    };
+    const isPage = await this.#load(async (how) => {
+      page.on('request', follow);
+      try {
+        await page.goto(address, how);
+      } catch (error) {
+        // The page from before went somewhere by itself, like with a form that it still wanted to send. That
+        // is not where someone wants to go now.
+        if (/ERR_ABORTED/.test(String(error)) && !isElsewhere) await sleep(ELSEWHERE_MS);
+        if (!isElsewhere) throw error;
+        await page.goto(address, how);
+      } finally {
+        page.off('request', follow);
+      }
+    });
     if (isPage && placeOf(address) !== placeOf(page.url())) {
       this.notices.push(`You asked for ${hideTokens(address)}, but the site sent you here.`);
     }
@@ -737,7 +765,7 @@ export class Tab {
   async #workOut(
     values: Record<string, string>,
     seen: Record<string, string>,
-    { ask, elements }: Again,
+    { ask, elements, form }: Again,
   ): Promise<WorkedOut> {
     const { url, lines, notices } = await this.look();
     const { host } = new URL(url);
@@ -778,7 +806,7 @@ export class Tab {
             if (says(request, values)) refused.push({ request: id, why });
             return undefined;
           }
-          if (step.do === 'send') return { request: id, step, turn };
+          if (step.do === 'send') return { request: id, step, turn, from: one.on };
           const { 'content-length': size = 0 } = one.response?.headers() ?? {};
           const body = this.body(id).catch(() => '');
           const ms = request.resourceType() === 'document' ? PAGE_MS : STREAM_MS;
@@ -787,17 +815,26 @@ export class Tab {
         }),
     );
     const found = all.filter((one) => one !== undefined);
+    const soonAsked = async (step: Asking) => {
+      const late = { status: 504, text: '', url: '' };
+      return soon(ask(step), AGAIN_MS, late);
+    };
+    /** The page that something was sent from, the way it is there for the next one who opens it. */
+    const formOf = async (request: string, names: string[]): Promise<Field[]> => {
+      const address = this.#requestCalled(request).on;
+      const page = await soonAsked({ do: 'get', address, fields: {}, headers: {} });
+      if (page.status >= 400 || !isPage(page.text)) return [];
+      return form(page.text, page.url, names);
+    };
     const again = async (step: Asking, request: string) => {
       const made = this.#requestCalled(request);
       const whole = (address: string) => new URL(address, made.from).href;
-      const asked = ask({
+      const { status, text, url } = await soonAsked({
         ...withAlong(step, (one) =>
           isLent(one) && 'page' in one ? { page: whole(one.page) } : one,
         ),
         address: whole(step.address),
       });
-      const late = { status: 504, text: '', url: '' };
-      const { status, text, url } = await soon(asked, AGAIN_MS, late);
       if (status === 504) throw new MatchaError('SITE_CHANGED', 'It does not answer in time.');
       return status < 400 ? allIn(await this.#hideIn(text, made), url) : undefined;
     };
@@ -808,7 +845,8 @@ export class Tab {
       }),
     );
     const known = [...linked.flat(), ...found];
-    const ways = await waysFrom(known, new PageWords(lines, { url }), values, again, seen);
+    const page = new PageWords(lines, { url });
+    const ways = await waysFrom(known, page, values, again, seen, formOf);
     return { url, notices, refused, ...ways };
   }
 

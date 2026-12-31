@@ -1,7 +1,7 @@
 import { once } from 'node:events';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { connect } from '../src/index.ts';
 
 /** What the Matcha at the other end says. */
@@ -26,6 +26,13 @@ const both = 'This is Matcha 0.2.0, and it talks to Matcha 0.1.0.';
 it('reads an answer of a newer Matcha, with what it does not know yet', async () => {
   answer = { version: '0.3.0', body: { link: 'https://x', until: 'tomorrow' } };
   expect(await ask('0.2.0')).toEqual(answer.body);
+});
+
+it('waits as long as it takes, and fetch does not', async () => {
+  vi.stubGlobal('fetch', () => Promise.reject(new TypeError('fetch failed')));
+  answer = { body: { link: 'https://x' } };
+  expect(await ask()).toEqual(answer.body);
+  vi.unstubAllGlobals();
 });
 
 it('says so when the answer of another Matcha is not one that it can read', async () => {

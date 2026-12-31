@@ -95,6 +95,8 @@ export class Matcha {
   readonly #asks = new Asks();
   readonly #live = new Map<string, Promise<Live>>();
   readonly #idle = new Map<string, ReturnType<typeof setTimeout>>();
+  /** How many commands each browser is busy with. One for a long table can take longer than any rest. */
+  readonly #busy = new Map<string, number>();
   /** Logins that did not work, and when. */
   readonly #refused = new Map<string, number>();
   /**
@@ -146,6 +148,7 @@ export class Matcha {
     const started = Date.now();
     let result = 'ok';
     let what: string | undefined;
+    const isDoneWith = this.#isBusy(keyOf(who.tenant, envOf(request)));
     try {
       const { what: used, ...output } = (await this.#run(who, name, request)) as { what?: string };
       what = used;
@@ -157,6 +160,7 @@ export class Matcha {
       if (known) throw inEnvironment(error, request);
       throw new MatchaError('INTERNAL', 'Something went wrong inside Matcha.', { cause: error });
     } finally {
+      isDoneWith();
       await this.#parts.timeline.add({
         at: new Date().toISOString(),
         tenant: who.tenant,
@@ -952,13 +956,23 @@ export class Matcha {
     if (temporary) await this.#throwAway(tenant, id);
   }
 
+  #isBusy(key: string): () => void {
+    this.#busy.set(key, (this.#busy.get(key) ?? 0) + 1);
+    return () => {
+      const left = (this.#busy.get(key) ?? 1) - 1;
+      if (left > 0) this.#busy.set(key, left);
+      else this.#busy.delete(key);
+    };
+  }
+
   /** Agents forget to clean up. Nothing is lost: the next command brings the tabs back. */
   #restWhenIdle(tenant: string, env: string): void {
     const key = keyOf(tenant, env);
     clearTimeout(this.#idle.get(key));
     const timer = setTimeout(async () => {
       this.#idle.delete(key);
-      if (this.#asks.needs(tenant, env)) return this.#restWhenIdle(tenant, env);
+      const isNeeded = this.#busy.has(key) || this.#asks.needs(tenant, env);
+      if (isNeeded) return this.#restWhenIdle(tenant, env);
       const live = await this.#live.get(key);
       if (live) await this.#stop(live).catch(() => {});
     }, this.#parts.idleMs ?? IDLE_MS);
@@ -1056,6 +1070,10 @@ function changed({ lines, added: _, gone, now, ...rest }: Change): OutputOf<'cli
 const onlyReads = () => new MatchaError('NOT_ALLOWED', 'This key can only read.');
 
 const keyOf = (tenant: string, env: string) => JSON.stringify([tenant, env]);
+const envOf = (request: unknown): string => {
+  const env = typeof request === 'object' && request && 'env' in request ? request.env : undefined;
+  return typeof env === 'string' ? env : MAIN;
+};
 
 const mayUse = (who: Principal, env: string) =>
   who.environments === 'all' || who.environments.includes(env);

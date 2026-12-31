@@ -239,6 +239,7 @@ export function readCsv(
     rows.push(row);
     row = [];
   }
-  if (row.length > 0) rows.push(row);
+  // It ends right after a comma, so there is one more cell, with nothing in it.
+  if (row.length > 0) rows.push([...row, '']);
   return rows.filter((cells) => cells.some((one) => one !== ''));
 }

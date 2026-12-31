@@ -81,8 +81,14 @@ export async function runShortcut(
       return ran;
     },
   });
-  return done;
+  // A page can also say that it did not work, and nobody has seen that.
+  if (sees(shortcut.steps.at(-1))) return done;
+  return { ...done, notices: [...done.notices, NOBODY_LOOKED] };
 }
+
+const sees = (last?: Doing) => last !== undefined && (last.do === 'see' || isAsking(last));
+const NOBODY_LOOKED =
+  'No step looks at what came of it. So "done" only means that all of it was filled in and pressed. End the shortcut with what the page says when it worked, like see(\'Saved\').';
 
 const asksFor = (steps: Doing[]): string[] =>
   steps.flatMap((step) => {

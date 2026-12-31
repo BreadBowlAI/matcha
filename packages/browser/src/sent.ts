@@ -13,6 +13,9 @@ const typeOf = (headers: Record<string, string>) =>
 const isText = (headers: Record<string, string>) =>
   /\bjson\b|\bx-www-form-urlencoded\b|^text\//i.test(typeOf(headers));
 
+/** The others only ask, and a page can do that all day long. */
+const canSend = (method: string) => !/^(?:GET|HEAD)$/i.test(method);
+
 /** What Chromium keeps for this. It is mostly for what comes back, and that is of no use here. */
 const KEPT = { maxTotalBufferSize: 4_000_000, maxResourceBufferSize: 1_000_000 };
 
@@ -27,7 +30,7 @@ export class LateTexts {
   #isOn: Promise<unknown> | undefined;
   /** Both hear of the same requests in the same order. So the first of one belongs to the first of the other. */
   readonly #requests = new Map<string, Request[]>();
-  readonly #texts = new Map<string, Promise<string>[]>();
+  readonly #texts = new Map<string, Promise<string | undefined>[]>();
 
   constructor(page: Page, line: Promise<CDPSession | undefined>) {
     this.#page = page;
@@ -44,19 +47,19 @@ export class LateTexts {
     if (!line) return;
     await line.send('Network.enable', KEPT);
     line.on('Network.requestWillBeSent', ({ requestId, request }) => {
-      if (!request.hasPostData || request.postData !== undefined || !isText(request.headers))
-        return;
-      const text = line
-        .send('Network.getRequestPostData', { requestId })
-        .then((one) => one.postData);
+      const { method, url, headers, hasPostData } = request;
+      if (!canSend(method) || request.postData !== undefined || !isText(headers)) return;
+      // Nothing is something to know too, or the text of the next one would go with this one.
+      const text = hasPostData
+        ? line.send('Network.getRequestPostData', { requestId }).then((one) => one.postData)
+        : Promise.resolve(undefined);
       text.catch(() => {});
-      const { method, url, headers } = request;
       put(this.#texts, keyOf(method, url, headers), text);
       this.#match(keyOf(method, url, headers));
     });
     this.#page.on('request', (request) => {
       const headers = request.headers();
-      if (request.postData() !== null || !isText(headers)) return;
+      if (!canSend(request.method()) || request.postData() !== null || !isText(headers)) return;
       const key = keyOf(request.method(), request.url(), headers);
       put(this.#requests, key, request);
       this.#match(key);
@@ -67,7 +70,9 @@ export class LateTexts {
     const [requests, texts] = [this.#requests.get(key) ?? [], this.#texts.get(key) ?? []];
     while (requests.length > 0 && texts.length > 0) {
       const [request, text] = [requests.shift(), texts.shift()];
-      if (request) text?.then((said) => late.set(request, said)).catch(() => {});
+      text
+        ?.then((said) => void (request && said !== undefined && late.set(request, said)))
+        .catch(() => {});
     }
   }
 }

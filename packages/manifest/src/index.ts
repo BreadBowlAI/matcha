@@ -1,6 +1,8 @@
 export { withShortcut } from './adding.ts';
+export type { Field } from './copies.ts';
 export {
   dataFrom,
+  inShort,
   isPage,
   madeIn,
   type Place,
