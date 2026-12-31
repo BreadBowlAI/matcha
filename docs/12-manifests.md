@@ -183,6 +183,7 @@ One mistake would be a hundred mistakes, so this is careful:
 | One is not there, or the site says no to it                     | Goes on, and says which ones and why                               |
 | The site wants a login, had enough, or did not say if it worked | Stops. The rows that nobody has tried are named                    |
 | Columns that no blank is called like                            | Leaves them out, and says so                                       |
+| The site says a number, or where the new thing is               | Shows that next to its row, so nobody has to look again            |
 | Steps that need a page                                          | Four pages at a time, and closes them. In a tab: one after another |
 
 It never asks a site more than six things at a time. That is what a browser does too when it opens a single page.

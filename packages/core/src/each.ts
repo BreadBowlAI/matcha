@@ -1,7 +1,7 @@
 import { inQuotes, MatchaError, type OutputOf } from '@matcha/protocol';
 import { readCsv } from './csv.ts';
 import { NO_CHANGE } from './outline.ts';
-import { isForAll } from './steps.ts';
+import { isForAll, MADE } from './steps.ts';
 
 type Ran = OutputOf<'run'>;
 type Row = Record<string, string>;
@@ -74,6 +74,8 @@ function parsed(text: string): unknown {
 interface How {
   rows: Row[];
   atOnce: number;
+  /** What the steps read, in the order that someone wrote it. */
+  names: string[];
   url: string;
   max?: number | undefined;
   /** Does it for one of them. `hears` gets what went wrong, and not only the words for it. */
@@ -84,7 +86,7 @@ interface How {
  * Does the same for every row. The first one goes alone: what is wrong with it is mostly wrong with all of
  * them. And when one says something that holds for the whole site, the others are left as they are.
  */
-export async function forEach({ rows, atOnce, url, max, run }: How): Promise<Ran> {
+export async function forEach({ rows, atOnce, names, url, max, run }: How): Promise<Ran> {
   const [first = {}] = rows;
   const others =
     rows.length > 1 ? ` This was the first of ${rows.length}, so the others were not tried.` : '';
@@ -126,7 +128,17 @@ export async function forEach({ rows, atOnce, url, max, run }: How): Promise<Ran
   };
   await Promise.all(Array.from({ length: Math.min(atOnce, rows.length - 1) }, worker));
 
-  const all = ran.flatMap((one, at) => rowsOf(one).map((row) => ({ ...rows[at], ...row })));
+  const all = ran.flatMap((one, at) => {
+    const given = rows[at] ?? {};
+    // What was sent is known. So this only has to show which row it was.
+    return rowsOf(one).map((row) => ({
+      ...(isOnlyMade(row) ? inShort(given) : given),
+      ...Object.fromEntries(
+        names.flatMap((name) => (name in row ? [[name, row[name] ?? null]] : [])),
+      ),
+      ...row,
+    }));
+  });
   const failed = new Set(problems.map(({ name }) => name)).size;
   const left = rows.length - begun.size;
   const news = new Set(ran.flatMap((one) => one.notices));
@@ -141,15 +153,22 @@ export async function forEach({ rows, atOnce, url, max, run }: How): Promise<Ran
 
 const rowIn = (name: string) => Number(/\d+/.exec(name)?.[0]);
 const nameOf = (at: number, row: Row) => {
-  const some = Object.entries(row).map(([name, value]) => {
-    const start = value.length > LONGEST_VALUE ? `${value.slice(0, LONGEST_VALUE - 1)}…` : value;
-    return `${name}=${/^[\w./:-]+$/.test(start) ? start : inQuotes(start)}`;
-  });
+  const some = Object.entries(inShort(row)).map(
+    ([name, value]) => `${name}=${/^[\w./:-]+$/.test(value) ? value : inQuotes(value)}`,
+  );
   return `row ${at + 1} (${some.join(' ')})`;
 };
+const inShort = (row: Row): Row =>
+  Object.fromEntries(
+    Object.entries(row).map(([name, value]) => [
+      name,
+      value.length > LONGEST_VALUE ? `${value.slice(0, LONGEST_VALUE - 1)}…` : value,
+    ]),
+  );
+const isOnlyMade = (row: object) => Object.keys(row).join() === MADE;
 
 /** What came back for one of them. Mostly that is one row too, but it can be a list. */
-function rowsOf({ data = [], seen }: Ran): Shown {
+export function rowsOf({ data = [], seen }: Pick<Ran, 'data' | 'seen'>): Shown {
   const lists = data.flatMap((one) => Object.entries(one.lists ?? {}));
   const own = {
     ...Object.fromEntries(lists.map(([name, { rows }]) => [name, inOne(rows)])),

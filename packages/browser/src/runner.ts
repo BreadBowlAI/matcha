@@ -30,6 +30,7 @@ import {
   type Asking,
   dataFrom,
   isPage,
+  madeIn,
   type Picked,
   pagesIn,
   partsOf,
@@ -506,7 +507,9 @@ export class ChromiumRunner implements Runner {
       const picked = wants ? await this.#pick(data, fields, from) : NO_DATA;
       // Half a secret is not recognised, so nothing is cut before this.
       const words = refused && start(await this.#safeFrom(from)(refused));
-      return { ...answer, ...picked, ...(words && { refused: words }) };
+      const about = wants || refused ? undefined : madeIn(data);
+      const made = about && (await this.#safeFrom(from)(about));
+      return { ...answer, ...picked, ...(words && { refused: words }), ...(made && { made }) };
     } catch (error) {
       if (!(error instanceof MatchaError)) throw error;
       return { ...answer, ...NO_DATA, unsure: error.message };

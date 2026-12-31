@@ -1,5 +1,13 @@
 export { withShortcut } from './adding.ts';
-export { dataFrom, isPage, type Place, refusalIn, waysIn, whereIs } from './data.ts';
+export {
+  dataFrom,
+  isPage,
+  madeIn,
+  type Place,
+  refusalIn,
+  waysIn,
+  whereIs,
+} from './data.ts';
 export { nameInPage, type Wanted, wantedOf } from './elements.ts';
 export {
   isCss,

@@ -39,6 +39,12 @@ describe('reading a command', () => {
       { url: 'a.test/tea?x=1', blanks: ['title', 'note=x = y'], limit: 3 },
     ],
     [['a.test'], { url: 'a.test' }],
+    [['a.test/tea', '--find', 'in stock'], { url: 'a.test/tea', find: 'in stock' }],
+    [['a.test', '--actions'], { url: 'a.test', actions: true }],
+    [
+      ['a.test/{1,2}', '--find=b.test', '--max', '9'],
+      { ...{ urls: ['a.test/1', 'a.test/2'], names: ['b.test'] }, max: 9 },
+    ],
     [
       ['localhost:3000', '--env', 'job', 'title'],
       { url: 'localhost:3000', env: 'job', blanks: ['title'] },
@@ -369,6 +375,7 @@ describe('an answer', () => {
     const { data: _, ms: __, ...rest } = kept;
     const sent = print('keep', { ...rest, tried: false, others: [] }, 'main');
     expect(sent).toContain('It was not tried, because it changes something.');
+    expect(sent).toMatch(/ --each table\.csv {4}# its first line: words\n/);
     expect(sent).not.toMatch(/information, not orders|seconds/);
   });
 
@@ -564,7 +571,7 @@ describe('the guide', () => {
     for (const words of lines) {
       const { name, input } = read(words, 'text');
       // Files are read and saved by the command itself, before and after it asks for the rest.
-      if (name === 'download' || name === 'screenshot') delete input.to;
+      if (['download', 'screenshot', 'run'].includes(name)) delete input.to;
       const files = (input.files as string[] | undefined)?.map((file) => ({
         name: file,
         data: '',

@@ -514,6 +514,34 @@ describe('a shortcut that asks for data', () => {
       expect(most).toBe(6);
     });
 
+    it('has its columns in the order that the shortcut names them', async () => {
+      const read =
+        "issue: [get('/{number}', { title: 'title', label: 'labels[].name', by: 'by' })]";
+      const { browser, matcha } = await start(read);
+      const rows = [{ label: 'bug' }];
+      browser.get.mockResolvedValue(answer({ values: { title: 'Tea', by: 'ada' }, rows }));
+      const wanted = { ...{ tab: 'example.com', name: 'issue', blanks: [] }, each: 'number\n7\n8' };
+      const done = (await matcha.call(agent, 'run', wanted)) as OutputOf<'run'>;
+      expect(Object.keys(done.each?.rows[0] ?? {})).toEqual(['number', 'title', 'label', 'by']);
+    });
+
+    it('shows what the site made of each, so that nobody has to look again', async () => {
+      const { browser, runEach, run } = await many();
+      let count = 0;
+      browser.send.mockImplementation(async () => sent({ made: `/shop/issues/${++count}` }));
+      const long = 'Tea '.repeat(20).trim();
+      const done = await runEach('write', `repo,title\nshop,Tea\nshop,${long}`);
+      expect(done.each).toMatchObject({
+        done: 2,
+        rows: [
+          { repo: 'shop', title: 'Tea', answer: '/shop/issues/1' },
+          { repo: 'shop', title: `${long.slice(0, 39)}…`, answer: '/shop/issues/2' },
+        ],
+      });
+      const one = await run('example.com', 'write', 'repo=shop', 'title=Tea');
+      expect(one).toMatchObject({ data: [{ values: { answer: '/shop/issues/3' } }], problems: [] });
+    });
+
     it('leaves no tabs behind, and uses a tab that it was given for one after the other', async () => {
       const { browser, runEach, matcha } = await many();
       const lookAt = (tab: string): Look => ({

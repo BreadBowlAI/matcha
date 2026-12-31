@@ -18,6 +18,7 @@ import {
 import { homedir, tmpdir, userInfo } from 'node:os';
 import { basename, dirname, join, parse, resolve, sep } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { linesOfCsv, rowsOf } from '@matcha/core';
 import {
   commandIn,
   type ForPage,
@@ -47,6 +48,8 @@ export interface Written {
 }
 
 export const FILE_STEP = /^file:[^=]*=(.+)$/s;
+/** The most that anything takes. */
+const ALL = 2_000_000;
 /** Of a name, in bytes. Systems take a little more, and some room is for a number. */
 const LONGEST_NAME = 200;
 
@@ -58,7 +61,8 @@ export const needsDisk = (words: string[]): boolean =>
   words.some(
     (word) => /^(upload|download|screenshot|secret\.write)$/.test(word) || FILE_STEP.test(word),
   ) ||
-  (words.includes('secret') && words.includes('write'));
+  (words.includes('secret') && words.includes('write')) ||
+  (words.includes('run') && words.some((word) => /^--to(=|$)/.test(word)));
 
 /** Swaps names for files on the way in, and files for places on the disk on the way out. */
 export async function carry<T extends object>(
@@ -72,12 +76,37 @@ export async function carry<T extends object>(
     return call({ ...input, files: await read(paths) });
   }
   if (name === 'secret.write') return (await writeKeys(input as never, call as never)) as never;
+  if (name === 'run' && input.to !== undefined)
+    return (await saveRows(input, call as never)) as never;
   if (name !== 'download' && name !== 'screenshot') return call(input);
   // Before anything is asked for: some sites give a file only once.
   const { to, ...asked } = input;
   const save = await placeFor(to as string | undefined);
   const output = (await call(asked)) as T & { files: FromPage[] };
   return { ...output, files: await save(output.files) };
+}
+
+/** Enough to see that the right things are in the right columns. */
+const FIRST_ROWS = 3;
+
+/** An agent that wants a table in a file would have to type all of it again. */
+async function saveRows(
+  { to, ...input }: Record<string, unknown>,
+  call: (input: object) => Promise<OutputOf<'run'>>,
+): Promise<OutputOf<'run'> & { files: Saved[] }> {
+  // Before anything is sent.
+  const save = await placeFor(to as string);
+  const output = await call({ ...input, max: ALL });
+  const rows = output.each?.rows ?? rowsOf(output);
+  if (rows.length === 0) return { ...output, files: [] };
+  const isJson = /\.json$/i.test(to as string);
+  const text = isJson ? JSON.stringify(rows, undefined, 2) : linesOfCsv(rows).join('\n');
+  const data = Buffer.from(`${text}\n`);
+  const file = { name: `${input.name}.csv`, size: data.length, hidden: [] };
+  const files = await save([{ ...file, data: data.toString('base64') }]);
+  const each = output.each ?? { of: 1, done: 1, left_out: 0 };
+  const { data: _, ...rest } = output;
+  return { ...rest, each: { ...each, rows: rows.slice(0, FIRST_ROWS) }, files };
 }
 
 export const whole = (path: string) => resolve(path.replace(/^~(?=[\\/]|$)/, homedir()));

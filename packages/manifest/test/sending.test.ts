@@ -5,6 +5,7 @@ import {
   blanksOf,
   filled,
   isLent,
+  madeIn,
   plainOf,
   readManifest,
   refusalIn,
@@ -384,6 +385,35 @@ describe('a site that says no with "200 OK"', () => {
     [null],
   ])('is not made up: %o', (data) => {
     expect(refusalIn(data)).toBeUndefined();
+  });
+});
+
+describe('what a site says about the thing that it made', () => {
+  it.each([
+    [{ redirect: '/tea/shop/issues/9' }, '/tea/shop/issues/9'],
+    [
+      { id: 280, number: 9, title: 'Tea', html_url: 'https://a.test/9' },
+      'number 9, https://a.test/9',
+    ],
+    [{ id: '12345678901234567890', done: true }, 'id 12345678901234567890'],
+    [{ note: { id: 7, text: 'Buy tea' }, ok: true }, 'note id 7'],
+    // What comes after the "?" can be a key.
+    [{ url: '/done?token=abc#top' }, '/done'],
+  ])('is its number, and where it is: %o', (data, words) => {
+    expect(madeIn(data)).toBe(words);
+  });
+
+  it.each([
+    [{ ok: true }],
+    [{ note: { id: 7 }, by: { id: 1 } }],
+    [{ id: 'tea-and-toast', token: 'abc' }],
+    [{ url: 'javascript:alert(1)', link: 'Read more' }],
+    [{ url: `/${'a'.repeat(300)}` }],
+    [[{ id: 1 }]],
+    ['7'],
+    [null],
+  ])('is not made up: %o', (data) => {
+    expect(madeIn(data)).toBeUndefined();
   });
 });
 

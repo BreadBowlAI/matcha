@@ -83,6 +83,14 @@ export function writeExport(
 const inCell = (text: string) =>
   /[",\r\n]|^\s|\s$/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 
+/** Each name only once, and not again in every row. */
+export function linesOfCsv(rows: Record<string, string | null>[]): string[] {
+  const names = [...new Set(rows.flatMap((row) => Object.keys(row)))];
+  const line = (cells: (string | null | undefined)[]) =>
+    cells.map((one) => inCell(one ?? '')).join(',');
+  return [line(names), ...rows.map((row) => line(names.map((name) => row[name])))];
+}
+
 /** Reads the CSV file that another password manager exports. */
 export function readExport(
   text: string,

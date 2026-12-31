@@ -32,12 +32,22 @@ export function findCommand(words: string[]): { name: OperationName; rest: strin
   }
   const [one = '', ...rest] = words;
   if (names.includes(one as OperationName)) return { name: one as OperationName, rest };
-  if (isAddress(one)) return { name: isMany(words) ? 'read' : 'at', rest: words };
+  if (isAddress(one)) return atAddress(words);
   const close = groupOf(one).map(typed);
   if (close.length > 0) {
     throw new UsageError(`"${one}" needs one more word: ${close.join(', ')}.`, `help ${one}`);
   }
   throw new UsageError(`There is no command "${one}".`, 'help');
+}
+
+/** An address alone is a command too. With a flag of "open", it means that one. */
+function atAddress(words: string[]): { name: OperationName; rest: string[] } {
+  const [, next = ''] = words;
+  // Many pages, and only the lines about something: that is what "read" does.
+  if (isMany(words)) {
+    return { name: 'read', rest: words.map((word) => word.replace(/^--find(?==|$)/, '--names')) };
+  }
+  return { name: /^--(?:find(?:=|$)|actions$)/.test(next) ? 'open' : 'at', rest: words };
 }
 
 /** Before a "=", because price=4.50 is not an address. */
@@ -62,6 +72,13 @@ const to: Field = {
 const onDisk: Partial<Record<OperationName, Record<string, Field>>> = {
   download: { to },
   screenshot: { to },
+  run: {
+    to: {
+      type: 'string',
+      description:
+        'Save the table that comes back in a new file, like out.csv or out.json, and show only its first rows',
+    },
+  },
   'secret.write': {
     replace: {
       type: 'boolean',

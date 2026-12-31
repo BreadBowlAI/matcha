@@ -100,6 +100,30 @@ describe('files on the disk', () => {
     return output.files as unknown as Saved[];
   };
 
+  it('saves the table that a shortcut gives, and shows only how it begins', async () => {
+    const rows = [7, 8, 9, 10].map((n) => ({ n: `${n}`, title: n === 7 ? 'Tea, "green"' : null }));
+    const each = { of: 4, done: 4, rows, left_out: 0 };
+    const call = vi.fn(async (_: object) => ({ each, seen: [], notices: [] }));
+    const to = at('tables/out.csv');
+    const use = (where: string) => carry('run', { tab: 'a.test', name: 'see', to: where }, call);
+    const { files, each: shown } = (await use(to)) as unknown as {
+      files: Saved[];
+      each: typeof each;
+    };
+    expect(files).toMatchObject([{ path: to }]);
+    expect(await readFile(to, 'utf8')).toBe('n,title\n7,"Tea, ""green"""\n8,\n9,\n10,\n');
+    expect(shown).toMatchObject({ of: 4, done: 4, rows: rows.slice(0, 3) });
+    // All rows are asked for, and nobody here knows a "to".
+    expect(call.mock.calls[0]?.[0]).toEqual({ tab: 'a.test', name: 'see', max: 2_000_000 });
+    await use(at('tables/out.json'));
+    expect(JSON.parse(await readFile(at('tables/out.json'), 'utf8'))).toEqual(rows);
+    // It is said before anything is sent.
+    await expect(use(to)).rejects.toThrow('already');
+    expect(call).toHaveBeenCalledTimes(2);
+    expect(needsDisk(['run', 'a.test', 'see', '--to=x.csv'])).toBe(true);
+    expect(needsDisk(['run', 'a.test', 'see', 'to=x'])).toBe(false);
+  });
+
   beforeAll(async () => {
     folder = await realpath(await mkdtemp(join(tmpdir(), 'matcha-files-')));
     vi.stubEnv('MATCHA_HOME', at('home'));

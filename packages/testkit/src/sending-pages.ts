@@ -98,6 +98,8 @@ export async function answerSent({ url, method, request, response, sent, page, j
       response.writeHead(201, { 'content-length': 100 });
       response.write('{"a":');
       return void setTimeout(() => request.socket.destroy(), 50);
+    case '/made':
+      return json(201, { note: { id: 7, by: 'ada', url: '/sending/notes/7?key=tok-1' }, ok: true });
     case '/empty':
       return answer(204, {});
     case '/ok':

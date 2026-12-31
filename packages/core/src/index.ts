@@ -3,6 +3,7 @@ export * from './bots.ts';
 export { Censor, inPlaceOf, type Ruling, type Veil } from './censor.ts';
 export * from './codes.ts';
 export * from './csv.ts';
+export { rowsOf } from './each.ts';
 export { censorFile, textIn } from './files.ts';
 export * from './hide.ts';
 export * from './matcha.ts';

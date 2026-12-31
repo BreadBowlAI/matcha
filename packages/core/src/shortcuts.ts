@@ -62,7 +62,7 @@ export async function runShortcut(
   );
   const usesPage = shortcut.steps.some((step) => !isAsking(step));
   const done = await forEach({
-    ...{ rows: table.rows, url, max: how.max },
+    ...{ rows: table.rows, names: asksFor(shortcut.steps), url, max: how.max },
     // One tab can only do one thing after the other.
     atOnce: !usesPage ? QUESTIONS : isTab(where) ? 1 : PAGES,
     run: async (row, hears) => {
@@ -76,6 +76,12 @@ export async function runShortcut(
   });
   return { ...done, notices: [...table.notices, ...done.notices] };
 }
+
+const asksFor = (steps: Doing[]): string[] =>
+  steps.flatMap((step) => {
+    if (step.do === 'maybe') return asksFor(step.steps);
+    return 'fields' in step ? Object.keys(step.fields) : [];
+  });
 
 function inRow<T>(at: number, work: () => T): T {
   try {

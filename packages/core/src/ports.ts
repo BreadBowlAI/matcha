@@ -345,6 +345,8 @@ export interface SendAnswer extends DataAnswer {
   refused?: string | undefined;
   /** A few words in place of data, like "OK". */
   says?: string | undefined;
+  /** What it says about the thing that it made: its number, and where it is. Only when no fields are asked. */
+  made?: string | undefined;
 }
 
 /** A page to read blanks from. */

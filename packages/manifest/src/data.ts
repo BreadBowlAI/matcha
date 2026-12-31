@@ -107,6 +107,41 @@ function problemsIn(data: Record<string, unknown>, deep = 0): unknown {
   return undefined;
 }
 
+const NUMBERS = ['number', 'iid', 'id'];
+/** The page for people comes first. The last ones are often for programs. */
+const PLACES = [
+  ...['html_url', 'web_url', 'permalink', 'redirect', 'redirect_url', 'redirectUrl'],
+  ...['location', 'url', 'href', 'link'],
+];
+const LONGEST_PLACE = 200;
+
+/**
+ * What a site says about the thing that it just made or changed: its number, and where it is. Nothing else,
+ * because an answer can be long, and have in it what nobody asked for.
+ */
+export function madeIn(data: unknown): string | undefined {
+  if (!isGroup(data)) return undefined;
+  const own = madeOf(data);
+  if (own) return own;
+  // { "note": { "id": 7 } }. With two things in there, nobody knows which one it is about.
+  const [inside, ...others] = Object.entries(data).filter(([, one]) => isGroup(one));
+  const its = inside && others.length === 0 && madeOf(inside[1] as Record<string, unknown>);
+  return its ? `${inside[0]} ${its}` : undefined;
+}
+
+function madeOf(data: Record<string, unknown>): string {
+  const number = NUMBERS.find((name) => /^\d{1,20}$/.test(String(data[name])));
+  const place = PLACES.map((name) => placeIn(data[name])).find(Boolean);
+  return [number && `${number} ${data[number]}`, place].filter(Boolean).join(', ');
+}
+
+/** Without what comes after the "?", which is often only for this one time. */
+function placeIn(value: unknown): string | undefined {
+  if (typeof value !== 'string' || !/^(?:https?:\/)?\/[^\s]*$/.test(value)) return undefined;
+  const place = value.replace(/[?#].*$/, '');
+  return place.length <= LONGEST_PLACE ? place : undefined;
+}
+
 /** The part of it that is for people. */
 function wordsOf(problem: unknown): string {
   if (Array.isArray(problem)) return problem.slice(0, 3).map(wordsOf).join(', ');

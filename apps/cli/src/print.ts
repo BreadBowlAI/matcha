@@ -1,3 +1,4 @@
+import { linesOfCsv } from '@matcha/core';
 import {
   commandIn,
   type EnvInfo,
@@ -24,7 +25,9 @@ type Shown<N extends OperationName> = N extends 'download' | 'screenshot'
   ? Omit<OutputOf<N>, 'files'> & { files: Saved[] }
   : N extends 'secret.write'
     ? Written
-    : OutputOf<N>;
+    : N extends 'run'
+      ? OutputOf<N> & { files?: Saved[] }
+      : OutputOf<N>;
 type Printer<N extends OperationName> = (output: Shown<N>, here: Here) => Lines;
 
 /** Short text for agents. `--json` gives the exact data instead. */
@@ -192,8 +195,9 @@ const printers: Printers = {
           ...alsoLines(also),
         ]
       : [
-          'It was not tried, because it changes something. So run it with something that does no harm.',
+          'It was not tried, because it changes something. Run it when you need it: the answer says what the site made of it.',
         ]),
+    ...eachLines(shortcut.usage, site, say),
     ...steps.map((step) => `  ${step}`),
     `Something to change? It is in the manifest: ${say(`manifest ${site}`)}`,
   ],
@@ -501,6 +505,18 @@ export const shortcutLines = (
     say,
   );
 
+/** Whoever keeps something often has more of the same to do, and should not have to look up how. */
+function eachLines(usage: string, site: string, say: (command: string) => string): Lines {
+  const [name = '', ...blanks] = usage.split(' ');
+  const names = blanks.flatMap((blank) => /^(\w[\w-]*)=/.exec(blank)?.[1] ?? []);
+  if (names.length === 0) return [];
+  return [
+    'For all rows of a table in one go, like the ones that are left:',
+    `  ${say(`run ${site} ${name} --each table.csv`)}    # its first line: ${names.join(',')}`,
+    'The first row goes alone. When it does not work, no other is tried.',
+  ];
+}
+
 /** Commands, and below each what someone wrote about it. */
 export const commandLines = (
   all: OutputOf<'manifest.set'>['shortcuts'],
@@ -567,7 +583,7 @@ const requestLines = (one: OutputOf<'network'>['requests'][number]): Lines => {
 const MOST_PROBLEMS = 10;
 
 /** The numbers and what went wrong come first: whoever reads only the start should know if it is all done. */
-function ranEach({ each, problems, not_done, notices }: OutputOf<'run'>): Lines {
+function ranEach({ each, problems, not_done, notices, files = [] }: Shown<'run'>): Lines {
   const { of = 0, done = 0, rows = [], left_out = 0 } = each ?? {};
   // Often many went wrong in the same way.
   const same = [...Map.groupBy(problems, ({ problem }) => problem)];
@@ -579,22 +595,14 @@ function ranEach({ each, problems, not_done, notices }: OutputOf<'run'>): Lines 
     same.length > MOST_PROBLEMS && `? And ${same.length - MOST_PROBLEMS} more problems.`,
     not_done.length > 0 && `Not done: ${not_done.join(', ')}. Nobody has tried them.`,
     ...news(notices),
-    ...(rows.length > 0 ? [pageStarts, ...asCsv(rows)] : []),
+    ...files.flatMap(savedLines),
+    files.length > 0 && `All rows are in there. It begins like this:`,
+    ...(rows.length > 0 ? [pageStarts, ...linesOfCsv(rows)] : []),
     left_out > 0 && `--- ${left_out} more rows. Use --max to see more, or --json ---`,
   ];
 }
 
-/** Each name only once, and not again in every row. */
-function asCsv(rows: Record<string, string | null>[]): string[] {
-  const names = [...new Set(rows.flatMap((row) => Object.keys(row)))];
-  const inCell = (text: string) =>
-    /[",\r\n]|^\s|\s$/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
-  const line = (cells: (string | null | undefined)[]) =>
-    cells.map((one) => inCell(one ?? '')).join(',');
-  return [line(names), ...rows.map((row) => line(names.map((name) => row[name])))];
-}
-
-function ran({ data = [], ...output }: OutputOf<'run'>, here: Here): Lines {
+function ran({ data = [], ...output }: Shown<'run'>, here: Here): Lines {
   if (output.each) return ranEach(output);
   const said = [
     ...(data.length > 0 ? [pageStarts] : []),

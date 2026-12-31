@@ -680,6 +680,7 @@ class Walk {
     this.#keep(answer, step.fields);
     const { host } = new URL(answer.url);
     if (answer.says) this.notices.push(`${host} says: ${answer.says}`);
+    if (answer.made) this.data.push({ ...answer, values: { [MADE]: answer.made } });
     if (answer.instead !== undefined && Object.keys(step.fields).length === 0) {
       const page = answer.instead ? `a page, ${JSON.stringify(answer.instead)}` : 'an empty page';
       const problem = `${host} answered with ${page}, and that does not say if it worked. ${LOOK_FIRST}`;
@@ -969,6 +970,8 @@ function checkAnswer(
   throw new MatchaError('SITE_CHANGED', why);
 }
 
+/** What a site says about the thing that it made, when nobody asked for something else. */
+export const MADE = 'answer';
 const LOOK_FIRST = 'Look before you send it again.';
 const LOOK_NOW = 'The steps after it read what is there now. Check that before you send it again.';
 

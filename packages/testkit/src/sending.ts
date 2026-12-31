@@ -102,6 +102,7 @@ export function sendingContract(name: string, makeHost: () => Promise<RunnerHost
         expect([values, rows, missing]).toEqual([{}, [], {}]);
         return rest;
       };
+      expect(await plain('/made')).toEqual({ status: 201, made: 'note id 7, /sending/notes/7' });
       expect(await plain('/empty')).toEqual({ status: 204 });
       expect(await plain('/ok')).toEqual({ status: 200, says: 'OK, thanks' });
       expect(await plain('/broken')).toEqual({ status: 500, instead: '{"error":"Oh no"}' });
