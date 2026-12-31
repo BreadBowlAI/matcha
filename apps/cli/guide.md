@@ -301,6 +301,8 @@ Cy Moe,cy@example.com,/customers/312
   wants a login, had too many questions, or did not say if it worked. Put that right, and go on with `--rows 17,40-99`.
 - The one that you did by hand is done. So leave it out: `--rows 2-` is all but the first. The three commands above can go in
   one, with `&&` between them.
+- **Try `keep` before you write steps yourself.** Steps with `go` and `click` open a page for every row. What `keep` writes
+  mostly needs none, and then 1000 rows take seconds and not minutes.
 - No shortcut possible? One `do` can fill in and send a form again and again:
   `matcha do t1 Name=Ada Save go:/customers/new Name=Bo Save`.
 

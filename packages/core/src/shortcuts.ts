@@ -81,12 +81,18 @@ export async function runShortcut(
       return ran;
     },
   });
+  const notices = [...done.notices];
   // A page can also say that it did not work, and nobody has seen that.
-  if (sees(shortcut.steps.at(-1))) return done;
-  return { ...done, notices: [...done.notices, NOBODY_LOOKED] };
+  if (!sees(shortcut.steps.at(-1))) notices.push(NOBODY_LOOKED);
+  if (usesPage && done.each && table.rows.length >= MANY_PAGES) notices.push(A_PAGE_EACH);
+  return { ...done, notices };
 }
 
 const sees = (last?: Doing) => last !== undefined && (last.do === 'see' || isAsking(last));
+/** From so many on, a quicker way is worth the few commands that it takes. */
+const MANY_PAGES = 3;
+const A_PAGE_EACH =
+  'This opened a page for every row. Most sites can do without, and then it takes a small part of the time: do one in a tab, and right after that: matcha keep <tab> <name> <blank>=<what it was>. More: matcha docs keep';
 const NOBODY_LOOKED =
   'No step looks at what came of it. So "done" only means that all of it was filled in and pressed. End the shortcut with what the page says when it worked, like see(\'Saved\').';
 

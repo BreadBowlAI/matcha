@@ -667,8 +667,11 @@ describe('a shortcut that asks for data', () => {
       const table = 'person\na\nb\nc';
       expect(await runEach('visit', table)).toMatchObject({
         ...{ problems: [], each: { done: 3 } },
-        // Pressing a button is not the same as seeing that it worked.
-        notices: [expect.stringMatching(/^No step looks at what came of it\./)],
+        // Pressing a button is not the same as seeing that it worked. And there is a quicker way than a page for each.
+        notices: [
+          expect.stringMatching(/^No step looks at what came of it\./),
+          expect.stringMatching(/^This opened a page for every row\..*matcha keep <tab>/),
+        ],
       });
       expect(browser.close.mock.calls.flat().toSorted()).toEqual(['t10', 't11', 't12']);
       browser.close.mockClear();
@@ -676,6 +679,9 @@ describe('a shortcut that asks for data', () => {
       expect(await matcha.call(agent, 'run', input)).toMatchObject({ each: { done: 3 } });
       expect(browser.go).toHaveBeenCalledTimes(3);
       expect(browser.close).not.toHaveBeenCalled();
+      // Not for so few.
+      const { notices } = await runEach('visit', 'person\na\nb');
+      expect(notices).toEqual([expect.stringMatching(/^No step looks/)]);
     });
 
     it('shows as many rows as fit', async () => {
