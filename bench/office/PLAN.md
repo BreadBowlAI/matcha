@@ -205,3 +205,20 @@ like the second of the three, and `matcha docs` names `matcha help run` too.
 Matcha could work. It was stopped after 48 runs, and all of them were thrown away, also those of Matcha. The tools are back in the same versions, and
 each got a job of the first test right before it began again. Now the bench looks if every tool is there. Matcha was not changed, and neither were
 the jobs or their tables. Matcha's agents did 21 runs of these jobs in the start that does not count, but an agent remembers nothing of another one.
+
+## After the fourth test: did the repairs help?
+
+Written on 2026-12-31 at 17:19 UTC, before any of these ran.
+
+The transcripts of part B showed seven flaws in Matcha that make agents read or try more than they need to, like a form that the browser does not
+send and nobody says why, a count such as "2 Closed" that `keep` could not take, and no way to keep how something new is made. They are
+mended for every site (commits 351f45f and a7fdfca). Nothing in Matcha knows of these jobs or of the two apps.
+
+- Only Matcha runs, as it is in commit a7fdfca, with all eight jobs of part B, the same tables and rules, 4 at the same time: 42 runs of an agent. All
+  eight, and not only the ones that were mended, so that it also shows if something got worse.
+- It is held against Matcha's own 42 runs of part B. **This is no test against the other tools,** because Matcha was changed after seeing these jobs.
+  What we may say is how much less Matcha needs than before.
+- What counts: is all of it still right, and the average AI use at list price for a first table, a second table and a single job. Whatever comes out is
+  written down.
+
+`python3 bench/office/run.py fourth-mended fourth matcha 1,2,3 4 12`
