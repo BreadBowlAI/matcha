@@ -5,6 +5,59 @@ checked, is in [the plan](PLAN.md). Every run is in [`results.jsonl`](results.js
 price. Where nothing else is said, a time is the average of the runs that are right. So a run that took 15 minutes and failed makes no
 tool slower here.
 
+## The fifth test: single jobs
+
+96 runs on 2026-12-31, with Matcha as it is in commit 95847b3, and eight jobs of kinds that nobody had tried with any tool. **We picked single
+jobs because we thought that Matcha is good at those.** For tables see the fourth test, where Playwright MCP needs less.
+
+| Tool           | Right    | AI use for a job | Time, on average | Time, the middle one |
+| -------------- | -------- | ---------------- | ---------------- | -------------------- |
+| Matcha         | 24 of 24 | **$0.060**       | 17.8 s           | **11.9 s**           |
+| Playwright MCP | 24 of 24 | $0.075           | **14.7 s**       | 13.8 s               |
+| Playwright CLI | 24 of 24 | $0.095           | 17.6 s           | 15.6 s               |
+| agent-browser  | 24 of 24 | $0.111           | 20.2 s           | 15.2 s               |
+
+**What it says:** Matcha used the least AI: 19% less than Playwright MCP, 36% less than Playwright CLI and 46% less than agent-browser. The difference to Playwright
+MCP can still be luck (95 of 100 times between 25% more and 48% less), and the other two can't. In time there is no winner.
+
+**Each job:** AI use, and seconds.
+
+| Job             | Matcha         | Playwright MCP | Playwright CLI | agent-browser |
+| --------------- | -------------- | -------------- | -------------- | ------------- |
+| `one-count`     | **$0.030**, 7  | $0.035, 7      | $0.064, 9      | $0.081, 12    |
+| `one-milestone` | **$0.031**, 8  | $0.057, 10     | $0.080, 12     | $0.072, 13    |
+| `one-project`   | **$0.032**, 9  | $0.085, 15     | $0.104, 19     | $0.136, 18    |
+| `one-reopen`    | **$0.039**, 9  | $0.049, 9      | $0.075, 12     | $0.075, 11    |
+| `one-note`      | **$0.045**, 14 | $0.100, 28     | $0.105, 23     | $0.140, 25    |
+| `one-due`       | **$0.077**, 24 | $0.128, 19     | $0.140, 30     | $0.178, 46    |
+| `one-list`      | $0.060, 15     | **$0.051**, 15 | $0.073, 15     | $0.110, 20    |
+| `one-text`      | $0.167, 56     | **$0.091**, 14 | $0.114, 20     | $0.093, 17    |
+
+**In `one-text` Matcha was the worst of all.** The menu to edit an issue opens with three dots, and Matcha did not show those: they have no name, and the page says
+nothing about them. The agents went looking for them with the Tab key and in the code of the page. Now Matcha shows such a button on every site (commit 875f0c1).
+The same three runs again took $0.051 and 14 seconds. With those in place of the first ones, the average would be $0.046. That is no fair number against
+the others, because Matcha was changed after seeing the job, so we don't use it.
+
+## Did the repairs help?
+
+48 runs of Matcha alone on 2026-12-31, against its own runs of the fourth test. After that test, seven flaws were mended that made agents read or try more than they
+needed to. The same eight jobs and tables, with commit a7fdfca. All of them are right.
+
+| Matcha             | A single job | A table, first time | A table, second time | All        |
+| ------------------ | ------------ | ------------------- | -------------------- | ---------- |
+| in the fourth test | $0.044       | $0.146, 45 s        | **$0.064**, 19 s     | $0.096     |
+| after the repairs  | **$0.043**   | **$0.121**, 34 s    | $0.068, 17 s         | **$0.087** |
+
+- **The first table takes 17% less AI and 24% less time.** Most of it is one job, `repos-read`: $0.114 and not $0.223, because `keep` now understands "2 Closed".
+- **The second table did not get better.** One job got worse there, `tasks-delete`: $0.090 and not $0.041. Two of the three agents opened all 20 tasks before they deleted
+  them, to see if the titles are right. That is careful, and nothing in Matcha is wrong there.
+- **Playwright MCP needs less for tables, still:** $0.092 the first time and $0.053 the second, in the fourth test.
+- `tasks-priority` ran again after one more repair (commit 2ba7836): $0.107 the first time, and not $0.123.
+
+**The new version also stops two things that could do harm.** Both are in Matcha 0.10.0, and we found them while we did this. A
+shortcut for a table could empty a field of all the others, like the reminders of a task, when the page sends an empty list along where the site says that there is
+none. And when a thing has a short number that is in the address and also in the data, all rows could have gone to the same one.
+
 ## The fourth test: how much AI it takes
 
 168 runs on 2026-12-31, with Matcha as it is in commit 798b3e3, and eight jobs that nobody had tried with any tool. Two agents of
