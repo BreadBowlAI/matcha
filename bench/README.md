@@ -23,8 +23,9 @@ python3 bench/sites/setup.py                              # gets the two web app
 mkdir -p ~/.cache/matcha-bench/matcha && cd ~/.cache/matcha-bench/matcha
 curl -fLO https://github.com/BreadBowlAI/matcha/releases/latest/download/matcha.tgz && tar xzf matcha.tgz && cd -
 
-python3 bench/speed/race.py 5 100                         # speed: 5 tries with 100 rows
+python3 bench/speed/race.py 3 1000 race.jsonl tick,file   # speed: 3 tries with 1,000 rows. It takes about 40 minutes
 python3 bench/office/run.py mine all all 1,2,3 4 30       # office jobs: 3 tables for each, 4 at once, at most $30 at list price
+python3 bench/office/run.py big big all 1,2,3 4 45        # the same with 1,000 rows
 python3 bench/office/report.py ~/.cache/matcha-bench/results.jsonl mine
 ```
 

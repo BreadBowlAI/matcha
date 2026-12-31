@@ -130,7 +130,7 @@ are the test, and they are shown first, whatever comes out. The computer is stil
 
 ## The third test: a table with 1,000 rows
 
-Written on 2026-12-31 at 03:36 UTC, before any of these ran with any tool, and while the second test was still running.
+Written on 2026-12-31 at 03:33 UTC, before any of these ran with any tool, and while the second test was still running.
 
 In the first two tests a table has 20 to 40 rows, and most of the time goes by while the AI thinks. So they say little about work that
 is really big. Here the same agent gets the same kind of job with **1,000 rows**.
