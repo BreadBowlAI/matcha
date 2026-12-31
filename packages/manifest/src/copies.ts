@@ -32,14 +32,18 @@ const OWN_ID = /^(?:_?id|iid|number|index|key|slug|uuid|name|handle|login|userna
 const ANY_ID = /(?:^|[_-])(?:id|iid|uuid|key)$|I[dD]$/;
 
 const textOf = (value: unknown) => String(value ?? '');
-const isSame = (one: unknown, other: unknown) =>
-  typeof one === 'object' && one !== null
-    ? JSON.stringify(one) === JSON.stringify(other)
-    : (typeof other !== 'object' || other === null) && textOf(one) === textOf(other);
-/** So little that it can be the same for no reason. */
-const isLittle = (value: unknown) =>
-  ['', '0', 'false'].includes(textOf(value)) ||
+/** A site says it with null, and its page with an empty list, or the other way around. */
+const isNothing = (value: unknown) =>
+  value === undefined ||
+  textOf(value) === '' ||
   (typeof value === 'object' && value !== null && Object.keys(value).length === 0);
+const isSame = (one: unknown, other: unknown) => {
+  if (isNothing(one) || isNothing(other)) return isNothing(one) && isNothing(other);
+  if (typeof one === 'object') return JSON.stringify(one) === JSON.stringify(other);
+  return typeof other !== 'object' && textOf(one) === textOf(other);
+};
+/** So little that it can be the same for no reason. */
+const isLittle = (value: unknown) => isNothing(value) || ['0', 'false'].includes(textOf(value));
 
 /** One thing that was sent, by its name. */
 interface Entry {
@@ -145,6 +149,8 @@ function copiesOfData(step: Sending, body: Sent, { values, before, from }: Here)
     // One of the values can be a word in it, like "Sencha" in the name of that tea.
     if (blanksIn(sent).length > 0) return isAlike(value, its, values);
     if (its !== undefined && isSame(value, its)) return true;
+    // Some sites don't say what is empty. It can only be left out where that changes nothing.
+    if (its === undefined && isNothing(value) && step.method === 'PATCH') return things.length > 0;
     // Its number can have another name here: { post_id: 7 }.
     const isId = ANY_ID.test(name) && !isLittle(value);
     return isId && things.some((one) => idsOf(one).some((id) => isSame(value, id)));

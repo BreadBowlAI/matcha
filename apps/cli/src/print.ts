@@ -62,6 +62,12 @@ const sizeOf = (bytes: number) =>
 
 /** Enough to see that it is the right thing. */
 const MOST_ROWS = 3;
+/** What else could be asked for. A page can come with a hundred settings of its own. */
+const MOST_NAMES = 10;
+const firstOf = (names: string[]) => {
+  const more = names.length - MOST_NAMES;
+  return `${names.slice(0, MOST_NAMES).join(', ')}${more > 0 ? `, and ${more} more` : ''}`;
+};
 
 /** A page, or its start. `more` says how to see the rest. */
 const pageLines = (page: string, left_out: number, more: string) => [
@@ -190,7 +196,7 @@ const printers: Printers = {
           `Tried it once, without the page: ${(ms / 1000).toFixed(2)} seconds, and it says the same.`,
           pageStarts,
           ...sampleOf(data),
-          others.length > 0 && `The site says more than its page: ${others.join(', ')}`,
+          others.length > 0 && `The site says more than its page: ${firstOf(others)}`,
           '---',
           ...alsoLines(also),
         ]

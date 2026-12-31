@@ -606,6 +606,34 @@ describe('a shortcut that asks for data', () => {
       expect(one).toMatchObject({ data: [{ values: { answer: '/shop/issues/3' } }], problems: [] });
     });
 
+    it('says for which rows nothing came back, because a table does not show what is not in it', async () => {
+      const { browser, runEach, run } = await many();
+      browser.send.mockImplementation(async ({ body }) => {
+        const { title = '' } = plainOf(body ?? null) as { title?: string };
+        // By the rules of the web, that is how a site says that there was nothing to change.
+        if (title === 'Tea') return sent({ status: 304 });
+        return title === 'Pot' ? sent({ status: 204 }) : sent({ made: { answer: 'id 7' } });
+      });
+      const table = 'repo,title\nshop,Tea\nshop,Mug\nshop,Pot\nshop,Tea\nshop,Jar';
+      const done = await runEach('write', table);
+      expect(done.each).toMatchObject({ done: 5, rows: [{ title: 'Mug' }, { title: 'Jar' }] });
+      expect(done.notices).toEqual([
+        'Nothing came back for row 3, so it is not in the table here.',
+        'Rows 1,4: example.com says that nothing changed. It was like that already.',
+      ]);
+      const same = 'example.com says that nothing changed. It was like that already.';
+      expect((await run('example.com', 'write', 'repo=a', 'title=Tea')).notices).toEqual([same]);
+      expect((await runEach('write', 'repo,title\na,Tea\nb,Tea')).notices).toEqual([same]);
+      // Many sites never say more than that it worked.
+      expect((await runEach('write', 'repo,title\na,Pot\nb,Pot')).notices).toEqual([]);
+      browser.get.mockImplementation(async ({ address }) =>
+        address.endsWith('/8') ? answer({ values: {} }) : answer({ values: { title: 'Tea' } }),
+      );
+      expect((await runEach('issue', 'repo,number\na,7\na,8\nb,8')).notices).toEqual([
+        'Nothing came back for rows 2-3, so they are not in the table here.',
+      ]);
+    });
+
     it('says if the site has the same as the table, also in columns that it needs no blank for', async () => {
       const { runEach } = await many();
       const table = (...rows: string[]) => ['repo,number,title,note', ...rows].join('\n');

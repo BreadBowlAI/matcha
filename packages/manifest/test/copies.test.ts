@@ -48,6 +48,14 @@ describe('what belongs to one thing only', () => {
     expect(copiedIn(undo, { values, before })).toEqual({ names: ['done'] });
   });
 
+  it('takes nothing for nothing, whichever way it is written', () => {
+    const all = send('PUT /api/teas/{id}', json({ id: '{id}', title: '{title}', shop: [] }));
+    expect(copiedIn(all, { values, before })).toEqual({ names: ['shop'] });
+    // The one that goes with it was not there before, so it can be a part of what was done.
+    const close = send('PUT /api/teas/{id}', json({ id: '{id}', done: true, why: '' }));
+    expect(copiedIn(close, { values, before })).toBeUndefined();
+  });
+
   it('sees its number under another name', () => {
     const say = send('POST /t/{slug}/say', json({ tea_id: 7431, text: '{text}' }));
     const here = { values: { slug: 'sencha', text: 'Hi' }, before: [{ slug: 'sencha', id: 7431 }] };
@@ -76,6 +84,11 @@ describe('what belongs to one thing only', () => {
     expect(copiedIn(steps, { values, before })?.without?.body).toEqual(
       json([op('/title', '{title}')]),
     );
+    // A site can say that there is nothing in one way, or not at all, and its page in another.
+    const { tags: _, ...bare } = tea;
+    const empty = [op('/title', '{title}'), op('/shop', []), op('/tags', [])];
+    const without = copiedIn(send('PATCH /api/teas/{id}', json(empty)), { values, before: [bare] });
+    expect(without?.without?.body).toEqual(json([op('/title', '{title}')]));
     // It was like that before. So nobody can tell what the change is.
     const same = send('PATCH /api/teas/{id}', json({ id: '{id}', price: 9 }));
     expect(copiedIn(same, { values, before })?.without).toBeUndefined();

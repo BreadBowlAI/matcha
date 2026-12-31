@@ -178,16 +178,41 @@ export async function forEach(how: How): Promise<Ran> {
   });
   const failed = new Set(problems.map(({ name }) => name)).size;
   const left = rows.length - begun.size;
-  const news = new Set(ran.flatMap((one) => one.notices));
+  const isSilent = (at: number) => {
+    const { notices = [], problems = [] } = ran[at] ?? {};
+    return came[at]?.length === 0 && notices.length + problems.length === 0;
+  };
+  const silent = numbers.filter((_, at) => isSilent(at));
+  // Many sites never say more than that it worked.
+  if (silent.length > 0 && (names.length > 0 || all.length > 0)) {
+    const isOne = silent.length === 1;
+    notices.push(
+      `Nothing came back for ${whichRows(silent)}, so ${isOne ? 'it is' : 'they are'} not in the table here.`,
+    );
+  }
   return {
     ...{ tab: '', url, title: '', hidden: [], did: [], seen: [], ...NO_CHANGE, left_out: 0 },
-    notices: [...notices, ...[...news].slice(0, MOST_NEWS)],
+    notices: [...notices, ...newsOf(ran, numbers).slice(0, MOST_NEWS)],
     problems: problems.toSorted((a, b) => rowIn(a.name) - rowIn(b.name)),
     not_done: left > 0 ? [inWords(numbers.slice(begun.size))] : [],
     each: { of: rows.length, done: begun.size - failed, ...cut(all, max) },
   };
 }
 
+/** What came with the answers. When that is not so for all of them, it says for which. */
+function newsOf(ran: Ran[], numbers: number[]): string[] {
+  const all = ran.flatMap(({ notices }, at) =>
+    [...new Set(notices)].map((notice) => ({ notice, number: numbers[at] ?? 0 })),
+  );
+  const count = ran.filter(Boolean).length;
+  return [...Map.groupBy(all, ({ notice }) => notice)].map(([notice, those]) => {
+    const which = whichRows(those.map(({ number }) => number));
+    return those.length === count ? notice : `R${which.slice(1)}: ${notice}`;
+  });
+}
+
+const whichRows = (numbers: number[]) =>
+  numbers.length === 1 ? `row ${numbers[0]}` : inWords(numbers);
 const rowIn = (name: string) => Number(/\d+/.exec(name)?.[0]);
 /** Like "rows 40-99", which is what "--rows" takes. */
 function inWords(numbers: number[]): string {
@@ -239,7 +264,7 @@ function compared(came: Shown[], { unused, numbers }: How): { notices: string[];
     // What it says there can be anything, so that is only in the table.
     else {
       notices.push(
-        `In ${others.length === 1 ? `row ${others[0]}` : inWords(others)}, the site has another ${name} than the table. Are those the right ones?`,
+        `In ${whichRows(others)}, the site has another ${name} than the table. Are those the right ones?`,
       );
     }
   }

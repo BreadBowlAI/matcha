@@ -64,6 +64,8 @@ const MOST_CHOICES = 8;
 const MOST_EACH = 50;
 /** As many as a browser asks one site at the same time. */
 const AT_ONCE = 6;
+/** By the rules of the web, that is how a site says that there was nothing to change. */
+const NOT_CHANGED = 304;
 /** A page can draw a button again between finding it and pressing it. */
 const TRIES = 3;
 const LOOK_AGAIN_MS = 300;
@@ -685,6 +687,9 @@ class Walk {
     this.#keep(answer, step.fields);
     const { host } = new URL(answer.url);
     if (answer.says) this.notices.push(`${host} says: ${answer.says}`);
+    if (answer.status === NOT_CHANGED) {
+      this.notices.push(`${host} says that nothing changed. It was like that already.`);
+    }
     if (answer.made) this.data.push({ ...answer, values: answer.made });
     if (answer.instead !== undefined && Object.keys(step.fields).length === 0) {
       const page = answer.instead ? `a page, ${JSON.stringify(answer.instead)}` : 'an empty page';

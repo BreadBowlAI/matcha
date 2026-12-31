@@ -357,6 +357,9 @@ describe('an answer', () => {
     expect(text).not.toContain('Kukicha');
     expect(text).toContain('--- and 6 more like that ---');
     expect(text).toContain('The site says more than its page: teas[].id');
+    const many = Array.from({ length: 30 }, (_, at) => `teas[].part${at + 1}`);
+    const long = print('keep', { ...kept, others: many }, 'main');
+    expect(long).toMatch(/its page: teas\[\]\.part1, .*, teas\[\]\.part10, and 20 more$/m);
     // Each kind of thing has a list, and the first one shows what is in there.
     const list = { rows: [{ town: 'Uji' }, { town: 'Kaga' }], left_out: 3 };
     const [first] = kept.data ?? [];
