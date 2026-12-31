@@ -187,6 +187,10 @@ async function hideStuck(frame: Frame): Promise<void> {
   await element?.evaluate(hide).catch(() => {});
 }
 
+/** Chromium starts those by itself, and only what a page asks for says which browser it is from. */
+const isForWorker = (request: Request) =>
+  request.resourceType() === 'script' && !request.headers()['user-agent'];
+
 /** Knows if a page is still loading something that could change what it says. */
 export class Loading {
   readonly #page: Page;
@@ -248,6 +252,7 @@ export class Loading {
       if (!COUNTS.includes(type) || !this.#isPart(request)) return;
       this.#requests.add(request);
       if (ASKS.includes(type)) this.asked = true;
+      if (isForWorker(request)) this.#unlessShared(request);
     });
     page.on('response', (response) => {
       const request = response.request();
@@ -283,7 +288,24 @@ export class Loading {
     if (this.isAway || !this.isNew || this.#lines.size > 0) return false;
     if ((await this.idleFor()) < ms) return false;
     const still = await this.#watcher?.evaluate((watcher) => watcher.stillFor()).catch(() => 0);
-    return (still ?? 0) >= ms;
+    if ((still ?? 0) < ms) return false;
+    const { origin } = new URL(this.#page.url());
+    return !(await this.#shared()).some((address) => new URL(address).origin === origin);
+  }
+
+  /**
+   * Scripts that all tabs of a site have together. They run beside the pages, so no page hears when one has
+   * loaded, and what they bring can come at any time.
+   */
+  async #shared(): Promise<string[]> {
+    const all = await (await this.#line)?.send('Target.getTargets').catch(() => undefined);
+    return (all?.targetInfos ?? []).flatMap(({ type, url }) =>
+      type === 'shared_worker' && URL.canParse(url) ? url : [],
+    );
+  }
+
+  async #unlessShared(request: Request): Promise<void> {
+    if ((await this.#shared()).includes(request.url())) this.#requests.delete(request);
   }
 
   /** What was done last changed nothing at all, also not how anything looks, and it asked the site for nothing. */

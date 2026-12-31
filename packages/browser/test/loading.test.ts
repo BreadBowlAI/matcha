@@ -9,6 +9,10 @@ import { Loading } from '../src/loading.ts';
 
 const site = createServer((request, response) => {
   if (request.url === '/never') return;
+  if (request.url?.endsWith('.js')) {
+    response.setHeader('content-type', 'text/javascript');
+    return void response.end(request.url === '/adds.js' ? 'postMessage("Tea")' : '');
+  }
   response.setHeader('content-type', 'text/html');
   response.end(`<title>Before</title>
     <button onclick="location = '/never'">Go on</button>
@@ -171,6 +175,28 @@ test('says that nothing more comes by itself only when that is sure', async () =
   // Whoever did something here waits for what comes of it, and nobody knows how long that takes.
   await loading.watch();
   expect(await isDone()).toBe(false);
+});
+
+test('does not wait for the end of a script that all tabs share, because no page hears of that', async () => {
+  const { page, loading } = await start();
+  const isDone = async () => {
+    await loading.isDone(0);
+    await page.waitForTimeout(250);
+    return loading.isDone(200);
+  };
+  expect(await isDone()).toBe(true);
+  await page.evaluate(() => {
+    new SharedWorker('/shared.js');
+    new SharedWorker('/shared-too.js', { type: 'module' });
+    new Worker('/adds.js').onmessage = ({ data }) => document.body.append(data);
+  });
+  expect(await loading.settle(5000)).toBe(true);
+  // A page hears of its own one, so that one still counts.
+  expect(await page.textContent('body')).toContain('Tea');
+  // It can tell the page something at any time.
+  expect(await isDone()).toBe(false);
+  await page.goto('about:blank');
+  expect(await loading.settle(3000)).toBe(true);
 });
 
 test('still waits for what the last step asked for, when nobody has waited for that yet', async () => {
