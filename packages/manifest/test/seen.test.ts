@@ -223,6 +223,18 @@ describe('where some data says what someone saw', () => {
     expect(see(rest, { name: 'Sencha' }, beside)).toBeUndefined();
   });
 
+  it('finds "yes or no" only by its name, because no page says it like that', () => {
+    const task = { title: 'Plan the boxes', done: false, is_favorite: false, repeats: true };
+    const seen = { title: 'Plan the boxes', done: 'false', favorite: 'false' };
+    expect(see({ task }, seen, { isOne: true })).toMatchObject({
+      fields: { title: 'task.title', done: 'task.done', favorite: 'task.is_favorite' },
+      values: { done: 'false', favorite: 'false' },
+      missing: [],
+    });
+    const other = see({ task }, { title: 'Plan the boxes', done: 'true' }, { isOne: true });
+    expect(other?.missing).toEqual(['done']);
+  });
+
   it('says what is not there', () => {
     expect(see({ teas }, { name: 'Sencha', cup: 'A small one' })?.missing).toEqual(['cup']);
     expect(see({ teas }, { cup: 'A small one' })).toBeUndefined();

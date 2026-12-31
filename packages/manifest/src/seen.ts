@@ -95,6 +95,12 @@ function placesIn(
       }
     } else if (typeof value === 'string' || typeof value === 'number') {
       add(path, many, plain(String(value)));
+    } else if (typeof value === 'boolean') {
+      // No page shows that. But someone who looked at the data can ask for it by its name.
+      for (const [name, places] of found) {
+        const isIt = seen[name] === String(value) && isCalled(path, name);
+        if (isIt) places.push({ path, many, isAll: true });
+      }
     }
   };
   walk(data, [], []);
