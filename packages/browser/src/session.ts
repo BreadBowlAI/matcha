@@ -160,6 +160,33 @@ export async function takeState(
   return { state, notices };
 }
 
+/** How many rows each database has, as text. */
+function rowsIn({ origins }: State): string {
+  const all = (origins as Place[]).flatMap(({ origin, indexedDB = [] }) =>
+    indexedDB.flatMap(({ name, stores }) =>
+      stores.map((store) => [origin, name, store.name, store.records.length].join(' ')),
+    ),
+  );
+  return all.sort().join('\n');
+}
+type Store = { name: string; records: unknown[] };
+/** Playwright gives the databases too, and does not say so in its types. */
+type Place = { origin: string; indexedDB?: { name: string; stores: Store[] }[] };
+
+const PUT_TRIES = 3;
+
+/**
+ * Puts in what "takeState" took. Playwright closes its page when all rows are written, and not when they are
+ * saved. On a busy computer Chromium then throws away a whole database now and then, and nobody hears of it.
+ */
+export async function putState(context: BrowserContext, state: State): Promise<void> {
+  const wanted = rowsIn(state);
+  for (let tries = 0; tries < PUT_TRIES; tries++) {
+    await context.setStorageState(state);
+    if (wanted === '' || rowsIn(await context.storageState({ indexedDB: true })) === wanted) return;
+  }
+}
+
 /** What each site keeps in this browser, without any of the values. */
 export async function countState(
   context: BrowserContext,

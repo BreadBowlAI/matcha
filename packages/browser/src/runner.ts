@@ -69,6 +69,7 @@ import {
   countState,
   isPartOf,
   newSession,
+  putState,
   putStorage,
   readStorage,
   type Session,
@@ -672,7 +673,7 @@ export class ChromiumRunner implements Runner {
   async restore(): Promise<void> {
     const { arrived, cookies } = this.#session;
     if (arrived) {
-      await this.#context.setStorageState(arrived);
+      await putState(this.#context, arrived);
       delete this.#session.arrived;
       await this.#save();
     }
