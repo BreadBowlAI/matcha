@@ -176,7 +176,7 @@ after seeing these jobs. What counts: is all of it still right, and how much AI 
 here before the first one runs.
 
 **After part A (16:15 UTC).** Three versions of the guide ran on the same 15 jobs, 28 runs each. All 112 runs were right. At list price a job
-took $0.105 of AI with 0.10.0, and $0.083, $0.080 and $0.083 with the three. Time went from 24.6 to 22 or 23 seconds, which can be luck. More
+took $0.105 of AI with 0.10.0, and $0.083, $0.080 and $0.083 with the three. Time went from 24.6 to between 21 and 23 seconds, which can be luck. More
 cuts in the guide brought nothing any more, because agents then look the same things up somewhere else. So that was the end of it. The branch is now
 like the second of the three, and `matcha docs` names `matcha help run` too.
 
