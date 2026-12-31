@@ -60,6 +60,16 @@ async function start(): Promise<{ page: Page; loading: Loading; say: ReturnType<
 const press = (page: Page, name: string) =>
   click(page.getByRole('button', { name, exact: true }), 1000);
 
+test('does not take a page that has no time to answer for one that refused a form', async () => {
+  const { page, loading } = await start();
+  await loading.watch();
+  await press(page, 'Get stuck');
+  expect(await loading.refusal()).toBeUndefined();
+  expect(await loading.settle(300)).toBe(true);
+  // Now it has the time, and nothing was refused.
+  expect(await loading.refusal()).toBeUndefined();
+});
+
 test('stops waiting for a site that never answers, and the page from before is still there', async () => {
   const { page, loading, say } = await start();
   expect(loading).toMatchObject({ isAway: false, movedOn: false });

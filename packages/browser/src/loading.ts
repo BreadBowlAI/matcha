@@ -326,8 +326,12 @@ export class Loading {
    */
   async refusal(): Promise<string | undefined> {
     if (this.isAway || this.asked) return undefined;
-    const said = this.#watcher?.evaluate((watcher) => watcher.refusal()).catch(() => undefined);
-    return this.#unless(said, LEAVE_MS);
+    const answer = this.#watcher
+      ?.evaluate((watcher) => ({ says: watcher.refusal() }))
+      .catch(() => undefined);
+    // A page that leaves, or has no time, has not refused anything.
+    const said = await this.#unless(answer, LEAVE_MS);
+    return typeof said === 'object' ? said.says : undefined;
   }
 
   /** Its next page is on the way, and the site has not answered yet. */
