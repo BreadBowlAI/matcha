@@ -1,6 +1,12 @@
 """Pure speed: the same table in four ways, without any AI.
 
-    race.py <tries> <rows, at most 279 to read> [results file] [jobs: file,read] [ways]
+    race.py <tries> <rows, at most 279 to read> [results file] [jobs: file,read,tick] [ways]
+
+- file: file an issue for each row (Gitea)
+- read: look up the title and the state of an issue for each row (Gitea)
+- tick: mark the task of each row as done (Vikunja)
+
+The ways:
 
 - pages-1: a Playwright script that goes through the pages of the site, one after the other
 - pages-4: the same with four pages at once
@@ -8,7 +14,7 @@
 - alone:   the bare requests, six at once. This is how fast the site itself is, so nobody can be much faster
 
 Each try gets a fresh copy of the site and another table. In the end the site's own data is compared with the table.
-With FILM=1 it also notes when each issue was there, for a film of the race.
+With FILM=1 it also notes when each issue was there, or each task was done, for a film of the race.
 """
 
 import csv
@@ -26,7 +32,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [f"{HERE}/../sites", f"{HERE}/../office"]
 import jobs
 
-from sites import HOME, PASSWORD, USER, Gitea
+from sites import HOME, PASSWORD, USER, Gitea, Vikunja
 
 WAYS = ["pages-1", "pages-4", "matcha", "alone"]
 CHROMIUM = os.environ.get("CHROMIUM", os.path.expanduser("~/.cache/matcha/chromium-1260/chrome-linux64/chrome"))
@@ -45,7 +51,14 @@ def sh(command, env=None):
     return done.stdout
 
 
+def site_for(job, port):
+    kind = Vikunja if job == "tick" else Gitea
+    return kind(f"{FOLDER}/site", port, f"{HOME}/templates/{kind.__name__.lower()}")
+
+
 def table_for(job, count, nth, state):
+    if job == "tick":
+        return ["id"], [task for task in state["tasks"] if task["title"].startswith("Race ")][:count]
     if job == "read":
         return ["repo", "number"], random.Random(f"race/{nth}").sample(state["issues"], count)
     rows = []
@@ -55,17 +68,23 @@ def table_for(job, count, nth, state):
 
 
 class Film:
-    """Looks into the site's data all the time, and notes when there was one more issue."""
+    """Looks into the site's data all the time, and notes when there was one more."""
 
-    def __init__(self, site):
+    LOOKS = {
+        "file": ("data/gitea.db", "select count(*) from issue"),
+        "tick": ("v.db", "select count(*) from tasks where done"),
+    }
+
+    def __init__(self, site, job):
         self.site, self.seen, self.on = site, [], FILM
+        self.file, self.question = self.LOOKS[job]
         self.before, self.started = self.count(), time.perf_counter()
         self.thread = threading.Thread(target=self.look)
         self.thread.start()
 
     def count(self):
-        db = self.site.database("data/gitea.db")
-        many = db.execute("select count(*) from issue").fetchone()[0]
+        db = self.site.database(self.file)
+        many = db.execute(self.question).fetchone()[0]
         db.close()
         return many
 
@@ -93,7 +112,10 @@ class Matcha:
         return sh([MATCHA, *words], self.env)
 
     def sign_in(self):
-        words = [f"Username or Email Address={USER}", f"Password={PASSWORD}", "key:Enter", f"see:{USER}"]
+        name, seen = (
+            ("Username or Email Address", USER) if self.site.NAME == "Gitea" else ("Username or email address", "Shop")
+        )
+        words = [f"{name}={USER}", f"Password={PASSWORD}", "key:Enter", f"see:{seen}"]
         self("do", self.site.url + self.site.LOGIN, *words)
         self("close", "t1")
 
@@ -108,6 +130,10 @@ class Matcha:
             words = ["Title=Learn this", "Leave a comment=Once", "Create Issue", "see:Learn this"]
             self("do", f"{self.site.url}/northwind/storefront/issues/new", *words)
             self("keep", self.tab(), "job", "repo=storefront", "title=Learn this", "text=Once")
+        elif job == "tick":
+            one = next(task for task in state["tasks"] if not task["done"] and task not in rows)
+            self("do", f"{self.site.url}/tasks/{one['id']}", "Mark task done!", "see:Mark as undone")
+            self("keep", self.tab(), "job", f"id={one['id']}")
         else:
             one = next(issue for issue in state["issues"] if issue not in rows)
             self("open", f"{self.site.url}/northwind/{one['repo']}/issues/{one['number']}")
@@ -123,10 +149,14 @@ class Matcha:
 def one_try(way, job, count, port, nth):
     shutil.rmtree(FOLDER, ignore_errors=True)
     os.makedirs(FOLDER)
-    site = Gitea(f"{FOLDER}/site", port, f"{HOME}/templates/gitea")
+    site = site_for(job, port)
     matcha = Matcha(site) if way == "matcha" else None
     more = {}
     try:
+        if job == "tick":
+            # The site comes with 180 tasks. Matcha learns with one of those, never with one of the table.
+            for at in range(count):
+                site.api("PUT", "/projects/2/tasks", {"title": f"Race {nth} number {at}"})
         state = site.state()
         names, rows = table_for(job, count, nth, state)
         json.dump(rows, open(f"{FOLDER}/rows.json", "w"))
@@ -136,8 +166,8 @@ def one_try(way, job, count, port, nth):
             more["learned_ms"] = matcha.learn(job, rows, state)
             state = site.state()
         else:
-            sh(["node", f"{HERE}/../sites/sign-in.mjs", site.url, "gitea", "state.json"])
-        film = Film(site) if FILM and job == "file" else None
+            sh(["node", f"{HERE}/../sites/sign-in.mjs", site.url, site.NAME.lower(), "state.json"])
+        film = Film(site, job) if FILM and job in Film.LOOKS else None
         if matcha:
             words = ["--to", "out.csv"] if job == "read" else []
             started = time.perf_counter()
@@ -150,10 +180,9 @@ def one_try(way, job, count, port, nth):
             ms = int(sh(["node", f"{HERE}/pages.mjs", site.url, "state.json", *words]))
         if film:
             more["seen_ms"] = film.stop()
-        # Nothing on the site may be different, but for the new issues.
-        wrong = jobs.check(
-            "issues-file" if job == "file" else "issues-close", rows if job == "file" else [], state, site.state(), None
-        )
+        # Nothing on the site may be different, but for what the job asks for.
+        name, its = {"file": ("issues-file", rows), "read": ("issues-close", []), "tick": ("tasks-done", rows)}[job]
+        wrong = jobs.check(name, its, state, site.state(), None)
         if job == "read" and way != "alone":
             found = list(csv.DictReader(open(f"{FOLDER}/out.csv"))) if matcha else json.load(open(f"{FOLDER}/answers.json"))
             wanted = [(row["repo"], str(row["number"]), row["title"], "Open" if row["open"] else "Closed") for row in rows]

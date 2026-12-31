@@ -1,6 +1,6 @@
 // The same work through the pages of the site, with a Playwright script. No AI, and no needless waiting:
 // it goes on as soon as the next thing is there.
-// pages.mjs <site url> <file with the sign-in> <file|read> <rows.json> <how many pages at once> <answers.json>
+// pages.mjs <site url> <file with the sign-in> <file|read|tick> <rows.json> <how many pages at once> <answers.json>
 import { readFileSync, writeFileSync } from 'node:fs';
 import { chromium } from '../sites/playwright.mjs';
 
@@ -29,6 +29,12 @@ const jobs = {
     const state = await page.locator('.issue-state-label').first().innerText();
     const title = await page.locator('#issue-title-display h1').first().innerText();
     return { repo, number, title: title.replace(/\s*#\d+$/, ''), state: state.trim() };
+  },
+  async tick(page, { id }) {
+    await page.goto(`${url}/tasks/${id}`, { waitUntil: 'commit' });
+    await page.getByRole('button', { name: 'Mark task done!' }).click();
+    await page.getByRole('button', { name: 'Mark as undone' }).waitFor();
+    return id;
   },
 };
 

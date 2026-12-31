@@ -8,7 +8,10 @@ import { logo, logoBox, on } from '../../apps/site/src/logo.ts';
 import { chromium } from '../sites/playwright.mjs';
 
 const [, , from, folder, moment] = process.argv;
-/** { rows, script: { ms, seen: [ms] }, matcha: { ms, seen: [ms] }, notes: [text] } */
+/**
+ * { rows, script: { ms, seen: [ms] }, matcha: { ms, seen: [ms] }, notes: [text],
+ *   words: { things, todo, script, command, done, end } } like "tasks", "to tick off" and "ticked off"
+ */
 const race = JSON.parse(readFileSync(from, 'utf8'));
 const FRAMES = 30;
 const [WIDE, HIGH] = [1920, 1080];
@@ -27,10 +30,8 @@ const HOLD = 1.6;
 const QUICK = 3;
 const REST = 0.9;
 const END = 4.5;
-const starts = [INTRO, RACE, HOLD, QUICK, REST, END].reduce(
-  (all, one) => [...all, all.at(-1) + one],
-  [0],
-);
+const starts = [0];
+for (const part of [INTRO, RACE, HOLD, QUICK, REST, END]) starts.push(starts.at(-1) + part);
 const [, atRace, atHold, atQuick, atRest, atEnd, over] = starts;
 
 /** What the clock of the race says at some moment of the film, in ms. */
@@ -126,18 +127,18 @@ const page = `<!doctype html><meta charset="utf-8">
   #end small { position: absolute; bottom: 46px; left: 160px; right: 160px; font-size: 25px; line-height: 1.4; opacity: .75; }
 </style>
 <main>
-  <div id="intro"><h1>${thousands(race.rows)} issues to file.</h1><p>One website, one computer, real time.</p></div>
+  <div id="intro"><h1>${thousands(race.rows)} ${race.words.things} ${race.words.todo}.</h1><p>One website, one computer, real time.</p></div>
   <div id="race">
     <div class="clock"><b></b><span></span></div>
-    ${card('script', 'A script that clicks', 'Opens the form, types, clicks. For each one.')}
-    ${card('matcha', 'Matcha', 'matcha run git.example.com file --each issues.csv')}
+    ${card('script', 'A script that clicks', race.words.script)}
+    ${card('matcha', 'Matcha', race.words.command)}
     ${busy}${calm}
   </div>
   <div id="end">
     <p class="big">${Math.round(race.script.ms / race.matcha.ms)}× faster</p>
     <h1>than a script that clicks through the pages</h1>
-    <p class="more">${thousands(race.rows)} issues in ${short(race.matcha.ms)} seconds, and every one right.<br>
-      Matcha sees a form once. After that it needs no page.</p>
+    <p class="more">${thousands(race.rows)} ${race.words.things} ${race.words.done} in ${short(race.matcha.ms)} seconds, and every one right.<br>
+      ${race.words.end}</p>
     <code>github.com/BreadBowlAI/matcha</code>
     <small>${race.notes.join(' ')}</small>
   </div>
@@ -173,11 +174,11 @@ function sceneAt(time) {
     note: time >= atQuick && time < atRest ? 'fast forward' : '',
     script: {
       count: isDone(race.script) ? race.rows : done(race.script),
-      says: stopped(race.script, 'filed'),
+      says: stopped(race.script, race.words.done),
     },
     matcha: {
       count: isDone(race.matcha) ? race.rows : done(race.matcha),
-      says: stopped(race.matcha, 'filed'),
+      says: stopped(race.matcha, race.words.done),
     },
   };
 }
