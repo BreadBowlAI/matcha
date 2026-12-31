@@ -127,3 +127,32 @@ and after, because Matcha's answer did not say which task it was and if it is do
 all four tools, repeats 4, 5 and 6 (so other tables than in the first test), 4 at the same time: 336 runs of an agent. A round counts as wrong
 when anything on the site is not as it should be, or when it takes more than 15 minutes. What the numbers are for: the six new jobs
 are the test, and they are shown first, whatever comes out. The computer is still busy with a render and a build.
+
+## The third test: a table with 1,000 rows
+
+Written on 2026-12-31 at 03:36 UTC, before any of these ran with any tool, and while the second test was still running.
+
+In the first two tests a table has 20 to 40 rows, and most of the time goes by while the AI thinks. So they say little about work that
+is really big. Here the same agent gets the same kind of job with **1,000 rows**.
+
+| Job                  | Site    | What to do                            |
+| -------------------- | ------- | ------------------------------------- |
+| `big-tasks-done`     | Vikunja | Mark each task as done                |
+| `big-issues-file`    | Gitea   | File an issue with a title and a text |
+| `big-issues-comment` | Gitea   | Add a comment to each issue           |
+| `big-tasks-rename`   | Vikunja | Give each task a new title            |
+
+Why these four? In the second test, as far as it had come (238 of 336 runs), Matcha was the fastest at the first two when they came for
+the second time, and another tool was faster at the last two. So both kinds are in here, two of each.
+
+- The same four tools, versions, model and rules. All that a tool offers is fine, also code and loops.
+- One round only, because the work itself is the big part here. So nobody is asked to leave notes.
+- Three tables for each job, four agents at the same time: 48 runs.
+- The sites have 1,200 more issues and tasks in them, so that there are enough (`python3 bench/sites/setup.py big`).
+- An agent has 30 minutes, and not 15. A run is right only when all 1,000 rows are right and nothing else on the site is different.
+- Matcha is the newest one of this branch. Since the second test it has changed in three ways: `keep` refuses a request that would
+  write over what others have, "done" is only said when something shows it, and a table can be longer than what one command does.
+- What we tell people: how many of the 12 are right for each tool, and the median time over the four jobs of the runs that are right.
+  Every run is in `results.jsonl`. A run that is wrong or too late counts as that, and not as a time.
+
+`python3 bench/office/run.py big1 big all 1,2,3 4 45`

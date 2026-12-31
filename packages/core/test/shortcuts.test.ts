@@ -467,12 +467,28 @@ describe('a shortcut that asks for data', () => {
       );
       expect(await wrong(runEach('write', 'repo,title\n'))).toContain('no rows');
       expect(await wrong(runEach('write', '[["shop"]]'))).toContain('Row 1 should be like');
-      expect(await wrong(runEach('write', `repo,title${'\nshop,Tea'.repeat(1001)}`))).toContain(
-        'up to 1000',
+      expect(await wrong(runEach('write', `repo,title${'\nshop,Tea'.repeat(1001)}`))).toBe(
+        'Those are 1001 rows, and one command does up to 1000. So do them in parts: --rows 1-1000, and then --rows 1001-.',
       );
       const twice = run('example.com', 'write', 'repo=a', 'repo=b', 'title=c', 'title=d');
       expect(await wrong(twice)).toContain('nobody can tell which belong together');
       expect(browser.send).not.toHaveBeenCalled();
+    });
+
+    it('does a part of a table that is too long for one command', async () => {
+      const { browser, matcha } = await many();
+      const each = `repo,title${'\nshop,Tea'.repeat(2500)}`;
+      const some = (rows: string) =>
+        matcha.call(agent, 'run', {
+          ...{ tab: 'example.com', name: 'write', blanks: [], each, rows, seconds: 0 },
+        });
+      expect((await some('2499-')).each).toMatchObject({ of: 2, done: 2 });
+      expect(browser.send).toHaveBeenCalledTimes(2);
+      // Row 1 is done already, so nothing here may say to do it again.
+      await expect(some('2-')).rejects.toThrow(
+        'Those are 2499 rows, and one command does up to 1000. So do them in parts: --rows 2-1001, and then --rows 1002-.',
+      );
+      expect(browser.send).toHaveBeenCalledTimes(2);
     });
 
     it('tries no other when the first one does not work', async () => {

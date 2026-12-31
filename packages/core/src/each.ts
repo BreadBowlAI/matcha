@@ -20,10 +20,7 @@ export function readTable(text: string): Row[] {
   const start = text.replace(/^\uFEFF/, '').trim();
   const rows = /^[[{]/.test(start) ? fromJson(start) : fromCsv(text);
   if (rows.length === 0) throw wrong('There are no rows in that table.');
-  if (rows.length <= MOST_ROWS) return rows;
-  throw wrong(
-    `That table has ${rows.length} rows, and one command does up to ${MOST_ROWS}. So make a few of it.`,
-  );
+  return rows;
 }
 
 const wrong = (problem: string) => new MatchaError('BAD_INPUT', problem, { next: 'docs many' });
@@ -75,8 +72,18 @@ function parsed(text: string): unknown {
   }
 }
 
+/** Which rows to do now, of a table with that many. */
+export function rowsToDo(words: string | undefined, count: number): number[] {
+  const rows = rowsMeant(words ?? '1-', count);
+  const [from, to, next] = [rows[0], rows[MOST_ROWS - 1], rows[MOST_ROWS]];
+  if (next === undefined) return rows;
+  throw wrong(
+    `Those are ${rows.length} rows, and one command does up to ${MOST_ROWS}. So do them in parts: --rows ${from}-${to}, and then --rows ${next}-.`,
+  );
+}
+
 /** Which rows are meant with "2-40", "17,23" or "2-", counted from 1. */
-export function rowsMeant(words: string, count: number): number[] {
+function rowsMeant(words: string, count: number): number[] {
   const all = words.split(',').flatMap((word) => {
     const [, from = '', to] = /^\s*(\d+)\s*(?:-\s*(\d*))?\s*$/.exec(word) ?? [];
     const first = Number(from);

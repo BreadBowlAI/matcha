@@ -1,10 +1,13 @@
 """Gets the two web apps, the pages of MiniWoB++ and the other tools, and fills the copies that every job starts from.
 
+    setup.py [big: only make the bigger copies, from the ones that are there]
+
 Only for Linux on x64.
 
 Everything goes in one folder: $MATCHA_BENCH, or ~/.cache/matcha-bench.
 """
 
+import base64
 import hashlib
 import os
 import random
@@ -177,7 +180,32 @@ def fill_vikunja():
     print("Vikunja:", len(state["tasks"]), "tasks,", sum(one["done"] for one in state["tasks"]), "of them done")
 
 
+def fill_big(more=1200):
+    """The same two sites with that many more open issues and open tasks, for the jobs with a big table."""
+    draw = random.Random(20261231)
+    what = ["Dust on", "New label for", "Wrong size of", "Lost", "Two left of", "Asked about"]
+    things = ["the shelf", "a teapot", "the counter", "the lamp", "a crate", "the stairs", "the blinds", "a stool"]
+    names = [f"{draw.choice(what)} {draw.choice(things)}, no. {at}" for at in range(1, more + 1)]
+
+    site = Gitea(f"{TEMPLATES}/gitea-big", 4821, f"{TEMPLATES}/gitea")
+    login = base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode()
+    repos = sorted(site.state()["repos"])
+    for name in names:
+        where = f"{site.url}/api/v1/repos/northwind/{draw.choice(repos)}/issues"
+        ask(where, "POST", {"title": name, "body": f"Seen in week {draw.randint(1, 52)}."}, login, "Basic")
+    print("Gitea, big:", len(site.state()["issues"]), "issues")
+    site.stop()
+
+    site = Vikunja(f"{TEMPLATES}/vikunja-big", 4820, f"{TEMPLATES}/vikunja")
+    for name in names:
+        site.api("PUT", "/projects/2/tasks", {"title": name, "priority": draw.choice([0, 0, 1, 2, 3, 4, 5])})
+    print("Vikunja, big:", len(site.state()["tasks"]), "tasks")
+    site.stop()
+
+
 if __name__ == "__main__":
-    get()
-    fill_gitea()
-    fill_vikunja()
+    if sys.argv[1:] != ["big"]:
+        get()
+        fill_gitea()
+        fill_vikunja()
+    fill_big()

@@ -23,7 +23,7 @@ import {
   MatchaError,
   type OutputOf,
 } from '@matcha/protocol';
-import { forEach, readTable, rowsMeant } from './each.ts';
+import { forEach, readTable, rowsToDo } from './each.ts';
 import { namesIn } from './hide.ts';
 import { checkNamed, isTab, noTab } from './names.ts';
 import { NO_CHANGE } from './outline.ts';
@@ -198,7 +198,7 @@ function rowsIn(
     const needs = `${shortcut.name} needs ${blanks.join(' and ')}`;
     throw new MatchaError('BAD_INPUT', `${needs}, and the table only has ${names.join(', ')}.`);
   }
-  const numbers = only === undefined ? read.map((_, at) => at + 1) : rowsMeant(only, read.length);
+  const numbers = rowsToDo(only, read.length);
   const rows = numbers.map((number) =>
     Object.fromEntries(
       Object.entries(read[number - 1] ?? {}).flatMap(([name, value]) => {

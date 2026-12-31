@@ -52,6 +52,15 @@ ROWS = {
     **dict.fromkeys(["repos-make", "repos-describe", "projects-make"], 20),
     **dict.fromkeys(["one-issue", "one-task"], 1),
 }
+# The third test: the same kind of job with a big table, on a copy of the site that has more in it.
+BIG, BIG_ROWS = "big-", 1000
+BIG_JOBS = ["big-tasks-done", "big-issues-file", "big-issues-comment", "big-tasks-rename"]
+
+
+def site_of(job):
+    """Which app, and which copy of it."""
+    kind = SITE[job.removeprefix(BIG)]
+    return kind, f"{kind}-big" if job.startswith(BIG) else kind
 
 
 def table(names, rows):
@@ -65,7 +74,8 @@ def table(names, rows):
 def make(job, round_, seed, state):
     """The columns of the table that the agent gets, and its rows with all that is known of them."""
     draw = random.Random(f"{job}/{round_}/{seed}")
-    count = ROWS.get(job, 40)
+    count = BIG_ROWS if job.startswith(BIG) else ROWS.get(job, 40)
+    job = job.removeprefix(BIG)
     if job in ("issues-file", "one-issue"):
         rows = []
         for _ in range(count):
@@ -192,7 +202,7 @@ def text(job, rows, url):
             f'Move each of the {count} tasks in table.csv to the project "Office". A task is at {url}/tasks/<id>.'
         ),
         "projects-make": lambda: f"Make a project for each of the {count} rows in table.csv, with that title.",
-    }[job]()
+    }[job.removeprefix(BIG)]()
 
 
 ISSUE = ["repo", "number", "title", "text", "open", "label", "comments"]
@@ -213,7 +223,7 @@ def differ(wanted, found, what):
 
 def check(job, rows, before, after, out):
     """Nothing when it is right, or what is wrong. Also what nobody asked for is wrong."""
-    wrong = []
+    wrong, job = [], job.removeprefix(BIG)
     if SITE[job] == "gitea":
         old = {(one["repo"], one["number"]): dict(one) for one in before["issues"]}
         repos = dict(before["repos"])

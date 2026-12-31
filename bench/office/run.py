@@ -1,6 +1,6 @@
 """Gives office jobs to AI agents, each with another browser tool.
 
-    run.py <name of this run> <jobs|all> <tools|all> <repeats, like 1,2,3> <how many at once> <most dollars, list price>
+    run.py <name of this run> <jobs|all|big> <tools|all> <repeats, like 1,2,3> <how many at once> <most dollars, list price>
 
 It needs Claude Code, signed in, and it uses your plan. Each agent may only use the command of its tool, a few commands
 that read, and files in its own work folder.
@@ -27,7 +27,7 @@ TOOLS = ["matcha", "agent-browser", "playwright-cli", "playwright-mcp"]
 ports = iter(range(7400, 9000, 2))
 
 
-MOST_SECONDS, MOST_DOLLARS = 900, "3.00"
+MOST_SECONDS, MOST_SECONDS_BIG, MOST_DOLLARS = 900, 1800, "3.00"
 
 
 def may(tool, folder, short, work):
@@ -70,7 +70,7 @@ def sign_in(tool, site, kind, port, env, folder, short):
 
 
 def prompt_for(job, tool, round_, rows, site):
-    many = not job.startswith("one-")
+    many, once = not job.startswith("one-"), job.startswith(jobs.BIG)
     if tool in GUIDES:
         how = (
             f"Use the `{tool}` command for this, which drives a web browser. It is installed, and its browser runs already. "
@@ -87,7 +87,7 @@ def prompt_for(job, tool, round_, rows, site):
     if many:
         rules.append("Each row once, exactly as it is in the table.")
     rules.append("Nothing else on the site may change.")
-    if many and round_ == 1:
+    if many and round_ == 1 and not once:
         rules.append(
             "The same kind of job comes again later, with another table, for somebody who knows nothing of this one. Leave "
             "what helps them in the folder keep/: notes, a script, or how to use what the tool has for it. Keep it short."
@@ -118,14 +118,17 @@ def one_round(job, tool, repeat, round_, run, site, env, folder, short):
     os.makedirs(work)
     if not job.startswith("one-"):
         open(f"{work}/table.csv", "w").write(jobs.table(names, rows))
-        if round_ == 1:
+        if job.startswith(jobs.BIG):
+            pass
+        elif round_ == 1:
             os.makedirs(f"{work}/keep")
         else:
             shutil.copytree(f"{folder}/work1/keep", f"{work}/keep")
     env = {**env, "JOB_LOG": f"{folder}/log{round_}"}
     prompt, rights = prompt_for(job, tool, round_, rows, site), may(tool, folder, short, work)
     transcript = f"{HOME}/transcripts/{run}/{job}-{tool}-{repeat}-{round_}.jsonl"
-    took, trouble = ask_agent(prompt, env, f"{short}/work{round_}", rights, transcript, MOST_SECONDS, MOST_DOLLARS)
+    seconds = MOST_SECONDS_BIG if job.startswith(jobs.BIG) else MOST_SECONDS
+    took, trouble = ask_agent(prompt, env, f"{short}/work{round_}", rights, transcript, seconds, MOST_DOLLARS)
     time.sleep(1)
     out = f"{work}/out.csv"
     wrong = jobs.check(job, rows, before, site.state(), open(out).read() if os.path.exists(out) else None)
@@ -142,12 +145,13 @@ def chain(job, tool, repeat, run):
         return
     with book.lock:
         port = next(ports)
-    short, folder, kind = f"{SHORT}/r{port}", f"{RUNS}/r{port}", jobs.SITE[job]
+    short, folder = f"{SHORT}/r{port}", f"{RUNS}/r{port}"
+    kind, copy = jobs.site_of(job)
     shutil.rmtree(folder, ignore_errors=True)
     for name in ("tmp", "m", "run"):
         os.makedirs(f"{folder}/{name}", mode=0o700)
     make = Gitea if kind == "gitea" else Vikunja
-    site = make(f"{RUNS}/r{port}-site", port, f"{HOME}/templates/{kind}")
+    site = make(f"{RUNS}/r{port}-site", port, f"{HOME}/templates/{copy}")
     env = env_for(tool, short, f"r{port}")
     chrome = None
     try:
@@ -155,7 +159,7 @@ def chain(job, tool, repeat, run):
         if done is None or done.returncode:
             print("SET-UP FAILED", job, tool, done and (done.stdout + done.stderr)[-400:], flush=True)
             return
-        for round_ in (1,) if job.startswith("one-") else (1, 2):
+        for round_ in (1,) if job.startswith(("one-", jobs.BIG)) else (1, 2):
             if not book.stop.is_set():
                 one_round(job, tool, repeat, round_, run, site, env, folder, short)
     finally:
@@ -173,7 +177,7 @@ if __name__ == "__main__":
     book = Book(f"{HOME}/results.jsonl", float(most))
     # Another way to the same folder, because sockets need a short path.
     SHORT = short_way("bench", RUNS)
-    which = list(jobs.SITE) if which == "all" else which.split(",")
+    which = {"all": list(jobs.SITE), "big": jobs.BIG_JOBS}.get(which) or which.split(",")
     tools = TOOLS if tools == "all" else tools.split(",")
     draw, todo = random.Random(run), []
     for repeat in map(int, repeats.split(",")):

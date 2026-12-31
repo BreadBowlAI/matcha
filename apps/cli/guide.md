@@ -292,6 +292,7 @@ Cy Moe,cy@example.com,/customers/312
 - **Reading works the same,** and gives you a table back: what it was for, and beside it what came back. Do you need it in a
   file? `--to out.csv` saves all of it, with the columns in the order of the shortcut, and shows only the first rows. Never
   type a table again by hand.
+- **One command does up to 1000 rows.** More? `--rows 1-1000`, and then `--rows 1001-2000`, from the same table.
 - **All rows are looked at first.** Is there one with a cell too many, or without something that is needed? Then nothing is done.
 - **"Done" means that somebody saw it.** For a shortcut that only fills in and presses, nobody did. So end it with what the
   page says when it worked, like `see('Saved')`.
