@@ -222,3 +222,35 @@ mended for every site (commits 351f45f and a7fdfca). Nothing in Matcha knows of 
   written down.
 
 `python3 bench/office/run.py fourth-mended fourth matcha 1,2,3 4 12`
+
+**After it.** All 42 runs were right. [What came of it](RESULTS.md#did-the-repairs-help). The transcripts showed one more flaw: in a list of changes,
+like Vikunja sends for a priority, `keep` called every value "value", so no name for a blank was ever the right one. That is mended in commit 2ba7836,
+and `tasks-priority` runs once more, 6 runs, as `fourth-mended-2`. This one is picked because it was mended, so it says nothing about the others.
+
+## The fifth test: single jobs
+
+Written on 2026-12-31 at 17:41 UTC, before any of these ran with any tool.
+
+In the fourth test Matcha used about half of the AI of the others for a single job, but that were only two jobs, and 6 runs for each tool. That is too little to
+tell people. So here are eight single jobs of kinds that nobody has tried with any tool. **They are single jobs because we think that Matcha is good
+at those.** For tables the fourth test stays what counts, and there Playwright MCP needs less. Both have to be said together.
+
+| Job             | Site    | What to do                                                                             |
+| --------------- | ------- | -------------------------------------------------------------------------------------- |
+| `one-text`      | Gitea   | Change the text of an issue, which is named by its title                               |
+| `one-reopen`    | Gitea   | Open a closed issue again                                                              |
+| `one-count`     | Gitea   | How many open issues with some label are there in a repository?                        |
+| `one-milestone` | Gitea   | Make a milestone with a title and a description                                        |
+| `one-due`       | Vikunja | Put in the day when a task is due                                                      |
+| `one-note`      | Vikunja | Give a task a description                                                              |
+| `one-list`      | Vikunja | Which tasks of a project are not done and have some priority?                          |
+| `one-project`   | Vikunja | Give a project a new name                                                              |
+
+- The same four tools, versions, model and rules as in the fourth test. Three of each job (repeats 1, 2 and 3), 4 at the same time: 96 runs of an agent.
+- Matcha is commit 95847b3, and it is not changed until this is over.
+- The checks were tried through the API of the two sites: done is right, and not done is wrong.
+- **The number that we tell people** is the average AI use at list price for a job, over the runs that are right, for each tool. Next to it stands how many
+  are right and the average time. In the results stands each job too, so that everybody sees where Matcha is not the lowest.
+- Whatever comes out is written down. If Matcha is not the lowest, we don't say that it is.
+
+`python3 bench/office/run.py fifth fifth all 1,2,3 4 20`

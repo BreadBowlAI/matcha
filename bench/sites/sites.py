@@ -1,5 +1,6 @@
 """Copies of two real web apps, each with a port of its own, and what is in them."""
 
+import datetime
 import html
 import json
 import os
@@ -30,6 +31,19 @@ def ask(url, method="GET", body=None, token=None, scheme="token"):
     with urllib.request.urlopen(request, timeout=60) as answer:
         text = answer.read()
         return json.loads(text) if text else None
+
+
+def words(text):
+    """What people see of it. A page sends HTML, and a program may send plain text."""
+    return html.unescape(re.sub(r"<[^>]*>", "", text or "")).strip()
+
+
+def here(moment):
+    """The day that people at this computer see for it."""
+    if not moment:
+        return None
+    then = datetime.datetime.fromisoformat(moment.replace("Z", "+00:00"))
+    return (then if then.tzinfo else then.replace(tzinfo=datetime.UTC)).astimezone().date().isoformat()
 
 
 class Site:
@@ -126,8 +140,12 @@ class Gitea(Site):
         labels = db.execute(
             "select r.name, l.name, coalesce(l.description, '') from label l left join repository r on r.id = l.repo_id"
         ).fetchall()
+        plans = db.execute(
+            "select r.name, m.name, replace(coalesce(m.content, ''), char(13), '') from milestone m"
+            " join repository r on r.id = m.repo_id"
+        ).fetchall()
         db.close()
-        return dict(repos=repos, issues=issues, said=said, others=others, labels=labels)
+        return dict(repos=repos, issues=issues, said=said, others=others, labels=labels, plans=plans)
 
 
 class Vikunja(Site):
@@ -166,19 +184,15 @@ class Vikunja(Site):
             dict(
                 id=key,
                 title=title,
-                text=text or "",
+                text=words(text),
                 done=bool(done),
                 priority=priority or 0,
                 project=projects.get(project),
-                due=due,
+                due=here(due),
                 repeat=repeat,
             )
             for key, title, text, done, priority, project, due, repeat in rows
         ]
-        # The page sends it as HTML, and a program may send plain text. People see the same.
-        said = [
-            (task, html.unescape(re.sub(r"<[^>]*>", "", text)).strip())
-            for task, text in db.execute("select task_id, comment from task_comments")
-        ]
+        said = [(task, words(text)) for task, text in db.execute("select task_id, comment from task_comments")]
         db.close()
         return dict(projects=sorted(projects.values()), tasks=tasks, said=said)

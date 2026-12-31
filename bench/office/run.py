@@ -1,6 +1,6 @@
 """Gives office jobs to AI agents, each with another browser tool.
 
-    run.py <name of this run> <jobs|all|big|fourth> <tools|all> <repeats, like 1,2,3> <how many at once> <most dollars, list price>
+    run.py <name of this run> <jobs|all|big|fourth|fifth> <tools|all> <repeats, like 1,2,3> <how many at once> <most dollars, list price>
 
 It needs Claude Code, signed in, and it uses your plan. Each agent may only use the command of its tool, a few commands
 that read, and files in its own work folder.
@@ -177,9 +177,9 @@ if __name__ == "__main__":
     book = Book(f"{HOME}/results.jsonl", float(most))
     # Another way to the same folder, because sockets need a short path.
     SHORT = short_way("bench", RUNS)
-    which = {"all": [job for job in jobs.SITE if job not in jobs.FOURTH], "big": jobs.BIG_JOBS, "fourth": jobs.FOURTH}.get(
-        which
-    ) or which.split(",")
+    first = [job for job in jobs.SITE if job not in jobs.FOURTH + jobs.FIFTH]
+    named = {"all": first, "big": jobs.BIG_JOBS, "fourth": jobs.FOURTH, "fifth": jobs.FIFTH}
+    which = named.get(which) or which.split(",")
     tools = TOOLS if tools == "all" else tools.split(",")
     # Without its tool, an agent only says that it can't, and that would count against the tool.
     gone = [tool for tool in tools if tool != "matcha" and not os.path.exists(f"{HOME}/tools/node_modules/.bin/{tool}")]

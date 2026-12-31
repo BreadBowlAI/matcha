@@ -1,6 +1,7 @@
 """The jobs: what is in each table, what the agent is told, and if it is right in the end."""
 
 import csv
+import datetime
 import io
 import random
 
@@ -50,6 +51,9 @@ SITE = {
     # Only in the fourth test.
     **dict.fromkeys(["labels-make", "issues-label", "repos-read", "one-comment"], "gitea"),
     **dict.fromkeys(["tasks-comment", "tasks-priority", "tasks-delete", "one-done"], "vikunja"),
+    # Only in the fifth test.
+    **dict.fromkeys(["one-text", "one-reopen", "one-count", "one-milestone"], "gitea"),
+    **dict.fromkeys(["one-due", "one-note", "one-list", "one-project"], "vikunja"),
 }
 ROWS = {
     **dict.fromkeys(["issues-close", "issues-comment", "issues-rename", "tasks-done", "tasks-rename", "tasks-move"], 30),
@@ -68,6 +72,8 @@ FOURTH = [
     "tasks-delete",
     "one-done",
 ]
+FIFTH = ["one-text", "one-reopen", "one-count", "one-milestone", "one-due", "one-note", "one-list", "one-project"]
+SCALE = {1: "Low", 2: "Medium", 3: "High", 4: "Urgent", 5: "DO NOW"}
 # The third test: the same kind of job with a big table, on a copy of the site that has more in it.
 BIG, BIG_ROWS = "big-", 1000
 BIG_JOBS = ["big-tasks-done", "big-issues-file", "big-issues-comment", "big-tasks-rename"]
@@ -206,7 +212,40 @@ def make(job, round_, seed, state):
     if job == "one-done":
         titles = [task["title"] for task in state["tasks"]]
         return [], [draw.choice([task for task in state["tasks"] if titles.count(task["title"]) == 1 and not task["done"]])]
+    if job in ("one-text", "one-reopen"):
+        titles = [(issue["repo"], issue["title"]) for issue in state["issues"]]
+        alone = [issue for issue in state["issues"] if titles.count((issue["repo"], issue["title"])) == 1]
+        new = f"The {draw.choice(GOODS)} came back on {draw.choice(['Monday', 'Friday'])}, in box {draw.randint(100, 999)}."
+        return [], [dict(draw.choice([one for one in alone if job == "one-text" or not one["open"]]), new_text=new)]
+    if job == "one-count":
+        repo, label = draw.choice(sorted({(one["repo"], one["label"]) for one in state["issues"] if one["open"]}))
+        its = [one for one in state["issues"] if (one["repo"], one["label"], one["open"]) == (repo, label, True)]
+        return [], [dict(repo=repo, label=label, count=len(its))]
+    if job == "one-milestone":
+        title = f"{draw.choice(['Spring', 'Summer', 'Autumn'])} sale {draw.randint(2027, 2031)}"
+        about = f"Everything for the {draw.choice(GOODS)}, ask {draw.choice(['Mira', 'Tomas', 'Ines'])}."
+        return [], [dict(repo=draw.choice(sorted(state["repos"])), title=title, description=about)]
+    if job in ("one-due", "one-note"):
+        titles = [task["title"] for task in state["tasks"]]
+        task = draw.choice([one for one in state["tasks"] if titles.count(one["title"]) == 1 and not one["done"]])
+        note = f"Ask {draw.choice(['Mira', 'Tomas', 'Ines'])} for the {draw.choice(GOODS)}, {draw.randint(2, 60)} of them."
+        return [], [dict(task, day=f"2027-{draw.randint(2, 6):02}-{draw.randint(1, 28):02}", note=note)]
+    if job == "one-list":
+        some = [one for one in state["tasks"] if not one["done"] and one["project"] != "Shop" and one["priority"]]
+        project, priority = draw.choice(sorted({(one["project"], one["priority"]) for one in some}))
+        its = [one["title"] for one in some if (one["project"], one["priority"]) == (project, priority)]
+        return [], [dict(project=project, priority=priority, titles=its)]
+    if job == "one-project":
+        new = f"{draw.choice(['Lund', 'Porto', 'Graz', 'Leeds'])} {draw.randint(2027, 2031)}"
+        old = draw.choice(["Office", "Shop", "Warehouse"])
+        return [], [dict(old=old, new=f"{old} {new}")]
     raise KeyError(job)
+
+
+def day_of(date):
+    """Like "14 February 2027", because sites and countries write numbers in another order."""
+    day = datetime.date.fromisoformat(date)
+    return f"{day.day} {day:%B %Y}"
 
 
 def text(job, rows, url):
@@ -284,6 +323,33 @@ def text(job, rows, url):
             f"Give each of the {count} tasks in table.csv its new priority. A task is at {url}/tasks/<id>. The priority is on the "
             "site's scale from 1 (low) to 5 (do now)."
         ),
+        "one-text": lambda: (
+            f'Change the text of the issue "{row["title"]}" in the repository northwind/{row["repo"]}. The new text is: '
+            f"{row['new_text']}"
+        ),
+        "one-reopen": lambda: (
+            f'The issue "{row["title"]}" in the repository northwind/{row["repo"]} is closed. Open it again.'
+        ),
+        "one-count": lambda: (
+            f"How many open issues with the label {row['label']} does the repository northwind/{row['repo']} have? Write only the "
+            "number into out.csv."
+        ),
+        "one-milestone": lambda: (
+            f'Make a milestone in the repository northwind/{row["repo"]}. Its title is "{row["title"]}", and its description is: '
+            f"{row['description']}"
+        ),
+        "one-due": lambda: (
+            f'The task "{row["title"]}" in the project "{row["project"]}" is due on {day_of(row["day"])}. Put that in. The time does '
+            "not matter."
+        ),
+        "one-note": lambda: (
+            f'Give the task "{row["title"]}" in the project "{row["project"]}" this description: {row["note"]}'
+        ),
+        "one-list": lambda: (
+            f'Which tasks in the project "{row["project"]}" are not done and have the priority {SCALE[row["priority"]]}? Write their '
+            "titles into out.csv, one on each line, and nothing else."
+        ),
+        "one-project": lambda: f'The project "{row["old"]}" gets a new name: "{row["new"]}". Change it.',
         "tasks-delete": lambda: f"Delete each of the {count} tasks in table.csv. A task is at {url}/tasks/<id>.",
     }[job.removeprefix(BIG)]()
 
@@ -335,6 +401,13 @@ def check(job, rows, before, after, out):
             for row in rows:
                 issue = old[row["repo"], row["number"]]
                 issue["label"] = ",".join(sorted([issue["label"], row["add"]]))
+        for row in rows:
+            if job == "one-text":
+                old[row["repo"], row["number"]]["text"] = row["new_text"]
+            if job == "one-reopen":
+                old[row["repo"], row["number"]]["open"] = True
+        plans = [(row["repo"], row["title"], row["description"]) for row in rows if job == "one-milestone"]
+        wrong += differ([*before["plans"], *plans], after["plans"], "milestones")
         wrong += differ(labels, after["labels"], "labels")
         wrong += differ(said, after["said"], "comments")
         if job in ("issues-file", "one-issue"):
@@ -370,12 +443,25 @@ def check(job, rows, before, after, out):
             for row in rows:
                 old[row["id"]]["project"] = "Office"
         projects = [*before["projects"], *(row["title"] for row in rows if job == "projects-make")]
+        for row in rows:
+            if job == "one-due":
+                old[row["id"]]["due"] = row["day"]
+            if job == "one-note":
+                old[row["id"]]["text"] = row["note"]
+            if job == "one-project":
+                projects = [row["new"] if one == row["old"] else one for one in projects]
+                for task in old.values():
+                    task["project"] = row["new"] if task["project"] == row["old"] else task["project"]
         names = ["title", "priority", "project", "done"]
         wrong += differ(keys(wanted, names), keys(new, names), "new tasks")
         wrong += differ(keys(old.values(), TASK), keys(kept, TASK), "tasks")
         wrong += differ(projects, after["projects"], "projects")
     if job in ("issues-read", "tasks-read", "repos-read"):
         wrong += check_table(job, rows, out)
+    if job in ("one-count", "one-list"):
+        wanted = [str(rows[0]["count"])] if job == "one-count" else rows[0]["titles"]
+        found = [line.strip().strip('"') for line in (out or "").splitlines() if line.strip()]
+        wrong += differ(wanted, found, "out.csv") if out is not None else ["no out.csv"]
     return wrong
 
 
