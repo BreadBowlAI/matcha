@@ -10,7 +10,15 @@ import {
   textOf,
 } from './fields.ts';
 import { type Seen, seenIn } from './seen.ts';
-import { type Asking, isNumber, type Leaf, type Sending, type Sent, withAlong } from './sending.ts';
+import {
+  type Asking,
+  addressOf,
+  isNumber,
+  type Leaf,
+  type Sending,
+  type Sent,
+  withAlong,
+} from './sending.ts';
 import { filled } from './shortcuts.ts';
 import { type Beside, type Doubt, type ShownParts, shownIn } from './shown.ts';
 import type { PageWords } from './words.ts';
@@ -21,6 +29,8 @@ export interface Once {
   request: string;
   step: Asking | Sending;
   data?: unknown;
+  /** After how many things that someone did in the tab. */
+  turn?: number;
 }
 
 /** Steps for a shortcut, worked out from what a page did when someone used it. */
@@ -363,6 +373,8 @@ function chained(
 
 /** Of two that show as much, one question is better than two. */
 const SIMPLER = 3;
+/** Less than all that came of what someone did. */
+const EARLIER = 0.001;
 const SAMPLE = 5;
 /** Asking them all again would be a lot for one site. */
 const MOST_AGAIN = 6;
@@ -493,7 +505,7 @@ export async function waysFrom(
     return isSeen ? seenIn(data, page, seen, more) : shownIn(data, page, more);
   };
   const [ways, unclear]: [(WayFound & { rank: number })[], Set<string>] = [[], new Set()];
-  const silent: string[] = [];
+  const silent: Once[] = [];
   const added = new Set<string>();
   const add = (steps: WayFound['steps'], more: Omit<WayFound, 'steps'>, rank: number) => {
     // A page can ask the same twice.
@@ -535,6 +547,15 @@ export async function waysFrom(
     looked.set(one, places);
     return places;
   };
+  /** What someone sent last with all of that in it. The page where they did it was there before. */
+  let sent = -1;
+  const wasThere = (one: Once) =>
+    all.some(
+      ({ step, turn = 0 }) =>
+        turn < sent && step.do === 'get' && addressOf(step) === addressOf(one.step),
+    );
+  /** So a question of that page counts for less, also when the page asks it again after that. */
+  const worth = (one: Once) => (wasThere(one) ? EARLIER : 1);
   const direct: { one: Once; step: Asking; shown: ShownParts }[] = [];
   const chains: { one: Once; chain: Chain; shown?: ShownParts | undefined }[] = [];
   for (const [at, one] of [...all.entries()].toReversed()) {
@@ -549,13 +570,15 @@ export async function waysFrom(
         sample: { values: {}, rows: [] },
       };
       for (const problem of put.unclear) unclear.add(problem);
-      if (isDirect && put.unclear.length === 0) add([put.step], more, 1);
-      else linkUp(one, at);
+      if (isDirect && put.unclear.length === 0) {
+        add([put.step], more, 1);
+        sent = Math.max(sent, one.turn ?? 0);
+      } else linkUp(one, at);
       continue;
     }
     const shown = look(one.data);
     if (!shown) {
-      if (names.length > 0 && isDirect) silent.push(one.request);
+      if (names.length > 0 && isDirect) silent.push(one);
       continue;
     }
     for (const problem of put.unclear) unclear.add(problem);
@@ -610,7 +633,7 @@ export async function waysFrom(
     }
     const requests = [chain.first.request, one.request];
     const nothing = { score: 0, others: [], sample: { values: {}, rows: [] } };
-    if (shown) addShown(chain.steps, requests, one, shown);
+    if (shown) addShown(chain.steps, requests, one, shown, worth(one));
     else add(chain.steps, { requests, ...nothing }, 0.5);
   }
 
@@ -670,15 +693,17 @@ export async function waysFrom(
       // When nobody can tell what is always there, it could be all of it. But someone who says what they
       // want can tell.
       const left = again || isSeen ? look(one.data, again) : undefined;
-      if (left) addShown([again && !first ? asIs : step], [one.request], one, left, SIMPLER);
-      else silent.push(one.request);
+      const more = SIMPLER * worth(one);
+      if (left) addShown([again && !first ? asIs : step], [one.request], one, left, more);
+      else silent.push(one);
     }),
     ...chains.toSorted(most).map(addChained),
   ]);
   if (isSeen && ways.length === 0) putTogether();
   const ranked = ways.toSorted((a, b) => b.rank - a.rank);
   return {
-    ...{ ways: ranked.map(({ rank: _, ...way }) => way), unclear: [...unclear], silent },
+    ...{ ways: ranked.map(({ rank: _, ...way }) => way), unclear: [...unclear] },
+    silent: silent.filter((one) => !wasThere(one)).map(({ request }) => request),
     ...(isOne && beside?.isLike && { another: beside.others }),
   };
 }

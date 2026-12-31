@@ -234,6 +234,22 @@ export function sendingContract(name: string, makeHost: () => Promise<RunnerHost
         },
       ]);
 
+      const renewed = await runner.open(`${site.origin}/sending/renewed`);
+      await runner.wait(renewed.tab, 'Ready', 5000);
+      const stepOf = async (button: string, text: string) => {
+        const said = new RegExp(`"${button}"[^\\n]*?\\[(e\\d+)\\]`).exec(renewed.lines.join('\n'));
+        await runner.act(renewed.tab, { do: 'click', ref: said?.[1] ?? '' });
+        await runner.wait(renewed.tab, `Said ${text}`, 5000);
+        return (await runner.requests(renewed.tab, text)).find((one) => one.sent)?.step;
+      };
+      expect(await stepOf('Add with a new key', 'Mow lawn')).toBe(
+        "send('POST /sending/echo', { text: 'Mow lawn' }, { read: { text: 'text' }, headers: { authorization: page('/sending/renewed') } })",
+      );
+      // Not just any JSON, and the site wants to hear that.
+      expect(await stepOf('Change it', 'Cut hedge')).toBe(
+        "send('PATCH /sending/echo', [{ op: 'add', path: '/text', value: 'Cut hedge' }], { read: { text: 'text' }, headers: { 'content-type': 'application/json-patch+json' } })",
+      );
+
       await type('Form note', 'Pay rent & more');
       await runner.act(tab, { do: 'click', ref: ref('Send the form') });
       const all = await runner.requests(tab, 'pay rent & more');

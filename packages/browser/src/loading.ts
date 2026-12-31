@@ -3,6 +3,7 @@ import { type Extra, type Lines, withExtras, withLines } from '@matcha/core';
 import { MatchaError, sameSite } from '@matcha/protocol';
 import type { CDPSession, Frame, JSHandle, Page, Request } from 'playwright-core';
 import { toFront } from './quiet.ts';
+import { LateTexts } from './sent.ts';
 import { sayUnsaid } from './unsaid.ts';
 
 const ASKS = ['document', 'xhr', 'fetch'];
@@ -208,10 +209,13 @@ export class Loading {
   #left = () => {};
   /** Made before there is any trouble: a page that is stuck does not take a new one. */
   readonly #line: Promise<CDPSession | undefined>;
+  readonly #texts: LateTexts;
   readonly #patienceMs: number;
   readonly #say: (news: string) => void;
   /** Since the last "watch" it asked for data or another page, or got a file to read. */
   asked = false;
+  /** How many times someone was about to do something here. */
+  turn = 0;
   /** The last things here were done without waiting for what comes of them. */
   owes = false;
   /** What stays open to its site, so news can come in at any time. */
@@ -233,6 +237,7 @@ export class Loading {
       .context()
       .newCDPSession(page)
       .catch(() => undefined);
+    this.#texts = new LateTexts(page, this.#line);
     let timer: NodeJS.Timeout | undefined;
     const leave = (next: Request | undefined) => {
       clearTimeout(timer);
@@ -393,6 +398,7 @@ export class Loading {
    * count any more, like a request that never ends.
    */
   async watch(frame: Frame = this.#page.mainFrame()): Promise<void> {
+    this.turn++;
     // What nobody waited for is still to come, and whoever waits next wants that too.
     if (!this.owes) {
       this.#requests.clear();
@@ -402,6 +408,7 @@ export class Loading {
     this.movedOn = false;
     this.isNew = false;
     this.#isInside = frame !== this.#page.mainFrame();
+    await this.#texts.listen();
     // After a click or two on a tab behind another, Chromium draws it once a second from then on.
     await toFront(this.#page);
     await this.#watchIn(frame);

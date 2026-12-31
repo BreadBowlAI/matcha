@@ -229,6 +229,28 @@ describe('working out a shortcut', () => {
     expect(asked).toEqual([]);
   });
 
+  it('takes what someone sent, and not what the page of it had asked before', async () => {
+    const url = 'https://shop.example/teas/75';
+    const step = get('/api/teas/75');
+    const data = { title: 'Sencha', sold: 1204 };
+    const save = { request: 'r5', step: send('/api/teas/75', { method: 'PATCH', body: true }) };
+    const others = { '/api/teas/zqxvkj': undefined };
+    const how = { lines: ['# Sencha', '1,204 sold'], url, others };
+    const first = async (all: Once[]) => {
+      const { ways, silent } = await work(all, { id: '75' }, how);
+      expect(silent).toEqual([]);
+      return ways[0]?.requests;
+    };
+    const page = { request: 'r3', step, data, turn: 1 };
+    const none = { request: 'r4', step: get('/api/teas/75/notes'), data: [], turn: 1 };
+    expect(await first([page, none, { ...save, turn: 2 }])).toEqual(['r5']);
+    // Many ask for all of it again after that.
+    const again = { ...page, request: 'r6', turn: 2 };
+    expect(await first([page, none, { ...save, turn: 2 }, again])).toEqual(['r5']);
+    // But one that is new came of the same thing that was done, and the page shows what it says.
+    expect(await first([{ ...save, turn: 2 }, again])).toEqual(['r6']);
+  });
+
   it('says what it is not sure about', async () => {
     const twice = { ...found, step: get('/api/teas?n=2&page=2') };
     expect((await work([twice], { count: '2' })).unclear).toEqual([

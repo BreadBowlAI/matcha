@@ -67,6 +67,7 @@ import {
 } from './loading.ts';
 import { PasskeyDevice } from './passkeys.ts';
 import { addressesOf, type Secrets } from './secrets.ts';
+import { sentIn } from './sent.ts';
 import { steady } from './steady.ts';
 import { Trail } from './trail.ts';
 import type { Shown } from './unnamed.ts';
@@ -133,6 +134,8 @@ interface Asked {
   from: string;
   /** The page did it by itself, so opening that page does it too. */
   byItself: boolean;
+  /** After how many things that were done in this tab. */
+  turn: number;
   request: Request;
   response?: Response;
 }
@@ -210,7 +213,8 @@ export class Tab {
     const asked = (request: Request) => {
       const from = request.isNavigationRequest() ? request.url() : page.url();
       const byItself = this.loading.isNew && request.resourceType() !== 'ping';
-      requests.push({ id: `r${nextRequest()}`, from, byItself, request });
+      const { turn } = this.loading;
+      requests.push({ id: `r${nextRequest()}`, from, byItself, turn, request });
       if (isPicture(request)) censor.sawImage(from, request.url());
       if (requests.length > MOST_REQUESTS) {
         // Pictures and scripts are the first to go. The page and its data came before most of them.
@@ -765,7 +769,7 @@ export class Tab {
       made
         .filter((one) => late.has(one) || isLikely(one))
         .map(async (one): Promise<Once | undefined> => {
-          const { id, request } = one;
+          const { id, request, turn } = one;
           const told = await this.#stepFor(this.#beginOf(one));
           const step = 'step' in told ? told.step : undefined;
           const isHere = sameSite(hostOf(request.url()), host) || (step && isLentThere(step));
@@ -774,12 +778,12 @@ export class Tab {
             if (says(request, values)) refused.push({ request: id, why });
             return undefined;
           }
-          if (step.do === 'send') return { request: id, step };
+          if (step.do === 'send') return { request: id, step, turn };
           const { 'content-length': size = 0 } = one.response?.headers() ?? {};
           const body = this.body(id).catch(() => '');
           const ms = request.resourceType() === 'document' ? PAGE_MS : STREAM_MS;
           const text = Number(size) > MOST_DATA ? '' : await soon(body, ms, '');
-          return { request: id, step, data: await allIn(text, request.url()) };
+          return { request: id, step, turn, data: await allIn(text, request.url()) };
         }),
     );
     const found = all.filter((one) => one !== undefined);
@@ -955,7 +959,7 @@ const inCode = (told: Awaited<ReturnType<typeof stepFor>>) =>
 /** Is all of this somewhere in what was asked or sent? */
 function says(request: Request, values: Record<string, string>): boolean {
   const all = Object.values(values);
-  const sent = `${request.url()}\n${request.postData() ?? ''}`.replaceAll('+', ' ').toLowerCase();
+  const sent = `${request.url()}\n${sentIn(request) ?? ''}`.replaceAll('+', ' ').toLowerCase();
   const isIn = (text: string) =>
     [text, encodeURIComponent(text)].some((one) => sent.includes(one.toLowerCase()));
   return all.length > 0 && all.every(isIn);

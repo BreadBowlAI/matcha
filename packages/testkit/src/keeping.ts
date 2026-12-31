@@ -271,19 +271,23 @@ export function keepingContract(name: string, makeHost: () => Promise<RunnerHost
       expect(steps[0]).toEqual(["get('/keeping/api/teas?q={words}', { name: 'teas[].name' })"]);
     });
 
-    it('finds what someone sent, and does not send it again', async ({ runner }) => {
-      const { tab, lines } = await runner.open(`${site.origin}/keeping/app?q=of`);
+    it.for([
+      ['', ''],
+      [' as a copy of a request', '/copy'],
+      [' as a piece of a file', '/piece'],
+    ])('finds what someone sent%s, and does not send it again', async ([, how], { runner }) => {
+      const { tab, lines } = await runner.open(`${site.origin}/keeping/app?q=of#${how}`);
       const ref = (label: string) =>
         new RegExp(`"${label}"[^\\n]*?\\[(e\\d+)\\]`).exec(lines.join('\n'))?.[1] ?? '';
+      const said = () => site.seen.filter((one) => one.endsWith(`/api/say${how}`)).length;
       await runner.act(tab, { do: 'type', ref: ref('Note'), text: 'Hello tea', enter: false });
       await runner.act(tab, { do: 'click', ref: ref('Say it') });
-      const said = () => site.seen.filter((one) => one.includes('/api/say')).length;
       await vi.waitUntil(() => said() === 1);
       const { ways } = await runner.workOut(tab, { text: 'Hello tea' }, {});
       expect(ways).toHaveLength(1);
       expect(ways[0]?.steps).toMatchObject([
         {
-          ...{ do: 'send', method: 'POST', address: '/keeping/api/say' },
+          ...{ do: 'send', method: 'POST', address: `/keeping/api/say${how}` },
           body: { all: { note: '{text}', loud: false } },
         },
       ]);

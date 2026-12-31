@@ -21,7 +21,8 @@ import {
   writeAsking,
 } from '@matcha/manifest';
 import type { Request } from 'playwright-core';
-import { lentBy } from './lending.ts';
+import { isSameKey, lentBy } from './lending.ts';
+import { sentIn } from './sent.ts';
 import { unwrapped } from './session.ts';
 
 /** Headers that a browser sends along with everything, so nobody has to say them. */
@@ -58,7 +59,7 @@ const typeOf = (request: Request) => request.headers()['content-type'] ?? '';
 
 /** What a page has sent. Undefined when it is not something that a manifest can say. */
 function bodyOf(request: Request): { body?: Sent } | undefined {
-  const text = request.postData();
+  const text = sentIn(request);
   // The browser says what it is, and keeps for itself what is in it. It can be a file.
   if (!text) return typeOf(request) ? undefined : {};
   const body = sentFrom(text, typeOf(request));
@@ -103,7 +104,8 @@ export async function stepFor(
   );
   const type = typeOf(request);
   const isForm = isWritten(what.body);
-  const isOdd = what.body !== undefined && !isForm && !/^application\/json\b|\bform\b/i.test(type);
+  const isOdd =
+    what.body !== undefined && !isForm && !/^application\/json(?![\w.+-])|\bform\b/i.test(type);
   const sent = {
     ...(!isPlain && { query }),
     headers: Object.fromEntries([
@@ -133,9 +135,12 @@ export async function stepFor(
   const question = { method, url: new URL(request.url()) };
   const pageWith = (spot: Spot): string | undefined => {
     const value = lentBy(request, question, spot);
-    const lender = others.find(
-      (one) => value && lentBy(one.request, question, spot) === value && !isHidden(quiet(one.from)),
-    );
+    const all = others.flatMap((one) => {
+      const lent = value && lentBy(one.request, question, spot);
+      const isIt = lent && isSameKey(lent, value, spot) && !isHidden(quiet(one.from));
+      return isIt ? [{ ...one, isSame: lent === value }] : [];
+    });
+    const lender = all.find(({ isSame }) => isSame) ?? all[0];
     return lender && shortOf(quiet(lender.from).replace(/#.*/s, ''), from);
   };
   const isMissing: string[] = [];

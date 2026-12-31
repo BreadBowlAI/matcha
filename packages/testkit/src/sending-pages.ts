@@ -4,6 +4,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 const CSRF = 'c5rfT0k3nF0rTh1sS1te';
 /** Only the page has this one. */
 const PAGE_KEY = 'pK8sW2xZ7bN4vQ9tJ3mPfR6y';
+/** And this one only until it has a new one. */
+const OLD_KEY = 'pK8sW2xZ7bN4vQ9tOLDkEy00';
 const LONG_ID = '12345678901234567890';
 
 interface Sent {
@@ -48,6 +50,18 @@ const notesPage = `
     };
   </script>`;
 
+/** Many apps get a new key each time that they open. */
+const renewedPage = `
+  <button id="add">Add with a new key</button> <button id="patch">Change it</button> <p id="say"></p>
+  <script>
+    const send = (key, text) => fetch('/sending/echo', { method: 'POST', body: JSON.stringify({ text }),
+      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + key } });
+    send('${OLD_KEY}', 'Hello').then(() => (say.textContent = 'Ready'));
+    patch.onclick = () => fetch('/sending/echo', { method: 'PATCH', headers: { 'content-type': 'application/json-patch+json' },
+      body: '[{"op":"add","path":"/text","value":"Cut hedge"}]' }).then(() => (say.textContent = 'Said Cut hedge'));
+    add.onclick = () => send('${PAGE_KEY}', 'Mow lawn').then(() => (say.textContent = 'Said Mow lawn'));
+  </script>`;
+
 /** A site that can be told things. It answers in all the ways that sites do. */
 export async function answerSent({ url, method, request, response, sent, page, json }: Sent) {
   const to = url.searchParams.get('to') ?? '';
@@ -60,6 +74,8 @@ export async function answerSent({ url, method, request, response, sent, page, j
   switch (url.pathname.replace('/sending', '')) {
     case '/notes':
       return page('Notes', notesPage, { 'set-cookie': `csrf=${CSRF}; Path=/` });
+    case '/renewed':
+      return page('Notes', renewedPage);
     // Wants to see its cookie twice, so that no other site can send anything.
     case '/add': {
       if (request.headers['x-csrf'] !== CSRF) return json(403, { error: 'Where are you from?' });

@@ -50,6 +50,16 @@ export function lentBy(request: Request, { method, url }: Question, spot: Spot) 
   return seenAt(seen, spot) || undefined;
 }
 
+/**
+ * Some pages get a new key while they open, and send that one from then on. It says the same as the old one:
+ * who asks. So whatever the page sends there will do.
+ */
+export function isSameKey(one: string, other: string, spot: Spot): boolean {
+  const [[way, key], [same, more]] = [one.split(' '), other.split(' ')];
+  const isKey = String(spot) === 'headers,authorization' && key !== undefined && more !== undefined;
+  return one === other || (isKey && way === same);
+}
+
 interface Options {
   context: BrowserContext;
   /**
@@ -119,7 +129,10 @@ export class Lending {
   /** Several that ask at once wait for the same page. */
   async #loan(page: string, question: Question, spots: Spot[], since: number) {
     const { method, url } = question;
-    const key = [page, method, url.origin, url.pathname, ...spots.map(String)].join(' ');
+    // A header goes with every question to that host, so one page is enough for all of them.
+    const isAny = spots.every(([where]) => where === 'headers');
+    const what = isAny ? [] : [method, url.pathname];
+    const key = [page, url.origin, ...what, ...spots.map(String)].join(' ');
     const before = this.#loans.get(key);
     const known = await before?.catch(() => undefined);
     if (known && known.at >= since) return { key, loan: known, isOld: true };

@@ -132,7 +132,13 @@ export function answerKeeping({ url, request, response, page, json }: Asked) {
            say.onclick = async () => {
              const body = JSON.stringify({ note: note.value, loud: false });
              const headers = { 'content-type': 'application/json' };
-             await fetch('/keeping/api/say', { method: 'POST', headers, body });
+             const sent = { method: 'POST', headers, body };
+             const how = {
+               '/copy': (to) => new Request(to, sent).clone(),
+               '/piece': (to) => new Request(to, { ...sent, body: new Blob([body]) }),
+             }[location.hash.slice(1)];
+             const to = '/keeping/api/say' + location.hash.slice(1);
+             await (how ? fetch(how(to)) : fetch(to, sent));
              told.textContent = 'Said ' + note.value;
            };
          </script>`,
@@ -164,6 +170,8 @@ export function answerKeeping({ url, request, response, page, json }: Asked) {
       return json(200, { all: ['All our shops', 'About the tea house'] });
     case '/collect':
     case '/api/say':
+    case '/api/say/copy':
+    case '/api/say/piece':
       return json(200, { ok: true });
     // It takes a while until it begins to ask.
     case '/slow':

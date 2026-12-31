@@ -105,6 +105,16 @@ export function lendingContract(name: string, makeHost: () => Promise<RunnerHost
       expect([asked(shop, 'save'), opened(shop)]).toEqual([3, 2]);
     });
 
+    it('opens one page for all that only want a header of it', async ({ runner, shop }) => {
+      const headers = { 'x-api-key': { page: pageOf(shop) } };
+      const there = (what: string) => `${site.origin}/lending/${what}?shop=${shop}`;
+      const count = { address: there('count'), headers, fields: { count: ['count'] } };
+      const save = { method: 'POST' as const, address: there('save'), headers, fields: {} };
+      expect((await runner.get(count)).values).toEqual({ count: '3' });
+      expect(await runner.send(save)).toMatchObject({ status: 201 });
+      expect(opened(shop)).toBe(1);
+    });
+
     it('asks for nothing when the page does not send that', async ({ runner, shop }) => {
       const wanted = search(shop, `${site.origin}/data`);
       await expect(runner.get(wanted)).rejects.toMatchObject({
