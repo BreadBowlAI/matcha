@@ -235,16 +235,16 @@ In the fourth test Matcha used about half of the AI of the others for a single j
 tell people. So here are eight single jobs of kinds that nobody has tried with any tool. **They are single jobs because we think that Matcha is good
 at those.** For tables the fourth test stays what counts, and there Playwright MCP needs less. Both have to be said together.
 
-| Job             | Site    | What to do                                                                             |
-| --------------- | ------- | -------------------------------------------------------------------------------------- |
-| `one-text`      | Gitea   | Change the text of an issue, which is named by its title                               |
-| `one-reopen`    | Gitea   | Open a closed issue again                                                              |
-| `one-count`     | Gitea   | How many open issues with some label are there in a repository?                        |
-| `one-milestone` | Gitea   | Make a milestone with a title and a description                                        |
-| `one-due`       | Vikunja | Put in the day when a task is due                                                      |
-| `one-note`      | Vikunja | Give a task a description                                                              |
-| `one-list`      | Vikunja | Which tasks of a project are not done and have some priority?                          |
-| `one-project`   | Vikunja | Give a project a new name                                                              |
+| Job             | Site    | What to do                                                      |
+| --------------- | ------- | --------------------------------------------------------------- |
+| `one-text`      | Gitea   | Change the text of an issue, which is named by its title        |
+| `one-reopen`    | Gitea   | Open a closed issue again                                       |
+| `one-count`     | Gitea   | How many open issues with some label are there in a repository? |
+| `one-milestone` | Gitea   | Make a milestone with a title and a description                 |
+| `one-due`       | Vikunja | Put in the day when a task is due                               |
+| `one-note`      | Vikunja | Give a task a description                                       |
+| `one-list`      | Vikunja | Which tasks of a project are not done and have some priority?   |
+| `one-project`   | Vikunja | Give a project a new name                                       |
 
 - The same four tools, versions, model and rules as in the fourth test. Three of each job (repeats 1, 2 and 3), 4 at the same time: 96 runs of an agent.
 - Matcha is commit 95847b3, and it is not changed until this is over.
@@ -254,3 +254,8 @@ at those.** For tables the fourth test stays what counts, and there Playwright M
 - Whatever comes out is written down. If Matcha is not the lowest, we don't say that it is.
 
 `python3 bench/office/run.py fifth fifth all 1,2,3 4 20`
+
+**After it.** All 96 runs were right. [What came of it](RESULTS.md#the-fifth-test-single-jobs). In `one-text` Matcha was the worst of the four, because it did not show the
+button with three dots that opens the menu of an issue: the page says nothing about it, and there is only a picture in it. Such a button is shown
+now, on every site. `one-text` runs three more times with that, as `fifth-mended`. It is picked because it was mended, so it only says if that worked, and the
+numbers of the fifth test stay as they are.

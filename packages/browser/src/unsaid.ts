@@ -76,6 +76,8 @@ function reader() {
   /** What people would call a button, or a part of one. */
   const CONTROLS =
     'a[href], button, input, select, textarea, label, summary, option, [contenteditable], [role=button], [role=link], [role=checkbox], [role=switch], [role=radio], [role=tab], [role=option], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=combobox], [role=textbox], [role=searchbox], [role=slider], [role=spinbutton], [role=treeitem]';
+  /** What opens something. Pages call it many things, also "menu" while the menu is not there yet. */
+  const OPENS = '[aria-expanded="false"], [aria-haspopup]:not([aria-haspopup="false"])';
   /** These say nothing about themselves. A cell or a heading does, and a table needs its cells. */
   const PLAIN = new Set('A B DIV EM FONT I IMG LI P S SMALL SPAN STRONG U SVG'.split(' '));
   /** Letters. What says more than this is no button, but a text. */
@@ -91,9 +93,12 @@ function reader() {
 
   const given = Element.prototype.getAttribute;
   let buttons = new WeakSet<Element>();
+  /** Those that say that they are something else, which they are not yet. */
+  let opening = new WeakSet<Element>();
   let names = new WeakMap<Element, string>();
   /** What Playwright asks each thing about itself. This knows more than the thing says. */
   function answer(this: Element, name: string): string | null {
+    if (name === 'role' && opening.has(this)) return 'button';
     const said = given.call(this, name);
     if (said) return said;
     if (name === 'role' && buttons.has(this)) return 'button';
@@ -140,7 +145,9 @@ function reader() {
   const FAMILY =
     /^(?:icons?|fa|bi|mdi|ri|ti|ph|la|pi|ico|oi|octicon|lucide|feather|tabler|glyphicon|codicon|heroicons?)-+(?:icons?-+)?([a-z][a-z\d-]*)$/i;
   const iconIn = (one: Element): string => {
-    const parts = [one, ...one.querySelectorAll('svg, use, img, i, span')].slice(0, 8);
+    const drawn = [one, ...one.querySelectorAll('svg, use, img, i, span')].slice(0, 8);
+    // Those in a menu that is not open are of something else.
+    const parts = one.matches(OPENS) ? drawn.filter((part) => part.checkVisibility()) : drawn;
     for (const part of parts) {
       const file =
         part.tagName === 'IMG'
@@ -169,6 +176,26 @@ function reader() {
       one.shadowRoot ? [one, ...everything(one.shadowRoot)] : [one],
     );
 
+  /** Says nothing about what it is. The words in a menu that is not open are no help to anyone yet. */
+  const isSilent = (one: Element, opens: boolean) => {
+    if (['aria-label', 'aria-labelledby', 'title'].some((name) => given.call(one, name)))
+      return false;
+    const hasWords = (text: string | null) => /[\p{L}\p{N}]/u.test(text ?? '');
+    if (hasWords(one.textContent) && !(opens && !hasWords(wordsOf(one)))) return false;
+    const named = one.querySelectorAll('img[alt]:not([alt=""]), [aria-label], [title]');
+    return ![...named].some((part) => !opens || part.checkVisibility());
+  };
+  const isIcon = (one: Element) => {
+    const { width, height } = one.getBoundingClientRect();
+    const isSmall = width <= BIGGEST && height <= BIGGEST;
+    const isSeen = width >= SMALLEST && height >= SMALLEST && isSmall;
+    return isSeen && one.checkVisibility({ visibilityProperty: true }) && isDrawn(one);
+  };
+  const nameByIcon = (one: Element) => {
+    const icon = iconIn(one);
+    if (icon) names.set(one, icon);
+  };
+
   const find = (told: string) => {
     const [count, heard = ''] = told.split(':');
     const all = everything(document);
@@ -177,23 +204,20 @@ function reader() {
       Number(count) === all.length && heard ? heard.split(',').map((at) => all[Number(at)]) : [],
     );
     buttons = new WeakSet();
+    opening = new WeakSet();
     names = new WeakMap();
     const found: Element[] = [];
     for (const one of all) {
       if (found.length > MOST) break;
       const isPicture = one.childElementCount === 0 && one.childNodes.length === 0;
+      const opens = one.matches(OPENS);
       if (one.matches('a[href], button, [role=button], [role=link], [role=tab], [role=menuitem]')) {
-        const isNamed = ['aria-label', 'aria-labelledby', 'title'].some((name) =>
-          given.call(one, name),
-        );
-        if (
-          !isNamed &&
-          !/[\p{L}\p{N}]/u.test(one.textContent ?? '') &&
-          !one.querySelector('img[alt]:not([alt=""]), [aria-label], [title]')
-        ) {
-          const icon = iconIn(one);
-          if (icon) names.set(one, icon);
-        }
+        if (isSilent(one, opens)) nameByIcon(one);
+        continue;
+      }
+      if (opens && !one.matches(CONTROLS) && isSilent(one, opens) && isIcon(one)) {
+        opening.add(one);
+        nameByIcon(one);
         continue;
       }
       if (!PLAIN.has(one.tagName.toUpperCase()) || one.hasAttribute('role')) continue;

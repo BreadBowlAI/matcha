@@ -60,6 +60,18 @@ export function pointingContract(name: string, makeHost: () => Promise<RunnerHos
       expect(await press('arrow left')).toMatch(/^svg$/m);
     });
 
+    it('sees what opens a menu, when only a picture says so', async ({ runner }) => {
+      const { tab, page } = await visit(runner, 'dots');
+      expect(page.match(/button "kebab horizontal" \[e\d+\]/g)).toHaveLength(2);
+      expect(page).toMatch(/menu.*Sort/);
+      // That picture has no name, and the one in the menu is of something else.
+      expect(page).toMatch(/button \[e\d+\]/);
+      expect(page).not.toMatch(/Edit|pencil/);
+      const ref = /button "kebab horizontal" \[(e\d+)\]/.exec(page)?.[1] ?? '';
+      const { now } = await runner.act(tab, { do: 'click', ref });
+      expect(now.join('\n')).toMatch(/menu .*menuitem "Edit" \[e\d+\]/);
+    });
+
     it('leaves the page as it is', async ({ runner }) => {
       const { tab } = await visit(runner, 'unsaid');
       expect(await pageOf(runner, tab)).toMatch(/^As it was$/m);

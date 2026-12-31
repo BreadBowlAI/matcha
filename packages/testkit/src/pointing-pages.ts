@@ -43,6 +43,29 @@ export async function answerPointing({ url, response, page }: Asked): Promise<vo
            }).observe(document.body, { attributes: true, childList: true, subtree: true });
          </script>`,
       );
+    // Three dots that open a menu. The words are all in the menu, and nobody sees those yet.
+    case '/pointing/dots': {
+      const dots = '<svg class="svg octicon-kebab-horizontal" width="16" height="16"></svg>';
+      const menu =
+        '<div class="menu" hidden><div role="menuitem"><i class="fa-pencil"></i> Edit</div><div role="menuitem">Quote</div></div>';
+      return page(
+        'Dots',
+        `<style>[role=menu] { display: inline-block }</style>
+         <div class="opens" role="menu" tabindex="0" aria-expanded="false">${dots}${menu}</div>
+         <button class="opens" aria-haspopup="menu">${dots}${menu}</button>
+         <div role="menu" tabindex="0" aria-expanded="false"><svg width="16" height="16"></svg>${menu}</div>
+         <div role="menu" tabindex="0" aria-expanded="false"><b>Sort</b>${menu}</div>
+         <div role="menu" aria-expanded="false" style="width: 0; overflow: hidden">${dots}${menu}</div>
+         <script>
+           for (const one of document.querySelectorAll('.opens')) {
+             one.onclick = () => {
+               one.querySelector('.menu').hidden = false;
+               if (one.ariaExpanded) one.ariaExpanded = 'true';
+             };
+           }
+         </script>`,
+      );
+    }
     // An icon that is another picture while the mouse is over it, and that one takes a moment to come.
     case '/pointing/late-icon':
       return page(
