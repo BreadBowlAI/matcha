@@ -174,3 +174,29 @@ after seeing these jobs. What counts: is all of it still right, and how much AI 
 
 **Part B: against the others.** Only with jobs that nobody has tried, and only when Matcha is not changed any more. They are written down
 here before the first one runs.
+
+**After part A (16:15 UTC).** Three versions of the guide ran on the same 15 jobs, 28 runs each. All 112 runs were right. At list price a job
+took $0.105 of AI with 0.10.0, and $0.083, $0.080 and $0.083 with the three. Time went from 24.6 to 22 or 23 seconds, which can be luck. More
+cuts in the guide brought nothing any more, because agents then look the same things up somewhere else. So that was the end of it. The branch is now
+like the second of the three, and `matcha docs` names `matcha help run` too.
+
+**Part B, written at 16:15 UTC, before any of these ran with any tool.** Matcha is commit 798b3e3, and it is not changed until this is over.
+
+| Job              | Site    | Rows | What to do                                                             |
+| ---------------- | ------- | ---- | ---------------------------------------------------------------------- |
+| `labels-make`    | Gitea   | 30   | Make a label in a repository: name and description                     |
+| `issues-label`   | Gitea   | 30   | Give each issue one more label                                         |
+| `repos-read`     | Gitea   | 30   | Write a table with description, open and closed issues of repositories |
+| `tasks-comment`  | Vikunja | 30   | Add a comment to each task                                             |
+| `tasks-priority` | Vikunja | 30   | Give each task a new priority                                          |
+| `tasks-delete`   | Vikunja | 20   | Delete each task                                                       |
+| `one-comment`    | Gitea   | 1    | Add a comment to one issue, which is named by its title                |
+| `one-done`       | Vikunja | 1    | Mark one task as done, which is named by its title                     |
+
+- The same four tools, versions, model and rules as in the second test, two rounds for the tables, three tables for each (repeats 1, 2 and 3), 4 at the
+  same time: 168 runs of an agent. The checks were tried through the API of the two sites: all rows done is right, one row less is wrong.
+- **What this is for is AI use.** The number that we tell people is the average at list price for a job, over the runs that are right, for each tool. Next to
+  it stands how many are right, and the time. All of it is shown for the three groups apart: first time, second time, and single jobs.
+- Whatever comes out is written down, also if Matcha is not the lowest. Then we don't say that it is.
+
+`python3 bench/office/run.py fourth fourth all 1,2,3 4 40`
