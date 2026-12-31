@@ -181,6 +181,10 @@ if __name__ == "__main__":
         which
     ) or which.split(",")
     tools = TOOLS if tools == "all" else tools.split(",")
+    # Without its tool, an agent only says that it can't, and that would count against the tool.
+    gone = [tool for tool in tools if tool != "matcha" and not os.path.exists(f"{HOME}/tools/node_modules/.bin/{tool}")]
+    if gone:
+        raise SystemExit(f"Not installed: {', '.join(gone)}. See bench/sites/setup.py")
     draw, todo = random.Random(run), []
     for repeat in map(int, repeats.split(",")):
         some = [(job, tool, repeat, run) for job in which for tool in tools]

@@ -200,3 +200,8 @@ like the second of the three, and `matcha docs` names `matcha help run` too.
 - Whatever comes out is written down, also if Matcha is not the lowest. Then we don't say that it is.
 
 `python3 bench/office/run.py fourth fourth all 1,2,3 4 40`
+
+**The first start did not count (16:22 UTC).** The files of the other three tools were gone from this computer, so their agents had no browser, and only
+Matcha could work. It was stopped after 48 runs, and all of them were thrown away, also those of Matcha. The tools are back in the same versions, and
+each got a job of the first test right before it began again. Now the bench looks if every tool is there. Matcha was not changed, and neither were
+the jobs or their tables. Matcha's agents did 21 runs of these jobs in the start that does not count, but an agent remembers nothing of another one.
