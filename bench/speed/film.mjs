@@ -13,6 +13,9 @@ const [, , from, folder, moment] = process.argv;
  *   words: { things, todo, script, command, done, end } } like "tasks", "to tick off" and "ticked off"
  */
 const race = JSON.parse(readFileSync(from, 'utf8'));
+// The moments count from when a way is started. The clock of the script only starts when its browser is open.
+const early = Math.max(0, race.script.seen.at(-1) - race.script.ms);
+race.script.seen = race.script.seen.map((ms) => ms - early);
 const FRAMES = 30;
 const [WIDE, HIGH] = [1920, 1080];
 const seconds = (ms) => (ms / 1000).toFixed(1);
@@ -112,10 +115,10 @@ const page = `<!doctype html><meta charset="utf-8">
   .script .on { fill: ${C.coral}; fill-opacity: 1; }
   .matcha .on { fill: ${C.matcha}; fill-opacity: 1; }
   footer { display: flex; align-items: baseline; gap: 22px; margin-top: 26px; }
-  .count { font-size: 92px; font-variant-numeric: tabular-nums; }
+  .count { font-size: 92px; }
   .says { font-size: 32px; font-weight: 600; }
   .busy, .calm { position: absolute; top: 66px; width: 176px; overflow: visible; }
-  .busy { left: 706px; }
+  .busy { left: 520px; }
   .calm { left: 1622px; width: 202px; }
 
   #end { display: grid; align-content: center; justify-items: center; text-align: center; }
@@ -127,7 +130,7 @@ const page = `<!doctype html><meta charset="utf-8">
   #end small { position: absolute; bottom: 46px; left: 160px; right: 160px; font-size: 25px; line-height: 1.4; opacity: .75; }
 </style>
 <main>
-  <div id="intro"><h1>${thousands(race.rows)} ${race.words.things} ${race.words.todo}.</h1><p>One website, one computer, real time.</p></div>
+  <div id="intro"><h1>${thousands(race.rows)} ${race.words.things} ${race.words.todo}.</h1><p>Same website, same computer. Go.</p></div>
   <div id="race">
     <div class="clock"><b></b><span></span></div>
     ${card('script', 'A script that clicks', race.words.script)}
