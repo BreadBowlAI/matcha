@@ -35,7 +35,7 @@ typed. Every wrong guess is something to fix, in the command first and in the gu
 ## Make a release
 
 1. Put the new version in `apps/cli/package.json`, and push that to `main`.
-2. When CI is green: `git tag v0.9.0 && git push origin v0.9.0`.
+2. When CI is green: `git tag v0.10.0 && git push origin v0.10.0`.
 
 GitHub packs Matcha, installs it on computers that never had it, and only then makes the release.
 
