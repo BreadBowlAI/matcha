@@ -66,6 +66,14 @@ export function sendingContract(name: string, makeHost: () => Promise<RunnerHost
           type: 'application/x-www-form-urlencoded;charset=UTF-8',
         },
       });
+      const parts: Partial<Wanted> = { body: { written: 'parts', of: { all: { a: 'b & "c"' } } } };
+      expect(await send(runner, '/echo', { ...parts, fields: all })).toMatchObject({
+        values: {
+          type: 'multipart/form-data; boundary=----matcha',
+          // Reading makes one space of all that is between two words.
+          text: '------matcha Content-Disposition: form-data; name="a" b & "c" ------matcha--',
+        },
+      });
       const nothing = await send(runner, '/echo', { method: 'DELETE', fields: { text: ['text'] } });
       expect(nothing.values).toEqual({ text: '' });
       expect(await runner.tabs()).toEqual([]);
@@ -217,8 +225,13 @@ export function sendingContract(name: string, makeHost: () => Promise<RunnerHost
       expect(keyed?.why_not).toMatch(
         /no page here sends that when it opens \(authorization: .*\[hidden h\d+: \d+ letters\]\)\. So take the steps/,
       );
-      // Nobody can look into this one, so nobody can say that something is in it.
-      expect(await sent('Add as a file', 'Feed cat')).toEqual([]);
+      // Written in parts, like all that can have a file in it.
+      expect(await sent('Add as a file', 'Feed cat')).toMatchObject([
+        {
+          sent: [{ path: 'text', value: 'Feed cat' }],
+          step: "send('POST /sending/echo', parts({ text: 'Feed cat' }), { read: { text: 'text' } })",
+        },
+      ]);
 
       await type('Form note', 'Pay rent & more');
       await runner.act(tab, { do: 'click', ref: ref('Send the form') });

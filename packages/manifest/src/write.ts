@@ -86,7 +86,7 @@ export const wordsIn = (step: Doing): string[] => {
   if (isAsking(step)) {
     // What is in quotes is not a word of ours.
     const bare = code.replaceAll(/'(?:[^'\\]|\\.)*'/gs, '');
-    const all = ['cookie', 'page', 'number', 'form', 'json'];
+    const all = ['cookie', 'page', 'number', 'form', 'parts', 'json'];
     return [step.do, ...all.filter((word) => new RegExp(`\\b${word}\\(`).test(bare))];
   }
   const own = /, (my|password|code|passkey)\.[^']*\)$/.exec(code)?.[1];
@@ -284,6 +284,8 @@ declare module 'matcha' {
   }
   /** Sends it the way that a form on a page does: send('POST /search', form({ q: '{words}' })). */
   export function form(what: Record<string, Sent>): Text;
+  /** The same for a form that could have files in it, but has none: multipart/form-data. */
+  export function parts(what: Record<string, Sent>): Text;
   /** Data that a site wants as a text, inside of other data: { variables: json({ id: '{id}' }) }. */
   export function json(what: Sent): Text;
   /** For a blank that the site wants as a number: { stars: number('{stars}') }. */

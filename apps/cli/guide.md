@@ -446,6 +446,7 @@ export default site('linkedin.com', {
 | `{ read: { id: 'comment.id' } }`       | what to read from the answer. The next steps can use `{id}`                    |
 | `{ headers: { 'x-app': 'web' } }`      | what else the page sends along. `cookie('…')` works here, and in what you send |
 | `form({ text: '{text}' })`             | sends it the way a form on a page does, and not as JSON                        |
+| `parts({ text: '{text}' })`            | the same for `multipart/form-data`, as long as no file is in it                |
 | `json({ id: '{id}' })`                 | data as a text, inside of other data or of a form                              |
 
 **It is sent once, and never again by itself.** So look at what it says:

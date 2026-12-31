@@ -19,14 +19,17 @@ export type Header = string | Lent;
 export type Sent = Leaf | Sent[] | All | { written: Way; of: Sent };
 export type Leaf = string | number | boolean | null | Lent | { number: string };
 type All = { all: Record<string, Sent> };
-export type Way = 'form' | 'json';
+export type Way = 'form' | 'json' | 'parts';
 
 /** All that goes along with it. */
 export interface Along {
   /** What comes behind the "?", when that is more than a text. */
   query?: Record<string, Sent>;
   headers: Record<string, Header>;
-  /** Most sites take JSON. Others want it the way that a form on a page sends it: written as a form. */
+  /**
+   * Most sites take JSON. Others want it the way that a form on a page sends it: written as a form, or in
+   * parts, like one that can have files in it.
+   */
   body?: Sent;
 }
 
@@ -173,11 +176,33 @@ function jsonOf(sent: Sent): string {
 }
 
 /** A form has names, and only texts for them. One with a list is there a few times. */
-export function formOf(all: Record<string, Sent>): string {
-  const pairs = Object.entries(all).flatMap(([name, one]) =>
+const pairsOf = (all: Record<string, Sent>) =>
+  Object.entries(all).flatMap(([name, one]) =>
     (Array.isArray(one) ? one : [one]).map((each): [string, string] => [name, textOf(each)]),
   );
-  return new URLSearchParams(pairs).toString();
+
+export const formOf = (all: Record<string, Sent>): string =>
+  new URLSearchParams(pairsOf(all)).toString();
+
+/** Browsers write every end of a line like this in a form. */
+const withEnds = (text: string) => text.replaceAll(/\r\n|\r|\n/g, '\r\n');
+const inName = (name: string) =>
+  withEnds(name).replaceAll('\r', '%0D').replaceAll('\n', '%0A').replaceAll('"', '%22');
+
+/** The way a form is sent that can have files in it. This one has none. */
+function partsOf(all: Record<string, Sent>): { text: string; type: string } {
+  const pairs = pairsOf(all);
+  let line = '----matcha';
+  // Nothing that is sent may look like the end of its part.
+  while (pairs.some((pair) => pair.some((one) => one.includes(line)))) line += '-more';
+  const parts = pairs.map(
+    ([name, text]) =>
+      `--${line}\r\nContent-Disposition: form-data; name="${inName(name)}"\r\n\r\n${withEnds(text)}\r\n`,
+  );
+  return {
+    text: `${parts.join('')}--${line}--\r\n`,
+    type: `multipart/form-data; boundary=${line}`,
+  };
 }
 
 /** As it stands in a text: in a form, in an address, or inside of other data. */
@@ -194,6 +219,7 @@ function textOf(sent: Sent): string {
 export function writtenOut(body: Sent | undefined): { text: string; type: string } | undefined {
   if (body === undefined) return undefined;
   if (!isWritten(body)) return { text: jsonOf(body), type: 'application/json' };
+  if (body.written === 'parts' && isAll(body.of)) return partsOf(body.of.all);
   const isForm = body.written === 'form';
   const type = isForm ? 'application/x-www-form-urlencoded;charset=UTF-8' : 'application/json';
   return { text: textOf(body), type };
@@ -212,13 +238,39 @@ export function sentFrom(text: string, type: string): Sent | undefined {
   if (/\bx-www-form-urlencoded\b/i.test(type) && !/^\s*[[{]/.test(text)) {
     return { written: 'form', of: { all: groupFrom(text) } };
   }
-  return jsonFrom(text);
+  const [, quoted, bare] =
+    /^multipart\/form-data;.*\bboundary=(?:"([^"]+)"|([^\s;]+))/i.exec(type) ?? [];
+  const line = quoted ?? bare;
+  if (line === undefined) return jsonFrom(text);
+  const pairs = pairsFrom(text, line);
+  return pairs && { written: 'parts', of: { all: groupOf(pairs) } };
+}
+
+const PART =
+  /^\r\ncontent-disposition: form-data; name="([^"\r\n]*)"(; filename="")?(?:\r\ncontent-type: [^\r\n]*)?\r\n\r\n(.*)\r\n$/is;
+
+/** What is in each part. Undefined when there is a file in one, or something that no form of a browser has. */
+function pairsFrom(text: string, line: string): [string, string][] | undefined {
+  const [before, ...parts] = text.split(`--${line}`);
+  if (before !== '' || !/^--\s*$/.test(parts.pop() ?? '')) return undefined;
+  const pairs: [string, string][] = [];
+  for (const part of parts) {
+    const [, name, isFile, value = ''] = PART.exec(part) ?? [];
+    if (name === undefined || (isFile && value)) return undefined;
+    // A place for a file that nobody has picked. It says as much when it is not there.
+    if (isFile) continue;
+    const called = name.replaceAll(/%0D%0A|%22/gi, (sign) => (sign === '%22' ? '"' : '\n'));
+    pairs.push([called, value.replaceAll('\r\n', '\n')]);
+  }
+  return pairs.length > 0 ? pairs : undefined;
 }
 
 /** The names in a form, or behind the "?" of an address. */
-export function groupFrom(text: string): Record<string, Sent> {
+export const groupFrom = (text: string): Record<string, Sent> => groupOf(new URLSearchParams(text));
+
+function groupOf(pairs: Iterable<[string, string]>): Record<string, Sent> {
   const all = new Map<string, Sent[]>();
-  for (const [name, value] of new URLSearchParams(text)) {
+  for (const [name, value] of pairs) {
     all.set(name, [...(all.get(name) ?? []), unpacked(value)]);
   }
   return Object.fromEntries(

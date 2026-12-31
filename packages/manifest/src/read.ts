@@ -122,7 +122,8 @@ const verbs = {
   see: ["see('Sent')", ([text = '']): Doing => ({ do: 'see', text })],
   via: ["via('google.com')", ([site = '']): Doing => ({ do: 'via', site: siteCalled(site) })],
 } satisfies Record<string, [example: string, make: (given: string[]) => Doing]>;
-const others = ['maybe', 'get', 'send', 'cookie', 'page', 'number', 'form', 'json'] as const;
+const writers = ['form', 'parts', 'json'] as const satisfies Way[];
+const others = ['maybe', 'get', 'send', 'cookie', 'page', 'number', ...writers] as const;
 type Word = keyof typeof verbs | (typeof others)[number];
 const words = [...Object.keys(verbs), ...others] as Word[];
 class Verb {
@@ -360,9 +361,7 @@ class Reader {
       if (called instanceof Verb) {
         if (called.name === 'cookie') return cookieFrom(node, given);
         if (called.name === 'page') return pageFrom(node, given);
-        if (called.name === 'form' || called.name === 'json') {
-          return writtenFrom(node, called.name, given);
-        }
+        if (isWriter(called.name)) return writtenFrom(node, called.name, given);
         if (called.name === 'number') return countFrom(node, given);
         if (called.name === 'get') return new Step(askingFrom(node, given));
         if (called.name === 'send') return new Step(sendingFrom(node, given));
@@ -375,6 +374,7 @@ class Reader {
 }
 
 const isThing = (name: string): name is Thing => things.includes(name as Thing);
+const isWriter = (name: Word): name is Way => writers.includes(name as Way);
 const isVerb = (name: string): name is Word => words.includes(name as Word);
 const wordFor = (name: string): Value | undefined => {
   if (name === 'site') return SITE;
@@ -592,19 +592,24 @@ function sendingFrom(node: AnyNode, [to, what, more, ...others]: Value[]): Sendi
 }
 
 function bodyFrom(node: AnyNode, what: Value, headers: Record<string, Header>): { body: Sent } {
-  checkType(node, headers, what instanceof Written && what.way === 'form');
+  const way = what instanceof Written && what.way !== 'json' ? what.way : undefined;
+  checkType(node, headers, way);
+  // Only all of it can be in parts.
+  if (what instanceof Written && way === 'parts') {
+    return { body: { written: way, of: sentFrom(node, what.of) } };
+  }
   return { body: sentFrom(node, what) };
 }
 
 /** What is said about it has to be what it is. */
-function checkType(node: AnyNode, headers: Record<string, Header>, isForm: boolean): void {
+function checkType(node: AnyNode, headers: Record<string, Header>, way?: Way): void {
   const type = Object.entries(headers).find(([name]) => /^content-type$/i.test(name))?.[1];
   if (type === undefined) return;
-  if (isForm) throw wrong(node, 'form(…) says content-type already.');
+  if (way) throw wrong(node, `${way}(…) says content-type already.`);
   if (typeof type === 'string' && !/form/i.test(type)) return;
   throw wrong(
     node,
-    "Write form({ text: '{text}' }) for a form, and no content-type. One with files in it can't be sent like this: take steps on the page.",
+    "Write form({ text: '{text}' }) for a form, or parts({ text: '{text}' }) for multipart/form-data, and no content-type. One with files in it can't be sent like this: take steps on the page.",
   );
 }
 
@@ -616,7 +621,10 @@ function sentFrom(node: AnyNode, value: Value, name = 'This'): Sent {
   }
   if (value instanceof Loan) return value.lent;
   if (value instanceof Count) return { number: value.text };
-  if (value instanceof Written) return { written: value.way, of: sentFrom(node, value.of, name) };
+  if (value instanceof Written) {
+    if (value.way === 'parts') throw wrong(node, 'parts(…) has to be all that is sent.');
+    return { written: value.way, of: sentFrom(node, value.of, name) };
+  }
   if (Array.isArray(value)) return value.map((one) => sentFrom(node, one, name));
   if (!(value instanceof Group)) {
     throw wrong(node, `${name} is nothing to send. Write it like: ${SEND}`);
@@ -629,14 +637,15 @@ function sentFrom(node: AnyNode, value: Value, name = 'This'): Sent {
   return { all: Object.fromEntries(all) };
 }
 
-const FORM = "Write it like: form({ text: '{text}', tags: ['a', 'b'] })";
+const formLike = (way: Way) => `Write it like: ${way}({ text: '{text}', tags: ['a', 'b'] })`;
 const JSON_TEXT = "Write it like: json({ id: '{id}' }), for data that a site wants as a text";
 
-/** form({ text: '{text}' }), json({ id: '{id}' }) */
+/** form({ text: '{text}' }), parts({ text: '{text}' }), json({ id: '{id}' }) */
 function writtenFrom(node: AnyNode, way: Way, [of, ...others]: Value[]): Written {
-  if (of === undefined || others.length > 0) throw wrong(node, way === 'form' ? FORM : JSON_TEXT);
+  const right = way === 'json' ? JSON_TEXT : formLike(way);
+  if (of === undefined || others.length > 0) throw wrong(node, right);
   if (way === 'json') return new Written(way, of);
-  if (!(of instanceof Group)) throw wrong(node, FORM);
+  if (!(of instanceof Group)) throw wrong(node, right);
   // A list is there a few times. What is more than that has to be written as a text too.
   const isFlat = (one: Value) => !Array.isArray(one) && !(one instanceof Group);
   const isRight = [...of.all.values()].flat().every(isFlat);

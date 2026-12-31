@@ -89,7 +89,7 @@ export async function stepFor(
   if (![...methods, 'GET'].includes(method)) return no(`It is asked with ${method}`);
   const what = method === 'GET' ? {} : bodyOf(request);
   if (!what) {
-    const kind = /multipart/i.test(typeOf(request)) ? 'files, or a form that can have some' : '';
+    const kind = /multipart/i.test(typeOf(request)) ? 'files' : '';
     return no(`It sends ${kind || 'something that is no JSON and no form'}`);
   }
   const url = URL.parse(quiet(request.url()));

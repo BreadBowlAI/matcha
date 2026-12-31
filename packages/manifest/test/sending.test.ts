@@ -22,7 +22,7 @@ import {
 } from '../src/index.ts';
 
 const code = (steps: string) =>
-  `import { click, cookie, form, get, go, json, maybe, number, page, see, send, site } from 'matcha';
+  `import { click, cookie, form, get, go, json, maybe, number, page, parts, see, send, site } from 'matcha';
    export default site('shop.example', { shortcuts: { tell: ${steps} } });`;
 const tell = (steps: string) => {
   const [shortcut] = readManifest(code(steps)).shortcuts;
@@ -148,6 +148,12 @@ describe('sending something to a site', () => {
     [`send('POST /a', {}, { body: {} })`, 'There is no body here. There can be: { read:'],
     [`send('POST /a', {}, 'form')`, 'Only this can come after it: { read:'],
     [`send('POST /a', form('a'))`, 'Write it like: form({'],
+    [`send('POST /a', parts('a'))`, 'Write it like: parts({'],
+    [`send('POST /a', { a: parts({ b: 'c' }) })`, 'has to be all that is sent'],
+    [
+      `send('POST /a', parts({}), { headers: { 'content-type': 'a' } })`,
+      'parts(…) says content-type already',
+    ],
     [`send('POST /a', form({ a: { b: 'c' } }))`, 'Data goes in one like: json({'],
     [`send('POST /a', form({ a: [['b']] }))`, 'Data goes in one like: json({'],
     [`send('POST /a', { a: json() })`, 'Write it like: json({'],
@@ -205,6 +211,29 @@ describe('what a page has sent', () => {
     expect(step('{"a":1}', 'application/x-www-form-urlencoded')).toBe(`send('POST /a', { a: 1 })`);
     expect(sentFrom('hello', 'text/plain')).toBeUndefined();
     expect(sentFrom('--x\r\n', 'multipart/form-data; boundary=x')).toBeUndefined();
+  });
+
+  it('knows a form in parts, as long as no file is in it', () => {
+    const type = 'multipart/form-data; boundary=x1';
+    const part = (name: string, text: string, more = '') =>
+      `--x1\r\nContent-Disposition: form-data; name="${name}"${more}\r\n\r\n${text}\r\n`;
+    const none = '; filename=""\r\nContent-Type: application/octet-stream';
+    const sent = `${part('title', 'Tea & "cake"')}${part('to', 'a')}${part('to', 'b')}${part('a%22b', '1\r\n--2')}${part('photo', '', none)}--x1--\r\n`;
+    const said = step(sent, type);
+    expect(said).toBe(
+      `send('POST /a', parts({ title: 'Tea & "cake"', to: ['a', 'b'], 'a"b': '1\\n--2' }))`,
+    );
+    const out = writtenOut(only(said).body);
+    expect(sentFrom(out?.text ?? '', out?.type ?? '')).toEqual(sentFrom(sent, type));
+    // What is sent can't end its own part.
+    const odd: Sent = { written: 'parts', of: { all: { a: '\r\n------matcha--', b: 'c' } } };
+    const again = writtenOut(odd);
+    expect(sentFrom(again?.text ?? '', again?.type ?? '')).toEqual({
+      ...{ written: 'parts', of: { all: { a: '\n------matcha--', b: 'c' } } },
+    });
+    const file = '; filename="a.txt"\r\nContent-Type: text/plain';
+    expect(sentFrom(`${part('a', 'b')}${part('c', 'd', file)}--x1--\r\n`, type)).toBeUndefined();
+    expect(sentFrom(part('a', 'b'), type)).toBeUndefined();
   });
 
   it('has no blanks of its own', () => {

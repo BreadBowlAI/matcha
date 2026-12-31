@@ -621,7 +621,8 @@ tries again by itself. All pages in Chromium live with that, and Matcha can't sw
 
 ### What can be sent
 
-JSON, or what a form on a page sends: `form({ text: '{text}' })`. Some sites want data as a text inside of other data, and then
+JSON, or what a form on a page sends: `form({ text: '{text}' })`. A form that can have files in it is sent in another way, also
+when it has none, and that is `parts({ text: '{text}' })`. Some sites want data as a text inside of other data, and then
 there is `json({ … })`. A blank is always a text. For a site that wants a number there is `number('{stars}')`, and when that is
 no number, nothing is sent. What goes in a blank is never read as a part of the rest:
 a text with quotes or brackets in it stays a text.
