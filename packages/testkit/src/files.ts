@@ -88,6 +88,18 @@ export function filesContract(name: string, makeHost: () => Promise<RunnerHost>)
         expect((await runner.look(tab)).notices).toEqual([]);
       });
 
+      it('waits for what goes in an empty tab, and not for a tab that has something', async ({
+        runner,
+      }) => {
+        const { tab, ref } = await visit(runner);
+        const late = await runner.download(tab, { ref: ref('Open paper much later'), most });
+        expect(said(late)).toEqual([['report.csv', REPORT]]);
+        const start = Date.now();
+        const list = await runner.download(tab, { ref: ref('Open a list'), most });
+        expect(list.files).toEqual([]);
+        expect(Date.now() - start).toBeLessThan(8_000);
+      });
+
       it('gets what is behind a link in a page inside the page', async ({ runner }) => {
         const { tab, page } = await visit(runner);
         const inner = [...page.matchAll(/"(?:Report|Paper)" \[(f\d+e\d+)\]/g)].map(

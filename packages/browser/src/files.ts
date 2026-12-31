@@ -294,14 +294,15 @@ export class Files {
   ): Promise<boolean | undefined> {
     const { page, loading } = tab;
     const left = () => Math.max(0, until - Date.now());
-    const enough = wasStill ? until : Date.now() + BUSY_MS;
+    const [busy, enough] = [Date.now() + BUSY_MS, wasStill ? until : Date.now() + BUSY_MS];
     for (;;) {
       const found = await answer();
       if (found !== undefined || page.isClosed() || left() === 0) return found;
       const isAway = loading.isAway || tab.opened?.loading.isAway || this.#opening.size > 0;
       if (ms === undefined && !isAway) {
         const idle = await soon(loading.idleFor(), left(), 0);
-        if (idle > STILL_MS || Date.now() > enough) return undefined;
+        const isStill = idle > STILL_MS && (Date.now() > busy || !(await isEmpty(tab.opened)));
+        if (isStill || Date.now() > enough) return undefined;
       }
       await sleep(50);
     }
@@ -434,6 +435,13 @@ export class Files {
   }
 
   #say = (command: string) => `matcha ${commandIn(this.#options.name, command)}`;
+}
+
+/** Nobody opens a tab to leave it empty: what goes in there still has to come. */
+async function isEmpty(tab: Tab | undefined): Promise<boolean> {
+  if (!tab || tab.page.isClosed() || tab.page.url() !== 'about:blank') return false;
+  const hasSome = tab.page.evaluate(() => document.body?.hasChildNodes() ?? false);
+  return !(await hasSome.catch(() => true));
 }
 
 /** What a site sent, while Chromium waits to hear what to do with it. */

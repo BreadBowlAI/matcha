@@ -108,6 +108,8 @@ const FILES = `
   <a href="/files/slow.csv">Slow link</a>
   <button id="opens">Open paper</button>
   <button id="late">Open paper late</button>
+  <button id="later">Open paper much later</button>
+  <button id="writes">Open a list</button>
   <button id="news">Open news</button>
   <button id="made">Made here</button>
   <button id="blob">Made in a new tab</button>
@@ -129,10 +131,13 @@ const FILES = `
     };
     const on = (id, work) => { document.getElementById(id).onclick = work; };
     on('opens', () => window.open('/files/paper'));
-    on('late', () => {
+    const openLate = (ms) => {
       const tab = window.open('about:blank');
-      setTimeout(() => { tab.location = '/files/report.csv'; }, 300);
-    });
+      setTimeout(() => { tab.location = '/files/report.csv'; }, ms);
+    };
+    on('late', () => openLate(300));
+    on('later', () => openLate(2500));
+    on('writes', () => window.open('about:blank').document.write('<p>Three teas</p>'));
     on('news', () => window.open('/files/about'));
     on('made', () => save('data:text/plain,made here', 'made.txt'));
     on('blob', () => window.open(paper()));
