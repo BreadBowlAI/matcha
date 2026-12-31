@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { textOf } from '../src/fields.ts';
 import { type Once, waysFrom } from '../src/keeping.ts';
-import type { Asking, Sending, Sent } from '../src/sending.ts';
+import { type Asking, type Sending, type Sent, sentFrom } from '../src/sending.ts';
 import { PageWords } from '../src/words.ts';
 import { writeAsking } from '../src/write.ts';
 
@@ -315,6 +315,33 @@ describe('working out a shortcut', () => {
     expect((await work([parts], { repo: 'ada/engine' })).unclear).toEqual([
       '"ada/engine" is more than one part of the address. Give each a blank of its own, like repo1=ada repo2=engine.',
     ]);
+  });
+
+  it('knows what each change is called in a list of changes', async () => {
+    const op = (path: string, value: unknown) => ({ op: 'replace', path, value });
+    const patch = (...all: unknown[]) => {
+      const body = sentFrom(JSON.stringify(all), 'application/json-patch+json') ?? null;
+      return { ...found, step: send('/api/teas/75', { method: 'PATCH', body }), data: undefined };
+    };
+    const both = patch(op('/rank', 2), op('/shelf/size', 2), op('/title', 'Tea'));
+    const { ways } = await work([both], { id: '75', rank: '2' });
+    expect(ways[0]?.steps[0]).toMatchObject({
+      address: '/api/teas/{id}',
+      body: [
+        { all: { op: 'replace', path: '/rank', value: { number: '{rank}' } } },
+        { all: { path: '/shelf/size', value: 2 } },
+        { all: { path: '/title' } },
+      ],
+    });
+    expect((await work([both], { id: '75', count: '2' })).unclear).toEqual([
+      '"2" is there 2 times: rank, size. Call the blank the same as the right one.',
+    ]);
+    // What it does with it, and where, are no values that someone gave.
+    const { near } = await work([both], { id: '75', rank: 'High', how: 'replace' });
+    expect(near).toMatchObject({
+      ...{ has: ['id'], lacks: ['rank', 'how'] },
+      sent: ['rank=2', 'size=2', 'title=Tea'],
+    });
   });
 
   it('leaves what a page lends as it is, and looks there without the search', async () => {

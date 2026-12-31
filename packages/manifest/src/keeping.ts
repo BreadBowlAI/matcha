@@ -14,6 +14,7 @@ import { type Seen, seenIn } from './seen.ts';
 import {
   type Asking,
   addressOf,
+  calledAt,
   isNumber,
   type Leaf,
   namesAlong,
@@ -113,8 +114,8 @@ function withValues(
     }
     if (typeof leaf !== 'string' && typeof leaf !== 'number' && !isCounted) return leaf;
     const text = isCounted ? leaf.number : String(leaf);
-    const called = String(way.findLast((part) => typeof part === 'string') ?? '');
-    const changed = put({ called, text });
+    const called = calledAt(step.body, way);
+    const changed = called === undefined ? undefined : put({ called, text });
     if (changed === undefined) return leaf;
     if (typeof leaf === 'string') return changed;
     // A number stays a number.

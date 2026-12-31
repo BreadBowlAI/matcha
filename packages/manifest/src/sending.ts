@@ -149,17 +149,29 @@ export const textsAlong = (step: Along): string[] =>
   });
 
 /**
- * The names of what is in the body, without what only the browser knows. A change can also say where it
- * goes, like { path: '/done', value: true }, and then that is its name. In a form it can be "issue[title]".
+ * What a site calls a value that goes along. A change can say where it goes, like { op: 'add', path: '/done',
+ * value: true }, and then that is its name. In a form it can be "issue[title]". Undefined for the op and the path
+ * themselves, because nobody gave those.
  */
+export function calledAt(body: Sent | undefined, spot: Spot): string | undefined {
+  const name = String(spot.findLast((part) => typeof part === 'string') ?? '');
+  const beside = (part: string) =>
+    body === undefined || spot.at(-1) !== name
+      ? undefined
+      : seenAt({ headers: {}, query: {}, body }, [...spot.slice(0, -1), part]);
+  const place = beside('path');
+  if (place?.startsWith('/')) {
+    if (name === 'value') return place.split('/').findLast((part) => /[^\d-]/.test(part)) ?? name;
+    if (/^(?:op|path|from)$/.test(name) && beside('op')) return undefined;
+  }
+  return /\[([^[\]]+)\]$/.exec(name)?.[1] ?? name;
+}
+
+/** The names of what is in the body, without what only the browser knows. */
 export function namesSent(body: Sent): string[] {
-  const seen = { headers: {}, query: {}, body };
-  const names = along({ headers: {}, body }).flatMap(({ leaf, spot }) => {
-    const name = spot.findLast((part) => typeof part === 'string');
-    if (isLent(leaf) || spot.length === 1 || typeof name !== 'string') return [];
-    const place = name === 'value' ? seenAt(seen, [...spot.slice(0, -1), 'path']) : undefined;
-    return place?.split('/').at(-1) ?? /\[([^[\]]+)\]$/.exec(name)?.[1] ?? name;
-  });
+  const names = along({ headers: {}, body }).flatMap(({ leaf, spot }) =>
+    isLent(leaf) || spot.length === 1 ? [] : (calledAt(body, spot) ?? []),
+  );
   return [...new Set(names)];
 }
 
