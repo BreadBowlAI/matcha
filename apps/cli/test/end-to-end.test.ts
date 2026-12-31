@@ -483,7 +483,7 @@ describe('matcha, from end to end', () => {
     expect(await matcha('secret', 'tag', 'shop', 'site')).toMatch(/^site .*tags: shop$/);
     await page.reload();
     const tags = now.getByRole('group', { name: 'Tags' }).getByRole('button');
-    expect(await tags.allInnerTexts()).toEqual(['All', 'client-a', 'shop', 'No tag']);
+    await expect.poll(() => tags.allInnerTexts()).toEqual(['All', 'client-a', 'shop', 'No tag']);
     await tags.getByText('No tag').click();
     await expect.poll(() => list.getByRole('button').allInnerTexts()).toHaveLength(2);
     await tags.getByText('client-a').click();
