@@ -37,9 +37,8 @@ Every job gets a fresh copy of its site, with the same data in it: 40 repositori
 will come again, and may leave notes and scripts in a folder, or use what its tool has for that. In the second round a new agent
 gets that folder, the same tool and another table. The single jobs only have the first round.
 
-**Known before:** Matcha was made better with the help of `issues-file` and `issues-read`, on another copy of this data: two
-faults were found and fixed that way. The other jobs were not tried with any tool before the test. The two are shown apart from the
-others, so everybody can see if that matters.
+**Known before:** Matcha was made better with the help of `issues-file` and `issues-read`. The other table jobs were not tried with
+any tool before the test. The two are shown apart from the others, so everybody can see if that matters.
 
 ## The same for all
 
@@ -50,8 +49,9 @@ others, so everybody can see if that matters.
   `tail`, `grep`, `ls`, `echo`, `sleep`), and files in its own work folder. It has no free terminal, so no shell loops and no Python.
 - All that a tool offers itself is allowed, also code and loops: `run-code` with a file for Playwright CLI, `browser_run_code` for
   Playwright MCP, `batch` and `eval` for agent-browser, `all` and `run --each` for Matcha.
-- **What that means for the result:** with a free terminal, an agent could make a long script out of a table with a small program,
-  and here it has to write the rows out. That helps tools that can read a table. It has to be said next to every number.
+- **What that means for the result:** with a free terminal, an agent has more ways to bring a table to its tool. Here it has to
+  find one that the tool has itself. In practice all four could: agents with
+  the other three put the table in a file field of a page, and read it there with a bit of code. But it can still help some tools more than others, so it has to be said next to every number.
 - At most 15 minutes and 3 dollars (list price) for a job.
 - One try. A job is only done again when the test itself broke, and that is noted.
 - The order is drawn at random. At most 4 jobs run at the same time.
@@ -69,3 +69,23 @@ Playwright MCP 0.0.88 and agent-browser 0.45.1. Matcha is the state of this bran
 3. **AI use**: at list price, as the model's maker counts it.
 
 Time and AI use are compared on jobs that both tools got right. Everything is shown, also what Matcha loses.
+
+## What practice showed, before the test
+
+All four tools were tried on `one-issue`, `one-task`, `issues-file` and `issues-read`, with other tables than in the test. All were
+right each time. Matcha was the slowest of the four at first: 60 seconds for `issues-file`, and the others 28 to 35. The agents with
+the other tools did not click. They wrote a small program that runs in the page, and asked the site directly. Matcha has no command
+for that, because such code could read every cookie and carry a password past the hiding.
+
+What was changed in Matcha because of that, for everybody and not for this test:
+
+| What was seen                                                        | What changed                                                       |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| "Done: all 38" proves nothing, so the agent read all 40 issues again | The answer shows for each row what the site made, like its address |
+| The agent typed a table of 40 rows again, to save it                 | `--to out.csv`                                                     |
+| It had trouble to leave out the row that it did by hand              | `--rows 2-`                                                        |
+| It looked up how to do the same for a table                          | `keep` says it                                                     |
+| `matcha <address> --find "text"` was refused, twice                  | It works                                                           |
+| Columns came back in another order than the shortcut has them        | They come in that order                                            |
+
+Nothing in Matcha or in the test is changed after this. Practice runs do not count.

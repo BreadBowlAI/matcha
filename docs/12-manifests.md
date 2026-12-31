@@ -186,6 +186,9 @@ One mistake would be a hundred mistakes, so this is careful:
 | The site says a number, or where the new thing is               | Shows that next to its row, so nobody has to look again            |
 | Steps that need a page                                          | Four pages at a time, and closes them. In a tab: one after another |
 
+`--rows 2-` leaves out the first one, because someone did that on the page. And `--rows 40-99` goes on where it stopped.
+`--to out.csv` saves the table that comes back, so no agent has to type it again.
+
 It never asks a site more than six things at a time. That is what a browser does too when it opens a single page.
 
 ### Kept from what you did
