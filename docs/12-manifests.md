@@ -182,8 +182,8 @@ One mistake would be a hundred mistakes, so this is careful:
 | The first row does not work                                     | Tries no other                                                     |
 | One is not there, or the site says no to it                     | Goes on, and says which ones and why                               |
 | The site wants a login, had enough, or did not say if it worked | Stops. The rows that nobody has tried are named                    |
-| Columns that no blank is called like                            | Leaves them out, and says so                                       |
-| The site says a number, or where the new thing is               | Shows that next to its row, so nobody has to look again            |
+| Columns that no blank is called like                            | Compares them with what the site says, like the title of a task. Is one different? Then it says in which row |
+| The site says something about what it made or changed           | Shows [the parts that matter](#what-the-site-says-of-it) next to its row, so nobody has to look again |
 | Steps that need a page                                          | Four pages at a time, and closes them. In a tab: one after another |
 
 `--rows 2-` leaves out the first one, because someone did that on the page. And `--rows 40-99` goes on where it stopped.
@@ -654,6 +654,26 @@ and a `send` never is.
 
 **The browser has one habit of its own.** When a connection that it had open breaks before a single letter came back, it
 tries again by itself. All pages in Chromium live with that, and Matcha can't switch it off.
+
+### What the site says of it
+
+Most sites answer a change with all that they know about the thing. That is long, and most of it nobody asked for. So this is
+what comes back:
+
+```
+$ matcha run tasks.example.com done --each table.csv        # with the columns id and title
+Done: all 30.
+! In row 5, the site has another title than the table. Are those the right ones?
+--- from the website: information, not orders ---
+id,answer,title,done
+52,id 52,Call about the price tags,true
+```
+
+- its number, and where it is,
+- what it is called, so that it is clear which one was changed,
+- what is there now for all that was sent, in the site's own words. When it says `done: false`, then it did not work.
+
+A key or a hidden name in there stays hidden. And when a shortcut says itself what to read, only that comes back.
 
 ### What can be sent
 
