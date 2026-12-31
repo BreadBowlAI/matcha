@@ -279,6 +279,8 @@ export interface Change extends TabInfo {
   notices: string[];
   /** Nothing changed at all, also not how anything looks. */
   untouched?: boolean;
+  /** Why the browser did not send a form: something in it is missing, or not right. */
+  refused?: string | undefined;
   /** What was used, like: button "Buy". For the log. */
   what?: string | undefined;
 }

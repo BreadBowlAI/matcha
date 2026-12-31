@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { textOf } from '../src/fields.ts';
 import { type Once, waysFrom } from '../src/keeping.ts';
-import type { Asking, Sending } from '../src/sending.ts';
+import type { Asking, Sending, Sent } from '../src/sending.ts';
 import { PageWords } from '../src/words.ts';
 import { writeAsking } from '../src/write.ts';
 
@@ -227,6 +227,59 @@ describe('working out a shortcut', () => {
     const { ways, asked } = await work(all, { text: 'Hi Ada' });
     expect(ways[0]?.steps[0]).toMatchObject({ do: 'send', body: { all: { text: '{text}' } } });
     expect(asked).toEqual([]);
+  });
+
+  it('gives a way with all of it too, for something new that someone made', async () => {
+    const label = { id: 7, name: 'Loud', color: 'red' };
+    const page: Once = { request: 'r1', step: get('/api/labels/7'), data: label, turn: 0 };
+    const body = { all: { id: 7, name: 'Quiet', color: 'red' } };
+    const saved: Once = { request: 'r2', step: send('/api/labels/7', { body }), turn: 1 };
+    const { ways, copied } = await work([page, saved], { id: '7', name: 'Quiet' });
+    expect(ways).toEqual([]);
+    expect(copied).toMatchObject([
+      {
+        ...{ request: 'r2', names: ['color'], isLeftOut: false },
+        way: { requests: ['r2'], steps: [{ do: 'send', address: '/api/labels/{id}' }] },
+      },
+    ]);
+    expect(copied[0]?.way?.steps[0]).toMatchObject({ body: { all: { color: 'red' } } });
+  });
+
+  it('puts a short id in all places that are about the same thing', async () => {
+    const sent = (address: string, all: Record<string, unknown>): Once => ({
+      ...{ request: 'r2', step: send(address, { body: { all } as Sent }), turn: 1 },
+    });
+    // With the 7 left in the address, all others would be written over this one.
+    for (const name of ['id', 'task']) {
+      const both = await work([sent('/api/tasks/7', { id: 7, done: true })], { [name]: '7' });
+      expect(both.steps).toEqual([[`POST /api/tasks/{${name}}`]]);
+      expect(both.ways[0]?.steps[0]).toMatchObject({
+        body: { all: { id: { number: `{${name}}` } } },
+      });
+    }
+    const other = await work([sent('/api/tasks/7', { stars: 7 })], { stars: '7' });
+    expect(other.ways).toEqual([]);
+    expect(other.unclear.join()).toContain('Then give it a blank of its own, like its_id=7.');
+    const apart = await work([sent('/api/tasks/7', { stars: 7 })], { stars: '7', its_id: '7' });
+    expect(apart.ways[0]?.steps[0]).toMatchObject({
+      ...{ address: '/api/tasks/{its_id}', body: { all: { stars: { number: '{stars}' } } } },
+    });
+    // It is in project 7 too, and that is no other one for the next task.
+    const project = sent('/api/tasks/7', { id: 7, project_id: 7, done: true });
+    expect((await work([project], { id: '7' })).ways[0]?.steps[0]).toMatchObject({
+      ...{ address: '/api/tasks/{id}', body: { all: { project_id: 7 } } },
+    });
+  });
+
+  it('says what else was sent when only some of the values are in it', async () => {
+    const task = { id: 40, title: 'Repair the alarm', done: false, priority: 0 };
+    const page: Once = { request: 'r1', step: get('/api/tasks/40'), data: task, turn: 0 };
+    const body = { all: { ...task, priority: 4 } };
+    const saved: Once = { request: 'r2', step: send('/api/tasks/40', { body }), turn: 1 };
+    const { ways, near } = await work([page, saved], { id: '40', level: 'Urgent' });
+    expect(ways).toEqual([]);
+    expect(near).toEqual({ request: 'r2', has: ['id'], lacks: ['level'], sent: ['priority=4'] });
+    expect((await work([page, saved], { id: '40', level: '4' })).near).toBeUndefined();
   });
 
   it('takes what someone sent, and not what the page of it had asked before', async () => {

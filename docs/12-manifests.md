@@ -269,6 +269,7 @@ version: 16.0.0
 | Two things in two answers                  | Makes two steps, which are asked at the same time                              |
 | A project and a person, in one answer      | Gives [a list of each kind](#a-list-of-each-kind)                              |
 | A few places say the same                  | Takes the one that is called the same. Data comes before what is only written  |
+| `closed=2`, where the page says "2 Closed" | Gives the number beside that word, and no other 2 on the page                  |
 | Something in a page that is made of blocks | Goes by a name that nothing else there has, and not by the number of the block |
 | One thing in a list of other things        | Keeps nothing, and says what is beside it. See below                           |
 | Something that is nowhere                  | Keeps nothing. It names what is missing, and who has the rest                  |
@@ -309,7 +310,9 @@ What then?
 - **For all others, nothing is kept.** It names what went along. The steps on the page are the right way then: there, each one
   has its own title in the form.
 
-A form for something new comes empty, and is the same for everyone. So that one is kept, and that is most of them.
+A form for something new comes empty, and is the same for everyone. So that one is kept, and that is most of them. Some come
+with a few things filled in, like a color or a branch, and Matcha can't tell those from what one thing has. Whoever did it can:
+`--new` says that it made something new, and changed nothing that was there. Then each new one gets the same there.
 
 It can only see what the page has told it. So look at the steps before you give it a table, and let the first row go alone.
 
@@ -452,14 +455,16 @@ export default site('linkedin.com', {
 });
 ```
 
-| Path                       | What it gives                                                         |
-| -------------------------- | --------------------------------------------------------------------- |
-| `'(h1)'`                   | What is written there, in the first one                               |
-| `'(li.post)[](h3)'`        | The same for each row. A row without it has nothing there, and stays  |
-| `'(li.post)[:10](h3)'`     | The first ten                                                         |
-| `'(a)@href'`               | What an element says about itself. A link is always its whole address |
-| `'(h3)@own'`               | Only its own words, without those of what is inside of it             |
-| `'(tr)[(th)=License](td)'` | The one in the row that says "License"                                |
+| Path                          | What it gives                                                         |
+| ----------------------------- | --------------------------------------------------------------------- |
+| `'(h1)'`                      | What is written there, in the first one                               |
+| `'(li.post)[](h3)'`           | The same for each row. A row without it has nothing there, and stays  |
+| `'(li.post)[:10](h3)'`        | The first ten                                                         |
+| `'(a)@href'`                  | What an element says about itself. A link is always its whole address |
+| `'(h3)@own'`                  | Only its own words, without those of what is inside of it             |
+| `'(b.sold)@number'`           | The only number in it: 1,204 for "1,204 sold"                         |
+| `'(a)[@words=Closed]@number'` | The same, of the link that has this beside its number: "2 Closed"     |
+| `'(tr)[(th)=License](td)'`    | The one in the row that says "License"                                |
 
 The page is not opened for that. Matcha asks for it and reads it, and nothing in it runs. That takes one question, where the
 whole page takes a hundred.

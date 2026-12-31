@@ -111,6 +111,15 @@ describe('the other fields of a form', () => {
     expect(copiedIn(add, same)).toBeUndefined();
   });
 
+  it('does not take a count of 0 for something that anyone filled in', () => {
+    const label = send('POST /ada/{repo}/labels', form({ name: '{about}', order: '0', color: '' }));
+    const empty = [field('name'), field('exclusive'), field('order', '0'), field('color')];
+    const here = { values: given, before: [], from, form: empty };
+    expect(copiedIn(label, here)).toBeUndefined();
+    const filled = { ...here, form: [...empty, field('website', 'https://ada.example')] };
+    expect(copiedIn(label, filled)?.names).toContain('order');
+  });
+
   it('sees a hidden id of that one', () => {
     const say = send('POST /ada/{repo}/say', form({ text: '{about}', repo_id: '7431', yes: '1' }));
     const hidden = [field('text'), field('repo_id', '7431', true), field('yes', '1', true)];

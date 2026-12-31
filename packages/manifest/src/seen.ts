@@ -4,6 +4,7 @@ import {
   AS_WORDS,
   type Beside,
   bare,
+  countedIn,
   type Doubt,
   isAlways,
   isRough,
@@ -16,6 +17,7 @@ import {
   type ShownParts,
   shortWay,
   textAt,
+  usualLength,
   without,
 } from './shown.ts';
 import type { PageWords } from './words.ts';
@@ -31,6 +33,8 @@ interface Place {
   many: number[];
   /** It says that, and nothing else. */
   isAll: boolean;
+  /** What the page calls it there. */
+  label?: string | undefined;
 }
 
 /** A menu says "flex" on the page about grid too, so there it is not the name of what the page is about. */
@@ -57,6 +61,8 @@ function sayer(page: PageWords, text: string): (value: string) => 'all' | 'part'
   const whole = (address: string) => bare(URL.parse(address, page.url)?.href ?? address);
   return (value) => {
     if (isLink) return whole(value) === whole(text) ? 'all' : undefined;
+    // "#2" is the name of something, and nobody counts with it.
+    if (/^\d+$/.test(text) && /^#\d+$/.test(value)) return undefined;
     const said = page.said(value).ways.map((way) => way.join(' '));
     if (wanted === '' || said.length === 0) return undefined;
     const [first = ''] = said;
@@ -76,11 +82,11 @@ function placesIn(
 ): Map<string, Place[]> {
   const found = new Map<string, Place[]>(Object.keys(seen).map((name) => [name, []]));
   const sayers = Object.entries(seen).map(([name, text]) => ({ name, says: sayer(page, text) }));
-  const add = (path: Path, many: number[], text: string) => {
+  const add = (path: Path, many: number[], text: string, label?: string, isCounted = false) => {
     if (isItsAlone(path, beside) || isInMenu(path, text, beside)) return;
     for (const { name, says } of sayers) {
-      const how = says(text);
-      if (how) found.get(name)?.push({ path, many, isAll: how === 'all' });
+      const how = isCounted && !isCalled([], name, label) ? undefined : says(text);
+      if (how) found.get(name)?.push({ path, many, isAll: how === 'all', label });
     }
   };
   const walk = (value: unknown, path: Path, many: number[]): void => {
@@ -104,7 +110,12 @@ function placesIn(
     }
   };
   walk(data, [], []);
-  for (const { path } of labelledIn(data, beside)) add(path, [], textAt(data, path) ?? '');
+  for (const { path, label } of labelledIn(data, beside)) {
+    add(path, [], textAt(data, path) ?? '', label);
+  }
+  for (const { path, label } of countedIn(data)) {
+    add(path, [], textAt(data, path) ?? '', label, true);
+  }
   for (const [name, places] of found) {
     if (places.some(({ isAll }) => isAll)) {
       found.set(
@@ -116,11 +127,11 @@ function placesIn(
   return found;
 }
 
-/** "closed" is what the site calls closedCount. */
-function isCalled(path: Path, name: string): boolean {
+/** "closed" is what the site calls closedCount, or "2 Closed". */
+function isCalled(path: Path, name: string, label?: string): boolean {
   const small = (text: string) => text.toLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, '');
   const names = path.filter((part) => typeof part === 'string' && !isRough(part)).slice(-2);
-  const [its, wanted] = [names.map((one) => small(String(one))), small(name)];
+  const [its, wanted] = [[...names, label ?? ''].map((one) => small(String(one))), small(name)];
   return its.some((one) => one.length > 2 && (one.includes(wanted) || wanted.includes(one)));
 }
 
@@ -132,11 +143,11 @@ function bestOf(
   places: Place[],
   { parent, other, isLike }: Beside & { parent?: string | undefined } = {},
 ): Place | undefined {
-  const rank = ({ path }: Place) =>
+  const rank = ({ path, label }: Place) =>
     oddness(path) +
     // What another one of the same kind does not have there is only there by chance.
     (isLike && textAt(other, path) === undefined ? 25 : 0) -
-    (isCalled(path, name) ? 15 : 0) -
+    (isCalled(path, name, label) ? 15 : 0) -
     (parent !== undefined && parentOf(path) === parent ? 12 : 0);
   return places.toSorted((a, b) => rank(a) - rank(b))[0];
 }
@@ -195,13 +206,15 @@ function rowsLike(data: unknown, { path, its }: Element, seen: Seen, page: PageW
     }
     return isSame ? whole : inside;
   };
+  const one: Path = path.slice(0, -1);
+  const beside = allAt(data, [...one, true]);
   const fields = new Map(
     [...its].flatMap(([name, places]) => {
-      const best = bestOf(name, places);
+      const sure = places.filter((place) => !isLoose(beside, place.path.slice(at + 1)));
+      const best = bestOf(name, sure);
       return best ? [[name, inRow(name, best)] as const] : [];
     }),
   );
-  const one: Path = path.slice(0, -1);
   const all: Path = one.map((part, index) => {
     const isMany = typeof part === 'number' && !isCss(one[index - 1]);
     return isMany ? true : part;
@@ -243,6 +256,15 @@ const isNthOf = (data: unknown, path: Path): boolean =>
   path.some((part, at) => {
     const lists = typeof part === 'number' ? allAt(data, path.slice(0, at)) : [];
     return lists.some((list) => Array.isArray(list) && list.length > 1);
+  });
+
+/** The third link, where one row has five of them, and the next one two. */
+const isLoose = (rows: unknown[], path: Path): boolean =>
+  path.some((part, at) => {
+    if (typeof part !== 'number' || part === 0 || !isCss(path[at - 1])) return false;
+    const lists = rows.flatMap((row) => allAt(row, path.slice(0, at))).filter(Array.isArray);
+    const isMany = lists.length > 1 && lists.some(({ length }) => length > 1);
+    return isMany && usualLength(lists) === undefined;
   });
 
 const saidIn = (rows: unknown[], path: Path) =>
@@ -333,11 +355,17 @@ export function seenIn(
   // The sixth thing that a search found is another one next time.
   const isOneOfThose =
     beside.isSearch && names.length === 1 && most > 0 && [...alone.values()].flat().every(isNth);
+  const isTold = (name: string) =>
+    (alone.get(name) ?? []).some(({ label }) => label !== undefined && isCalled([], name, label));
   // What is said in one place is about one thing.
   const isFacts =
     inRows.length === 0 &&
     !isOneOfThose &&
-    (beside.isOne || names.length === 1 || together.length >= most || most < 2);
+    (beside.isOne ||
+      names.length === 1 ||
+      together.length >= most ||
+      most < 2 ||
+      names.every(isTold));
   const fitting = isFacts
     ? []
     : elements

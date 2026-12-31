@@ -158,6 +158,7 @@ export async function all(
   const said = lines.map(({ at }) =>
     [answers[at]?.out, answers[at]?.err].filter((part) => part !== undefined).join('\n'),
   );
+  onceEach(said);
   const fair = shareOf(said, MOST_LETTERS);
   const parts = lines.map(
     ({ words }, nth) => `=== ${shown(words)}\n${upTo(said[nth] ?? '', fair)}`,
@@ -173,6 +174,20 @@ export async function all(
   // Programs that agents run in show much less of a command that ends with 1. Most of the answers
   // would be lost, and all of them are asked again.
   return { out: parts.join('\n\n'), code: failed.length < lines.length ? 0 : 1 };
+}
+
+/** What holds for a whole site comes with each page of it. Once is enough. */
+const FOR_A_SITE = /^! (?:Shortcuts here|To make an account here): .*\n?/gm;
+function onceEach(texts: string[]): void {
+  const known = new Set<string>();
+  for (const [at, text] of texts.entries()) {
+    texts[at] = text.replaceAll(FOR_A_SITE, (line) => {
+      const key = line.trim().replaceAll(/\bt\d+\b/g, 'tab');
+      const isNew = !known.has(key);
+      known.add(key);
+      return isNew ? line : '';
+    });
+  }
 }
 
 /** How much each may say, so that all together fit. Short ones leave room for the others. */

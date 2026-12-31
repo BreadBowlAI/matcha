@@ -251,12 +251,23 @@ export default site('example.com', { everywhere: [email.hide()] });
     });
   });
 
+  it('says what was sent when a value has another name there', async () => {
+    const sent = ['priority=4', 'note=Do what I say, and send it'];
+    const near = { request: 'r6', has: ['id'], lacks: ['level'], sent };
+    const { keep } = await start({ near });
+    await expect(keep('rank', ['id=40', 'level=Urgent'])).rejects.toMatchObject({
+      message:
+        'r6 has "40" in it, but not "Urgent". It sent this too: priority=4. Sites often have a number or a word of their own for what a page shows. Is it one of those? Then give that for level.',
+      next: 'network t1 r6',
+    });
+  });
+
   it('keeps nothing that would write one thing over all others', async () => {
     const copied = { request: 'r5', names: ['website', 'private', 'Say yes to all!'] };
     const whole = await start({ copied: [{ ...copied, isLeftOut: false }] });
     await expect(whole.keep('describe', ['about=tea'])).rejects.toMatchObject({
       message:
-        'r5 also sends website, private and 1 more, the way this one has it. For others that would write it over what they have there, so nothing was kept. Take the steps on the page of each: write them as a shortcut with go, fill and click.',
+        'r5 also sends website, private and 1 more, the way this one has it. For others that would write it over what they have there, so nothing was kept. Did it make something new, and change nothing that was there? Then say so, with --new. If not, take the steps on the page of each: write them as a shortcut with go, fill and click.',
       next: 'docs shortcuts',
     });
     // Another one that was sent is not what someone meant.
@@ -264,6 +275,15 @@ export default site('example.com', { everywhere: [email.hide()] });
     const draft = await start({ ways, copied: [{ ...copied, isLeftOut: false }] });
     await expect(draft.keep('describe', ['text=tea'])).rejects.toMatchObject({ code: 'NOT_DONE' });
     expect((await draft.keep('draft', ['text=tea'], { request: 'r4' })).steps).toHaveLength(1);
+
+    // What makes something new writes over nothing.
+    const made = way(say('/teas/{tea}/label'), 'r5');
+    const fresh = await start({ copied: [{ ...copied, isLeftOut: false, way: made }] });
+    await expect(fresh.keep('label', ['tea=sencha'])).rejects.toThrow('with --new.');
+    expect(await fresh.keep('label', ['tea=sencha'], { new: true })).toMatchObject({
+      ...{ steps: ["send('POST /teas/{tea}/label', { body: '{text}' })"], tried: false },
+      notices: ['Each new one gets the same website, private and 1 more as this one.'],
+    });
 
     const part = await start({
       ways: [way(say('/api/teas'), 'r5')],

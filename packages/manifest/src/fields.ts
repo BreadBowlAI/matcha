@@ -41,6 +41,8 @@ const IS_NAME = new RegExp(`^${NAME}$`);
 const IS_CSS = new RegExp(`^${CSS}$`);
 /** All the words in an element. */
 const TEXT = '@text';
+/** What is said beside the only number in it: the "Closed" of "2 Closed". "@number" is the 2. */
+const WORDS = '@words';
 
 /** Is this what a page's elements are called, and not a name in its data? */
 export const isCss = (part: unknown): part is `(${string})` =>
@@ -144,6 +146,12 @@ function named(data: unknown, name: string): unknown[] {
     : Object.values(data).flatMap((one) => named(one, name));
 }
 
+/** A page says "1 comment", and "2 comments". */
+const isOneOf = (wanted: string) => {
+  const single = (text: string) => text.toLowerCase().replaceAll(/(?<=\p{L}{2})s(?!\p{L})/gu, '');
+  return ({ says }: { says?: string | null | undefined }) => single(says ?? '') === single(wanted);
+};
+
 /** Those that say it. Capitals only count when that is what tells them apart. */
 function thoseThat(list: unknown[], { its, is }: Only): unknown[] {
   const wanted = plain(is);
@@ -151,7 +159,8 @@ function thoseThat(list: unknown[], { its, is }: Only): unknown[] {
   const said = list.map((one) => ({ one, says: valueAt(one, its) }));
   const exact = said.filter(({ says }) => says === wanted);
   const close = said.filter(({ says }) => says?.toLowerCase() === wanted.toLowerCase());
-  return (exact.length > 0 ? exact : close).map(({ one }) => one);
+  const found = [exact, close, its.at(-1) === WORDS ? said.filter(isOneOf(wanted)) : []];
+  return (found.find((all) => all.length > 0) ?? []).map(({ one }) => one);
 }
 
 function next(data: unknown, part: Part): unknown[] {

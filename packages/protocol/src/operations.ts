@@ -93,7 +93,7 @@ const stepSeconds = z
     'How long each step may wait for its thing to show up. Without it: 5, and less when nothing can come any more',
   );
 
-const most = z.number().int().min(200).max(2_000_000);
+const most = z.number().int().min(1).max(2_000_000);
 const mostOfEach = most.optional().describe('Most letters to show, of each see: and of the page');
 
 const tabInfo = z.object({
@@ -513,6 +513,12 @@ export const operations = {
         .string()
         .optional()
         .describe('Take this request, like r12, and not the one that fits best'),
+      new: z
+        .boolean()
+        .default(false)
+        .describe(
+          'It made something new, and changed nothing that was there. So what the page had filled in is right for each new one',
+        ),
       replace: z.boolean().default(false).describe('Put it in place of one with the same name'),
     }),
     output: z.object({
@@ -676,7 +682,7 @@ export const operations = {
       env,
       tab,
       ref,
-      max: z.number().int().min(200).max(2_000_000).default(6000).describe('Most letters to show'),
+      max: z.number().int().min(1).max(2_000_000).default(6000).describe('Most letters to show'),
     }),
     output: z.object({
       inside: z.array(z.string()).describe('From the outside in, like div.results'),
@@ -700,13 +706,7 @@ export const operations = {
           'Only those with this text in the address, in what the page sent or in the data that came back. Says where it is in there, and how to do the same in a shortcut',
         ),
       all: z.boolean().default(false).describe('Pictures, scripts and styles too'),
-      max: z
-        .number()
-        .int()
-        .min(200)
-        .max(2_000_000)
-        .default(20_000)
-        .describe('Most letters to show'),
+      max: z.number().int().min(1).max(2_000_000).default(20_000).describe('Most letters to show'),
     }),
     output: z.object({
       requests: z.array(requestInfo),
@@ -1070,13 +1070,7 @@ export const operations = {
         .default([])
         .describe('Like "Authorization: Bearer [secret: openai-key]". Can repeat'),
       body: z.string().optional().describe('What to send, or - to read it from standard input'),
-      max: z
-        .number()
-        .int()
-        .min(200)
-        .max(2_000_000)
-        .default(20_000)
-        .describe('Most letters to show'),
+      max: z.number().int().min(1).max(2_000_000).default(20_000).describe('Most letters to show'),
     }),
     output: z.object({
       status: z.number(),

@@ -684,6 +684,27 @@ describe('a shortcut that asks for data', () => {
       expect(notices).toEqual([expect.stringMatching(/^No step looks/)]);
     });
 
+    it('shows only the words that each row had to see, and not the page around them', async () => {
+      const { matcha, browser } = await start(`say: [go('/in/{person}'), see('Hi {person}')]`);
+      const page = await browser.look();
+      const lines = [
+        'main "Chat"',
+        `  listitem: ${'x'.repeat(90)} | Hi Ada [e7] | ${'y'.repeat(90)}`,
+      ];
+      const lookAt = async () => ({ ...page, lines });
+      browser.open.mockImplementation(lookAt);
+      browser.go.mockImplementation(lookAt);
+      browser.look.mockImplementation(lookAt);
+      browser.wait.mockResolvedValue({ ...page, found: true });
+      const input = { tab: 'example.com', name: 'say', each: 'person\nAda\nada', blanks: [] };
+      const done = (await matcha.call(agent, 'run', { ...input, seconds: 0 })) as OutputOf<'run'>;
+      const seen = `…${'x'.repeat(37)} | Hi Ada | ${'y'.repeat(37)}…`;
+      expect(done.each?.rows).toEqual([
+        { person: 'Ada', seen },
+        { person: 'ada', seen },
+      ]);
+    });
+
     it('shows as many rows as fit', async () => {
       const { matcha, browser } = await many();
       browser.get.mockResolvedValue(answer({ values: { title: 'x'.repeat(90), state: 'open' } }));

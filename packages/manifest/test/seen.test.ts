@@ -145,6 +145,34 @@ describe('where some data says what someone saw', () => {
     });
   });
 
+  it('takes the number that its name is beside, and no other one that is the same', () => {
+    const issue = (...numbers: string[]) => ({
+      '(a.index)': numbers.map((number) => ({ '@text': number })),
+    });
+    const tabs = ['4 Open', '2 Closed'].map((text) => {
+      const [number = '', words = ''] = text.split(' ');
+      return { '@text': text, '@number': number, '@words': words };
+    });
+    const way = (words: string) => ({ '@way': `(a)[@words=${words}]@number`, '@called': words });
+    const data = {
+      '(div.issue)': [issue('#4', '#2'), issue('#7'), issue('#1', '4', '2')],
+      '(p.page)': [{ '@text': '2' }],
+      '@told': [{ '(a)': tabs, '@ways': [], '@counted': [way('Open'), way('Closed')] }],
+    };
+    for (const isOne of [true, false]) {
+      expect(see(data, { open: '4', closed_issues: '2' }, { isOne })).toMatchObject({
+        fields: { open: '(a)[@words=Open]@number', closed_issues: '(a)[@words=Closed]@number' },
+        values: { open: '4', closed_issues: '2' },
+      });
+    }
+    // A row can have three of those, or one. And "#2" is the name of something.
+    const { '@told': _, '(p.page)': __, ...rest } = data;
+    expect(see(rest, { open: '4', closed: '2' })?.fields ?? {}).toEqual({});
+    expect(see(rest, { number: '#7' }, { isSearch: true })?.fields).toEqual({
+      number: '(div.issue)[](a.index)',
+    });
+  });
+
   it('takes a list of words for a list, also when there is one in it now', () => {
     const data = { tea: { name: 'Sencha', needs: ['Hot water'] } };
     const shown = see(data, { needs: 'Hot water' }, { isOne: true });

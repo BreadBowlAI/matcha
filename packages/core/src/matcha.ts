@@ -1061,7 +1061,9 @@ function start<T extends Look>(
   return { ...seen, page: text, left_out };
 }
 
-function changed({ lines, added: _, gone, now, ...rest }: Change): OutputOf<'click'> {
+function changed(change: Change): OutputOf<'click'> {
+  const { lines, added: _, gone, now, refused, ...more } = change;
+  const rest = { ...more, notices: [...more.notices, ...(refused ? [refused] : [])] };
   return lines
     ? { ...start({ ...rest, lines }), ...NO_CHANGE }
     : { ...rest, ...brief({ gone, now }) };

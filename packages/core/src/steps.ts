@@ -389,6 +389,8 @@ interface Way {
   /** Waits less than that when what it waits for can't come any more. */
   givesUp?: boolean;
   max?: number | undefined;
+  /** One of many rows. Then the words that it had to see are enough, and not the page around them. */
+  isRow?: boolean | undefined;
   /** It goes no further once it is somewhere else. */
   site?: string | undefined;
   login?: Login | undefined;
@@ -632,7 +634,10 @@ class Walk {
   ): Promise<boolean> {
     const more = { ...how, ms: this.#ms };
     const act = () => this.#runner.act(this.tab, action, more);
-    return this.#follow('ref' in action ? await sayingName(name, action.ref, act) : await act());
+    const change = 'ref' in action ? await sayingName(name, action.ref, act) : await act();
+    const isChanged = this.#follow(change);
+    if (change.refused) throw new Stuck(change.refused);
+    return isChanged;
   }
 
   async #go(address: string): Promise<undefined> {
@@ -733,6 +738,10 @@ class Walk {
     this.isOld = shown.length > 0 && shown.every((line) => this.#old.has(line));
     if (!this.isOld) this.doubt = undefined;
     this.#new.push(...lines);
+    if (this.#way.isRow) {
+      this.seen.push(around(shown[0] ?? text, text));
+      return this.isOld ? OLD_NEWS : undefined;
+    }
     const part = fitting(narrow(lines, { find: text }), this.#max);
     this.seen.push(part.text);
     if (part.left_out > 0) {
@@ -741,7 +750,7 @@ class Walk {
         `There is more with "${text}" than fits here: ${part.left_out} letters are left out. "look" with --find shows them, and --max shows more next time.`,
       );
     }
-    return this.isOld ? 'it was there before the last press too' : undefined;
+    return this.isOld ? OLD_NEWS : undefined;
   }
 
   /** What the login has. The secret ones go straight from the vault into the page. */
@@ -914,6 +923,16 @@ class Walk {
   }
 }
 
+const OLD_NEWS = 'it was there before the last press too';
+/** Letters. So much on each side of some words shows what they are about. */
+const BESIDE = 40;
+/** The words, and a little of what the page says before and after them. */
+function around(line: string, words: string): string {
+  const at = Math.max(0, line.toLowerCase().indexOf(words.toLowerCase()));
+  const [start, end] = [Math.max(0, at - BESIDE), at + words.length + BESIDE];
+  return `${start > 0 ? '…' : ''}${line.slice(start, end)}${end < line.length ? '…' : ''}`;
+}
+
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const plain = (line: string) => withoutRefs(line).replace(/^\s*\+?\s*/, '');
 
@@ -1019,11 +1038,12 @@ interface Taking<S extends Step> extends Omit<Way, 'where' | 'ms'> {
 
 export async function take<S extends Step>(
   runner: Runner,
-  { tab: where, steps, seconds, max, site, login, hears, ...how }: Taking<S>,
+  { tab: where, steps, seconds, max, site, login, hears, isRow, ...how }: Taking<S>,
 ): Promise<OutputOf<'run'>> {
   const { fill = same, ready = same, isTidy } = how;
   const ms = (seconds ?? STEP_SECONDS) * 1000;
-  const walk = new Walk(runner, { where, ms, givesUp: seconds === undefined, max, site, login });
+  const givesUp = seconds === undefined;
+  const walk = new Walk(runner, { where, ms, givesUp, max, isRow, site, login });
   const did: string[] = [];
   let problem: { problem: string; next?: string | undefined; isUnsure: boolean } | undefined;
   let asked = 0;

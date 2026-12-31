@@ -325,6 +325,12 @@ describe('matcha, from end to end', () => {
     expect(await matcha('look', tab)).toMatch(/Ada Lovelace[\s\S]*Large/);
     // Whoever opens the site hears of it.
     expect(await matcha('go', tab, '/list')).toContain('Shortcuts here: save.');
+    // Once is enough for all pages of it.
+    const input = [1, 2, 3].map((at) => `open ${site.origin}/tickets/${at}`).join('\n');
+    const { out: three } = await run(['all'], { input });
+    expect(three.match(/Shortcuts here: save\./g)).toHaveLength(1);
+    expect(three).toContain('=== 3 of 3 done');
+    for (const [, one = ''] of three.matchAll(/^(t\d+) {2}/gm)) await matcha('close', one);
     // A mistake is found before anything is done.
     const missing = await run(['run', tab, 'save', 'name=Ada']);
     expect(missing.err).toContain('save needs size');

@@ -213,7 +213,8 @@ back, it is kept.** The answer shows the first rows and the steps.
 - **"Only there as one of 15 things in a list"?** Do you want the whole list? Say one more thing that is in the same row. If
   not, leave it out.
 - **"r12 also sends …, the way this one has it"?** For others that would write the same over what they have, so nothing is kept.
-  Write the steps on the page as a shortcut: `matcha docs shortcuts`. Then each keeps what it has.
+  Did it make something new, and change nothing that was there? Then add `--new`. If not, write the steps on the page as a
+  shortcut: `matcha docs shortcuts`. Then each keeps what it has.
 - **It is not sure?** Then nothing is kept, and it says why. `--request r12` says which one you mean, when there are two.
 - For a table there is more to know: `matcha docs many`.
 - Some pages have all of it already, and ask nobody when you search there. Then write down the steps that you took:
@@ -375,9 +376,9 @@ export default site('crates.io', {
 - **Some sites want a question to be sent:** `get('POST /graphql', { … }, { body: { … } })`. A `get` changes nothing, so it
   can be asked again. `network` writes `send` when it can't be sure of that. You know that it only asks? Then write `get`.
 - **Data in the address?** `{ query: { filter: json({ town: '{town}' }) } }` is easier to read than all those `%7B`.
-- **Is it only written on the page?** Then name the place: `{ name: '(li.tea)[](h3)', link: '(li.tea)[](a)@href' }`. It is
-  read without opening the page, and `network --find` says where the words are. When the page looks different one day, it says
-  what is gone, and never that there is nothing.
+- **Is it only written on the page?** Then name the place: `{ name: '(li.tea)[](h3)', link: '(li.tea)[](a)@href' }`. The 2 of
+  "2 Closed" is `(a)[@words=Closed]@number`. It is read without opening the page, and `network --find` says where the words
+  are. When the page looks different one day, it says what is gone, and never that there is nothing.
 - `see` and `get` can be in one shortcut. A page only opens when a step needs one.
 
 ## Send a change

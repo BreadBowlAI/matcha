@@ -56,8 +56,16 @@ export interface WaysFound {
   unclear: string[];
   /** Questions with all of the values in them, but the page shows nothing of the data that came back. */
   silent: string[];
-  /** What was sent along as it was, and belongs to that one thing. `isLeftOut` says that the way is without it. */
-  copied: { request: string; names: string[]; isLeftOut: boolean }[];
+  /**
+   * What was sent along as it was, and belongs to that one thing. `isLeftOut` says that the way is without it.
+   * Otherwise `way` has it all: something new that someone makes can be just like that each time.
+   */
+  copied: { request: string; names: string[]; isLeftOut: boolean; way?: WayFound }[];
+  /**
+   * When nothing has all of the values: what was sent last with some of them in it, and what else that had, like
+   * "priority=4". What the site had said of that thing before is not in there.
+   */
+  near?: { request: string; has: string[]; lacks: string[]; sent: string[] } | undefined;
   /** Another one of the same kind that the page leads to, to see if it works for that one too. */
   another?: Record<string, string> | undefined;
 }
@@ -70,6 +78,8 @@ const written = (text: string) => text.replaceAll(MARKED, '{$1}');
 const isOnly = (text: string) => new RegExp(`^${OPEN}\\w+${CLOSE}$`).test(text);
 
 const small = (text: string) => plain(text).toLowerCase();
+/** What data calls the number of the thing itself, and not of another one that it belongs to. */
+const ITS_NUMBER = /^_?(?:id|iid|number)$/i;
 /** "1" or "en" can be there for any reason. */
 const isShort = (value: string) => value.length < 3;
 /** Code, or data in a way of its own. Another value in there could change what it means. */
@@ -173,15 +183,29 @@ function withBlanks(step: Asking | Sending, values: Record<string, string>, isAs
       `"${value}" is more than one part of the address. Give each a blank of its own, like ${parts.join(' ')}.`,
     );
   }
-  /** For a short one: only what the site calls the same. */
-  const only = new Map<string, string>();
+  /** For a short one: only what the site calls the same, or what is about the same thing. */
+  const only = new Map<string, string[]>();
   for (const name of names) {
     const value = small(values[name] ?? '');
     const same = spots.filter(({ text }) => small(text) === value);
     if (!isShort(value) || same.length < 2) continue;
     const called = same.filter((spot) => small(spot.called) === small(name));
-    if (called.length === 1) only.set(name, called[0]?.called ?? '');
-    else {
+    const own = same.filter((spot) => ITS_NUMBER.test(spot.called));
+    const inPath = same.filter((spot) => spot.called === '');
+    const others = names.filter((one) => one !== name && small(values[one] ?? '') === value);
+    const isOther = (spot: Spot) => others.some((one) => small(one) === small(spot.called));
+    // Left in the address, all others would be written over this one.
+    const isRisky = step.do === 'send' && inPath.length > 0 && others.length === 0;
+    if (inPath.length === 1 && own.length > 0 && called.every((spot) => own.includes(spot))) {
+      only.set(name, ['', ...own.map((spot) => spot.called)]);
+    } else if (called.length === 1 && !isRisky) only.set(name, [called[0]?.called ?? '']);
+    else if (inPath.length === 1 && same.every((spot) => inPath.includes(spot) || isOther(spot))) {
+      only.set(name, ['']);
+    } else if (called.length === 1) {
+      unclear.push(
+        `"${value}" is in the address too, and that would be the same one each time. Is it another thing there? Then give it a blank of its own, like its_id=${value}.`,
+      );
+    } else {
       const all = same.map((spot) => spot.called || 'the address').join(', ');
       unclear.push(
         `"${value}" is there ${same.length} times: ${all}. Call the blank the same as the right one.`,
@@ -193,7 +217,7 @@ function withBlanks(step: Asking | Sending, values: Record<string, string>, isAs
     let changed = text;
     for (const name of names) {
       const value = small(values[name] ?? '');
-      if (only.has(name) && only.get(name) !== called) continue;
+      if (only.get(name)?.includes(called) === false) continue;
       if (small(text) === value) {
         has.add(name);
         return mark(name);
@@ -516,6 +540,7 @@ export async function waysFrom(
   const [ways, unclear]: [(WayFound & { rank: number })[], Set<string>] = [[], new Set()];
   const silent: Once[] = [];
   const copied: WaysFound['copied'] = [];
+  let near: WaysFound['near'];
   /** The rank of the best change that nobody can take over. What counts for less is not what someone meant. */
   let lost = 0;
   const added = new Set<string>();
@@ -580,7 +605,10 @@ export async function waysFrom(
       if (isDirect && put.unclear.length === 0) {
         changes.push({ one, at, steps: [put.step], requests: [one.request] });
         sent = Math.max(sent, one.turn ?? 0);
-      } else linkUp(one, at);
+      } else {
+        linkUp(one, at);
+        if (!near && put.has.length > 0 && !isDirect) near = nearly(one, at, put);
+      }
       continue;
     }
     const shown = look(one.data);
@@ -591,6 +619,21 @@ export async function waysFrom(
     for (const problem of put.unclear) unclear.add(problem);
     if (!isDirect) linkUp(one, at, shown);
     else if (put.unclear.length === 0) direct.push({ one, step: put.step, shown });
+  }
+
+  function nearly({ request, from }: Once, at: number, put: Put): WaysFound['near'] {
+    const step = finished(put.step) as Sending;
+    const before = all.slice(0, at).map(({ data }) => data);
+    const same = copiedIn(step, { values, from, before: before.reverse() })?.names ?? [];
+    const sent: string[] = [];
+    withValues(put.step, ({ called, text }) => {
+      if (called && text && !text.includes(OPEN) && !same.includes(called)) {
+        sent.push(`${called}=${text}`);
+      }
+      return undefined;
+    });
+    const lacks = names.filter((name) => !put.has.includes(name));
+    return { request, has: put.has, lacks, sent };
   }
 
   function linkUp(one: Once, at: number, shown?: ShownParts) {
@@ -655,9 +698,14 @@ export async function waysFrom(
     });
     if (copies) {
       const { names, without } = copies;
-      copied.push({ request: one.request, names, isLeftOut: without !== undefined });
-      if (without) add([...steps.slice(0, -1), without], { requests, ...nothing }, rank);
-      else lost = Math.max(lost, rank);
+      const found = { request: one.request, names, isLeftOut: without !== undefined };
+      if (without) {
+        copied.push(found);
+        add([...steps.slice(0, -1), without], { requests, ...nothing }, rank);
+      } else {
+        copied.push({ ...found, way: { requests, steps: steps.map(finished), ...nothing } });
+        lost = Math.max(lost, rank);
+      }
       return;
     }
     add(steps, { requests, ...nothing }, rank);
@@ -736,5 +784,6 @@ export async function waysFrom(
     silent: silent.filter((one) => !wasThere(one)).map(({ request }) => request),
     copied,
     ...(isOne && beside?.isLike && { another: beside.others }),
+    ...(near && ranked.length === 0 && { near }),
   };
 }

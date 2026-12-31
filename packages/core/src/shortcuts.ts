@@ -73,7 +73,7 @@ export async function runShortcut(
     // One tab can only do one thing after the other.
     atOnce: !usesPage ? QUESTIONS : isTab(where) ? 1 : PAGES,
     run: async (row, hears) => {
-      const mine = { values: values.get(row) ?? {}, how: { ...how, max: ALL, hears } };
+      const mine = { values: values.get(row) ?? {}, how: { ...how, max: ALL, isRow: true, hears } };
       const ran = await runOne(runner, { ...there, ...mine });
       // Nobody goes on from a hundred tabs. Only where the first one got stuck, someone wants to look.
       const isWanted = isTab(where) || (row === table.rows[0] && ran.problems.length > 0);
@@ -123,7 +123,7 @@ interface One {
   where: string;
   url: string;
   values: Record<string, string>;
-  how: Partial<Pick<Parameters<typeof take>[1], 'seconds' | 'max' | 'hears'>>;
+  how: Partial<Pick<Parameters<typeof take>[1], 'seconds' | 'max' | 'isRow' | 'hears'>>;
 }
 
 function runOne(runner: Runner, { shortcut, where, url, values, how }: One) {

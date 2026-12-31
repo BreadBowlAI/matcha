@@ -36,8 +36,9 @@ const SAME = 0.5;
 export async function keepShortcut(
   runner: Runner,
   shelf: Shelf,
-  { tab, name, blanks, want, about, request, replace }: Omit<InputOf<'keep'>, 'env' | 'why'>,
+  input: Omit<InputOf<'keep'>, 'env' | 'why'>,
 ): Promise<OutputOf<'keep'>> {
+  const { tab, name, blanks, want, about, request, replace, new: isNew } = input;
   if (!isTab(tab)) {
     const problem = `${tab} is not a tab. Do it once in a tab first, and then keep it.`;
     throw new MatchaError('BAD_INPUT', problem, { next: `open ${tab}` });
@@ -56,20 +57,23 @@ export async function keepShortcut(
       next: askAtCheck(url, tab),
     });
   }
-  const ways = worked.ways.filter((one) => !request || one.requests.includes(request));
-  const [first] = ways;
+  const found = worked.ways.filter((one) => !request || one.requests.includes(request));
   const isSend = (way: WayFound) => way.steps.at(-1)?.do === 'send';
   const whole = worked.copied.find(
     (one) => !one.isLeftOut && (!request || one.request === request),
   );
-  if (whole && (!first || isSend(first))) throw tooMuch(whole);
+  const isWhole = whole && (!found[0] || isSend(found[0]));
+  if (isWhole && !(isNew && whole.way)) throw tooMuch(whole);
+  const ways = isWhole && whole.way ? [whole.way, ...found] : found;
+  const [first] = ways;
   if (!first) throw nothingFound(tab, values, worked, request);
   if (isSend(first)) {
     if (!request) checkOnly(tab, ways.filter(isSend), worked);
     const { site, shortcut } = await shortcutFrom(shelf, first, { url, name, about });
     await shelf.keep(site, shortcut);
     const left = worked.copied.find((one) => one.request === first.requests.at(-1));
-    const notices = [...worked.notices, ...(left ? [leftOut(left)] : [])];
+    const more = left && (left.isLeftOut ? leftOut(left) : sameForAll(left));
+    const notices = [...worked.notices, ...(more ? [more] : [])];
     return { ...kept(site, shortcut, { ...worked, notices }), tried: false, others: [] };
   }
 
@@ -296,11 +300,13 @@ function saidOf({ names }: Copied): string {
 const leftOut = (one: Copied) =>
   `The page also sent ${saidOf(one)}, the way this one has it. That is left out, so the others keep what they have there.`;
 
+const sameForAll = (one: Copied) => `Each new one gets the same ${saidOf(one)} as this one.`;
+
 /** The same for others would write what this one has over what they have. */
 const tooMuch = (one: Copied) =>
   new MatchaError(
     'NOT_DONE',
-    `${one.request} also sends ${saidOf(one)}, the way this one has it. For others that would write it over what they have there, so nothing was kept. Take the steps on the page of each: write them as a shortcut with go, fill and click.`,
+    `${one.request} also sends ${saidOf(one)}, the way this one has it. For others that would write it over what they have there, so nothing was kept. Did it make something new, and change nothing that was there? Then say so, with --new. If not, take the steps on the page of each: write them as a shortcut with go, fill and click.`,
     { next: 'docs shortcuts' },
   );
 
@@ -310,7 +316,7 @@ const cantTell = (silent: string[]) =>
 function nothingFound(
   tab: string,
   values: Record<string, string>,
-  { unclear, silent, refused, ways }: WorkedOut,
+  { unclear, silent, refused, ways, near }: WorkedOut,
   request?: string,
 ): MatchaError {
   const all = Object.values(values).map((value) => JSON.stringify(value));
@@ -332,6 +338,16 @@ function nothingFound(
   if (last) {
     const problem = `${last.request} has ${said || 'what the page shows'} in it, but that can't be a shortcut. ${last.why}`;
     return new MatchaError('NOT_DONE', problem, { next: `network ${tab} ${last.request}` });
+  }
+  if (near) {
+    const [has, lacks] = [near.has, near.lacks].map((names) =>
+      names.map((name) => JSON.stringify(values[name])).join(' and '),
+    );
+    const sent = near.sent.filter((one) => /^[\w.[\]-]{1,30}=[\w.:-]{1,30}$/.test(one));
+    const also =
+      sent.length > 0 ? ` It sent this too: ${sent.slice(0, MOST_LISTED).join(', ')}.` : '';
+    const problem = `${near.request} has ${has} in it, but not ${lacks}.${also} Sites often have a number or a word of their own for what a page shows. Is it one of those? Then give that for ${near.lacks.join(' and ')}.`;
+    return new MatchaError('NOT_FOUND', problem, { next: `network ${tab} ${near.request}` });
   }
   const what = said
     ? `Nothing that this tab asked or sent has ${said} in it. Say it the way the page had it, or search there first. Some pages also look through what they have already, and ask nobody. Then write down the steps that you took: matcha docs shortcuts`

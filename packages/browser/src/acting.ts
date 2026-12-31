@@ -113,6 +113,7 @@ export class Acting {
       passkey ? () => secrets.withPasskey(tab, passkey, work) : work,
       { isQuick: quick, isPatient: action.do === 'type' && !action.enter },
     );
+    if (sends(action) && !change.lines) change.refused = await this.#refusal(tab);
     // To pick something often changes other fields, and some of those ask the site first.
     if (quick && action.do !== 'type') tab.loading.owes = true;
     if (isPrivate || tab.loading.isAway) tab.trail.end();
@@ -139,6 +140,19 @@ export class Acting {
       );
     }
     return change;
+  }
+
+  /** Why a form stayed where it is. */
+  async #refusal(tab: Tab): Promise<string | undefined> {
+    const says = tab.page.isClosed() ? undefined : await tab.loading.refusal();
+    if (!says) return undefined;
+    // The browser leads people to that field, so that is where one is now.
+    const line = tab.seen?.lines.find((one) => one.includes(' [active]'));
+    const [field = 'a field'] = line?.trim().split(' [') ?? [];
+    const { why } = this.#options.secrets.quiet({
+      why: [`The browser did not send this, because of the ${field}: ${says}`],
+    });
+    return why.join();
   }
 
   /** Puts a secret in a field. */
@@ -496,6 +510,12 @@ export class Acting {
     }
   }
 }
+
+/** Can it send a form? */
+const sends = (action: Action) =>
+  action.do === 'click' ||
+  (action.do === 'press' && action.key === 'Enter') ||
+  (action.do === 'type' && action.enter === true);
 
 /**
  * Stops when the thing goes away, like when the page draws it anew. Playwright would wait for it, and it never comes

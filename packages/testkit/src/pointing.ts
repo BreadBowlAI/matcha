@@ -87,6 +87,32 @@ export function pointingContract(name: string, makeHost: () => Promise<RunnerHos
       expect(red.untouched).toBeUndefined();
     });
 
+    it('says which field a form is waiting for, when the browser does not send it', async ({
+      runner,
+    }) => {
+      const { tab } = await visit(runner, 'form');
+      const press = async (name: string) =>
+        runner.act(tab, { do: 'click', ref: await find(runner, tab, name) });
+      const type = async (name: string, text: string, enter = false) => {
+        const found = await runner.find(tab, name, 'set', 0);
+        const ref = 'ref' in found ? found.ref : '';
+        return runner.act(tab, { do: 'type', ref, text, enter });
+      };
+      expect((await type('Name', 'Ada')).refused).toBeUndefined();
+      const because = 'The browser did not send this, because of the';
+      const empty = `${because} textbox "#c320f6": Please fill out this field.`;
+      expect((await press('Save')).refused).toBe(empty);
+      expect((await type('Mail', 'ada', true)).refused).toContain(`${because} textbox "Mail": `);
+      await type('Mail', 'ada@example.com');
+      expect((await type('#c320f6', 'red', true)).refused).toBeUndefined();
+      // It was sent, and is empty again for the next one.
+      expect(await pageOf(runner, tab)).toContain('Saved red');
+      // This one tells it on the page.
+      const own = await press('Send');
+      expect(own.refused).toBeUndefined();
+      expect(own.now.join()).toContain('A note is missing');
+    });
+
     it('drags one thing to another, and to a place', async ({ runner }) => {
       const { tab } = await visit(runner, 'board');
       const along = [await find(runner, tab, 'Buy tea'), await find(runner, tab, 'Done')];

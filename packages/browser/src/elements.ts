@@ -3,8 +3,8 @@ import type { Wanted } from '@matcha/manifest';
 /**
  * An element of a page as data: what is written on it, and what is inside of it, by selector. "@called" is
  * what the page calls it, and "@in" is where the link around it leads. "@told" has the ways to what a page
- * says by its name, like "License: MIT", and all that those ways lead through. "@data" is where a page
- * says that all of this is as data.
+ * says by its name, like "License: MIT", and all that those ways lead through. For "2 Closed", "@number" is
+ * the 2, and "@words" is the rest. "@data" is where a page says that all of this is as data.
  */
 export type Written = { [name: string]: string | Written[] };
 
@@ -52,9 +52,21 @@ export function readElements({
   const ownOf = (element: Element) =>
     [...element.childNodes].map((node) => (node.nodeType === 3 ? wordsOf(node) : ' ')).join('');
 
+  const NUMBER =
+    /(?<![\p{L}\p{N}.,])\d+(?:[.,'’\s]\d{3}(?!\d))*(?:[.,]\d+)?[kmb]?(?![\p{L}\p{N}]|[.,]\d)/giu;
+  /** With two numbers in it, nobody can say which one is meant. */
+  const countedBy = (element: Element): { number: string; words: string } | undefined => {
+    const text = tidy(wordsOf(element));
+    const [one, ...others] = text.match(NUMBER) ?? [];
+    if (one === undefined || others.length > 0) return undefined;
+    const words = text.replace(one, ' ').replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '');
+    return /\d/.test(words) ? undefined : { number: one, words: tidy(words) };
+  };
+
   const written = (element: Element, name: string): string | undefined => {
     if (name === 'text') return tidy(wordsOf(element));
     if (name === 'own') return tidy(ownOf(element));
+    if (name === 'number' || name === 'words') return countedBy(element)?.[name];
     const value = element.getAttribute(name);
     if (value === null) return undefined;
     const isLink = /^(?:href|src|action|poster)$/.test(name) && URL.canParse(value, from);
@@ -411,11 +423,12 @@ export function readElements({
   }
 
   // What a page says by its name, like "License: MIT". Its words stay the same when things move.
-  type Name = 'th' | 'td' | '@text' | '@own';
+  type Name = 'th' | 'td' | '@text' | '@own' | '@words';
   const [LONGEST_NAME, MOST_TOLD] = [40, 300];
   const nameOf = (element: Element, kind: Name): string => {
     if (kind === '@text') return tidy(wordsOf(element));
     if (kind === '@own') return tidy(ownOf(element));
+    if (kind === '@words') return countedBy(element)?.words ?? '';
     const cell = element.querySelector(kind);
     return cell ? tidy(wordsOf(cell)) : '';
   };
@@ -532,7 +545,20 @@ export function readElements({
     readsOn(value, '@text');
     if (isLink) readsOn(whole === element ? value : insideOne(value, '(a)'), '@href');
   }
-  if (ways.length > 0) data['@told'] = [{ ...read(root, through), '@ways': ways }];
+  // And like "2 Closed", where the name is what is said beside the number.
+  const counted: Written[] = [];
+  for (const element of said.keys()) {
+    if (counted.length >= MOST_TOLD) break;
+    const name = nameOf(element, '@words');
+    const place = isName(name) && placeOf(element, '@words', name);
+    if (!place) continue;
+    const its = insideOne(through, `(${place})`);
+    for (const one of ['@words', '@number']) readsOn(its, one);
+    counted.push({ '@way': `(${place})[@words=${name}]@number`, '@called': name });
+  }
+  if (ways.length + counted.length > 0) {
+    data['@told'] = [{ ...read(root, through), '@ways': ways, '@counted': counted }];
+  }
 
   const isData = (link: Element) =>
     /\bjson\b/.test(link.getAttribute('type') ?? '') ||

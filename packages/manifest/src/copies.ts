@@ -198,7 +198,8 @@ function thingsIn(data: unknown, ids: string[]): Record<string, unknown>[] {
 function copiesOfForm(body: Sent, { values, from, form = [] }: Here): string[] {
   if (!isOfOne(from, values)) return [];
   const sent = new Map(entriesOf(body).map((one) => [one.name, one.sent]));
-  const isFilledIn = form.some(({ isHidden, value }) => !isHidden && value !== '');
+  // A count that begins with 0 says nothing about anyone.
+  const isFilledIn = form.some(({ isHidden, value }) => !isHidden && !/^0?$/.test(value));
   return form.flatMap(({ name, value, isHidden }) => {
     const its = sent.get(name);
     if (its !== undefined && (blanksIn(its).length > 0 || hasLent(its))) return [];

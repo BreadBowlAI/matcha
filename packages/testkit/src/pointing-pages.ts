@@ -73,6 +73,27 @@ export async function answerPointing({ url, response, page }: Asked): Promise<vo
            }
          </script>`,
       );
+    // The browser only sends it when all is right, and leads people to what is not. The other one says it itself.
+    case '/pointing/form':
+      return page(
+        'Form',
+        `<form id="own"><label>Name <input name="name" required></label> <label>Mail <input name="mail" type="email"></label>
+           <input name="color" placeholder="#c320f6" required><button>Save</button></form>
+         <form id="theirs" novalidate><label>Note <input name="note" required></label><button>Send</button></form><p id="said"></p>
+         <script>
+           own.onsubmit = () => {
+             said.textContent = 'Saved ' + own.color.value;
+             own.reset();
+             own.elements.name.focus();
+             own.checkValidity();
+             return false;
+           };
+           theirs.onsubmit = () => {
+             said.textContent = theirs.checkValidity() ? 'Sent' : 'A note is missing';
+             return false;
+           };
+         </script>`,
+      );
     // Cards that go from one list to the other, in the browser's own way, and a slider that a site made itself.
     case '/pointing/board':
       return page(

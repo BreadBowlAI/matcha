@@ -157,6 +157,18 @@ describe('doing steps', () => {
     expect(now.match(/^\+ /gm)).toHaveLength(6);
   });
 
+  it('stops when the browser does not send a form, and says why', async () => {
+    const { runner, run } = page({ Save: button('e1'), Next: button('e2') });
+    const { act } = runner;
+    const why = 'The browser did not send this, because of the textbox "Color": It is empty.';
+    const change = await act('t1', { do: 'click', ref: 'e1' });
+    act.mockResolvedValueOnce({ ...change, refused: why } as typeof change);
+    expect(await run('Save', 'see:Saved', 'Next')).toMatchObject({
+      ...{ did: [], problems: [{ problem: why }], not_done: ['Save', 'see:Saved', 'Next'] },
+    });
+    expect(runner.wait).not.toHaveBeenCalled();
+  });
+
   it('waits once for a whole form, right before the first press', async () => {
     const { done, run, runner } = page({
       Name: { ref: 'e1', is: 'field' },

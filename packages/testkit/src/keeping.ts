@@ -241,6 +241,24 @@ export function keepingContract(name: string, makeHost: () => Promise<RunnerHost
       });
     });
 
+    it('takes a number by the word beside it, and no other one that is the same', async ({
+      runner,
+    }) => {
+      const seen = { open: '4', closed: '2', notes: '4' };
+      const { steps } = await stepsFor(runner, '/shelf/gyokuro', { tea: 'gyokuro' }, seen);
+      expect(steps[0]).toEqual([
+        "get('/keeping/shelf/{tea}', { open: '(a)[@words=Open]@number', closed: '(a)[@words=Closed]@number', notes: '(p)[@words=notes]@number' })",
+      ]);
+      const said = (words: string): Fields[string] => [
+        ...['(a)', { its: ['@words'], is: words }, '@number'],
+      ];
+      const notes: Fields[string] = ['(p)', { its: ['@words'], is: 'notes' }, '@number'];
+      const fields = { open: said('Open'), closed: said('Closed'), notes };
+      const { values } = await ask(runner, '/shelf/hojicha', fields);
+      expect(values).toEqual({ open: '1,204', closed: '0', notes: '1,204' });
+      expect((await ask(runner, '/shelf/kukicha', { notes })).values).toEqual({ notes: '1' });
+    });
+
     it('takes the data that a page says it has', async ({ runner }) => {
       const { steps } = await stepsFor(runner, '/bag/sencha', { tea: 'sencha' });
       expect(steps[0]).toEqual([

@@ -320,6 +320,16 @@ export class Loading {
     return (await answer) ?? false;
   }
 
+  /**
+   * What the browser says about a field, when it did not send a form because of that one. Only people see
+   * that: it is in a small box beside the field, and that is not a part of the page.
+   */
+  async refusal(): Promise<string | undefined> {
+    if (this.isAway || this.asked) return undefined;
+    const said = this.#watcher?.evaluate((watcher) => watcher.refusal()).catch(() => undefined);
+    return this.#unless(said, LEAVE_MS);
+  }
+
   /** Its next page is on the way, and the site has not answered yet. */
   get isAway(): boolean {
     return this.#next !== undefined;
@@ -526,6 +536,7 @@ interface Watcher {
   stillFor(): number;
   /** Since what was done last. Nobody can tell for what a page draws by itself. */
   isUntouched(): boolean;
+  refusal(): string | undefined;
   stop(): void;
 }
 
@@ -604,6 +615,18 @@ function watchPage(): Watcher {
     if (isUnseen) last = performance.now();
   };
   for (const kind of FADED) addEventListener(kind, left, { capture: true, passive: true });
+  /** The first field that is not right when a form should go out. The browser leads people to that one. */
+  let wrong: Element | undefined;
+  /** What a page asks after that is about the next one. */
+  let isSent = false;
+  const refuse = ({ target }: Event) => {
+    if (target instanceof Element && !isSent) wrong ??= target;
+  };
+  const sent = () => {
+    isSent = true;
+  };
+  addEventListener('invalid', refuse, { capture: true, passive: true });
+  addEventListener('submit', sent, { capture: true, passive: true });
   return {
     begin,
     quiet: ({ quiet, start, isPatient, fromNow }) =>
@@ -632,11 +655,21 @@ function watchPage(): Watcher {
     idleFor: () => performance.now() - last,
     stillFor: () => performance.now() - changed,
     isUntouched: () => !isChanged && !document.querySelector('canvas, video'),
+    refusal: () => {
+      const field = wrong as HTMLInputElement | undefined;
+      // Some pages only ask if a form is right, to show that in their own way. Then nobody is led there.
+      if (!field?.isConnected || field.ownerDocument.activeElement !== field) return undefined;
+      if (field.validity.valid) return undefined;
+      // It can say what is in the field, or how long that is.
+      return field.type === 'password' ? 'It is not right yet.' : field.validationMessage;
+    },
     stop: () => {
       observer.disconnect();
       for (const kind of ACTIONS) removeEventListener(kind, begin, { capture: true });
       for (const kind of ENDS) removeEventListener(kind, end, { capture: true });
       for (const kind of FADED) removeEventListener(kind, left, { capture: true });
+      removeEventListener('invalid', refuse, { capture: true });
+      removeEventListener('submit', sent, { capture: true });
     },
   };
 }

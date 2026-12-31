@@ -121,7 +121,7 @@ const MOST_BESIDE = 6;
  * When there are always as many of an element, each is something of its own, like the version and the
  * date. When not, like for tags, it is a list.
  */
-function usualLength(lists: unknown[][]): number | undefined {
+export function usualLength(lists: unknown[][]): number | undefined {
   const [usual = 0, , ...others] = lists.map(({ length }) => length).toSorted((a, b) => a - b);
   if (others.length === 0) return usual === 1 ? 1 : undefined;
   const most = middle(lists.map(({ length }) => length));
@@ -505,15 +505,24 @@ export function labelledIn(data: unknown, beside: Beside = {}): { path: Path; la
  * be what someone was looking for, and then the other question has nothing that is called that.
  */
 function toldIn(data: Record<string, unknown>, { asked = [], isOne, other }: Beside) {
-  const [told] = Array.isArray(data['@told']) ? data['@told'] : [];
-  const ways: unknown = isGroup(told) ? told['@ways'] : [];
-  return (Array.isArray(ways) ? ways : []).flatMap((one: Record<string, string>) => {
-    const [path, label = ''] = [pathOf(one['@way'] ?? ''), one['@called']];
+  return namedIn(data, '@ways').filter(({ path, label }) => {
     const isAbout = asked.some((text) => label.toLowerCase().includes(text.toLowerCase()));
-    if (!path || isAbout || textAt(data, path) === undefined) return [];
-    return isOne || textAt(other, path) !== undefined ? [{ path, label }] : [];
+    return !isAbout && (isOne || textAt(other, path) !== undefined);
   });
 }
+
+function namedIn(data: Record<string, unknown>, kind: string): { path: Path; label: string }[] {
+  const [told] = Array.isArray(data['@told']) ? data['@told'] : [];
+  const ways: unknown = isGroup(told) ? told[kind] : [];
+  return (Array.isArray(ways) ? ways : []).flatMap((one: Record<string, string>) => {
+    const [path, label = ''] = [pathOf(one['@way'] ?? ''), one['@called']];
+    return path && textAt(data, path) !== undefined ? [{ path, label }] : [];
+  });
+}
+
+/** The numbers of a page that have their name beside them, like "2 Closed". */
+export const countedIn = (data: unknown): { path: Path; label: string }[] =>
+  isGroup(data) ? namedIn(data, '@counted') : [];
 
 /** A value that is by itself, and that a page does not say by chance. */
 const isTelling = (text: string) =>

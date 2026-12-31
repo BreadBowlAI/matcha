@@ -59,6 +59,22 @@ const taskPage = (id: string) => `<h1 id="name"></h1>
     });
   </script>`;
 
+/** How many there are is a word beside a number, in links that are all alike. */
+function shelfPage(id: string): string {
+  const all: Record<string, [number, number]> = {
+    gyokuro: [4, 2],
+    sencha: [3, 1],
+    hojicha: [1204, 0],
+  };
+  const [open, closed] = all[id] ?? [1, 0];
+  const row = (...numbers: number[]) =>
+    `<div class="row"><b>Bag</b> ${numbers.map((one) => `<a class="index" href="/keeping/bag/${one}">#${one}</a>`).join(' ')}</div>`;
+  return `<div class="tabs"><a class="item" href="?state=open"><i></i> ${open.toLocaleString('en')}&nbsp;Open</a>
+      <a class="item" href="?state=closed">${closed} Closed</a></div>
+    ${row(open, closed)}${row(7)}${row(9, 8, 4, 2)}<p>Page 2</p><p>${open > 1 ? `${open.toLocaleString('en')} notes` : '1 note'}</p>
+    ${teas.map((one) => `<a href="${one.id}">${one.name}</a>`).join(' ')}`;
+}
+
 type Shown = Pick<Asked, 'request' | 'response' | 'page'>;
 interface Asked {
   url: URL;
@@ -232,6 +248,8 @@ export function answerKeeping({ url, request, response, page, json }: Asked) {
   const leaf = teas.find(({ id }) => path === `/leaf/${id}`);
   if (leaf) return page(leaf.name, leafPage(leaf));
   const jar = teas.find(({ id }) => path === `/jar/${id}`);
+  const shelf = teas.find(({ id }) => path === `/shelf/${id}`);
+  if (shelf) return page(shelf.name, shelfPage(shelf.id));
   if (jar) {
     const [color, stock] = jar.price < 9 ? ['green', 'Full'] : ['red', `Almost gone`];
     const signs = `<span class="ui label">Tea</span> <span class="ui ${color} label stock-sign">${stock}</span>`;
