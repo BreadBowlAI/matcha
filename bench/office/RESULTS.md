@@ -5,6 +5,35 @@ checked, is in [the plan](PLAN.md). Every run is in [`results.jsonl`](results.js
 price. Where nothing else is said, a time is the average of the runs that are right. So a run that took 15 minutes and failed makes no
 tool slower here.
 
+## The fourth test: how much AI it takes
+
+168 runs on 2026-12-31, with Matcha as it is in commit 798b3e3, and eight jobs that nobody had tried with any tool. Two agents of
+Playwright CLI wrote a loop that never came to an end, and took more than 15 minutes. All others are right.
+
+Average AI use of the runs that are right, at list price:
+
+| Tool           | Right    | A single job | A table, first time | A table, second time | All        |
+| -------------- | -------- | ------------ | ------------------- | -------------------- | ---------- |
+| Matcha         | 42 of 42 | **$0.044**   | $0.146              | $0.064               | $0.096     |
+| Playwright MCP | 42 of 42 | $0.081       | **$0.092**          | **$0.053**           | **$0.074** |
+| agent-browser  | 42 of 42 | $0.093       | $0.130              | $0.075               | $0.101     |
+| Playwright CLI | 40 of 42 | $0.096       | $0.137              | $0.068               | $0.101     |
+
+**What it says:**
+
+- **For a single job, Matcha needs about half of the AI:** 45% less than Playwright MCP (between 38 and 52), and 52% and 54% less than the other
+  two. That is only 6 runs for each tool. In the second test, with two other jobs, it was 30%, 58% and 49% less.
+- **For a table on a site that the agent sees for the first time, Matcha is not good at this.** Playwright MCP needs 37% less.
+- For the next table it is close: half of Matcha's runs need less than $0.048, and half of Playwright MCP's less than $0.054. The average is the other way
+  round.
+- The times are close to each other: 30, 34, 28 and 39 seconds on average.
+
+**Why the first table takes so much.** We read the transcripts. In three of the six jobs `keep` could not do what it should: it took an issue's number for
+"2 Closed", and it refused to keep how a label is made. So the agents wrote the steps by hand, which takes many turns.
+
+**Part A**, Matcha against itself, on 15 jobs that it had seen: with the shorter guide a job takes 21 to 24% less AI than with 0.10.0 ($0.105, and now
+$0.080 to $0.083), and all 112 runs are right.
+
 ## The third test: 1,000 rows
 
 48 runs on 2026-12-31, with Matcha as it is in commit 3678c81. The same four tools and rules, and a table with 1,000 rows each time. All
