@@ -3,9 +3,11 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { type Browser, chromium, type Page } from 'playwright-core';
-import { afterAll, beforeAll, expect, test, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { click, wasGone } from '../src/hands.ts';
 import { Loading } from '../src/loading.ts';
+import { keepQuiet, toFront } from '../src/quiet.ts';
+import type { Unseen } from '../src/unseen.ts';
 
 const site = createServer((request, response) => {
   if (request.url === '/never') return;
@@ -210,4 +212,33 @@ test('still waits for what the last step asked for, when nobody has waited for t
   // It was waited for now, and some never get an answer.
   await loading.watch();
   expect(await loading.settle(3000)).toBe(true);
+});
+
+// What fades away on a page lies over its buttons until it is drawn often enough.
+describe.each([false, true])('with a window that nobody may see: %s', (isUnseen) => {
+  test('draws a tab as often as before when others are used next to it', async () => {
+    const context = await browser.newContext();
+    const [mine, other] = [await context.newPage(), await context.newPage()];
+    if (isUnseen) keepQuiet(context, {} as Unseen);
+    await mine.setContent('<button>Press</button>');
+    await toFront(mine);
+    await toFront(other);
+    // After some clicks on a tab behind another, Chromium draws it once a second.
+    for (let times = 0; times < 5; times++) {
+      await press(mine, 'Press');
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    const drawn = await mine.evaluate(async () => {
+      let times = 0;
+      const next = () => {
+        times++;
+        requestAnimationFrame(next);
+      };
+      next();
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      return times;
+    });
+    await context.close();
+    expect(drawn).toBeGreaterThan(10);
+  });
 });

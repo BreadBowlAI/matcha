@@ -10,6 +10,49 @@ const TINY = {
   everyNthFrame: 1000,
 } as const;
 
+/** A row of a table each, and what someone looks at next to them. */
+const MOST_DRAWN = 6;
+/** Pictures of a page where something always moves cost a lot, so not for ever. */
+const DRAWN_MS = 30_000;
+
+/**
+ * Chromium draws a tab behind another once a second, unless someone takes pictures of it. Then whatever fades
+ * away there lies over the buttons for long. So this takes pictures of all tabs that were used last, and not
+ * only of one: rows of a table are done in several tabs at the same time.
+ */
+class Cameras {
+  /** One for each tab. Chromium takes away its passkeys when this line ends, so it stays. */
+  readonly #all = new WeakMap<Page, Promise<CDPSession>>();
+  /** When each of them stops. The one that was used last comes last. */
+  readonly #drawn = new Map<Page, NodeJS.Timeout>();
+
+  async on(page: Page): Promise<void> {
+    const before = this.#drawn.get(page);
+    clearTimeout(before);
+    this.#drawn.delete(page);
+    this.#drawn.set(page, setTimeout(() => this.#off(page), DRAWN_MS).unref());
+    if (before) return;
+    const [oldest] = this.#drawn.keys();
+    if (oldest && this.#drawn.size > MOST_DRAWN) this.#off(oldest);
+    let camera = this.#all.get(page);
+    if (!camera) {
+      page.once('close', () => this.#off(page));
+      camera = cameraOn(page);
+      this.#all.set(page, camera);
+    }
+    await (await camera).send('Page.startScreencast', TINY);
+  }
+
+  #off(page: Page): void {
+    clearTimeout(this.#drawn.get(page));
+    this.#drawn.delete(page);
+    void this.#all
+      .get(page)
+      ?.then((camera) => camera.send('Page.stopScreencast'))
+      .catch(() => {});
+  }
+}
+
 /**
  * A browser whose window nobody may see. When a tab comes to the front on a Mac, its program does too, in the
  * middle of what someone is doing there. So here, none ever does.
@@ -20,9 +63,6 @@ class Quiet {
   /** To the browser itself, and not to one of its tabs. */
   #line: Promise<CDPSession> | undefined;
   #opening: Promise<unknown> = Promise.resolve();
-  /** One for each tab. Chromium takes away its passkeys when this line ends, so it stays. */
-  readonly #cameras = new WeakMap<Page, Promise<CDPSession>>();
-  #drawn: Page | undefined;
 
   constructor(context: BrowserContext, place: Unseen) {
     this.#context = context;
@@ -45,17 +85,6 @@ class Quiet {
     this.#opening = opened.catch(() => {});
     return opened;
   }
-
-  /** Chromium draws a tab behind another once a second, unless someone takes pictures of it. */
-  async draw(page: Page): Promise<void> {
-    if (this.#drawn === page) return;
-    const before = this.#drawn && this.#cameras.get(this.#drawn);
-    this.#drawn = page;
-    void before?.then((camera) => camera.send('Page.stopScreencast')).catch(() => {});
-    const camera = this.#cameras.get(page) ?? cameraOn(page);
-    this.#cameras.set(page, camera);
-    await (await camera).send('Page.startScreencast', TINY);
-  }
 }
 
 async function cameraOn(page: Page): Promise<CDPSession> {
@@ -67,6 +96,7 @@ async function cameraOn(page: Page): Promise<CDPSession> {
 }
 
 const quiet = new WeakMap<BrowserContext, Quiet>();
+const cameras = new WeakMap<BrowserContext, Cameras>();
 
 /** From now on, nothing in here comes to the front of someone's screen, unless it has to. */
 export const keepQuiet = (context: BrowserContext, place: Unseen): void => {
@@ -76,9 +106,14 @@ export const keepQuiet = (context: BrowserContext, place: Unseen): void => {
 export const newPage = (context: BrowserContext): Promise<Page> =>
   quiet.get(context)?.open() ?? context.newPage();
 
-/** Chromium draws this one as fast as it can from now on. */
+/** Chromium draws this one as fast as it can from now on, also when others are used next to it. */
 export const toFront = async (page: Page): Promise<void> => {
-  await (quiet.get(page.context())?.draw(page) ?? page.bringToFront()).catch(() => {});
+  const context = page.context();
+  const mine = cameras.get(context) ?? new Cameras();
+  cameras.set(context, mine);
+  const isDrawn = mine.on(page);
+  const isBefore = quiet.has(context) ? undefined : page.bringToFront();
+  await Promise.all([isDrawn, isBefore].map((one) => one?.catch(() => {})));
 };
 
 /**
