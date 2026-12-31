@@ -89,3 +89,7 @@ What was changed in Matcha because of that, for everybody and not for this test:
 | Columns came back in another order than the shortcut has them        | They come in that order                                            |
 
 Nothing in Matcha or in the test is changed after this. Practice runs do not count.
+
+**Before the start (2026-12-31, 02:02 UTC):** each job three times, each time with another table: 192 runs of an agent. Matcha is commit
+faafe56. This computer is busy with other work, a render and a build, at about 45 of 32 threads. The order is random, so that hits all four
+tools alike, but all of them would be faster in a quiet moment.
