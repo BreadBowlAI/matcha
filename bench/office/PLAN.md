@@ -159,3 +159,18 @@ the second time, and another tool was faster at the last two. So both kinds are 
 
 **After it (2026-12-31, 06:00 UTC).** It ran as written here, as `third` in `results.jsonl`. Matcha was changed because of it, so these four jobs
 can't be used as a test of Matcha again. [What came of it](RESULTS.md#the-third-test-1000-rows).
+
+## The fourth test: less to read
+
+Written on 2026-12-31 at 15:54 UTC, before any of these ran.
+
+In the second test Matcha used more AI than Playwright MCP, and about as much as the other two. The transcripts say why: of the 39,300
+letters that an agent got back for a job, about 19,000 were Matcha's own guide. Most agents opened three or four parts of it at once,
+just in case. So the guide is shorter now, the first page has all that a table needs, and after `see:` less of the page is shown.
+
+**Part A: did it help?** Matcha 0.10.0 against Matcha of the branch `feature/less-to-read`, with the same 15 jobs as in the second test, one new table
+for each (repeat 7), and two rounds: 28 runs of an agent for each. This is no test against other tools, because Matcha was changed
+after seeing these jobs. What counts: is all of it still right, and how much AI does it use, at list price. Time is shown too.
+
+**Part B: against the others.** Only with jobs that nobody has tried, and only when Matcha is not changed any more. They are written down
+here before the first one runs.
