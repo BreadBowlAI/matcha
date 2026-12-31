@@ -114,6 +114,11 @@ export function readElements({
     /^(?:absolute|relative|fixed|sticky|static|truncate|underline|uppercase|lowercase|capitalize|italic|container|clearfix|group|peer|prose|antialiased|first|last|odd|even|active|selected|current|open|visible|show|collapsed|loaded|lazy\w*|js-.*|is-.*|has-.*|no-.*|u-.*)$/.test(
       name,
     );
+  /** A sign is green when something is open, and red when it is closed. */
+  const isColor = (name: string) =>
+    /(?:^|[-_])(?:red|green|blue|yellow|orange|gr[ae]y|purple|violet|pink|brown|teal|olive|black|white|success|danger|warning)$/i.test(
+      name,
+    );
   const isPlain = (name: string) => /^[A-Za-z][\w-]*$/.test(name) && !isRandom(name);
   /** The part that people wrote, of a name that a build tool made: it is still the same next week. */
   const writtenIn = (name: string) =>
@@ -136,7 +141,7 @@ export function readElements({
       if (kept) return [`[class*=${kept}]`];
       // Beside css-1b1mki6 is one like e1jhz7w10.
       const isPart = isMade && /^e[a-z\d]{6,}\d$/.test(name);
-      return isPlain(name) && !isLook(name) && !isPart ? [`.${name}`] : [];
+      return isPlain(name) && !isLook(name) && !isColor(name) && !isPart ? [`.${name}`] : [];
     });
     return [...said, ...classes];
   };

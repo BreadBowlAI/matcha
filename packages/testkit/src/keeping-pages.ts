@@ -183,6 +183,12 @@ export function answerKeeping({ url, request, response, page, json }: Asked) {
   }
   const leaf = teas.find(({ id }) => path === `/leaf/${id}`);
   if (leaf) return page(leaf.name, leafPage(leaf));
+  const jar = teas.find(({ id }) => path === `/jar/${id}`);
+  if (jar) {
+    const [color, stock] = jar.price < 9 ? ['green', 'Full'] : ['red', `Almost gone`];
+    const signs = `<span class="ui label">Tea</span> <span class="ui ${color} label stock-sign">${stock}</span>`;
+    return page(jar.name, `${menu}<h1>${jar.name}</h1><p>From ${jar.from}</p>${signs}${foot}`);
+  }
   const bag = teas.find(({ id }) => path === `/bag/${id}`);
   const all = teas.find(({ id }) => path === `/bag/${id}.json`);
   if (all) return json(200, { bag: { from: all.from, sold: all.sold, id: all.id } });

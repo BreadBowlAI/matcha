@@ -250,6 +250,12 @@ export function keepingContract(name: string, makeHost: () => Promise<RunnerHost
       expect(site.seen.join()).not.toContain('/bag/all.json');
     });
 
+    it('goes by what something is, and not by the color that it has now', async ({ runner }) => {
+      const seen = { stock: 'Almost gone' };
+      const { steps } = await stepsFor(runner, '/jar/sencha', { tea: 'sencha' }, seen);
+      expect(steps[0]).toEqual(["get('/keeping/jar/{tea}', { stock: '(span.stock-sign)' })"]);
+    });
+
     it('takes the right one of a few that are alike, also when some say nothing', async ({
       runner,
     }) => {
