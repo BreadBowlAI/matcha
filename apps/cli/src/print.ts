@@ -511,9 +511,9 @@ function eachLines(usage: string, site: string, say: (command: string) => string
   const names = blanks.flatMap((blank) => /^(\w[\w-]*)=/.exec(blank)?.[1] ?? []);
   if (names.length === 0) return [];
   return [
-    'For all rows of a table in one go, like the ones that are left:',
+    'For a table, in one go. When the first row does not work, no other is tried:',
     `  ${say(`run ${site} ${name} --each table.csv`)}    # its first line: ${names.join(',')}`,
-    'The first row goes alone. When it does not work, no other is tried.',
+    'Was row 1 the one that you just did? Then add: --rows 2-',
   ];
 }
 

@@ -71,8 +71,26 @@ function parsed(text: string): unknown {
   }
 }
 
+/** Which rows are meant with "2-40", "17,23" or "2-", counted from 1. */
+export function rowsMeant(words: string, count: number): number[] {
+  const all = words.split(',').flatMap((word) => {
+    const [, from = '', to] = /^\s*(\d+)\s*(?:-\s*(\d*))?\s*$/.exec(word) ?? [];
+    const first = Number(from);
+    const last = to === undefined ? first : Number(to || count);
+    if (first < 1 || last < first || last > count) {
+      throw wrong(
+        `"${word.trim()}" is not in this table: it has ${count} rows. Say it like 2-${count}, or 2- for all but the first.`,
+      );
+    }
+    return Array.from({ length: last - first + 1 }, (_, at) => first + at);
+  });
+  return [...new Set(all)].toSorted((a, b) => a - b);
+}
+
 interface How {
   rows: Row[];
+  /** Which row of the table each one is. People count from 1. */
+  numbers: number[];
   atOnce: number;
   /** What the steps read, in the order that someone wrote it. */
   names: string[];
@@ -86,7 +104,7 @@ interface How {
  * Does the same for every row. The first one goes alone: what is wrong with it is mostly wrong with all of
  * them. And when one says something that holds for the whole site, the others are left as they are.
  */
-export async function forEach({ rows, atOnce, names, url, max, run }: How): Promise<Ran> {
+export async function forEach({ rows, numbers, atOnce, names, url, max, run }: How): Promise<Ran> {
   const [first = {}] = rows;
   const others =
     rows.length > 1 ? ` This was the first of ${rows.length}, so the others were not tried.` : '';
@@ -117,12 +135,14 @@ export async function forEach({ rows, atOnce, names, url, max, run }: How): Prom
       try {
         const one = await run(row, hears);
         ran[at] = one;
-        problems.push(...one.problems.map(({ problem }) => ({ name: nameOf(at, row), problem })));
+        problems.push(
+          ...one.problems.map(({ problem }) => ({ name: nameOf(numbers[at], row), problem })),
+        );
       } catch (error) {
         if (!(error instanceof MatchaError)) isOver = true;
         if (!(error instanceof MatchaError)) throw error;
         hears(error);
-        problems.push({ name: nameOf(at, row), problem: error.message });
+        problems.push({ name: nameOf(numbers[at], row), problem: error.message });
       }
     }
   };
@@ -146,17 +166,27 @@ export async function forEach({ rows, atOnce, names, url, max, run }: How): Prom
     ...{ tab: '', url, title: '', hidden: [], did: [], seen: [], ...NO_CHANGE, left_out: 0 },
     notices: [...news].slice(0, MOST_NEWS),
     problems: problems.toSorted((a, b) => rowIn(a.name) - rowIn(b.name)),
-    not_done: left > 0 ? [`rows ${begun.size + 1} to ${rows.length}`] : [],
+    not_done: left > 0 ? [inWords(numbers.slice(begun.size))] : [],
     each: { of: rows.length, done: begun.size - failed, ...cut(all, max) },
   };
 }
 
 const rowIn = (name: string) => Number(/\d+/.exec(name)?.[0]);
-const nameOf = (at: number, row: Row) => {
+/** Like "rows 40-99", which is what "--rows" takes. */
+function inWords(numbers: number[]): string {
+  const spans: [number, number][] = [];
+  for (const one of numbers) {
+    const last = spans.at(-1);
+    if (last && one === last[1] + 1) last[1] = one;
+    else spans.push([one, one]);
+  }
+  return `rows ${spans.map(([from, to]) => (from === to ? from : `${from}-${to}`)).join(',')}`;
+}
+const nameOf = (number: number | undefined, row: Row) => {
   const some = Object.entries(inShort(row)).map(
     ([name, value]) => `${name}=${/^[\w./:-]+$/.test(value) ? value : inQuotes(value)}`,
   );
-  return `row ${at + 1} (${some.join(' ')})`;
+  return `row ${number} (${some.join(' ')})`;
 };
 const inShort = (row: Row): Row =>
   Object.fromEntries(

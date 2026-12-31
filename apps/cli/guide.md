@@ -42,7 +42,7 @@ matcha run shop.example.com find words=coffee    # often 0.1 seconds, and no pag
 **5. The same for many?** Do one, keep it, and give a table for the rest. You see what came of each:
 
 ```sh
-matcha run shop.example.com add-tea --each teas.csv    # --to out.csv saves what comes back
+matcha run shop.example.com add-tea --each teas.csv --rows 2-    # --to out.csv saves the answers
 ```
 
 Do this from your first command on, without a look at the page first: if a name is not there, nothing is
@@ -267,7 +267,7 @@ Add 100 customers, read 200 orders, close 50 issues: that is one command too. No
 ```sh
 matcha do t1 go:/customers/new "Name=Ada Berg" "Email=ada@example.com" Save see:Saved   # 1. do one on the page
 matcha keep t1 add-customer name="Ada Berg" email=ada@example.com                       # 2. keep it
-matcha run shop.example.com add-customer --each rest.csv                                # 3. all the others
+matcha run shop.example.com add-customer --each all.csv --rows 2-                       # 3. all the others
 ```
 
 ```
@@ -288,9 +288,10 @@ Cy Moe,cy@example.com,/customers/312
   type a table again by hand.
 - **All rows are looked at first.** Is there one with a cell too many, or without something that is needed? Then nothing is done.
 - **The first row goes alone.** If that one does not work, no other is tried. So no need to try one by yourself first.
-- **Nothing is sent twice.** "row 17" is the one that did not work. "Not done: rows 40 to 99" were not tried, because the site
-  wants a login, had too many questions, or did not say if it worked. Put that right, and make a table of only those.
-- The one that you did by hand is done. So leave it out of the table.
+- **Nothing is sent twice.** "row 17" is the one that did not work. "Not done: rows 40-99" were not tried, because the site
+  wants a login, had too many questions, or did not say if it worked. Put that right, and go on with `--rows 17,40-99`.
+- The one that you did by hand is done. So leave it out: `--rows 2-` is all but the first. The three commands above can go in
+  one, with `&&` between them.
 - No shortcut possible? One `do` can fill in and send a form again and again:
   `matcha do t1 Name=Ada Save go:/customers/new Name=Bo Save`.
 

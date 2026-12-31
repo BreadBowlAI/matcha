@@ -23,7 +23,7 @@ import {
   MatchaError,
   type OutputOf,
 } from '@matcha/protocol';
-import { forEach, readTable } from './each.ts';
+import { forEach, readTable, rowsMeant } from './each.ts';
 import { namesIn } from './hide.ts';
 import { checkNamed, isTab, noTab } from './names.ts';
 import { NO_CHANGE } from './outline.ts';
@@ -37,7 +37,7 @@ export type ShortcutOf = Shortcut & { site: string };
 export async function runShortcut(
   runner: Runner,
   known: (address: string) => Promise<ShortcutOf[]>,
-  { tab: where, name, blanks, each, ...how }: Omit<InputOf<'run'>, 'env' | 'why'>,
+  { tab: where, name, blanks, each, rows: only, ...how }: Omit<InputOf<'run'>, 'env' | 'why'>,
 ): Promise<OutputOf<'run'>> {
   checkPlace(where);
   const url = isTab(where) ? await addressOf(runner, where) : finishAddress(where);
@@ -50,19 +50,25 @@ export async function runShortcut(
   if (name === undefined) return { ...nothingDone(where, url), shortcuts: all.map(helpOf) };
   const shortcut = pick(all, name, where);
   const there = { shortcut, where, url };
-  const table = rowsIn(shortcut, blanks, each);
+  const table = rowsIn(shortcut, blanks, each, only);
   if (!table)
     return runOne(runner, { ...there, values: valuesFor(there, readBlanks(blanks)), how });
   // All of them are looked at before the first one is done.
   const values = new Map(
     table.rows.map((row, at) => [
       row,
-      inRow(at, () => valuesFor(there, { ...table.given, ...row })),
+      inRow(table.numbers[at], () => valuesFor(there, { ...table.given, ...row })),
     ]),
   );
   const usesPage = shortcut.steps.some((step) => !isAsking(step));
   const done = await forEach({
-    ...{ rows: table.rows, names: asksFor(shortcut.steps), url, max: how.max },
+    ...{
+      rows: table.rows,
+      numbers: table.numbers,
+      names: asksFor(shortcut.steps),
+      url,
+      max: how.max,
+    },
     // One tab can only do one thing after the other.
     atOnce: !usesPage ? QUESTIONS : isTab(where) ? 1 : PAGES,
     run: async (row, hears) => {
@@ -83,13 +89,13 @@ const asksFor = (steps: Doing[]): string[] =>
     return 'fields' in step ? Object.keys(step.fields) : [];
   });
 
-function inRow<T>(at: number, work: () => T): T {
+function inRow<T>(number: number | undefined, work: () => T): T {
   try {
     return work();
   } catch (error) {
     if (!(error instanceof MatchaError)) throw error;
     const { code, message, next } = error;
-    throw new MatchaError(code, `Row ${at + 1}: ${message}`, { next });
+    throw new MatchaError(code, `Row ${number}: ${message}`, { next });
   }
 }
 
@@ -134,16 +140,26 @@ function runOne(runner: Runner, { shortcut, where, url, values, how }: One) {
 
 interface Rows {
   rows: Record<string, string>[];
+  /** Which row of the table each one is. */
+  numbers: number[];
   /** The same for all of them. */
   given: Record<string, string>;
   notices: string[];
 }
 
 /** From a table, or from a blank that has several values: number=1 number=2. Undefined when it is only one. */
-function rowsIn(shortcut: ShortcutOf, words: string[], table?: string): Rows | undefined {
+function rowsIn(
+  shortcut: ShortcutOf,
+  words: string[],
+  table?: string,
+  only?: string,
+): Rows | undefined {
   const all = Map.groupBy(words, (word) => word.slice(0, Math.max(0, word.indexOf('='))).trim());
   const [several, ...others] = [...all].filter(([, some]) => some.length > 1);
   if (table === undefined) {
+    if (only !== undefined) {
+      throw new MatchaError('BAD_INPUT', '--rows needs a table. Give it with --each rows.csv');
+    }
     if (!several) return undefined;
     const [name, some] = several;
     if (others.length > 0) {
@@ -154,7 +170,8 @@ function rowsIn(shortcut: ShortcutOf, words: string[], table?: string): Rows | u
       );
     }
     const given = readBlanks(words.filter((word) => !some.includes(word)));
-    return { given, rows: some.map((word) => readBlanks([word])), notices: [] };
+    const rows = some.map((word) => readBlanks([word]));
+    return { given, rows, numbers: rows.map((_, at) => at + 1), notices: [] };
   }
   if (several) {
     throw new MatchaError(
@@ -173,9 +190,10 @@ function rowsIn(shortcut: ShortcutOf, words: string[], table?: string): Rows | u
     const needs = `${shortcut.name} needs ${blanks.join(' and ')}`;
     throw new MatchaError('BAD_INPUT', `${needs}, and the table only has ${names.join(', ')}.`);
   }
-  const rows = read.map((row) =>
+  const numbers = only === undefined ? read.map((_, at) => at + 1) : rowsMeant(only, read.length);
+  const rows = numbers.map((number) =>
     Object.fromEntries(
-      Object.entries(row).flatMap(([name, value]) => {
+      Object.entries(read[number - 1] ?? {}).flatMap(([name, value]) => {
         const blank = blankFor(name);
         return blank ? [[blank, value]] : [];
       }),
@@ -183,7 +201,7 @@ function rowsIn(shortcut: ShortcutOf, words: string[], table?: string): Rows | u
   );
   checkNamed(...rows.flatMap((row) => Object.values(row)));
   const notices = unused.length > 0 ? [`Not used from the table: ${unused.join(', ')}.`] : [];
-  return { given: readBlanks(words), rows, notices };
+  return { given: readBlanks(words), rows, numbers, notices };
 }
 
 export type Row = Record<string, string | null>;

@@ -460,6 +460,10 @@ export const operations = {
         .describe(
           'Do it for every row of a table: CSV with the blanks as names on top, or JSON. Its file, or - for standard input',
         ),
+      rows: z
+        .string()
+        .optional()
+        .describe('Only these rows of the table, like 2-40 or 17,23. And 2- is all but the first'),
       seconds: stepSeconds,
       max: mostOfEach,
     }),

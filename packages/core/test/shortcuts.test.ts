@@ -492,7 +492,7 @@ describe('a shortcut that asks for data', () => {
       // Those that were on their way already.
       expect(browser.send.mock.calls.length).toBeLessThan(15);
       const tried = browser.send.mock.calls.length;
-      expect(done.not_done).toEqual([`rows ${tried + 1} to 50`]);
+      expect(done.not_done).toEqual([`rows ${tried + 1}-50`]);
       expect(done.each).toMatchObject({ of: 50, done: tried - 1 });
     });
 
@@ -512,6 +512,34 @@ describe('a shortcut that asks for data', () => {
       expect(new Set(titles).size).toBe(40);
       expect(titles).toHaveLength(40);
       expect(most).toBe(6);
+    });
+
+    it('does only the rows that someone names, and counts them like the table', async () => {
+      const { browser, matcha } = await many();
+      const each = 'repo,number\nshop,1\nshop,2\nshop,404\nshop,4\nshop,5';
+      const only = async (rows: string) => {
+        const wanted = { tab: 'example.com', name: 'issue', blanks: [], each, rows, seconds: 0 };
+        return (await matcha.call(agent, 'run', wanted)) as OutputOf<'run'>;
+      };
+      const numbers = ({ each }: OutputOf<'run'>) => each?.rows.map(({ number }) => number);
+      expect(numbers(await only('2'))).toEqual(['2']);
+      expect(numbers(await only('5, 1-2,2'))).toEqual(['1', '2', '5']);
+      expect(await only('2-')).toMatchObject({
+        problems: [{ name: 'row 3 (repo=shop number=404)' }],
+        each: { of: 4, done: 3 },
+      });
+      browser.get.mockClear();
+      for (const rows of ['0', '3-9', '4-2', 'two', '']) {
+        await expect(only(rows), rows).rejects.toThrow('it has 5 rows. Say it like 2-5');
+      }
+      const alone = {
+        tab: 'example.com',
+        name: 'issue',
+        blanks: ['repo=a', 'number=1'],
+        rows: '2-',
+      };
+      await expect(matcha.call(agent, 'run', alone)).rejects.toThrow('--rows needs a table');
+      expect(browser.get).not.toHaveBeenCalled();
     });
 
     it('has its columns in the order that the shortcut names them', async () => {
