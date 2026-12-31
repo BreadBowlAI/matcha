@@ -148,6 +148,21 @@ export const textsAlong = (step: Along): string[] =>
     return 'page' in leaf ? leaf.page : leaf.number;
   });
 
+/**
+ * The names of what is in the body, without what only the browser knows. A change can also say where it
+ * goes, like { path: '/done', value: true }, and then that is its name. In a form it can be "issue[title]".
+ */
+export function namesSent(body: Sent): string[] {
+  const seen = { headers: {}, query: {}, body };
+  const names = along({ headers: {}, body }).flatMap(({ leaf, spot }) => {
+    const name = spot.findLast((part) => typeof part === 'string');
+    if (isLent(leaf) || spot.length === 1 || typeof name !== 'string') return [];
+    const place = name === 'value' ? seenAt(seen, [...spot.slice(0, -1), 'path']) : undefined;
+    return place?.split('/').at(-1) ?? /\[([^[\]]+)\]$/.exec(name)?.[1] ?? name;
+  });
+  return [...new Set(names)];
+}
+
 /** The data that it stands for. Nobody has looked up what is lent. */
 export function plainOf(sent: Sent): unknown {
   if (Array.isArray(sent)) return sent.map(plainOf);

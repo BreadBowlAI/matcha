@@ -96,13 +96,25 @@ export function sendingContract(name: string, makeHost: () => Promise<RunnerHost
       });
     });
 
+    it('says what is there now, and hides a key in that', async ({ runner }) => {
+      const body = { all: { open: false, token: 'another', color: 'green' } };
+      const { made } = await send(runner, '/changed', { body });
+      expect(made).toEqual({
+        ...{ answer: 'id 7', name: 'Tea', open: 'false' },
+        token: expect.stringMatching(/^\[hidden h\d+: /),
+      });
+    });
+
     it('says how it went, in each way that a site can say it', async ({ runner }) => {
       const plain = async (path: string) => {
         const { url: _, values, rows, missing, ...rest } = await send(runner, path);
         expect([values, rows, missing]).toEqual([{}, [], {}]);
         return rest;
       };
-      expect(await plain('/made')).toEqual({ status: 201, made: 'note id 7, /sending/notes/7' });
+      expect(await plain('/made')).toEqual({
+        status: 201,
+        made: { answer: 'note id 7, /sending/notes/7' },
+      });
       expect(await plain('/empty')).toEqual({ status: 204 });
       expect(await plain('/ok')).toEqual({ status: 200, says: 'OK, thanks' });
       expect(await plain('/broken')).toEqual({ status: 500, instead: '{"error":"Oh no"}' });

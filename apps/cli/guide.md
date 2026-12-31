@@ -282,7 +282,10 @@ Cy Moe,cy@example.com,/customers/312
   it in another form? Then make the file with a small script, and don't type it all.
 - `--each - <<'END'` takes it from the lines below. For only a few: `matcha run a.example.com order number={7,8,9}`.
 - What is the same for all goes in the command: `matcha run a.example.com invite team=tea --each people.csv`.
-- **`answer` is what the site says that it made:** its number, or where it is. That is the proof, so don't look at each again.
+- **`answer` is what the site says that it made:** its number, or where it is. Beside it is what it is called, and what is
+  there now for all that was sent, like `done: true`. That is the proof, so don't look at each again.
+- **More columns than blanks?** What the site says is compared with them, like the title beside a number: "The site has the
+  same title as the table." When it has another one, the answer names those rows.
 - **Reading works the same,** and gives you a table back: what it was for, and beside it what came back. Do you need it in a
   file? `--to out.csv` saves all of it, with the columns in the order of the shortcut, and shows only the first rows. Never
   type a table again by hand.

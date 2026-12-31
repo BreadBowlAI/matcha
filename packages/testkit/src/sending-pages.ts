@@ -116,6 +116,8 @@ export async function answerSent({ url, method, request, response, sent, page, j
       return void setTimeout(() => request.socket.destroy(), 50);
     case '/made':
       return json(201, { note: { id: 7, by: 'ada', url: '/sending/notes/7?key=tok-1' }, ok: true });
+    case '/changed':
+      return json(200, { id: 7, name: 'Tea', token: 'tok-55667788', open: false, by: 'ada' });
     case '/empty':
       return answer(204, {});
     case '/ok':

@@ -1,7 +1,7 @@
 import { inQuotes, MatchaError, type OutputOf } from '@matcha/protocol';
 import { readCsv } from './csv.ts';
 import { NO_CHANGE } from './outline.ts';
-import { isForAll, MADE } from './steps.ts';
+import { isForAll } from './steps.ts';
 
 type Ran = OutputOf<'run'>;
 type Row = Record<string, string>;
@@ -91,6 +91,8 @@ interface How {
   rows: Row[];
   /** Which row of the table each one is. People count from 1. */
   numbers: number[];
+  /** What else the table says about each of them. */
+  unused: Row[];
   atOnce: number;
   /** What the steps read, in the order that someone wrote it. */
   names: string[];
@@ -104,7 +106,8 @@ interface How {
  * Does the same for every row. The first one goes alone: what is wrong with it is mostly wrong with all of
  * them. And when one says something that holds for the whole site, the others are left as they are.
  */
-export async function forEach({ rows, numbers, atOnce, names, url, max, run }: How): Promise<Ran> {
+export async function forEach(how: How): Promise<Ran> {
+  const { rows, numbers, atOnce, names, url, max, run } = how;
   const [first = {}] = rows;
   const others =
     rows.length > 1 ? ` This was the first of ${rows.length}, so the others were not tried.` : '';
@@ -148,15 +151,18 @@ export async function forEach({ rows, numbers, atOnce, names, url, max, run }: H
   };
   await Promise.all(Array.from({ length: Math.min(atOnce, rows.length - 1) }, worker));
 
-  const all = ran.flatMap((one, at) => {
+  const came = ran.map(rowsOf);
+  const { notices, same } = compared(came, how);
+  // What was sent is known. So what came back only has to show which row it was, and what is new in it.
+  const known = names.length > 0 ? [] : knownIn(came, rows, same);
+  const all = came.flatMap((some, at) => {
     const given = rows[at] ?? {};
-    // What was sent is known. So this only has to show which row it was.
-    return rowsOf(one).map((row) => ({
-      ...(isOnlyMade(row) ? inShort(given) : given),
+    return some.map((row) => ({
+      ...(names.length > 0 || 'seen' in row ? given : inShort(given)),
       ...Object.fromEntries(
         names.flatMap((name) => (name in row ? [[name, row[name] ?? null]] : [])),
       ),
-      ...row,
+      ...Object.fromEntries(Object.entries(row).filter(([name]) => !known.includes(name))),
     }));
   });
   const failed = new Set(problems.map(({ name }) => name)).size;
@@ -164,7 +170,7 @@ export async function forEach({ rows, numbers, atOnce, names, url, max, run }: H
   const news = new Set(ran.flatMap((one) => one.notices));
   return {
     ...{ tab: '', url, title: '', hidden: [], did: [], seen: [], ...NO_CHANGE, left_out: 0 },
-    notices: [...news].slice(0, MOST_NEWS),
+    notices: [...notices, ...[...news].slice(0, MOST_NEWS)],
     problems: problems.toSorted((a, b) => rowIn(a.name) - rowIn(b.name)),
     not_done: left > 0 ? [inWords(numbers.slice(begun.size))] : [],
     each: { of: rows.length, done: begun.size - failed, ...cut(all, max) },
@@ -188,14 +194,60 @@ const nameOf = (number: number | undefined, row: Row) => {
   );
   return `row ${number} (${some.join(' ')})`;
 };
+const cutTo = (value: string) =>
+  value.length > LONGEST_VALUE ? `${value.slice(0, LONGEST_VALUE - 1)}…` : value;
 const inShort = (row: Row): Row =>
-  Object.fromEntries(
-    Object.entries(row).map(([name, value]) => [
-      name,
-      value.length > LONGEST_VALUE ? `${value.slice(0, LONGEST_VALUE - 1)}…` : value,
-    ]),
+  Object.fromEntries(Object.entries(row).map(([name, value]) => [name, cutTo(value)]));
+
+/** Is it the same text? A long one can be cut. */
+function isSame(given: string, came: string): boolean {
+  const [one = '', other = ''] = [given, came].map((text) => text.replaceAll(/\s+/g, ' ').trim());
+  return one === other || (other.endsWith('…') && one.startsWith(other.slice(0, -1)));
+}
+const isCalled = (name: string) => (other: string) => other.toLowerCase() === name.toLowerCase();
+
+/**
+ * A table can say more than the shortcut needs, like the title beside the number. When the site says the
+ * same, each row was about the right thing. And when it does not, someone has to know that.
+ */
+function compared(came: Shown[], { unused, numbers }: How): { notices: string[]; same: string[] } {
+  const [same, silent, notices]: [string[], string[], string[]] = [[], [], []];
+  for (const name of Object.keys(unused[0] ?? {})) {
+    const found = came.flatMap((some, at) => {
+      const says = some.flatMap((row) => {
+        const own = Object.keys(row).find(isCalled(name));
+        return (own && row[own]) || [];
+      });
+      const given = unused[at]?.[name] ?? '';
+      return says.length > 0 ? [{ at, is: says.some((one) => isSame(given, one)) }] : [];
+    });
+    const others = found.filter(({ is }) => !is).map(({ at }) => numbers[at] ?? 0);
+    if (found.length === 0) silent.push(name);
+    else if (others.length === 0) same.push(name);
+    // What it says there can be anything, so that is only in the table.
+    else {
+      notices.push(
+        `In ${others.length === 1 ? `row ${others[0]}` : inWords(others)}, the site has another ${name} than the table. Are those the right ones?`,
+      );
+    }
+  }
+  if (same.length > 0) notices.push(`The site has the same ${same.join(' and ')} as the table.`);
+  if (silent.length > 0) notices.push(`Not used from the table: ${silent.join(', ')}.`);
+  return { notices, same };
+}
+
+/** The columns that say nothing new: the table has the same in all of its rows. */
+function knownIn(came: Shown[], rows: Row[], same: string[]): string[] {
+  const names = new Set(came.flat().flatMap((row) => Object.keys(row)));
+  const isKnown = (name: string) =>
+    came.every((some, at) => {
+      const given = Object.values(rows[at] ?? {});
+      return some.every((row) => given.some((value) => isSame(value, row[name] ?? '')));
+    });
+  return [...names].filter(
+    (name) => name !== 'seen' && (same.some(isCalled(name)) || isKnown(name)),
   );
-const isOnlyMade = (row: object) => Object.keys(row).join() === MADE;
+}
 
 /** What came back for one of them. Mostly that is one row too, but it can be a list. */
 export function rowsOf({ data = [], seen }: Pick<Ran, 'data' | 'seen'>): Shown {

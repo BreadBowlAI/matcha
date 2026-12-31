@@ -1,3 +1,4 @@
+import { plainOf } from '@matcha/manifest';
 import type { OutputOf } from '@matcha/protocol';
 import { describe, expect, it, vi } from 'vitest';
 import { BOT_CHECK } from '../src/bots.ts';
@@ -556,18 +557,66 @@ describe('a shortcut that asks for data', () => {
     it('shows what the site made of each, so that nobody has to look again', async () => {
       const { browser, runEach, run } = await many();
       let count = 0;
-      browser.send.mockImplementation(async () => sent({ made: `/shop/issues/${++count}` }));
+      browser.send.mockImplementation(async ({ body }) => {
+        const { title = '' } = plainOf(body ?? null) as { title?: string };
+        const made = { answer: `/shop/issues/${++count}`, title, state: 'open' };
+        return sent({ made });
+      });
       const long = 'Tea '.repeat(20).trim();
       const done = await runEach('write', `repo,title\nshop,Tea\nshop,${long}`);
       expect(done.each).toMatchObject({
         done: 2,
         rows: [
-          { repo: 'shop', title: 'Tea', answer: '/shop/issues/1' },
-          { repo: 'shop', title: `${long.slice(0, 39)}…`, answer: '/shop/issues/2' },
+          { repo: 'shop', title: 'Tea', answer: '/shop/issues/1', state: 'open' },
+          { repo: 'shop', title: `${long.slice(0, 39)}…`, answer: '/shop/issues/2', state: 'open' },
         ],
       });
       const one = await run('example.com', 'write', 'repo=shop', 'title=Tea');
       expect(one).toMatchObject({ data: [{ values: { answer: '/shop/issues/3' } }], problems: [] });
+    });
+
+    it('says if the site has the same as the table, also in columns that it needs no blank for', async () => {
+      const { runEach } = await many();
+      const table = (...rows: string[]) => ['repo,number,title,note', ...rows].join('\n');
+      const right = await runEach(
+        'issue',
+        table('shop,7,shop/issues/7,a', 'shop,8,shop/issues/8,b'),
+      );
+      expect(right.notices).toEqual([
+        'The site has the same title as the table.',
+        'Not used from the table: note.',
+      ]);
+      const rows = ['shop,404,gone,a', 'shop,2,Mug,b', 'shop,3,shop/issues/3,c', 'shop,4,Pot,d'];
+      const wrong = await runEach('issue', table('shop,1,shop/issues/1,', ...rows));
+      expect(wrong.notices).toEqual([
+        'In rows 3,5, the site has another title than the table. Are those the right ones?',
+        'Not used from the table: note.',
+      ]);
+      expect(wrong.each?.rows[1]).toMatchObject({ number: '2', title: 'shop/issues/2' });
+    });
+
+    it('leaves out what the table says already, when it only shows what became of it', async () => {
+      const close = "close: [send('PATCH /issues/{number}', { state: 'closed' })]";
+      const { browser, matcha } = await start(close);
+      const say = (title: string) => async () =>
+        sent({ made: { answer: 'number 7', title, state: 'closed' } });
+      const runEach = async (each: string) =>
+        (await matcha.call(agent, 'run', {
+          ...{ tab: 'example.com', name: 'close', blanks: [], each, seconds: 0 },
+        })) as OutputOf<'run'>;
+      browser.send.mockImplementation(say('Tea'));
+      const same = await runEach('number,Title\n7,Tea\n7,Tea');
+      const row = { number: '7', answer: 'number 7', state: 'closed' };
+      expect(same.each?.rows).toEqual([row, row]);
+      expect(same.notices).toEqual(['The site has the same Title as the table.']);
+      const other = await runEach('number,title\n7,Tea\n7,Mug');
+      expect(other.each?.rows).toEqual([
+        { ...row, title: 'Tea' },
+        { ...row, title: 'Tea' },
+      ]);
+      expect(other.notices).toEqual([
+        'In row 2, the site has another title than the table. Are those the right ones?',
+      ]);
     });
 
     it('leaves no tabs behind, and uses a tab that it was given for one after the other', async () => {

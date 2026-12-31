@@ -65,6 +65,7 @@ export async function runShortcut(
     ...{
       rows: table.rows,
       numbers: table.numbers,
+      unused: table.unused,
       names: asksFor(shortcut.steps),
       url,
       max: how.max,
@@ -80,7 +81,7 @@ export async function runShortcut(
       return ran;
     },
   });
-  return { ...done, notices: [...table.notices, ...done.notices] };
+  return done;
 }
 
 const asksFor = (steps: Doing[]): string[] =>
@@ -144,7 +145,8 @@ interface Rows {
   numbers: number[];
   /** The same for all of them. */
   given: Record<string, string>;
-  notices: string[];
+  /** What else the table says about each of them, and the shortcut has no blank for. */
+  unused: Record<string, string>[];
 }
 
 /** From a table, or from a blank that has several values: number=1 number=2. Undefined when it is only one. */
@@ -171,7 +173,7 @@ function rowsIn(
     }
     const given = readBlanks(words.filter((word) => !some.includes(word)));
     const rows = some.map((word) => readBlanks([word]));
-    return { given, rows, numbers: rows.map((_, at) => at + 1), notices: [] };
+    return { given, rows, numbers: rows.map((_, at) => at + 1), unused: [] };
   }
   if (several) {
     throw new MatchaError(
@@ -200,8 +202,10 @@ function rowsIn(
     ),
   );
   checkNamed(...rows.flatMap((row) => Object.values(row)));
-  const notices = unused.length > 0 ? [`Not used from the table: ${unused.join(', ')}.`] : [];
-  return { given: readBlanks(words), rows, numbers, notices };
+  const more = numbers.map((number) =>
+    Object.fromEntries(unused.map((name) => [name, read[number - 1]?.[name] ?? ''])),
+  );
+  return { given: readBlanks(words), rows, numbers, unused: more };
 }
 
 export type Row = Record<string, string | null>;

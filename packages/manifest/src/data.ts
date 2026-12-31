@@ -10,6 +10,7 @@ import {
   textOf,
   unescaped,
 } from './fields.ts';
+import { namesSent, type Sent } from './sending.ts';
 
 /** What some sites put around their data, so that other sites can't load it. */
 const AROUND = /^\s*(?:\)\]\}'?,?|for\s*\(;;\);|while\s*\(1\);)|^\s*[\w$.]+\((?=[[{])|\);?\s*$/g;
@@ -114,20 +115,47 @@ const PLACES = [
   ...['location', 'url', 'href', 'link'],
 ];
 const LONGEST_PLACE = 200;
+/** What people call a thing. */
+const CALLED = ['title', 'name', 'subject'];
+const LONGEST_TEXT = 80;
+/** Some apps send all of a thing for one change. So many of its parts are enough to see that it worked. */
+const MOST_PARTS = 4;
+/** The number and the place, in what `madeIn` gives. All else has the name that the site has for it. */
+const MADE = 'answer';
 
 /**
- * What a site says about the thing that it just made or changed: its number, and where it is. Nothing else,
- * because an answer can be long, and have in it what nobody asked for.
+ * What a site says about the thing that it just made or changed: its number and where it is, what it is
+ * called, and what is there now for all that was sent. So nobody has to open it to see if it worked, and
+ * if it was the right one. Nothing else, because an answer can be long, and have in it what nobody asked for.
  */
-export function madeIn(data: unknown): string | undefined {
+export function madeIn(data: unknown, body: Sent = null): Record<string, string> | undefined {
   if (!isGroup(data)) return undefined;
-  const own = madeOf(data);
-  if (own) return own;
-  // { "note": { "id": 7 } }. With two things in there, nobody knows which one it is about.
-  const [inside, ...others] = Object.entries(data).filter(([, one]) => isGroup(one));
-  const its = inside && others.length === 0 && madeOf(inside[1] as Record<string, unknown>);
-  return its ? `${inside[0]} ${its}` : undefined;
+  const { thing, about } = thingIn(data) ?? { thing: data, about: '' };
+  const own = (names: string[]) =>
+    names.flatMap((name): [string, string][] => {
+      const value = Object.hasOwn(thing, name) ? thing[name] : undefined;
+      if (typeof value === 'object' || value === undefined) return [];
+      const says = short(plain(String(value)), LONGEST_TEXT);
+      return says ? [[name, says]] : [];
+    });
+  const sent = namesSent(body).filter((name) => !NUMBERS.includes(name) && name !== MADE);
+  const called = own(about ? CALLED : CALLED.filter((name) => sent.includes(name))).slice(0, 1);
+  const parts = own(sent.filter((name) => !CALLED.includes(name)));
+  const full = parts.length > MOST_PARTS ? parts.filter(([name]) => thing[name]) : parts;
+  const all = [...(about ? [[MADE, about]] : []), ...called, ...full.slice(0, MOST_PARTS)];
+  return all.length > 0 ? Object.fromEntries(all) : undefined;
 }
+
+/** The thing that it is about, which can be inside of others: { "data": { "note": { "id": 7 } } }. */
+function thingIn(data: Record<string, unknown>, name = '', deep = 0): Thing | undefined {
+  const about = madeOf(data);
+  if (about) return { thing: data, about: [name, about].filter(Boolean).join(' ') };
+  // With two things in there, nobody knows which one it is.
+  const [inside, ...others] = Object.entries(data).filter(([, one]) => isGroup(one));
+  if (!inside || others.length > 0 || deep > DEEP) return undefined;
+  return thingIn(inside[1] as Record<string, unknown>, inside[0], deep + 1);
+}
+type Thing = { thing: Record<string, unknown>; about: string };
 
 function madeOf(data: Record<string, unknown>): string {
   const number = NUMBERS.find((name) => /^\d{1,20}$/.test(String(data[name])));

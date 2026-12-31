@@ -507,8 +507,10 @@ export class ChromiumRunner implements Runner {
       const picked = wants ? await this.#pick(data, fields, from) : NO_DATA;
       // Half a secret is not recognised, so nothing is cut before this.
       const words = refused && start(await this.#safeFrom(from)(refused));
-      const about = wants || refused ? undefined : madeIn(data);
-      const made = about && (await this.#safeFrom(from)(about));
+      const about = wants || refused ? undefined : madeIn(data, wanted.body);
+      // With their names, because those help to tell what has to be hidden.
+      const safe = about && dataFrom(await this.#safeFrom(from)(JSON.stringify(about)));
+      const made = safe as Record<string, string> | undefined;
       return { ...answer, ...picked, ...(words && { refused: words }), ...(made && { made }) };
     } catch (error) {
       if (!(error instanceof MatchaError)) throw error;

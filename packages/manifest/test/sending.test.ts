@@ -390,17 +390,61 @@ describe('a site that says no with "200 OK"', () => {
 
 describe('what a site says about the thing that it made', () => {
   it.each([
-    [{ redirect: '/tea/shop/issues/9' }, '/tea/shop/issues/9'],
+    [{ redirect: '/tea/shop/issues/9' }, { answer: '/tea/shop/issues/9' }],
     [
-      { id: 280, number: 9, title: 'Tea', html_url: 'https://a.test/9' },
-      'number 9, https://a.test/9',
+      { id: 280, number: 9, title: 'Tea', html_url: 'https://a.test/9', body: 'Long story' },
+      { answer: 'number 9, https://a.test/9', title: 'Tea' },
     ],
-    [{ id: '12345678901234567890', done: true }, 'id 12345678901234567890'],
-    [{ note: { id: 7, text: 'Buy tea' }, ok: true }, 'note id 7'],
+    [{ id: '12345678901234567890', done: true }, { answer: 'id 12345678901234567890' }],
+    [{ note: { id: 7, text: 'Buy tea' }, ok: true }, { answer: 'note id 7' }],
+    [
+      { data: { update: { note: { id: 7, name: `${'Tea '.repeat(30)}` }, errors: [] } } },
+      { answer: 'note id 7', name: `${'Tea '.repeat(20)}…` },
+    ],
     // What comes after the "?" can be a key.
-    [{ url: '/done?token=abc#top' }, '/done'],
-  ])('is its number, and where it is: %o', (data, words) => {
-    expect(madeIn(data)).toBe(words);
+    [{ url: '/done?token=abc#top' }, { answer: '/done' }],
+  ])('is its number, where it is, and what it is called: %o', (data, says) => {
+    expect(madeIn(data)).toEqual(says);
+  });
+
+  const all = (some: Record<string, Sent>): Sent => ({ all: some });
+  it.each<[string, Sent, object]>([
+    ['a part of it', all({ done: true, title: 'Mug' }), { title: 'Tea', done: 'false' }],
+    ['what is not in the answer', all({ sort: 'up', secret: 'x' }), { title: 'Tea' }],
+    ['what only the browser knows', all({ note: { cookie: 'csrf' } }), { title: 'Tea' }],
+    [
+      'a list of changes',
+      [all({ op: 'replace', path: '/done', value: false })],
+      { title: 'Tea', done: 'false' },
+    ],
+    [
+      'a form',
+      { written: 'form', of: all({ 'task[priority]': '4', 'task[id]': '7' }) },
+      { title: 'Tea', priority: '4' },
+    ],
+    [
+      'all of it, for one change',
+      all({ done: false, note: 'a', priority: 4, color: '', bucket: 0, a: 1, b: 2, c: 3 }),
+      { title: 'Tea', note: 'Hot', priority: '4', a: '1', b: '2' },
+    ],
+  ])('is what is there now for what was sent: %s', (_, body, says) => {
+    const task = {
+      id: 7,
+      title: 'Tea',
+      done: false,
+      note: 'Hot',
+      priority: 4,
+      color: '',
+      bucket: 0,
+    };
+    const answer = { ...task, a: 1, b: 2, c: 3, owner: 'ada', op: null };
+    expect(madeIn(answer, body)).toEqual({ answer: 'id 7', ...says });
+  });
+
+  it('is only what was sent, when it has no number and no place', () => {
+    expect(madeIn({ name: 'Ada', state: 'closed' }, all({ state: 'closed' }))).toEqual({
+      state: 'closed',
+    });
   });
 
   it.each([
