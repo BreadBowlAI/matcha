@@ -444,7 +444,7 @@ export const operations = {
   run: operation({
     usage: 'run <tab> [<name>] [<blanks>...]',
     about:
-      'Run a shortcut: steps that someone gave a name in the manifest of a site. Without a name: says which there are. How to make one: matcha docs keep',
+      'Run a shortcut: steps that someone gave a name in the manifest of a site. Without a name: says which there are. How to make one: matcha docs keep. For a table: matcha docs many',
     kind: 'write',
     input: z.object({
       env,

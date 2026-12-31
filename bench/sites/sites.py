@@ -1,7 +1,9 @@
 """Copies of two real web apps, each with a port of its own, and what is in them."""
 
+import html
 import json
 import os
+import re
 import shutil
 import signal
 import sqlite3
@@ -121,8 +123,11 @@ class Gitea(Site):
         )
         said = [(repo, number, (text or "").replace("\r\n", "\n")) for repo, number, text in comments]
         others = db.execute("select count(*) from repository where owner_name != 'northwind'").fetchone()[0]
+        labels = db.execute(
+            "select r.name, l.name, coalesce(l.description, '') from label l left join repository r on r.id = l.repo_id"
+        ).fetchall()
         db.close()
-        return dict(repos=repos, issues=issues, said=said, others=others)
+        return dict(repos=repos, issues=issues, said=said, others=others, labels=labels)
 
 
 class Vikunja(Site):
@@ -153,7 +158,10 @@ class Vikunja(Site):
     def state(self):
         db = self.database("v.db")
         projects = dict(db.execute("select id, title from projects"))
-        rows = db.execute("select id, title, description, done, priority, project_id, due_date, repeat_after from tasks")
+        # A task in the trash is still in there.
+        rows = db.execute(
+            "select id, title, description, done, priority, project_id, due_date, repeat_after from tasks where deleted_at is null"
+        )
         tasks = [
             dict(
                 id=key,
@@ -167,5 +175,10 @@ class Vikunja(Site):
             )
             for key, title, text, done, priority, project, due, repeat in rows
         ]
+        # The page sends it as HTML, and a program may send plain text. People see the same.
+        said = [
+            (task, html.unescape(re.sub(r"<[^>]*>", "", text)).strip())
+            for task, text in db.execute("select task_id, comment from task_comments")
+        ]
         db.close()
-        return dict(projects=sorted(projects.values()), tasks=tasks)
+        return dict(projects=sorted(projects.values()), tasks=tasks, said=said)

@@ -199,7 +199,7 @@ const printers: Printers = {
         ]),
     ...eachLines(shortcut.usage, site, say),
     ...steps.map((step) => `  ${step}`),
-    `Something to change? It is in the manifest: ${say(`manifest ${site}`)}`,
+    `Something to change? It is in the manifest: ${say(`manifest ${site}`)}. How: ${say('docs keep')}`,
   ],
   click: changed,
   type: changed,

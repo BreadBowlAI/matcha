@@ -334,7 +334,7 @@ function nothingFound(
     return new MatchaError('NOT_DONE', problem, { next: `network ${tab} ${last.request}` });
   }
   const what = said
-    ? `Nothing that this tab asked or sent has ${said} in it. Say it the way the page had it, or search there first. Some pages also look through what they have already, and ask nobody.`
+    ? `Nothing that this tab asked or sent has ${said} in it. Say it the way the page had it, or search there first. Some pages also look through what they have already, and ask nobody. Then write down the steps that you took: matcha docs shortcuts`
     : 'The page shows nothing of the data that it asked for.';
   return new MatchaError('NOT_FOUND', what, { next: `network ${tab}` });
 }

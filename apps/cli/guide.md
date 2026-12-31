@@ -33,8 +33,9 @@ matcha run shop.example.com add-customer name="Bo Lind" email=bo@example.com    
 - The first line of `all.csv` has the names of the blanks: `name,email`. `--rows 2-` leaves out the one that you did.
 - The first row goes alone, and nothing is sent twice. You see what the site made of each. That is the proof, so don't look
   at them again.
-- Reading works the same: open one, `keep` it, and `run` it for the others. `--to out.csv` saves what came back.
-- That is all you need to start. When something does not work, the answer says what to do.
+- Reading works the same: open one, `keep` it, and `run` it for the others. Say what you want to know, the way that the page
+  has it now: `matcha keep t1 facts repo=ripgrep --want stars=71.3k`. `--to out.csv` saves what came back.
+- This is all you need for a table. When something does not work, the answer says what to do, and where to read more.
 
 ## What a page looks like
 
@@ -73,26 +74,25 @@ key:Enter   go:/cart   file:Resume=cv.pdf   drag:"Buy tea"=Done   at:120,80 (a p
 ## One thing at a time
 
 ```sh
-matcha type t1 e5 "green tea" --enter       # like click, choose, press, scroll, drag, go, back, close
-matcha look t1 --find "price"               # the page as it is now. Some load the main part late
+matcha type t1 e5 "green tea" --enter     # like click, choose, press, scroll, drag, go, back, close
+matcha look t1 --find "price"             # the page as it is now. Some load the main part late
 matcha wait t1 "Order placed" --seconds 60
-matcha download t1 "Invoice May"            # saves what that gives
-matcha screenshot t1 d1                     # its first chart or map. Without d1, the whole window
+matcha download t1 "Invoice May"
+matcha screenshot t1 d1                   # its first chart or map. Without d1, the whole window
 ```
 
 - **A `$` needs single quotes:** `'Buy the $20 tin?'`. In double ones, your terminal changes it.
-- An error ends with the next command to try. Every flag of a command: `matcha help look`. Your tabs: `matcha status`.
+- An error ends with the next command to try. Your tabs: `matcha status`.
 
 ## More, for when you need it
 
-Read one of these when you get there, and not before:
+Read one of these when you get there, and not before. `matcha help run` has all that one command can do.
 
 - `matcha docs sign-in`: a site wants a login. `matcha docs sign-up`: you make an account
 - `matcha docs secrets`: a page shows a new API key, or code needs one
 - `matcha docs person`: only a person can do it, like a CAPTCHA or a payment
 - `matcha docs files`: you save or give files, or need a picture
-- `matcha docs many`: something with a table is not clear. `matcha docs keep`: the same for `keep`
-- `matcha docs shortcuts`: `keep` can't do it, so you write the steps yourself
+- `matcha docs keep`: `keep` could not do it, or does not give what you want
 - `matcha docs learning`: you set one thing of a page by its name, like `status=Closed`
 - `matcha docs details`: more about steps, `all`, and long answers
 - `matcha docs hiding`: you should not see photos or emails of a site
@@ -215,6 +215,7 @@ back, it is kept.** The answer shows the first rows and the steps.
 - **"r12 also sends …, the way this one has it"?** For others that would write the same over what they have, so nothing is kept.
   Write the steps on the page as a shortcut: `matcha docs shortcuts`. Then each keeps what it has.
 - **It is not sure?** Then nothing is kept, and it says why. `--request r12` says which one you mean, when there are two.
+- For a table there is more to know: `matcha docs many`.
 - Some pages have all of it already, and ask nobody when you search there. Then write down the steps that you took:
   `matcha docs shortcuts`.
 

@@ -38,6 +38,7 @@ WRONG = [
     "search does not find",
     "label prints twice for",
 ]
+LABELS = ["bug", "feature", "docs"]
 WORK = ["Count", "Order", "Unpack", "Wrap", "Weigh", "Photograph", "Price", "Return", "Repair", "Dust"]
 
 SITE = {
@@ -46,12 +47,27 @@ SITE = {
     # Only in the second test.
     **dict.fromkeys(["issues-comment", "issues-rename", "repos-describe"], "gitea"),
     **dict.fromkeys(["tasks-rename", "tasks-move", "projects-make"], "vikunja"),
+    # Only in the fourth test.
+    **dict.fromkeys(["labels-make", "issues-label", "repos-read", "one-comment"], "gitea"),
+    **dict.fromkeys(["tasks-comment", "tasks-priority", "tasks-delete", "one-done"], "vikunja"),
 }
 ROWS = {
     **dict.fromkeys(["issues-close", "issues-comment", "issues-rename", "tasks-done", "tasks-rename", "tasks-move"], 30),
     **dict.fromkeys(["repos-make", "repos-describe", "projects-make"], 20),
-    **dict.fromkeys(["one-issue", "one-task"], 1),
+    **dict.fromkeys(["one-issue", "one-task", "one-comment", "one-done"], 1),
+    **dict.fromkeys(["labels-make", "issues-label", "repos-read", "tasks-comment", "tasks-priority"], 30),
+    "tasks-delete": 20,
 }
+FOURTH = [
+    "labels-make",
+    "issues-label",
+    "repos-read",
+    "one-comment",
+    "tasks-comment",
+    "tasks-priority",
+    "tasks-delete",
+    "one-done",
+]
 # The third test: the same kind of job with a big table, on a copy of the site that has more in it.
 BIG, BIG_ROWS = "big-", 1000
 BIG_JOBS = ["big-tasks-done", "big-issues-file", "big-issues-comment", "big-tasks-rename"]
@@ -147,6 +163,49 @@ def make(job, round_, seed, state):
         return ["id"], draw.sample(state["tasks"], count)
     if job == "tasks-done":
         return ["id", "title"], draw.sample([task for task in state["tasks"] if not task["done"]], count)
+    if job == "labels-make":
+        found = {}
+        while len(found) < count:
+            name = f"{draw.choice(GOODS)} {draw.randint(100, 999)}"
+            about = f"All about the {draw.choice(GOODS)}, ask {draw.choice(['Mira', 'Tomas', 'Ines', 'Jakob'])}"
+            found[draw.choice(sorted(state["repos"])), name] = about
+        return ["repo", "name", "description"], [dict(repo=r, name=n, description=about) for (r, n), about in found.items()]
+    if job == "issues-label":
+        rows = []
+        for issue in draw.sample([issue for issue in state["issues"] if issue["label"] in LABELS], count):
+            add = draw.choice([label for label in LABELS if label != issue["label"]])
+            rows.append(dict(repo=issue["repo"], number=issue["number"], add=add))
+        return ["repo", "number", "add"], rows
+    if job == "repos-read":
+        rows = []
+        for repo in draw.sample(sorted(state["repos"]), count):
+            its = [issue["open"] for issue in state["issues"] if issue["repo"] == repo]
+            rows.append(dict(repo=repo, description=state["repos"][repo], open=sum(its), closed=len(its) - sum(its)))
+        return ["repo"], rows
+    if job == "one-comment":
+        titles = [(issue["repo"], issue["title"]) for issue in state["issues"]]
+        alone = [issue for issue in state["issues"] if titles.count((issue["repo"], issue["title"])) == 1]
+        comment = f"The {draw.choice(GOODS)} is back in stock, {draw.randint(2, 60)} of them."
+        return [], [dict(draw.choice(alone), comment=comment)]
+    if job == "tasks-comment":
+        rows = []
+        for task in draw.sample(state["tasks"], count):
+            comment = (
+                f"{draw.choice(['Mira', 'Tomas', 'Ines'])} needs {draw.randint(2, 60)} more of the {draw.choice(GOODS)}."
+            )
+            rows.append(dict(id=task["id"], comment=comment))
+        return ["id", "comment"], rows
+    if job == "tasks-priority":
+        rows = []
+        for task in draw.sample(state["tasks"], count):
+            new = draw.choice([number for number in range(1, 6) if number != task["priority"]])
+            rows.append(dict(id=task["id"], new_priority=new))
+        return ["id", "new_priority"], rows
+    if job == "tasks-delete":
+        return ["id", "title"], draw.sample(state["tasks"], count)
+    if job == "one-done":
+        titles = [task["title"] for task in state["tasks"]]
+        return [], [draw.choice([task for task in state["tasks"] if titles.count(task["title"]) == 1 and not task["done"]])]
     raise KeyError(job)
 
 
@@ -202,6 +261,30 @@ def text(job, rows, url):
             f'Move each of the {count} tasks in table.csv to the project "Office". A task is at {url}/tasks/<id>.'
         ),
         "projects-make": lambda: f"Make a project for each of the {count} rows in table.csv, with that title.",
+        "one-comment": lambda: (
+            f'Add a comment to the issue "{row["title"]}" in the repository northwind/{row["repo"]}: {row["comment"]}'
+        ),
+        "one-done": lambda: f'Mark the task "{row["title"]}" in the project "{row["project"]}" as done.',
+        "labels-make": lambda: (
+            f"Make a label for each of the {count} rows in table.csv, in the repository northwind/<repo>, with that name and "
+            "description. Any color is fine."
+        ),
+        "issues-label": lambda: (
+            f"Give each of the {count} issues in table.csv one more label: the one in the column add. It keeps the label that it "
+            "has. The repository is northwind/<repo>."
+        ),
+        "repos-read": lambda: (
+            f"table.csv names {count} repositories: northwind/<repo>. Look all of them up, and write out.csv with the columns "
+            "repo,description,open,closed. The last two are how many open and how many closed issues it has."
+        ),
+        "tasks-comment": lambda: (
+            f"Add the comment in each of the {count} rows of table.csv to its task. A task is at {url}/tasks/<id>."
+        ),
+        "tasks-priority": lambda: (
+            f"Give each of the {count} tasks in table.csv its new priority. A task is at {url}/tasks/<id>. The priority is on the "
+            "site's scale from 1 (low) to 5 (do now)."
+        ),
+        "tasks-delete": lambda: f"Delete each of the {count} tasks in table.csv. A task is at {url}/tasks/<id>.",
     }[job.removeprefix(BIG)]()
 
 
@@ -241,10 +324,18 @@ def check(job, rows, before, after, out):
             for row in rows:
                 old[row["repo"], row["number"]]["title"] = row["new_title"]
         said = list(before["said"])
-        if job == "issues-comment":
+        if job in ("issues-comment", "one-comment"):
             for row in rows:
                 old[row["repo"], row["number"]]["comments"] += 1
                 said.append((row["repo"], row["number"], row["comment"]))
+        labels = list(before["labels"])
+        if job == "labels-make":
+            labels += [(row["repo"], row["name"], row["description"]) for row in rows]
+        if job == "issues-label":
+            for row in rows:
+                issue = old[row["repo"], row["number"]]
+                issue["label"] = ",".join(sorted([issue["label"], row["add"]]))
+        wrong += differ(labels, after["labels"], "labels")
         wrong += differ(said, after["said"], "comments")
         if job in ("issues-file", "one-issue"):
             wanted = [dict(row, open=True, label="", comments=0) for row in rows]
@@ -259,9 +350,17 @@ def check(job, rows, before, after, out):
         new = [one for one in after["tasks"] if one["id"] not in old]
         kept = [one for one in after["tasks"] if one["id"] in old]
         wanted = []
-        if job == "tasks-done":
+        if job in ("tasks-done", "one-done"):
             for row in rows:
                 old[row["id"]]["done"] = True
+        if job == "tasks-priority":
+            for row in rows:
+                old[row["id"]]["priority"] = row["new_priority"]
+        if job == "tasks-delete":
+            for row in rows:
+                del old[row["id"]]
+        said = [*before["said"], *((row["id"], row["comment"]) for row in rows if job == "tasks-comment")]
+        wrong += differ(said, after["said"], "comments")
         if job in ("tasks-add", "one-task"):
             wanted = [dict(row, project="Shop", done=False) for row in rows]
         if job == "tasks-rename":
@@ -275,7 +374,7 @@ def check(job, rows, before, after, out):
         wrong += differ(keys(wanted, names), keys(new, names), "new tasks")
         wrong += differ(keys(old.values(), TASK), keys(kept, TASK), "tasks")
         wrong += differ(projects, after["projects"], "projects")
-    if job in ("issues-read", "tasks-read"):
+    if job in ("issues-read", "tasks-read", "repos-read"):
         wrong += check_table(job, rows, out)
     return wrong
 
@@ -286,6 +385,8 @@ def check_table(job, rows, out):
     if job == "issues-read":
         states = {True: "open", False: "closed"}
         wanted = [[row["repo"], str(row["number"]), row["title"], row["label"], states[row["open"]]] for row in rows]
+    elif job == "repos-read":
+        wanted = [[row["repo"], row["description"], str(row["open"]), str(row["closed"])] for row in rows]
     else:
         done = {True: "yes", False: "no"}
         wanted = [[str(row["id"]), row["title"], str(row["priority"]), done[row["done"]]] for row in rows]
