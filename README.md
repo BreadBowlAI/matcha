@@ -60,9 +60,12 @@ matcha run todo.example.com done --each tasks.csv
 | A script, four pages at once | 2 min 8 s       | 42 s          |
 | A script, one page at a time | 6 min 52 s      | 2 min 11 s    |
 
-All rows were right, each time. We measured that ourselves, on one computer, with two real open-source apps on it. When an AI does the
-work, most of the time goes by while it thinks, and then the gap is far smaller. [Every run is here](bench/README.md), also those where
-Matcha loses, and how to do it again.
+All rows were right, each time. We measured that ourselves, on one computer, with two real open-source apps on it.
+
+When an AI does the work, most of the time goes by while it thinks, so the gap is smaller. We gave Claude tables with 1,000 rows and
+a browser tool. With Matcha it needed **32 seconds**, with Playwright MCP 51, with Playwright CLI 53 and with agent-browser 102. Those are the
+middle ones of 12 tables each, and all of them were right. With 20 to 40 rows they are close together.
+[Every run is here](bench/README.md), also those where Matcha loses, and how to do it again.
 
 ## The idea
 

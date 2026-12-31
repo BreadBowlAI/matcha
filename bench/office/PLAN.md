@@ -156,3 +156,6 @@ the second time, and another tool was faster at the last two. So both kinds are 
   Every run is in `results.jsonl`. A run that is wrong or too late counts as that, and not as a time.
 
 `python3 bench/office/run.py big1 big all 1,2,3 4 45`
+
+**After it (2026-12-31, 06:00 UTC).** It ran as written here, as `third` in `results.jsonl`. Matcha was changed because of it, so these four jobs
+can't be used as a test of Matcha again. [What came of it](RESULTS.md#the-third-test-1000-rows).

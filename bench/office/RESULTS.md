@@ -2,7 +2,44 @@
 
 The makers of Matcha ran this. Each agent is Claude Sonnet 5.6 in Claude Code, with one browser tool. What it had to do, and how it is
 checked, is in [the plan](PLAN.md). Every run is in [`results.jsonl`](results.jsonl). "AI use" is what the run would cost at list
-price. A time is the average of the runs that are right, so a run that took 15 minutes and failed makes no tool slower here.
+price. Where nothing else is said, a time is the average of the runs that are right. So a run that took 15 minutes and failed makes no
+tool slower here.
+
+## The third test: 1,000 rows
+
+48 runs on 2026-12-31, with Matcha as it is in commit 3678c81. The same four tools and rules, and a table with 1,000 rows each time. All
+48 are right: every row, and nothing else on the site was changed.
+
+| Tool           | Right    | Time, the middle one of 12 | Time, on average | Quickest and slowest | AI use     |
+| -------------- | -------- | -------------------------- | ---------------- | -------------------- | ---------- |
+| Matcha         | 12 of 12 | **32 s**                   | 77 s             | 22 s, 542 s          | $0.117     |
+| Playwright MCP | 12 of 12 | 51 s                       | **55 s**         | 29 s, 96 s           | **$0.086** |
+| Playwright CLI | 12 of 12 | 53 s                       | 58 s             | 43 s, 112 s          | $0.118     |
+| agent-browser  | 12 of 12 | 102 s                      | 117 s            | 44 s, 240 s          | $0.132     |
+
+Before the test we wrote down that the middle one counts, and there Matcha is well ahead. With the same table, it was faster than
+Playwright MCP in 9 of 12, and faster than each of the other two in 11 of 12. **But one of its runs took 9 minutes,** and with that one in
+it, its average is worse than that of both Playwrights. Playwright MCP also uses the least AI again.
+
+**Each table:** seconds, from the quickest to the slowest of the three.
+
+| Job              | Matcha      | Playwright MCP | Playwright CLI | agent-browser |
+| ---------------- | ----------- | -------------- | -------------- | ------------- |
+| `tasks-done`     | 22, 25, 542 | 47, 50, 58     | 44, 49, 61     | 44, 71, 90    |
+| `issues-file`    | 32, 33, 39  | 42, 46, 68     | 43, 52, 52     | 108, 136, 139 |
+| `issues-comment` | 28, 30, 34  | 51, 71, 96     | 51, 58, 62     | 108, 205, 240 |
+| `tasks-rename`   | 32, 40, 69  | 29, 52, 53     | 54, 55, 112    | 76, 90, 96    |
+
+**Why one took 9 minutes.** That agent did not let Matcha work out the quick way. It wrote down steps that open the page of each task, press
+the button and look. That is fine, and slow: 1,000 pages. And about 2 of 100 clicks failed and had to be done again, which was a flaw in
+Matcha: when it works in several tabs at once, Chromium drew all but one of them only once a second, and something that faded away on
+the page still lay over the button. Both are mended for every site (commits 672bd0f and 1c20e33): 900 of 900 such rows
+work now, and Matcha says that there is a quicker way when a table opens a page for every row. We did not run the test again after that,
+so the numbers above are without it.
+
+**What this does not say.** These are two well-known apps, and the AI knows how to talk to them without any page. So the agents with the
+other tools mostly wrote a script that does that. On a site that no AI has read about, they would have to find out first. Nobody has
+measured that here.
 
 ## The second test
 
