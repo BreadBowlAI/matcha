@@ -71,7 +71,7 @@ export async function runShortcut(
       max: how.max,
     },
     // One tab can only do one thing after the other.
-    atOnce: !usesPage ? QUESTIONS : isTab(where) ? 1 : PAGES,
+    atOnce: () => (!usesPage ? QUESTIONS : isTab(where) ? 1 : PAGES),
     run: async (row, hears) => {
       const mine = { values: values.get(row) ?? {}, how: { ...how, max: ALL, isRow: true, hears } };
       const ran = await runOne(runner, { ...there, ...mine });
@@ -90,9 +90,9 @@ export async function runShortcut(
 
 const sees = (last?: Doing) => last !== undefined && (last.do === 'see' || isAsking(last));
 /** From so many on, a quicker way is worth the few commands that it takes. */
-const MANY_PAGES = 3;
+export const MANY_PAGES = 3;
 const A_PAGE_EACH =
-  'This opened a page for every row. Most sites can do without, and then it takes a small part of the time: do one in a tab, and right after that: matcha keep <tab> <name> <blank>=<what it was>. More: matcha docs keep';
+  'This opened a page for every row. Most sites can do without, and then it takes a small part of the time: give the table to "do", with the same steps. More: matcha docs many';
 const NOBODY_LOOKED =
   'No step looks at what came of it. So "done" only means that all of it was filled in and pressed. End the shortcut with what the page says when it worked, like see(\'Saved\').';
 
@@ -113,9 +113,9 @@ function inRow<T>(number: number | undefined, work: () => T): T {
 }
 
 /** As many as a browser asks one site at the same time. */
-const QUESTIONS = 6;
+export const QUESTIONS = 6;
 /** As many as a person might open in tabs. */
-const PAGES = 4;
+export const PAGES = 4;
 const ALL = 2_000_000;
 
 interface One {
@@ -126,7 +126,7 @@ interface One {
   how: Partial<Pick<Parameters<typeof take>[1], 'seconds' | 'max' | 'isRow' | 'hears'>>;
 }
 
-function runOne(runner: Runner, { shortcut, where, url, values, how }: One) {
+export function runOne(runner: Runner, { shortcut, where, url, values, how }: One) {
   const { site, steps } = shortcut;
   const fill = (step: Doing, read: Row): Doing => {
     const known = Object.entries(read).filter((one): one is [string, string] => one[1] !== null);

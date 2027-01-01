@@ -104,21 +104,27 @@ interface How {
   numbers: number[];
   /** What else the table says about each of them. */
   unused: Row[];
-  atOnce: number;
+  /** How many at the same time, once they no longer go alone. */
+  atOnce: () => number;
   /** What the steps read, in the order that someone wrote it. */
   names: string[];
   url: string;
   max?: number | undefined;
-  /** Does it for one of them. `hears` gets what went wrong, and not only the words for it. */
-  run: (row: Row, hears: (error: Error) => void) => Promise<Ran>;
+  /** The first one always goes alone. While this says so, the next ones do too. */
+  isAlone?: () => boolean;
+  /** Does it for one of them. */
+  run: (row: Row, hears: Hears) => Promise<Ran>;
 }
+
+/** Gets what went wrong, and not only the words for it. With `isOver`, the others would end like it. */
+export type Hears = (error: Error, isOver?: boolean) => void;
 
 /**
  * Does the same for every row. The first one goes alone: what is wrong with it is mostly wrong with all of
  * them. And when one says something that holds for the whole site, the others are left as they are.
  */
 export async function forEach(how: How): Promise<Ran> {
-  const { rows, numbers, atOnce, names, url, max, run } = how;
+  const { rows, numbers, atOnce, names, url, max, run, isAlone = () => false } = how;
   const [first = {}] = rows;
   const others =
     rows.length > 1 ? ` This was the first of ${rows.length}, so the others were not tried.` : '';
@@ -126,8 +132,8 @@ export async function forEach(how: How): Promise<Ran> {
   const problems: Ran['problems'] = [];
   const begun = new Set<number>([0]);
   let isOver = false;
-  const hears = (error: Error) => {
-    isOver ||= isForAll(error);
+  const hears: Hears = (error, isLast = isForAll(error)) => {
+    isOver ||= isLast;
   };
   try {
     const one = await run(first, hears);
@@ -141,8 +147,8 @@ export async function forEach(how: How): Promise<Ran> {
     const { code, message, next, cause } = error;
     throw new MatchaError(code, message + others, { next, cause });
   }
-  const worker = async () => {
-    while (!isOver && begun.size < rows.length) {
+  const worker = async (goesOn = () => true) => {
+    while (!isOver && begun.size < rows.length && goesOn()) {
       const at = begun.size;
       begun.add(at);
       const row = rows[at] ?? {};
@@ -160,7 +166,8 @@ export async function forEach(how: How): Promise<Ran> {
       }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(atOnce, rows.length - 1) }, worker));
+  await worker(isAlone);
+  await Promise.all(Array.from({ length: Math.min(atOnce(), rows.length - 1) }, () => worker()));
 
   const came = ran.map(rowsOf);
   const { notices, same } = compared(came, how);
@@ -211,7 +218,7 @@ function newsOf(ran: Ran[], numbers: number[]): string[] {
   });
 }
 
-const whichRows = (numbers: number[]) =>
+export const whichRows = (numbers: number[]) =>
   numbers.length === 1 ? `row ${numbers[0]}` : inWords(numbers);
 const rowIn = (name: string) => Number(/\d+/.exec(name)?.[0]);
 /** Like "rows 40-99", which is what "--rows" takes. */

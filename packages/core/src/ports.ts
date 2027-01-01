@@ -337,6 +337,8 @@ export interface WorkedOut extends WaysFound {
   notices: string[];
   /** Those that have all of the values, but can't be asked again without the page. */
   refused: { request: string; why: string }[];
+  /** All that was sent by what someone did there, also what nobody can take over. */
+  sent: string[];
 }
 
 /** What came of something that was sent to a site. */

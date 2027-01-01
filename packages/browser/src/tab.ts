@@ -789,6 +789,15 @@ export class Tab {
       if (status < 400 || !hasData(request) || !says(request, values)) return [];
       return [{ request: id, why: `The site answered ${status}.` }];
     });
+    // What goes to others only counts when it is about this.
+    const sent = this.requests
+      .filter(({ request, byItself }) => {
+        const isDoing = isSent(request) && !byItself && request.resourceType() !== 'ping';
+        const isIts = sameSite(hostOf(request.url()), host) || says(request, values);
+        return isDoing && isIts && !isMeasure(request.url());
+      })
+      .filter((one, at, all) => !(onlyLeads(one) && all.slice(0, at).some(sameTurn(one))))
+      .map(({ id }) => id);
     // Some pages ask a lot, and what they asked first can still be the one.
     const isLikely = ({ request }: Asked) =>
       request.resourceType() === 'document' || says(request, values);
@@ -847,7 +856,7 @@ export class Tab {
     const known = [...linked.flat(), ...found];
     const page = new PageWords(lines, { url });
     const ways = await waysFrom(known, page, values, again, seen, formOf);
-    return { url, notices, refused, ...ways };
+    return { url, notices, refused, sent, ...ways };
   }
 
   /** Some pages say where all of it is as data. When what was asked for is in that address, it is about that. */
@@ -1011,6 +1020,21 @@ const hasNothing = (response: Response) =>
   [204, 205, 301, 302, 303, 307, 308].includes(response.status());
 
 /** Does it tell the site something? */
+/**
+ * Some pages send something, and then a form with nothing in it that only takes the browser on: its own
+ * address says where to, and that is where the answer leads.
+ */
+function onlyLeads({ request, response }: Asked): boolean {
+  const { location } = response?.headers() ?? {};
+  if (request.resourceType() !== 'document' || request.postData() || !location) return false;
+  const { origin, search } = new URL(request.url());
+  return [...new URLSearchParams(search).values()].includes(location.replace(origin, ''));
+}
+const sameTurn =
+  ({ turn }: Asked) =>
+  (other: Asked) =>
+    other.turn === turn;
+
 const isSent = (request: Request) => methods.some((one) => one === request.method());
 
 const isPicture = (request: Request) => /^(?:image|media)$/.test(request.resourceType());

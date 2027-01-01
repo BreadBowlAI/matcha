@@ -698,7 +698,7 @@ describe('a shortcut that asks for data', () => {
         // Pressing a button is not the same as seeing that it worked. And there is a quicker way than a page for each.
         notices: [
           expect.stringMatching(/^No step looks at what came of it\./),
-          expect.stringMatching(/^This opened a page for every row\..*matcha keep <tab>/),
+          expect.stringMatching(/^This opened a page for every row\..*give the table to "do"/),
         ],
       });
       expect(browser.close.mock.calls.flat().toSorted()).toEqual(['t10', 't11', 't12']);

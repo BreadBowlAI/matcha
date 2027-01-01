@@ -187,10 +187,45 @@ One mistake would be a hundred mistakes, so this is careful:
 | Steps that end with a press, and nobody looks what came of it   | Says so. A page can say no in words, and "done" would not be true                                            |
 | Steps that need a page                                          | Four pages at a time, and closes them. In a tab: one after another                                           |
 
-`--rows 2-` leaves out the first one, because someone did that on the page. And `--rows 40-99` goes on where it stopped.
+`--rows 40-99` goes on where it stopped. And `--rows 2-` leaves out the first one, when someone did that on the page.
 `--to out.csv` saves the table that comes back, so no agent has to type it again.
 
 It never asks a site more than six things at a time. That is what a browser does too when it opens a single page.
+
+### A table, and no shortcut yet
+
+Nobody has to write or keep a shortcut for a table. `do` takes one too, with the columns in `{}`:
+
+```sh
+matcha do "crm.example.com/leads/{number}" "Mark as won" see:Won --each leads.csv
+```
+
+```
+ row 1                      row 2                       rows 3 to 1000
+┌─────────────────────┐    ┌──────────────────────┐    ┌───────────────────────────┐
+│ on the page.        │    │ on the page.         │    │ sent the same way,        │
+│ What did it send?   │ ─► │ Did it send the same,│ ─► │ six at a time,            │
+│                     │    │ but for the table?   │    │ without a page            │
+└─────────────────────┘    └──────────────────────┘    └───────────────────────────┘
+                                no, or not sure: each row on a page, four at a time
+```
+
+**Two rows say it, and not one.** What a page sends for one row could hold something that is only true for that row, like the
+title that it had. The second row shows that. So Matcha only leaves the page when two rows sent the same thing, and only what is in
+the table was different.
+
+| What is there                                                         | What Matcha does                                                                              |
+| --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| The page has another word for it, like 4 for "High"                   | Learns each word on the page, and sends the rest with that word on its own                    |
+| The page sent more than one thing, or a secret, or opened another tab | Does each row on a page                                                                       |
+| The page sent nothing, because it was like that already               | Says for which rows. They teach nothing                                                       |
+| The site says no to the first one that goes without a page            | Goes back to the page, for that one and all others                                            |
+| It did not say if that one worked                                     | Stops, and names the rows that nobody has tried                                               |
+| Five in a row don't work                                              | Stops                                                                                         |
+| Each row makes something new, and the page sends what it filled in    | Does each row on a page, and says that `--new` would make it quick ([why](#sending-a-change)) |
+
+The answer always says which rows went which way. Nothing of this is kept: for the next time there is
+[`keep`](#kept-from-what-you-did).
 
 ### Kept from what you did
 

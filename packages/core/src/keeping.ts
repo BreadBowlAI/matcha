@@ -16,7 +16,7 @@ import type { Runner, WorkedOut } from './ports.ts';
 import { addressOf, helpOf, type Row, readBlanks, runShortcut } from './shortcuts.ts';
 
 /** Where shortcuts are kept. */
-interface Shelf {
+export interface Shelf {
   /** The site that a shortcut for this page is for, when it asks at these addresses. */
   siteFor(url: string, asks: string[]): Promise<string>;
   called(site: string, name: string): Promise<Shortcut | undefined>;
@@ -154,8 +154,8 @@ async function checkFree(
 }
 
 /** What is asked at the site itself is short in there, and all else is written in full. */
-async function shortcutFrom(
-  shelf: Shelf,
+export async function shortcutFrom(
+  shelf: Pick<Shelf, 'siteFor'>,
   { steps }: WayFound,
   { url, name, about }: { url: string; name: string; about: string | undefined },
 ): Promise<{ site: string; shortcut: Shortcut }> {

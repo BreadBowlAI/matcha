@@ -45,7 +45,8 @@ import {
 } from './ports.ts';
 
 /** One word after "do", and what it asks for. */
-type Step = Doing | { do: 'give'; name: string; file: ForPage } | { do: 'drag'; along: string[] };
+export type Step =
+  Doing | { do: 'give'; name: string; file: ForPage } | { do: 'drag'; along: string[] };
 
 /** Whose account the steps are about. */
 export interface Login {
@@ -138,7 +139,7 @@ const secretIn = (value: string): string | undefined => {
 };
 
 /** Never the value: it could be a password. And what is behind a "?" can be a search. */
-function say(step: Step): string {
+export function say(step: Step): string {
   if (step.do === 'maybe') return step.steps.map(say).join(' and ');
   if (step.do === 'via') return `via:${step.site}`;
   if (step.do === 'key') return step.key;
@@ -396,6 +397,15 @@ interface Way {
   /** It goes no further once it is somewhere else. */
   site?: string | undefined;
   login?: Login | undefined;
+  trail?: Trail | undefined;
+}
+
+/** Where some steps were taken, for whoever wants to know. */
+export interface Trail {
+  /** Every tab that it was in. A click can open another one. */
+  tabs: Set<string>;
+  /** The page that it began on. */
+  from: string;
 }
 
 /** Does steps one after the other, and stops at the first that does not work. */
@@ -521,11 +531,17 @@ class Walk {
       ? await this.#runner.look(address)
       : await this.#runner.open(address);
     this.before = look;
-    this.tab = look.tab;
+    this.#isIn(look.tab);
     if (!isTab(address)) this.own.add(look.tab);
     this.url = look.url;
+    if (this.#way.trail) this.#way.trail.from ||= look.url;
     this.#new = look.lines;
     this.#hear(look.notices);
+  }
+
+  #isIn(tab: string): void {
+    this.tab = tab;
+    this.#way.trail?.tabs.add(tab);
   }
 
   #hear(notices: string[]): void {
@@ -711,7 +727,7 @@ class Walk {
     this.#new = change.lines ?? change.now;
     this.url = change.url;
     this.isElsewhere ||= change.lines !== undefined;
-    if (change.lines) this.tab = change.tab;
+    if (change.lines) this.#isIn(change.tab);
     if (this.own.size > 0) this.own.add(this.tab);
     this.notices.push(...change.notices);
     // A filter is often only in the address, like "#/active".
@@ -834,7 +850,7 @@ class Walk {
         // It says what it knows to the page that opened it, and then it closes.
         if (here.tab !== this.#from.tab && Date.now() - backSince < CLOSING_MS) continue;
         const { lines, url, notices } = await this.#runner.look(here.tab);
-        this.tab = here.tab;
+        this.#isIn(here.tab);
         this.url = url;
         this.isElsewhere = true;
         this.#new = lines;
@@ -949,7 +965,12 @@ const isLong = (line: string) => line.trim().length > 40;
 /** "matcha do": a whole form, or a whole order, in one command. */
 export async function doSteps(
   runner: Runner,
-  { tab, steps: words, files, ...how }: Omit<InputOf<'do'>, 'env' | 'why'>,
+  {
+    tab,
+    steps: words,
+    files,
+    ...how
+  }: Omit<InputOf<'do'>, 'env' | 'why' | 'each' | 'rows' | 'new'>,
 ): Promise<OutputOf<'do'> & { what: string }> {
   const steps = readSteps(words, files);
   checkPlace(tab);
@@ -1043,12 +1064,12 @@ interface Taking<S extends Step> extends Omit<Way, 'where' | 'ms'> {
 
 export async function take<S extends Step>(
   runner: Runner,
-  { tab: where, steps, seconds, max, site, login, hears, isRow, ...how }: Taking<S>,
+  { tab: where, steps, seconds, max, site, login, hears, isRow, trail, ...how }: Taking<S>,
 ): Promise<OutputOf<'run'>> {
   const { fill = same, ready = same, isTidy } = how;
   const ms = (seconds ?? STEP_SECONDS) * 1000;
   const givesUp = seconds === undefined;
-  const walk = new Walk(runner, { where, ms, givesUp, max, isRow, site, login });
+  const walk = new Walk(runner, { where, ms, givesUp, max, isRow, site, login, trail });
   const did: string[] = [];
   let problem: { problem: string; next?: string | undefined; isUnsure: boolean } | undefined;
   let asked = 0;

@@ -28,7 +28,7 @@ async function start(worked: Partial<WorkedOut>, answer: Partial<DataAnswer> = {
   if (!browser) throw new Error('There is no browser.');
   browser.tabs.mockResolvedValue([{ tab: 't1', url: 'https://example.com/', title: 'Teas' }]);
   browser.workOut.mockResolvedValue({
-    ...{ url: 'https://example.com/', notices: [], refused: [], unclear: [], silent: [] },
+    ...{ url: 'https://example.com/', notices: [], refused: [], sent: [], unclear: [], silent: [] },
     ...{ ways: [], copied: [], ...worked },
   });
   browser.get.mockImplementation(async ({ address }) => ({

@@ -59,6 +59,23 @@ const taskPage = (id: string) => `<h1 id="name"></h1>
     });
   </script>`;
 
+/** It sends one thing, or two, and the answer says where to go after that. A form takes the browser there. */
+const sayPage = (id: string) => `<h1>Say something</h1>
+  <label>Your words <input id="words"></label> <button id="one">Say it</button> <button id="two">Say it and count</button>
+  <script>
+    const say = () => fetch('/keeping/api/say/${id}', { method: 'POST', body: JSON.stringify({ text: words.value }),
+      headers: { 'content-type': 'application/json' } }).then((answer) => answer.json());
+    const goTo = ({ to }) => {
+      const form = document.createElement('form');
+      Object.assign(form, { method: 'post', action: '/keeping/onward?to=' + encodeURIComponent(to) });
+      document.body.append(form);
+      form.submit();
+    };
+    one.onclick = () => say().then(goTo);
+    two.onclick = () => Promise.all([say(), fetch('/keeping/api/task/${id}', { method: 'PATCH', body: '{"said":1}' })])
+      .then(([answer]) => goTo(answer));
+  </script>`;
+
 /** How many there are is a word beside a number, in links that are all alike. */
 function shelfPage(id: string): string {
   const all: Record<string, [number, number]> = {
@@ -239,6 +256,13 @@ export function answerKeeping({ url, request, response, page, json }: Asked) {
       response.writeHead(429, { 'content-type': 'text/html' });
       return void response.end('<p>Too many questions</p>');
   }
+  if (path === '/onward') {
+    response.writeHead(303, { location: url.searchParams.get('to') ?? '/' });
+    return void response.end();
+  }
+  const say = teas.find(({ id }) => path === `/say/${id}` || path === `/api/say/${id}`);
+  if (say && path.startsWith('/api')) return json(201, { to: `/keeping/leaf/${say.id}#said` });
+  if (say) return page('Say something', sayPage(say.id));
   const sign = teas.find(({ id }) => path === `/sign/${id}`);
   if (sign) return signOf(sign, { request, response, page });
   const task = teas.find(({ id }) => path === `/task/${id}` || path === `/api/task/${id}`);

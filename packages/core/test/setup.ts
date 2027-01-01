@@ -241,6 +241,7 @@ export function setup(readings: Found[] = [], more: Partial<Parts> = {}, map?: S
             url: tab.url,
             notices: [],
             refused: [],
+            sent: [],
             ways: [],
             unclear: [],
             silent: [],

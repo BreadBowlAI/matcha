@@ -180,7 +180,7 @@ const printers: Printers = {
     tabLine(tab, where),
     next(say(`look ${tab.tab}`)),
   ],
-  do: walked,
+  do: (output, here) => (output.each ? ranEach(output) : walked(output, here)),
   run: ({ shortcuts, ...output }, here) =>
     shortcuts
       ? shortcutLines(shortcuts, output.tab || new URL(output.url).host, here.say)

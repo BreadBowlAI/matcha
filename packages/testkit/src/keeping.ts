@@ -326,8 +326,14 @@ export function keepingContract(name: string, makeHost: () => Promise<RunnerHost
         await runner.act(tab, { do: 'type', ref: ref(label), text, enter: false });
       }
       await runner.act(tab, { do: 'click', ref: ref(press) });
-      const { ways, copied } = await runner.workOut(tab, values, {});
-      return { ways: ways.map(({ steps }) => steps), copied };
+      const { ways, copied, sent } = await runner.workOut(tab, values, {});
+      const all = await runner.requests(tab);
+      const addressOf = (id: string) => all.find(({ request }) => request === id)?.url ?? '';
+      return {
+        ways: ways.map(({ steps }) => steps),
+        copied,
+        sent: sent.map((id) => addressOf(id).replace(`${site.origin}/keeping`, '')),
+      };
     };
 
     it('does not take what a page had filled in about one thing for all others', async ({
@@ -360,6 +366,21 @@ export function keepingContract(name: string, makeHost: () => Promise<RunnerHost
         { method: 'PATCH', body: { all: { id: '{tea}', done: true } } },
       ]);
       expect(part.ways[0]?.[0]).not.toHaveProperty('body.all.price');
+    });
+
+    it('says all that was sent, but not what only takes the browser on', async ({ runner }) => {
+      const texts = { 'Your words': 'So good' };
+      const values = { tea: 'sencha', text: 'So good' };
+      const one = await changed(runner, '/say/sencha', values, { texts, press: 'Say it' });
+      expect(one.sent).toEqual(['/api/say/sencha']);
+      const two = await changed(runner, '/say/sencha', values, {
+        texts,
+        press: 'Say it and count',
+      });
+      expect(two.sent.toSorted()).toEqual(['/api/say/sencha', '/api/task/sencha']);
+      // By itself, a form can be just what someone wanted to send.
+      const form = await changed(runner, '/sign/sencha', values, { texts, press: 'Say it' });
+      expect(form.sent).toEqual(['/sign/sencha?say']);
     });
 
     it('says that a site was too busy', async ({ runner }) => {

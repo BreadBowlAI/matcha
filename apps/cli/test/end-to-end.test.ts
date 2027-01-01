@@ -389,6 +389,31 @@ describe('matcha, from end to end', () => {
     await matcha('close', tab);
   });
 
+  it('does the same for a table in one command, and opens only a few pages', async () => {
+    const input = 'tea\ngyokuro\nsencha\nhojicha\nkukicha\n';
+    const place = `${site.origin}/keeping/task/{tea}`;
+    const seenSince = async (press: string) => {
+      const before = site.seen.length;
+      const done = await run(['do', place, press, 'see:Saved', '--each', '-'], { input });
+      expect(done).toMatchObject({ code: 0, err: '' });
+      const seen = site.seen.slice(before);
+      const of = (what: string) =>
+        seen.filter((one) => one.startsWith(what)).map((one) => one.split('/').at(-1));
+      return { ...done, pages: of('GET /keeping/task/'), of };
+    };
+    const quick = await seenSince('Hide');
+    expect(quick.out).toContain('Done: all 4.');
+    expect(quick.out).toContain('It did rows 1-2 on the page, and the others');
+    expect(quick.out).toMatch(/^kukicha,.*true$/m);
+    expect([...new Set(quick.pages)]).toEqual(['gyokuro', 'sencha']);
+    expect(quick.of('PATCH').toSorted()).toEqual(['gyokuro', 'hojicha', 'kukicha', 'sencha']);
+    // This one sends all of a tea, so each has to send its own.
+    const all = await seenSince('Put away');
+    expect(all.out).toContain('It did each row on a page, because it also sends what was there');
+    expect(new Set(all.pages).size).toBe(4);
+    expect(all.of('POST')).toHaveLength(4);
+  });
+
   it('finds out what a page has sent, and sends that without the page', async () => {
     const opened = await matcha('open', `${site.origin}/sending/notes`);
     const [tab = ''] = /^t\d+/.exec(opened) ?? [];

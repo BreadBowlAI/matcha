@@ -163,8 +163,10 @@ export const inShort = (made: Record<string, string>): Record<string, string> =>
 function thingIn(data: Record<string, unknown>, name = '', deep = 0): Thing | undefined {
   const about = madeOf(data);
   if (about) return { thing: data, about: [name, about].filter(Boolean).join(' ') };
-  // With two things in there, nobody knows which one it is.
-  const [inside, ...others] = Object.entries(data).filter(([, one]) => isGroup(one));
+  // With two things in there, nobody knows which one it is. A list of one is that one.
+  const [inside, ...others] = Object.entries(data)
+    .map(([name, one]) => [name, Array.isArray(one) && one.length === 1 ? one[0] : one] as const)
+    .filter(([, one]) => isGroup(one));
   if (!inside || others.length > 0 || deep > DEEP) return undefined;
   return thingIn(inside[1] as Record<string, unknown>, inside[0], deep + 1);
 }

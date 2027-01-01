@@ -54,6 +54,7 @@ import {
 import { runShortcut } from './shortcuts.ts';
 import { type SigningIn, signIn, signUp, usageOfWay } from './signing.ts';
 import { act, checkPlace, doSteps, seenAs } from './steps.ts';
+import { doForEach } from './table.ts';
 
 const IDLE_MS = 30 * 60_000;
 /** Not while a person is using the tab. What writes is not in here, because none of that is. */
@@ -270,6 +271,16 @@ export class Matcha {
     wait: async (who, { env, tab, text, seconds }) =>
       (await this.#runner(who.tenant, env)).wait(tab, text, seconds * 1000),
     do: async (who, { env, ...input }) => {
+      if (input.each !== undefined) {
+        const siteFor = (...where: [string, string[]]) =>
+          this.#manifests.siteFor(who.tenant, ...where);
+        return doForEach(await this.#runner(who.tenant, env), { siteFor }, input);
+      }
+      if (input.rows !== undefined || input.new) {
+        const flag = input.new ? '--new' : '--rows';
+        const problem = `${flag} is for a table. Give it with --each rows.csv`;
+        throw new MatchaError('BAD_INPUT', problem, { next: 'docs many' });
+      }
       const done = await doSteps(await this.#runner(who.tenant, env), input);
       const learned = await this.#blanks.watch(who, env, done);
       const all = { ...done, notices: [...done.notices, ...learned] };
