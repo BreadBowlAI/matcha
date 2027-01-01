@@ -51,3 +51,19 @@ To see that the scripts work: one try of tick and file with 8 rows for each way 
 two tries of tick with 1,000 rows for matcha (3.4 s, 3.3 s) and alone (2.8 s, 2.7 s). On a busy computer, file with 1,000 rows
 took matcha 17.0 s and alone 14.2 s. Because of these, tick is the job that we name first: we know that it is the better one.
 That is why file has to stand next to it.
+
+## One command, and nothing before it
+
+Written on 2027-01-01 at 17:10 UTC, before the runs that count.
+
+In the race above, Matcha did the job once and kept it before the clock started. Now `do` takes a table itself: it does the first rows on the page, and
+sends the others the way that the page sent those. So there is a new way, **one**: that single command, from its start to its end. Nobody did
+or kept anything on this site before. The browser runs and is signed in, as with the script.
+
+- Tick and file with 1,000 rows, three tries each, and **matcha** runs again next to it in mixed order. The scripts don't run again: they have not changed,
+  and it is the same computer. Their times are the ones above.
+- What counts as right is the same. What we tell people is the median for **one** against pages-1 and pages-4, for both jobs.
+- We expect it to be about 2 seconds slower than **matcha**, because it has to open pages for the first rows. Tried before this was written: one try of
+  each with 8 rows, 2.4 and 2.3 seconds.
+
+`python3 bench/speed/race.py 3 1000 race.jsonl tick,file one,matcha`

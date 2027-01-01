@@ -11,6 +11,7 @@ The ways:
 - pages-1: a Playwright script that goes through the pages of the site, one after the other
 - pages-4: the same with four pages at once
 - matcha:  `matcha run <site> job --each rows.csv`, the whole command, after it saw the form or the page once
+- one:     `matcha do <site> <steps> --each rows.csv`, the whole command. Nobody did or kept anything before it
 - alone:   the bare requests, six at once. This is how fast the site itself is, so nobody can be much faster
 
 Each try gets a fresh copy of the site and another table. In the end the site's own data is compared with the table.
@@ -35,6 +36,7 @@ import jobs
 from sites import HOME, PASSWORD, USER, Gitea, Vikunja
 
 WAYS = ["pages-1", "pages-4", "matcha", "alone"]
+MATCHAS = ["matcha", "one"]
 CHROMIUM = os.environ.get("CHROMIUM", os.path.expanduser("~/.cache/matcha/chromium-1260/chrome-linux64/chrome"))
 FOLDER = f"{HOME}/race"
 # Sockets need a short path.
@@ -141,6 +143,21 @@ class Matcha:
             self("keep", self.tab(), "job", f"repo={one['repo']}", f"number={one['number']}", *wants)
         return round((time.perf_counter() - started) * 1000)
 
+    def at_once(self, job):
+        """All of it in one command: it sees the first rows on the page, and does the others like them."""
+        at = self.site.url.removeprefix("http://")
+        words = {
+            "file": [
+                "northwind/{repo}/issues/new",
+                "Title={title}",
+                "Leave a comment={text}",
+                "Create Issue",
+                "see:{title}",
+            ],
+            "tick": ["tasks/{id}", "Mark task done!", "see:Mark as undone"],
+        }[job]
+        return self("do", f"{at}/{words[0]}", *words[1:], "--each", "rows.csv")
+
     def stop(self):
         subprocess.run([MATCHA, "stop"], env={**os.environ, **self.env}, capture_output=True, timeout=60)
         shutil.rmtree(SHORT, ignore_errors=True)
@@ -150,7 +167,7 @@ def one_try(way, job, count, port, nth):
     shutil.rmtree(FOLDER, ignore_errors=True)
     os.makedirs(FOLDER)
     site = site_for(job, port)
-    matcha = Matcha(site) if way == "matcha" else None
+    matcha = Matcha(site) if way in MATCHAS else None
     more = {}
     try:
         if job == "tick":
@@ -163,12 +180,18 @@ def one_try(way, job, count, port, nth):
         open(f"{FOLDER}/rows.csv", "w").write(jobs.table(names, rows))
         if matcha:
             matcha.sign_in()
-            more["learned_ms"] = matcha.learn(job, rows, state)
-            state = site.state()
+            if way == "matcha":
+                more["learned_ms"] = matcha.learn(job, rows, state)
+                state = site.state()
         else:
             sh(["node", f"{HERE}/../sites/sign-in.mjs", site.url, site.NAME.lower(), "state.json"])
         film = Film(site, job) if FILM and job in Film.LOOKS else None
-        if matcha:
+        if way == "one":
+            started = time.perf_counter()
+            said = matcha.at_once(job)
+            ms = round((time.perf_counter() - started) * 1000)
+            more["said"] = [line for line in said.split("--- from the website")[0].splitlines() if line.strip()]
+        elif matcha:
             words = ["--to", "out.csv"] if job == "read" else []
             started = time.perf_counter()
             matcha("run", site.url.removeprefix("http://"), "job", "--each", "rows.csv", *words)

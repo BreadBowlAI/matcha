@@ -259,3 +259,18 @@ at those.** For tables the fourth test stays what counts, and there Playwright M
 button with three dots that opens the menu of an issue: the page says nothing about it, and there is only a picture in it. Such a button is shown
 now, on every site. `one-text` runs three more times with that, as `fifth-mended`. It is picked because it was mended, so it only says if that worked, and the
 numbers of the fifth test stay as they are.
+
+## Does one command for a table help?
+
+Written on 2027-01-01 at 17:10 UTC, before any of these ran.
+
+In the fourth test Matcha needed the most AI of all for the first table on a site. The transcripts say why: the agent had to do one row, keep it, and
+then run it for the others. Each of these is a turn, and it had to read how each of them works. Now there is one command for all of that, `do` with `--each`. It is for
+every site, and nothing in it knows of these jobs or of the two apps.
+
+- Only Matcha runs, with the six tables of the fourth test and two of the jobs with 1,000 rows (`big-tasks-done`, `big-issues-file`). Repeats 1 and 2 for the
+  tables, 1 for the big ones: 26 runs of an agent. Matcha is the branch `feature/one-command`.
+- It is held against Matcha's own runs of the same jobs. **This is no test against the other tools.** It is there to find flaws, and Matcha may be changed after it.
+- What counts: is all of it right, the AI use at list price, and the time, for a first and a second table.
+
+`python3 bench/office/run.py one-try labels-make,issues-label,repos-read,tasks-comment,tasks-priority,tasks-delete matcha 1,2 4 6`
