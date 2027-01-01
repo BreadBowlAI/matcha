@@ -29,6 +29,20 @@ export async function pressAt(page: Page, at: Point): Promise<void> {
 }
 
 /**
+ * Some pages take their buttons away while someone types or watches, and show them again once the mouse moves. So
+ * this moves it a little, in the middle of the window, as a person does without thinking.
+ */
+export async function moveMouse(page: Page): Promise<void> {
+  const size =
+    page.viewportSize() ??
+    (await page.evaluate(() => ({ width: innerWidth, height: innerHeight })));
+  const [x, y] = [size.width / 2, size.height / 2];
+  await page.mouse.move(x - MOVES * 4, y - MOVES * 4);
+  await page.mouse.move(x, y, { steps: MOVES });
+  await sleep(NOTICE_MS);
+}
+
+/**
  * Presses at the first place, goes along the others, and lets go at the last. This moves things on one
  * site, and never text: Chromium would carry what is selected to anywhere, also to another site, and a
  * part of a secret is nothing that anybody would know as one. For the same reason there is no copy and paste.

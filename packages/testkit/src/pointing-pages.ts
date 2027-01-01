@@ -11,6 +11,20 @@ interface Asked {
 export async function answerPointing({ url, response, page }: Asked): Promise<void> {
   const query = url.searchParams.get('q') ?? '';
   switch (url.pathname) {
+    // Like in an editor or over a film: its buttons are only there while the mouse moves.
+    case '/pointing/quiet':
+      return page(
+        'Quiet',
+        `<style>header { transition: opacity 0.1s } .quiet { opacity: 0; pointer-events: none }</style>
+         <header><button onclick="say.textContent = 'Updated: ' + field.value">Update</button></header>
+         <label>Title <input id="field"></label><p id="say"></p>
+         <div style="pointer-events: none"><button>Archive</button></div>
+         <script>
+           const top1 = document.querySelector('header');
+           field.addEventListener('input', () => top1.classList.add('quiet'));
+           addEventListener('mousemove', () => top1.classList.remove('quiet'));
+         </script>`,
+      );
     // Everything here can be pressed but the last ones, and nothing says so. It also tells if anything
     // on the page is not as the site made it.
     case '/pointing/unsaid':

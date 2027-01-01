@@ -556,10 +556,12 @@ class Learned {
     };
     const said = Object.fromEntries(this.#job.seen.map((name) => [name, row[name] ?? '']));
     const words = this.#wordsFor(row);
+    const typed = this.#job.used.filter((name) => !this.#job.places.includes(name));
     const lands: Landing = {
       words,
+      sent: typed.map((name) => row[name] ?? ''),
       same: sameIn(group.lessons),
-      saysOf: ({ url, isSeen, isKept = isSeen, words: its }) => {
+      saysOf: ({ url, isSeen, isThere, isKept = isSeen || isThere, words: its }) => {
         if (its) {
           isBlind = !saysNothingNew(group.lessons, its, this.#job.rows);
           return isBlind ? undefined : said;

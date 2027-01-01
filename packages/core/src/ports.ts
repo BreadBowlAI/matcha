@@ -407,6 +407,8 @@ export interface SendAnswer extends DataAnswer {
 export interface Judging {
   /** What the page that it leads to has to say. */
   words?: string[] | undefined;
+  /** What is sent in there, as someone would read it on that page. */
+  sent?: string[] | undefined;
   /** What has to be in the form of its page. If there is something else, nothing may be sent. */
   same?: Record<string, string> | undefined;
 }
@@ -416,6 +418,11 @@ export interface Landed {
   url: string;
   /** The words that say that it worked are on that page. */
   isSeen: boolean;
+  /**
+   * All that was sent is on that page, like in a list of what is there. A site says "Saved" only once, on the next
+   * page that anyone asks for. So when a few are sent at the same time, this is what shows that it worked.
+   */
+  isThere?: boolean | undefined;
   /**
    * It is the page with the form again. Is all that was sent in there now? Words on it are no proof, when a few
    * are sent at the same time: a site says "Saved" on the next page that anyone asks for.

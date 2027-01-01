@@ -88,14 +88,12 @@ export function hasKept({ pairs, pressed }: Rest, sent: [string, string][]): boo
   return names.length > 0 && names.every(isSame);
 }
 
-/** Runs in the page. Are all of these words on that page? Also those that stand in a field. */
-export function saysAll({ html, words }: { html: string; words: string[] }): boolean {
+/** Runs in the page. All that someone could read on that page, also what stands in a field. */
+export function textOn(html: string): string {
   const root = new DOMParser().parseFromString(html, 'text/html');
   for (const one of root.querySelectorAll('script, style, template, noscript')) one.remove();
-  const tidy = (text: string) => text.replace(/\s+/g, ' ').trim().toLowerCase();
   const fields = [...root.querySelectorAll('input:not([type=hidden])')].map(
     (one) => (one as HTMLInputElement).value,
   );
-  const said = tidy([root.body.textContent, ...fields].join('\n'));
-  return words.every((one) => said.includes(tidy(one)));
+  return [root.body.textContent, ...fields].join('\n');
 }

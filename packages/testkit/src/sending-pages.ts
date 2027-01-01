@@ -84,6 +84,10 @@ export async function answerSent({ url, method, request, response, sent, page, j
       if (request.headers['x-csrf'] !== CSRF) return json(403, { error: 'Where are you from?' });
       return json(201, { note: { id: 'n1', text: JSON.parse(text).text }, key: 'tok-87654321' });
     }
+    case '/key':
+      return answer(303, { location: '/sending/keyed' });
+    case '/keyed':
+      return page('Saved', `<h1>Your pass</h1><p>It is ${LONG_SECRET}</p>`);
     // Takes it, and then shows what came of it.
     case '/form':
       return answer(303, { location: '/sending/done' });

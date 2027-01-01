@@ -182,6 +182,15 @@ export function formsContract(name: string, makeHost: () => Promise<RunnerHost>)
       expect(site.book.teas.get(id)).toEqual({ ...made, isSold: false });
     });
 
+    it('comes from where a browser would come from', async ({ runner }) => {
+      // Someone who has the address of a form comes from nowhere, and what is sent comes from that form.
+      const landed = `${site.origin}/forms/cups?from=/forms/cups/new`;
+      const { tab, request } = await saved(runner, '/forms/cups/new', { Cup: 'Blue' }, {});
+      expect((await runner.landed(tab, request, []))?.url).toBe(landed);
+      const { landed: same } = await send(runner, { cup: 'Red' }, { to: '/forms/cups/new' });
+      expect(same?.url).toBe(landed);
+    });
+
     it('reads what came back when that is only a piece of a page', async ({ runner }) => {
       const { tab, lines } = await runner.open(`${site.origin}/forms/shelf/new`);
       const ref = (name: string) =>
@@ -201,6 +210,21 @@ export function formsContract(name: string, makeHost: () => Promise<RunnerHost>)
       const { landed, instead } = await runner.send({ ...step, address, body });
       expect(landed?.words).toContain('already');
       expect(instead).toContain('There is one already');
+    });
+
+    it('sees if what was sent is on the page that it leads to', async ({ runner }) => {
+      await runner.open(site.origin);
+      const made = { name: 'Lapsang & co', kind: '8' };
+      const landed = async (words: string[], sent?: string[]) =>
+        (await send(runner, made, { to: '/forms/teas/new' }, { words, sent })).landed;
+      expect(await landed(['Saved'], ['lapsang  & co'])).toMatchObject({
+        isSeen: false,
+        isThere: true,
+      });
+      expect(await landed(['Saved'], ['Lapsang & co', 'Keemun'])).toMatchObject({ isThere: false });
+      // Nothing was asked, so there is nothing to say.
+      expect(await landed(['Saved'], [])).not.toHaveProperty('isThere');
+      expect(await landed(['Saved'])).not.toHaveProperty('isThere');
     });
 
     it('looks if it is in the form now, whatever the page says', async ({ runner }) => {

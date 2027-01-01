@@ -516,7 +516,7 @@ export class ChromiumRunner implements Runner {
           ? undefined
           : await this.#pieceIn(text, answer.url, from);
       if (isSaid || (isWritten && !(wants && data !== undefined))) {
-        const landed = hasLed && !isSaid && (await this.#landedOn(text, answer.url, how.words));
+        const landed = hasLed && !isSaid && (await this.#landedOn(text, answer.url, how));
         const instead = await this.#wordsIn(text, from);
         const its = landed
           ? { landed: { ...landed, ...(isKept !== undefined && { isKept }) } }
@@ -546,7 +546,7 @@ export class ChromiumRunner implements Runner {
   async landed(id: string, request: string, words: string[]): Promise<Landed | undefined> {
     const tab = await this.#tab(id);
     const page = await tab.landed(request);
-    if (page) return this.#landedOn(page.html, page.url, words);
+    if (page) return this.#landedOn(page.html, page.url, { words });
     const text = await tab.body(request);
     const { url } = await tab.info();
     return isPage(text) || dataFrom(text) === undefined
@@ -559,9 +559,11 @@ export class ChromiumRunner implements Runner {
     return words && { url: this.#secrets.quietAddress(url), isSeen: false, words };
   }
 
-  #landedOn = async (html: string, url: string, words: string[] = []): Promise<Landed> => ({
-    ...{ url: this.#secrets.quietAddress(url), isSeen: await this.#reader.says(html, url, words) },
-  });
+  async #landedOn(html: string, url: string, { words = [], sent = [] }: Judging): Promise<Landed> {
+    const said = await this.#reader.said(html, url);
+    const at = { url: this.#secrets.quietAddress(url), isSeen: said.has(words) };
+    return sent.length > 0 ? { ...at, isThere: said.has(sent) } : at;
+  }
 
   /** `from` is where it comes from first, and then the pages that would show it. */
   #safeFrom = (from: string[]) => async (text: string) =>

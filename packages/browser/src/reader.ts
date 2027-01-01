@@ -45,7 +45,7 @@ import { MatchaError, sameSite } from '@matcha/protocol';
 import type { BrowserContext, ElementHandle, Page, Request, Response } from 'playwright-core';
 import { BlankPages } from './blank-pages.ts';
 import { readElements, type Written } from './elements.ts';
-import { hasKept, hasSame, type Rest, readForm, readRest, saysAll } from './form.ts';
+import { hasKept, hasSame, type Rest, readForm, readRest, textOn } from './form.ts';
 import { Lending } from './lending.ts';
 import { fileIn, Loading, outlineOf } from './loading.ts';
 import { type Taken, takePieces } from './pieces.ts';
@@ -248,7 +248,7 @@ export class Reader {
    * Asks for data the way the site's own pages do, with its cookies. It comes from an empty page on the
    * same host, so no other site has to allow it, and no code of the site is there to see it.
    */
-  async ask({ address, method: how, ...what }: Omit<Asking, 'do' | 'fields'>) {
+  async ask({ address, method: how, ...what }: Omit<Asking, 'do' | 'fields'>, comesFrom = '/') {
     const method = how ?? 'GET';
     const place = this.#check(address);
     const { host } = new URL(place);
@@ -265,7 +265,8 @@ export class Reader {
           if (new URL(request.url()).origin !== origin) next = request.url();
         };
         page.on('request', follow);
-        return this.#fetch(page, to, how).finally(() => page.off('request', follow));
+        const asked = this.#fetch(page, to, { ...how, referrer: comesFrom });
+        return asked.finally(() => page.off('request', follow));
       };
       const answer = await this.#blank.on(from.page, ask, from.host);
       if (answer && REFUSED.includes(answer.status)) {
@@ -316,7 +317,9 @@ export class Reader {
 
   /** The same for the page at this address, the way it is now. */
   async #formAt(page: string, to: string, names: string[]): Promise<Rest> {
-    const { status, text, url } = await this.ask({ address: page, headers: { accept: A_PAGE } });
+    // Like someone who has its address, and comes from nowhere. Many forms remember where that was, and lead back.
+    const asked = { address: page, headers: { accept: A_PAGE } };
+    const { status, text, url } = await this.ask(asked, NOWHERE);
     const { host, pathname } = new URL(page);
     if (status >= 400) {
       const problem = `${pathname} answered ${status}, so there is no form, and nothing was sent.`;
@@ -336,9 +339,12 @@ export class Reader {
     return form !== undefined && hasKept(form, pairsOf(fields));
   }
 
-  /** Are all of these words on a page that came back? Nothing of that page runs. */
-  says(html: string, url: string, words: string[]): Promise<boolean> {
-    return this.#blank.on(url, (page) => page.evaluate(saysAll, { html, words }));
+  /** What a page says that came back, for whoever looks for some words there. Nothing of that page runs. */
+  async said(html: string, url: string): Promise<{ has: (words: string[]) => boolean }> {
+    const text = await this.#blank.on(url, (page) => page.evaluate(textOn, html));
+    // Hide first. Otherwise words that are found would tell what a secret is.
+    const said = inOneLine(await this.#hideText(text, url));
+    return { has: (words) => words.every((one) => said.includes(inOneLine(one))) };
   }
 
   /**
@@ -396,7 +402,8 @@ export class Reader {
       });
       if (form && !hasSame(form.pairs, same))
         return { url: at, status: 0, text: '', isOther: true };
-      const send = (page: Page) => this.#sendFrom(page, to, how);
+      const referrer = rest ? rest.page : '/';
+      const send = (page: Page) => this.#sendFrom(page, to, { ...how, referrer });
       const { to: on, ...answer } = await this.#blank.on(from.page, send, from.host);
       const { status } = answer;
       if (REFUSED.includes(status)) forget?.();
@@ -446,7 +453,7 @@ export class Reader {
       .evaluate(
         async ({ address, timeout, headers, ...rest }) => {
           const signal = AbortSignal.timeout(timeout);
-          const from = { referrer: '/', redirect: 'manual', cache: 'no-store' } as const;
+          const from = { redirect: 'manual', cache: 'no-store' } as const;
           const said = { accept: 'application/json, text/plain, */*', ...headers };
           const response = await fetch(address, { ...rest, headers: said, ...from, signal });
           return { url: response.url, status: response.status, text: await response.text() };
@@ -652,8 +659,7 @@ export class Reader {
     return page.evaluate(
       async ({ address, timeout, headers, ...rest }) => {
         const signal = AbortSignal.timeout(timeout);
-        // The empty page itself is nothing that the site knows.
-        const from = { referrer: '/', credentials: 'include', cache: 'no-store' } as const;
+        const from = { credentials: 'include', cache: 'no-store' } as const;
         const accept = 'application/json, text/plain, text/html;q=0.9, */*;q=0.8';
         const said = { accept, ...headers };
         try {
@@ -663,7 +669,8 @@ export class Reader {
           return undefined;
         }
       },
-      { address, ...how, timeout: LOAD_MS },
+      // The empty page itself is nothing that the site knows.
+      { address, referrer: '/', ...how, timeout: LOAD_MS },
     );
   }
 
@@ -705,9 +712,16 @@ export class Reader {
   }
 }
 
+const inOneLine = (text: string) => text.replaceAll(/\s+/g, ' ').trim().toLowerCase();
+
+/** What a browser calls that. */
+const NOWHERE = '';
+
 /** How a page asks for something. */
 interface How {
   method: string;
+  /** Where it comes from. */
+  referrer?: string;
   headers: Record<string, string>;
   body?: string;
   credentials: 'include' | 'omit';

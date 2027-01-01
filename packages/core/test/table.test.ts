@@ -1,6 +1,6 @@
 import type { Sending, Sent, WayFound } from '@matcha/manifest';
 import { describe, expect, it } from 'vitest';
-import type { Look, SendAnswer, Target, WorkedOut } from '../src/ports.ts';
+import type { Judging, Look, SendAnswer, Target, WorkedOut } from '../src/ports.ts';
 import { agent, setup } from './setup.ts';
 
 type Row = Record<string, string>;
@@ -376,6 +376,29 @@ describe('doing the same for a table', () => {
       expect(opened()).toEqual(['1', '6', '3', '4', '5']);
       expect(done).toMatchObject({ problems: [{ name: 'row 2 (id=2)' }], not_done: [] });
       expect(done.notices.join()).toContain('nobody could tell if it worked');
+    });
+
+    it('takes it for done when what was sent is on the page that it leads to', async () => {
+      const levelled = levels[2];
+      levels[2] = 'low';
+      // A site says "Saved" once, and with a few at the same time another one got that.
+      const { table, opened, browser } = await forms(
+        (id) => `/board/${id}`,
+        (id) => ({
+          landed: { url: `${origin}/board/${id}`, isSeen: id === '2', isThere: id !== '5' },
+        }),
+      );
+      const rows = ['id,title', ...[1, 2, 3, 4, 5, 6].map((id) => `${id},Tea ${id}`)].join('\n');
+      const steps = ['Title={title}', 'Done', 'see:Saved'];
+      const done = await table(rows, { steps });
+      levels[2] = levelled ?? '';
+      expect(opened()).toEqual(['1', '6']);
+      const hows = browser.send.mock.calls.map((all: unknown[]) => all[1] as Judging);
+      expect(hows.map(({ sent }) => sent)).toEqual(
+        ['Tea 2', 'Tea 3', 'Tea 4', 'Tea 5'].map((one) => [one]),
+      );
+      expect(done.each).toMatchObject({ of: 6, done: 5 });
+      expect(done.problems).toMatchObject([{ name: 'row 5 (id=5 title="Tea 5")' }]);
     });
 
     it('goes on with pages when the form never says what was sent', async () => {

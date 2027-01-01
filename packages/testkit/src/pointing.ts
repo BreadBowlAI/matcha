@@ -41,6 +41,21 @@ export function pointingContract(name: string, makeHost: () => Promise<RunnerHos
       return 'ref' in found ? found.ref : 'words' in found ? (found.words ?? '') : '';
     };
 
+    it('moves the mouse when a button hides while someone types', async ({ runner }) => {
+      const { tab } = await visit(runner, 'quiet');
+      const title = await runner.find(tab, 'Title', 'set', 0);
+      await runner.act(tab, {
+        do: 'type',
+        ref: 'ref' in title ? title.ref : '',
+        text: 'Tea',
+        enter: false,
+      });
+      await runner.act(tab, { do: 'click', ref: await find(runner, tab, 'Update') });
+      expect(await pageOf(runner, tab)).toContain('Updated: Tea');
+      // Nothing brings this one back.
+      expect(await runner.find(tab, 'Archive', 'click', 0)).toMatchObject({ off: true });
+    });
+
     it('sees what can be pressed when only people can tell', async ({ runner }) => {
       const { tab, page } = await visit(runner, 'unsaid');
       const names = [...page.matchAll(/button "([^"]+)"/g)].map(([, name]) => name);

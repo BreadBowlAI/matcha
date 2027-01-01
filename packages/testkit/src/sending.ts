@@ -118,6 +118,22 @@ export function sendingContract(name: string, makeHost: () => Promise<RunnerHost
         const { made } = await send(runner, '/changed', { body: { all: { note: 'x' } } });
         expect(made?.note).toMatch(/^Rotate the password .*\[secret/);
         expect(made?.note).not.toContain('correct');
+        // Nobody can find it out by guessing either.
+        const asks = async (...words: string[]) => {
+          const how = {
+            method: 'POST',
+            address: `${site.origin}/sending/key`,
+            fields: {},
+            headers: {},
+          };
+          const { landed } = await runner.send(how as Wanted, { words, sent: ['no such words'] });
+          return landed;
+        };
+        expect(await asks('your pass')).toMatchObject({ isSeen: true });
+        expect(await asks(LONG_SECRET.slice(0, 9))).toMatchObject({
+          isSeen: false,
+          isThere: false,
+        });
       } finally {
         await runner.stop();
       }

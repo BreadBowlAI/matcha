@@ -80,7 +80,7 @@ export const key = z
   .string()
   .regex(
     /^([!-~]|Enter|(Shift\+)?Tab|Escape|Space|Backspace|Delete|Home|End|Page(Up|Down)|Arrow(Up|Down|Left|Right))$/,
-    'Use one character, or a key like Enter, Tab, Escape, PageDown or ArrowDown.',
+    'Use one character, or a key like Enter, Tab, Escape, PageDown or ArrowDown. There is no Control, so press the button for it.',
   )
   .describe('Like Enter, Escape or PageDown');
 

@@ -69,6 +69,7 @@ import {
   soon,
 } from './loading.ts';
 import { PasskeyDevice } from './passkeys.ts';
+import { moveMouse } from './pointing.ts';
 import { addressesOf, type Secrets } from './secrets.ts';
 import { sentIn } from './sent.ts';
 import { steady } from './steady.ts';
@@ -597,6 +598,7 @@ export class Tab {
   ): Promise<Target> {
     await this.ready();
     const end = Date.now() + ms;
+    let isMoved = false;
     for (let nth = 0; ; nth += 1) {
       if (nth > 1) await sleep(100);
       // Hide first. Otherwise a name that is found would tell what a secret is.
@@ -631,6 +633,11 @@ export class Tab {
         return { ...found, ...held, picked: value.map((one) => this.#secrets.quiet(one)) };
       }
       if ('many' in found) return found;
+      if ('isAway' in found && !isMoved) {
+        isMoved = true;
+        await moveMouse(this.page).catch(() => {});
+        continue;
+      }
       const isStill = (await this.loading.idleFor()) > STILL_MS;
       if (isStill || Date.now() >= end) return { ...found, ...(isStill && { isStill }) };
     }

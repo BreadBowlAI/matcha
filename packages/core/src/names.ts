@@ -27,8 +27,8 @@ export type Named =
   | { ref: string; as?: string }
   /** Several are called that. Each with words that are only near that one, and also as refs. */
   | { many: string[]; refs: string[] }
-  /** It is there, but it can't be used right now. */
-  | { off: true }
+  /** It is there, but it can't be used right now. `isAway` when the page keeps the mouse from it. */
+  | { off: true; isAway?: true }
   /**
    * Nothing is called that. These come close. Or it is there, but only as words on the page, or as the
    * name of a group, with these choices in it.
@@ -232,8 +232,8 @@ function headsIn(row: Node[]): string[] | undefined {
     : undefined;
 }
 
-/** Everything that has a ref, in the order of the page. */
-function thingsIn(roots: Node[]): Thing[] {
+/** Everything that has a ref, in the order of the page. Or all that has none, because no mouse gets to it. */
+function thingsIn(roots: Node[], isAway = false): Thing[] {
   const things: Thing[] = [];
   let before = '';
   let label = '';
@@ -246,7 +246,9 @@ function thingsIn(roots: Node[]): Thing[] {
       ? unquoted(node.name) || before
       : ownName(title ?? node) || wordsIn(node);
     const hint = node.children.find(isHint)?.text ?? '';
-    if (ref) things.push({ node, around, ref, name: own, label, hint, column });
+    if ((ref === undefined) === isAway) {
+      things.push({ node, around, ref: ref ?? '', name: own, label, hint, column });
+    }
     const words = ownName(node);
     if (actionable.has(node.role)) before = '';
     else if (words) before = words.length <= LONGEST_LABEL ? words : '';
@@ -302,9 +304,27 @@ export function findNamed(
   const isHere = ({ ref, around }: Thing) =>
     !left.has(ref) &&
     (inside === undefined || around.some(({ marks }) => REF.exec(marks)?.[1] === inside));
-  return use === 'pick'
-    ? findChoice(choicesIn(things.filter(isHere)), called)
-    : findThing(roots, things, called, use, isHere);
+  if (use === 'pick') return findChoice(choicesIn(things.filter(isHere)), called);
+  const found = findThing(roots, things, called, use, isHere);
+  return 'close' in found && found.elsewhere === undefined
+    ? (outOfReach(roots, called, use, isHere) ?? found)
+    : found;
+}
+
+/** Only its own name counts: whoever hears that it is there will wait for it. */
+function outOfReach(
+  roots: Node[],
+  called: string,
+  use: Use,
+  isHere: (one: Thing) => boolean,
+): Named | undefined {
+  const target = called.split(/\s+>\s+/).at(-1) ?? '';
+  const isMade = ({ node }: Thing) => (use === 'set' ? holders : actionable).has(node.role);
+  const away = thingsIn(roots, true).filter(
+    (one) => isMade(one) && isHere(one) && isShown(one) && fit(one, target, use) >= OWN,
+  );
+  if (away.length === 0) return undefined;
+  return { off: true, ...(away.some(isOn) && { isAway: true }) };
 }
 
 /** A part of its name is enough, if only one has it: "33.8 oz" for "33.8 oz $49.00 (5 left)". */

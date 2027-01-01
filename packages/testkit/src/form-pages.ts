@@ -77,6 +77,8 @@ const shelfPage = `<label>Title <input id="title"></label> <button id="make">Add
 interface Asked {
   url: URL;
   method: string;
+  /** Where the browser says that it comes from. */
+  from?: string | undefined;
   sent: () => Promise<string>;
 }
 type Answer =
@@ -126,7 +128,7 @@ const formOf = ({ name, kind, note, isSold, goesWith, hasDrafts, owner }: Tea, p
 
 /** A site that makes its pages itself, and where all that one can change is in a form. */
 export async function answerForms(
-  { url, method, sent }: Asked,
+  { url, method, from = '', sent }: Asked,
   book: TeaBook,
 ): Promise<Answer | undefined> {
   if (url.pathname === '/forms/labels/new') return { title: 'New label', body: labelPage };
@@ -144,6 +146,17 @@ export async function answerForms(
     const said = isThere ? 'There is one already' : 'Added';
     return { xml: `<?xml version="1.0"?><x><said>${said}</said>${isThere ? '' : row}</x>` };
   }
+  // Many sites take someone back to where they came from, and the form remembers where that was.
+  if (url.pathname === '/forms/cups/new') {
+    if (method !== 'POST') {
+      const back = `<input type="hidden" name="back" value="${escaped(from)}">`;
+      const body = `<form method="post">${back}<label>Cup <input name="cup"></label><button>Save</button></form>`;
+      return { title: 'New cup', body };
+    }
+    const back = new URLSearchParams(await sent()).get('back');
+    return { to: back || `/forms/cups?from=${new URL(from).pathname}` };
+  }
+  if (url.pathname === '/forms/cups') return { title: 'Cups', body: 'Saved' };
   if (url.pathname === '/forms/drafts') return { status: 200, json: { isKept: true } };
   const [, id = '', what = ''] = /^\/forms\/teas\/(\w+)(?:\/(\w+))?$/.exec(url.pathname) ?? [];
   if (!id) return undefined;

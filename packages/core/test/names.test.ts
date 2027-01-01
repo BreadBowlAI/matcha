@@ -440,6 +440,20 @@ describe('finding things by name', () => {
     expect(findNamed(shop, 'Log out', 'click')).toEqual({ off: true });
   });
 
+  it('knows that something is there, but out of reach', () => {
+    const editor = `- banner:
+  - button "Update"
+  - button "Publish" [disabled]
+  - button "Settings" [ref=e4]
+- textbox "Title" [ref=e5]
+- text: Delete`;
+    expect(findNamed(editor, 'Update', 'click')).toEqual({ off: true, isAway: true });
+    // One that is switched off says that, and no mouse changes it.
+    expect(findNamed(editor, 'Publish', 'click')).toEqual({ off: true });
+    expect(findNamed(editor, 'Delete', 'click')).not.toHaveProperty('off');
+    expect(findNamed(editor, 'Update', 'click', { inside: 'e5' })).not.toHaveProperty('off');
+  });
+
   it('says which ones there are by ref when they all look the same', () => {
     const item = (at: number, name: string) => `
     - listitem [ref=e${at}]:

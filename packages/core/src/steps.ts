@@ -431,6 +431,8 @@ export class OtherForm extends MatchaError {
 export interface Landing {
   /** What the page that it leads to has to say then. */
   words: string[];
+  /** What is sent in there. The page can show that, too. */
+  sent: string[];
   /** What has to be in the form of its page. If not, nothing is sent, and the steps end with `OtherForm`. */
   same?: Record<string, string> | undefined;
   /** What there is to say about it. Undefined when nobody can tell if it worked. */

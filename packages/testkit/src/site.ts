@@ -181,7 +181,7 @@ async function respond(
     if ('json' in answer) return json(answer.status, answer.json);
     return page(answer.title, answer.body);
   }
-  const form = await answerForms({ url, method, sent }, known.book);
+  const form = await answerForms({ url, method, from: request.headers.referer, sent }, known.book);
   if (form) {
     if ('to' in form) return redirect(form.to);
     if ('status' in form) return json(form.status, form.json ?? {});
