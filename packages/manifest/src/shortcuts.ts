@@ -96,16 +96,24 @@ export function blanksOf({ steps }: Pick<Shortcut, 'steps'>): string[] {
 }
 
 /**
- * Blanks that a list was read for. A question can be asked for each one in a list, and what comes back
- * goes beside it. But for all other steps, and with two lists, nobody can say which one is meant.
+ * What is wrong with the blanks that a list was read for, in words. A question can be asked for each one in a
+ * list, and what comes back goes beside it. But for all other steps, and with two lists, nobody can say which
+ * one is meant.
  */
-export function unclearIn(steps: Doing[]): { step: Doing; blanks: string[] } | undefined {
+export function unclearIn(steps: Doing[]): string | undefined {
   /** Which list each name is in. */
   const lists = new Map<string, number>();
   for (const [at, step] of steps.entries()) {
     const blanks = [...new Set(blanksIn(step))].filter((name) => lists.has(name));
     const [list, ...others] = new Set(blanks.map((name) => lists.get(name)));
-    if (others.length > 0 || (list !== undefined && step.do !== 'get')) return { step, blanks };
+    const [one = ''] = blanks;
+    if (list !== undefined && step.do !== 'get') {
+      return `{${one}} is from a list, so it could be any of them. Read one, like items[0].${one}. Only a get(…) can be asked for each one.`;
+    }
+    if (others.length > 0) {
+      const all = blanks.map((blank) => `{${blank}}`).join(' and ');
+      return `${all} are from two lists, and nobody can say which belong together.`;
+    }
     if (!isAsking(step)) continue;
     const inRows = listsIn(step.fields);
     for (const name of Object.keys(step.fields)) {

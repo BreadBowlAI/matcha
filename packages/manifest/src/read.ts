@@ -129,6 +129,8 @@ const writers = ['form', 'parts', 'json'] as const satisfies Way[];
 const others = ['maybe', 'get', 'send', 'cookie', 'page', 'number', ...writers] as const;
 type Word = keyof typeof verbs | (typeof others)[number];
 const words = [...Object.keys(verbs), ...others] as Word[];
+/** All that a get(…) or a send(…) can have in it. */
+const inSteps = ['get', 'send', 'cookie', 'page', 'number', ...writers] as const;
 class Verb {
   readonly name: Word;
 
@@ -190,8 +192,24 @@ export function readManifest(code: string): Manifest {
     const problem = 'This is the name of a file. Give what is in it.';
     throw new MatchaError('BAD_INPUT', problem, { next: `manifest set - < ${code}` });
   }
+  return inWords('A manifest needs no types of its own.', () => new Reader().read(code));
+}
+
+/**
+ * Reads one get(…) or send(…) by itself. It is the same as in a manifest, so that what works here can go in one
+ * as it is. But nothing has to be imported.
+ */
+export function readAsking(code: string): Asking | Sending {
+  if (code.length > MOST_LETTERS) throw mistake('This is too long for one step.');
+  const hint =
+    'Is that what you typed? A terminal takes quotes away, so put "…" around the whole step.';
+  return inWords(hint, () => new Reader().step(code));
+}
+
+/** Says what is wrong with the code in a way that helps to put it right. */
+function inWords<T>(hint: string, read: () => T): T {
   try {
-    return new Reader().read(code);
+    return read();
   } catch (error) {
     if (error instanceof MatchaError) throw error;
     // Someone wrote thousands of brackets inside each other.
@@ -199,7 +217,7 @@ export function readManifest(code: string): Manifest {
     if (!(error instanceof SyntaxError)) throw error;
     const { loc } = error as SyntaxError & { loc?: { line: number } };
     const what = error.message.replace(/ \(\d+:\d+\)$/, '');
-    throw mistake(`${what}. A manifest needs no types of its own.`, loc?.line);
+    throw mistake(`${what}. ${hint}`, loc?.line);
   }
 }
 
@@ -213,6 +231,7 @@ class Reader {
   /** The ones that have a line to themselves. */
   #comments: Comment[] = [];
   #count = 0;
+  #isStep = false;
 
   read(code: string): Manifest {
     const comments: Comment[] = [];
@@ -250,6 +269,17 @@ class Reader {
     throw mistake(`It has to end with: export default site('example.com', { … })`);
   }
 
+  step(code: string): Asking | Sending {
+    this.#isStep = true;
+    for (const name of inSteps) this.#names.set(name, new Verb(name));
+    const { body } = parse(code, { ecmaVersion: 'latest', sourceType: 'module' });
+    const [node, ...others] = body;
+    const isOne = node?.type === 'ExpressionStatement' && others.length === 0;
+    const found = isOne ? this.#value(node.expression) : undefined;
+    if (found instanceof Step && isAsking(found.doing)) return found.doing;
+    throw mistake(`That has to be one step, like ${GET} or ${SEND}`);
+  }
+
   #value(node: Expression): Value {
     if (++this.#count > MOST_VALUES) throw wrong(node, 'This is too much for a manifest.');
     switch (node.type) {
@@ -272,8 +302,10 @@ class Reader {
       case 'Identifier': {
         const value = this.#names.get(node.name);
         if (value !== undefined) return value;
-        const isWord = wordFor(node.name) !== undefined;
-        const why = isWord ? `Import it first: import { ${node.name} } from 'matcha'` : CAN;
+        const isLeftOut = !this.#isStep && wordFor(node.name) !== undefined;
+        const why = isLeftOut
+          ? `Import it first: import { ${node.name} } from 'matcha'`
+          : this.#can;
         throw wrong(node, `There is no ${node.name} here. ${why}`);
       }
       case 'ArrayExpression':
@@ -313,7 +345,14 @@ class Reader {
         break;
       }
     }
-    throw wrong(node, `A manifest can't do this. ${CAN}`);
+    throw this.#odd(node);
+  }
+
+  get #can(): string {
+    return this.#isStep ? `A step can use: ${inSteps.join(', ')}.` : CAN;
+  }
+  #odd(node: AnyNode): MatchaError {
+    return wrong(node, `${this.#isStep ? 'A step' : 'A manifest'} can't do this. ${this.#can}`);
   }
 
   /** What the comment right above something says. */
@@ -350,7 +389,7 @@ class Reader {
     // A word that does not exist is the first thing to know, whatever is in its brackets.
     if (callee.type === 'Identifier') this.#value(callee);
     const given = node.arguments.map((one) => {
-      if (one.type === 'SpreadElement') throw wrong(one, `A manifest can't do this. ${CAN}`);
+      if (one.type === 'SpreadElement') throw this.#odd(one);
       return this.#value(one);
     });
     if (callee.type === 'MemberExpression' && !callee.computed) {
@@ -372,7 +411,7 @@ class Reader {
         return new Step(doingFrom(node, called.name, given));
       }
     }
-    throw wrong(node, `A manifest can't do this. ${CAN}`);
+    throw this.#odd(node);
   }
 }
 
@@ -738,15 +777,7 @@ function shortcutsFrom(
       throw wrong(here, problem);
     }
     const unclear = unclearIn(taken);
-    if (unclear) {
-      const { step, blanks } = unclear;
-      const [one = ''] = blanks;
-      const which =
-        step.do === 'get'
-          ? `${blanks.map((blank) => `{${blank}}`).join(' and ')} are from two lists, and nobody can say which belong together.`
-          : `reads a list for ${one}, so {${one}} could be any of them. Read one, like items[0].${one}. Only a get(…) can be asked for each one.`;
-      throw wrong(here, `${name}${step.do === 'get' ? ':' : ''} ${which}`);
-    }
+    if (unclear) throw wrong(here, `${name}: ${unclear}`);
     return { name, ...(about && { about }), steps: taken };
   });
 }

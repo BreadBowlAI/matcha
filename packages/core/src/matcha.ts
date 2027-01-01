@@ -23,6 +23,7 @@ import {
 } from '@matcha/protocol';
 import { Asks, infoOf, randomId } from './asks.ts';
 import { Blanks } from './blanks.ts';
+import { doSteps } from './do.ts';
 import { downloadAll } from './downloads.ts';
 import { heldBy, hideRandom, namesIn, type ToHide, toHideOf } from './hide.ts';
 import { keepShortcut } from './keeping.ts';
@@ -54,7 +55,7 @@ import {
 import { eyesOf, readForEach } from './reading.ts';
 import { runShortcut } from './shortcuts.ts';
 import { type SigningIn, signIn, signUp, usageOfWay } from './signing.ts';
-import { act, checkPlace, doSteps, seenAs } from './steps.ts';
+import { act, checkPlace, seenAs } from './steps.ts';
 import { doForEach } from './table.ts';
 
 const IDLE_MS = 30 * 60_000;
@@ -287,7 +288,7 @@ export class Matcha {
       const done = await doSteps(await this.#runner(who.tenant, env), input);
       const learned = await this.#blanks.watch(who, env, done);
       const all = { ...done, notices: [...done.notices, ...learned] };
-      return isTab(input.tab) ? all : this.#pointing(who, env, all);
+      return isTab(input.tab) || !done.tab ? all : this.#pointing(who, env, all);
     },
     run: async (who, { env, ...input }) =>
       runShortcut(

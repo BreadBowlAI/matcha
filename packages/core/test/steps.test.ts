@@ -1,9 +1,10 @@
 import { type Action, type ForPage, MatchaError } from '@matcha/protocol';
 import { describe, expect, it, vi } from 'vitest';
 import { BOT_CHECK } from '../src/bots.ts';
+import { doSteps } from '../src/do.ts';
 import type { Use } from '../src/names.ts';
 import type { Runner, Target } from '../src/ports.ts';
-import { doSteps, readSteps } from '../src/steps.ts';
+import { readSteps } from '../src/steps.ts';
 import { agent, setup } from './setup.ts';
 
 /** A page where things are known by name. It writes down what is done to them. */

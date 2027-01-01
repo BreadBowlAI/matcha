@@ -414,15 +414,15 @@ describe('an answer', () => {
       '    docs[].title: Tea',
       '    top: Tea',
       '    Beside the first: title, price',
-      `    For a shortcut: ${step}`,
+      `    As a step: ${step}`,
       'r2  POST 200  fetch  https://a.test/x',
       '    Sent text: Tea',
       '    Came back: id, by.name',
-      "    For a shortcut: send('POST /x', { text: 'Tea' })",
+      "    As a step: send('POST /x', { text: 'Tea' })",
       'r3  POST no answer  fetch  https://a.test/x',
       '    docs[].title: Tea',
-      '    Not for a shortcut: It sends files. So take the steps on the page instead.',
-      'Put a blank, like {text}, where it says something else each time. More: matcha docs send',
+      '    Not as a step: It sends files. So take the steps on the page instead.',
+      '"do" can take that step, without a page. For a table: write {title} where it says something else each time, and add --each rows.csv. More: matcha docs send',
     ]);
     expect(print('network', { requests: [], left_out: 0 }, 'main')).toMatch(/^None\. /);
     // One of them: only the data, unless there is more to say.
@@ -433,11 +433,7 @@ describe('an answer', () => {
       'r1  GET 204  fetch  https://a.test/x\n    Nothing came back.',
     );
     expect(opened({ method: 'PUT', step: "send('PUT /x')" }, '{"ok":true}').split('\n')).toEqual([
-      ...[
-        'r1  PUT 200  fetch  https://a.test/x',
-        "    For a shortcut: send('PUT /x')",
-        '{"ok":true}',
-      ],
+      ...['r1  PUT 200  fetch  https://a.test/x', "    As a step: send('PUT /x')", '{"ok":true}'],
     ]);
   });
 

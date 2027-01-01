@@ -13,6 +13,7 @@ import {
   isOn,
   lostIn,
   type Manifest,
+  readAsking,
   readManifest,
   rulesAt,
   types,
@@ -505,7 +506,7 @@ describe('asking a site for its data', () => {
     [`[cookie('b')]`, 'Number 1 in find is not a step'],
     [
       `[get('/a', { id: 'items[].id' }), go('/{id}')]`,
-      'could be any of them. Read one, like items[0].id. Only a get(…) can be asked for each one.',
+      '{id} is from a list, so it could be any of them. Read one, like items[0].id. Only a get(…) can be asked for each one.',
     ],
     [
       `[get('/a', { a: 'x[].a' }), get('/b', { b: 'x[].b' }), get('/{a}/{b}', { c: 'c' })]`,
@@ -513,10 +514,41 @@ describe('asking a site for its data', () => {
     ],
     [
       `[get('/a', { a: 'x[].a' }), get('/{a}', { b: 'b' }), go('/{b}')]`,
-      'reads a list for b, so {b} could be any of them',
+      '{b} is from a list, so it could be any of them',
     ],
   ])('says what is wrong with %s', (wrong, problem) => {
     expect(() => readManifest(code(wrong))).toThrow(problem);
+  });
+});
+
+describe('one step by itself', () => {
+  it('is the same as in a manifest', () => {
+    const steps = [
+      "get('/a/{id}?q=1', { a: 'x[].a' }, { headers: { 'x-csrf': cookie('csrf') } })",
+      "send('PUT /a/{id}', { n: number('{n}'), own: json({ a: [1, null] }) }, { read: { id: 'id' } })",
+      "send('POST /a', form({ a: 'b' }, page('/a/new')))",
+      "send('DELETE /a/{id}')",
+    ];
+    const words = 'cookie, form, get, json, number, page, send, site';
+    const [all] = readManifest(
+      `import { ${words} } from 'matcha';
+       export default site('example.com', { shortcuts: { all: [${steps.join(', ')}] } });`,
+    ).shortcuts;
+    expect(steps.map((step) => readAsking(step))).toEqual(all?.steps);
+  });
+
+  it.each([
+    ["get('/a', { a: 'a' }); send('PUT /a')", 'has to be one step'],
+    ["click('Save')", 'There is no click here. A step can use: get, send, cookie'],
+    ['get', 'has to be one step'],
+    ["send('PUT /a', { a: process.env })", 'There is no process here'],
+    ["send('PUT /a', { a: 1 + 1 })", "A step can't do this"],
+    ["send('PUT /a', { a: () => 1 })", "A step can't do this"],
+    ["send('PUT /a', { a: 'b'", 'put "…" around the whole step'],
+    ["get(/a, { a: 'a' })", 'put "…" around the whole step'],
+    ["get('/a')", 'Say what to read from the answer'],
+  ])('refuses %s', (step, problem) => {
+    expect(() => readAsking(step)).toThrow(problem);
   });
 });
 

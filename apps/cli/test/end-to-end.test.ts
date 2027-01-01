@@ -344,8 +344,14 @@ describe('matcha, from end to end', () => {
     const [tab = ''] = /^t\d+/.exec(opened) ?? [];
     const where = await matcha('network', tab, '--find', 'Good Omens');
     expect(where).toContain('books[].title: Good Omens');
-    const [, step = ''] = /For a shortcut: (get\(.*\))$/m.exec(where) ?? [];
+    const [, step = ''] = /As a step: (get\(.*\))$/m.exec(where) ?? [];
     await matcha('close', tab);
+    // It works as it is, and for a table.
+    expect(await matcha('do', site.origin, step)).toContain('1. title: Good Omens');
+    const table = ['do', site.origin, step.replace('q=omens', 'q={words}'), '--each', '-'];
+    const rows = await run(table, { input: 'words\ngood omens\nmort' });
+    expect(rows).toMatchObject({ code: 0, err: '' });
+    expect(rows.out).toContain('Done: all 2.');
     // As it is, only with a blank in it.
     const written = await run(['manifest', 'set', '-'], {
       input: `import { cookie, get, site } from 'matcha';
@@ -569,7 +575,7 @@ describe('matcha, from end to end', () => {
     const where = await matcha('network', tab, '--find', 'buy tea');
     expect(where).toContain('Sent text: Buy tea');
     expect(where).toContain('Came back: note.id, note.text, key');
-    const [, step = ''] = /For a shortcut: (send\(.*\))$/m.exec(where) ?? [];
+    const [, step = ''] = /As a step: (send\(.*\))$/m.exec(where) ?? [];
     await matcha('close', tab);
     const code = (steps: string) => `import { cookie, number, send, site } from 'matcha';
       export default site('${site.host}', { shortcuts: { ${steps} } });`;
@@ -581,6 +587,8 @@ describe('matcha, from end to end', () => {
     expect(await run(['manifest', 'set', '-'], { input })).toMatchObject({ code: 0, err: '' });
     const before = site.seen.length;
     const said = `Did: send:POST ${site.origin}/sending/add (201).`;
+    expect(await matcha('do', site.host, step)).toContain(said);
+    expect(site.seen.splice(before)).toEqual(['POST /sending/add']);
     expect(await matcha('run', site.host, 'add', 'text=Say "hi", {text}')).toContain(said);
     expect(site.seen.slice(before)).toEqual(['POST /sending/add']);
 

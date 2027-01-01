@@ -4,8 +4,8 @@ Matcha does what you type, and shows the page after it. The browser starts by it
 
 ## Be fast: few, big commands
 
-A page takes milliseconds. Each command you type takes you seconds. So put as much as you can in one, from the first one on.
-You don't need to see the page before that: if a name is not there, nothing is pressed, and the answer shows what is.
+A page takes milliseconds. Each command you type takes you seconds. So put as much as you can in one, from the start.
+No need to see the page first: if a name is not there, nothing is pressed, and the answer shows what is.
 
 ```sh
 # Several steps: all in one, up to the end. Call things by the name that the page shows.
@@ -33,11 +33,11 @@ matcha do "shop.example.com/orders/{number}" --want total=12.50 --want state=Sen
 
 - The first line of the file has the names: `name,email`. Each row starts at that address. Is it on two pages? `go:/other/{number}`.
 - **It does the first rows on the page, and learns from them how the page does it.** Then the others need no page, and 1000 rows
-  take seconds. Is it not sure? Then it does each one on the page.
+  take seconds. Is it not sure? Then each one goes on the page. For hundreds that is slow: `matcha docs send`.
 - The first row goes alone. Is a name wrong? Then nothing else is tried, and you see what is there. Nothing is sent twice.
 - **It changes only what you say.** What else a row has stays as it is.
 - **`--new`** says that each row makes something new, and changes nothing that is there. Then all get what the page fills in.
-- You see what the site made of each, or what it has. That is the proof, so don't look at them again.
+- You see what the site made of each. That is the proof, so don't look again.
 
 ## What a page looks like
 
@@ -65,7 +65,8 @@ list
 Continue                 presses it. "Tea pot > Add to cart" is the one near those words
 Country=Norway           fills in or picks. A part of an option is enough. "I agree=on" is for a switch
 see:Total                waits for that text, and shows the lines around it
-key:Enter   go:/cart   file:Resume=cv.pdf   drag:"Buy tea"=Done   at:120,80 (a place in a screenshot)
+key:Enter   go:/cart   file:Resume=cv.pdf   drag:"Buy tea"=Done   at:120,80 (in a screenshot)
+send('PUT /api/…', {…})  tells the site itself, without a page: matcha docs send
 ```
 
 - **End with `see:`** for each thing you want to know.
@@ -88,7 +89,7 @@ matcha screenshot t1 d1                   # its first chart or map. Without d1, 
 
 ## More, for when you need it
 
-Read one of these when you get there, and not before. `matcha help click` has all that one command can do.
+Read one when you get there, not before. `matcha help click` has all that one command can do.
 
 - `matcha docs sign-in`: a site wants a login. `matcha docs sign-up`: you make an account
 - `matcha docs secrets`: a page shows a new API key, or code needs one
@@ -247,7 +248,8 @@ Cy Moe,cy@example.com,/customers/312
 - **Nothing is sent twice.** Is there a row with something missing? Then nothing is done. The first row goes alone, and if it does
   not work, no other is tried. "Not done: rows 40-99" were not tried: put right what it says, and go on with `--rows 17,40-99`.
 - **"It did each row on a page"?** Then it is done too, only slower. It says why. Does each row make something new, and the page
-  sends along what it had filled in, like a color? Then `--new` makes it quick, and all get the same there.
+  sends along what it had filled in, like a color? Then `--new` makes it quick, and all get the same there. And when you say
+  yourself what to send, no row needs a page: `matcha docs send`.
 - **For reading,** each thing that you want gets its own `--want`, with what the page of the first row has for it. `--to out.csv`
   makes a file with all that came back, beside what it was for. Never type a table again by hand.
 - **Something that you kept works the same:** `matcha run a.example.com add-customer --each all.csv`. Only a few:
@@ -301,37 +303,27 @@ export default site('linkedin.com', {
 - No passwords in it. How to sign in has a place of its own in the same file: `matcha docs sign-in`.
 - One that you got from somebody else? Read it before you use it. It presses things as the person who is signed in.
 
-## Data for a shortcut
+## Data of a site
 
 Most sites have what their pages show as data too. `get` asks for that, as whoever is signed in, and gives you only the
-fields that you want. No page has to load, so it takes about as long as the site needs to answer. Often that is less than
-half a second.
+fields that you want. No page has to load, so it mostly takes less than half a second.
 
-`keep` does all of this by itself. To do it by hand:
-
-**1. Do it once on the page,** and ask where something that you see there came from:
+**It is a step for `do`.** Ask once where something that you see on the page came from. The answer has the step in it:
 
 ```sh
 matcha open "crates.io/search?q=reqwest"
 matcha network t1 --find "higher level HTTP"   # where it is in the data, what is beside it, and the step to ask for it
+matcha do crates.io "get('/api/v1/crates/{name}', { all: 'crate.downloads' })" --each names.csv --to out.csv
 ```
 
-**2. Write that step down.** Put blanks in the address, and take what you need of what is beside it:
+**For another day,** give it a name in the manifest of the site. `keep` does that by itself. By hand it is the same step:
 
 ```ts
 import { get, site } from 'matcha';
 
 export default site('crates.io', {
   shortcuts: {
-    // words: what it should be good for.
-    find: [
-      get('/api/v1/crates?q={words}&per_page=10', {
-        name: 'crates[].name',
-        about: 'crates[].description',
-        downloads: 'crates[].downloads',
-      }),
-    ],
-    // Who makes the best one for that. words: the same.
+    // Who makes the best one for that. words: what it should be good for.
     makers: [
       get('/api/v1/crates?q={words}&per_page=1', { name: 'crates[0].name' }),
       get('/api/v1/crates/{name}/owners', { owner: 'users[].login' }),
@@ -340,7 +332,7 @@ export default site('crates.io', {
 });
 ```
 
-**3. Run it:** `matcha run crates.io find words="http client"`. A wrong path? The answer says what is there instead.
+Then it is `matcha run crates.io makers words="http client"`. A wrong path? The answer says what is there instead.
 
 | Path                   | What it gives                                                                              |
 | ---------------------- | ------------------------------------------------------------------------------------------ |
@@ -363,9 +355,8 @@ export default site('crates.io', {
   `?q={name}`.
 - A blank can be empty, like `notes=""`, but not left out. A field can have the same name as a blank. What was read last
   counts.
-- **More than one kind of thing in one answer?** Give each list a name. You get them one after the other, under that name:
-  `get('/api/v1/summary', { crates: 'num_crates', newest: { name: 'new_crates[].name' }, popular: { name: 'most_downloaded[].name' } })`.
-  `keep` does that by itself for a box that finds all kinds of things at once.
+- **More than one kind of thing in one answer?** Give each list a name:
+  `get('/api/v1/summary', { newest: { name: 'new_crates[].name' }, popular: { name: 'most_downloaded[].name' } })`.
 - **Many pages have their data in them.** Then `get` the page itself: `get('/results?q={words}', { … })`. `network --find`
   gives you that step too.
 - **The site wants a header?** `network --find` puts it in. When it repeats a cookie, it says so, and it keeps working for
@@ -381,23 +372,27 @@ export default site('crates.io', {
 - **Is it only written on the page?** Then name the place: `{ name: '(li.tea)[](h3)', link: '(li.tea)[](a)@href' }`. The 2 of
   "2 Closed" is `(a)[@words=Closed]@number`. It is read without opening the page, and `network --find` says where the words
   are. When the page looks different one day, it says what is gone, and never that there is nothing.
-- `see` and `get` can be in one shortcut. A page only opens when a step needs one.
+- It goes with other steps too, like `see:Total`. A page only opens when a step needs one.
 
 ## Send a change
 
-`send` is the same for what changes something: a comment, a like, a new name. No page has to load for it either.
-
-**1. Do it once on the page,** with words that you will find again, and ask what the page sent:
+`send` is the same for what changes something: a comment, a like, a new name. No page has to load for it either, so 1000
+rows take seconds. **It is a step for `do`.** Do it once on the page, with words that you will find again. Then ask what the page
+sent, and put in `{}` what is another one in each row:
 
 ```sh
-matcha do t1 "Add a comment=Nice work" Post
+matcha do t1 "Title=Nice work" Save
 matcha network t1 --find "Nice work"          # what it sent, what came back, and the step to do the same
+matcha do a.example.com "send('PUT /api/posts/{id}', { title: '{title}' })" --each titles.csv
 ```
 
-A like or a delete sends no words. Find it by its address, with `--find like`. Or look through all of them with
-`matcha network t1`, and then at one: `matcha network t1 r7`.
+- **The site wants something back that it said before,** like a version? `get` it first, in the same command. The next steps
+  can use it: `"get('/api/posts/{id}', { version: 'post.version' })" "send('PUT /api/posts/{id}', { title: '{title}', version: '{version}' })"`.
+- A like or a delete sends no words. Find it by its address, with `--find like`. Or look through all of them with
+  `matcha network t1`, and then at one: `matcha network t1 r7`.
+- **Try new steps on one row first:** `--rows 1`. Is it right on the page too? Then `--rows 2-`.
 
-**2. Write that step down, and end with a look** at what it changed:
+**For another day,** give it a name in the manifest of the site, and end with a look at what it changed:
 
 ```ts
 import { cookie, get, send, site } from 'matcha';
@@ -424,7 +419,7 @@ export default site('linkedin.com', {
 });
 ```
 
-**3. Run it:** `matcha run linkedin.com comment post=12 text="Nice work"`
+Then it is `matcha run linkedin.com comment post=12 text="Nice work"`.
 
 | Part of it                             | What it is for                                                                 |
 | -------------------------------------- | ------------------------------------------------------------------------------ |
@@ -452,7 +447,7 @@ export default site('linkedin.com', {
   that, or two do, nothing is sent.
 - **The same header in every step?** Write it once, above `export default`: `const web = { headers: { 'x-app': 'web' } };`
   Then `send('POST /api/…', { … }, web)`.
-- **`Not for a shortcut`?** It sends a file, or something hidden that no page sends by itself. Take the steps on the page:
+- **`Not as a step`?** It sends a file, or something hidden that no page sends by itself. Take the steps on the page:
   `click` and `fill`.
 - **Does it cost money, or will others see it?** Then ask first, as you would on the page: `matcha ask yes "…"`.
 - It sends to its own site only, and never a password: no `[secret: …]` can go in it.

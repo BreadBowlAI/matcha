@@ -1,15 +1,18 @@
 import {
   type Asking,
   blanksIn,
+  blanksOf,
   blanksOfText,
   type Doing,
   filled,
   inShort,
+  isAsking,
   madeIn,
   type Sending,
   type WayFound,
 } from '@matcha/manifest';
 import { type InputOf, MatchaError, type OutputOf } from '@matcha/protocol';
+import { putsFor } from './do.ts';
 import { forEach, type Hears, readTable, rowsToDo, whichRows } from './each.ts';
 import { namesIn } from './hide.ts';
 import { type Shelf, shortcutFrom } from './keeping.ts';
@@ -25,7 +28,16 @@ import {
 } from './lessons.ts';
 import { checkNamed, isTab } from './names.ts';
 import type { Runner, WorkedOut } from './ports.ts';
-import { addressOf, checkValues, MANY_PAGES, PAGES, QUESTIONS, runOne } from './shortcuts.ts';
+import {
+  ALL,
+  addressOf,
+  asksFor,
+  checkValues,
+  MANY_PAGES,
+  PAGES,
+  QUESTIONS,
+  runOne,
+} from './shortcuts.ts';
 import {
   checkPlace,
   isForAll,
@@ -66,6 +78,8 @@ export async function doForEach(
   const job = await jobFor(runner, input);
   const { steps, rows, numbers, used, unused, seen, startOf } = job;
   const [first = {}] = rows;
+  const what = `${steps.map(say).join(', ')} for ${used.join(', ')}`;
+  if (steps.some(isAsking)) return { ...(await askForEach(runner, input, job)), what };
 
   const learned = new Learned(runner, shelf, job);
   const onPage: Row[] = [];
@@ -92,10 +106,7 @@ export async function doForEach(
       ran.data = [dataOf(ran.url, { ...(answer && { answer }), ...said })];
       await learned.from(row, { ran, tabs: [...trail.tabs], old: old.map((one) => one.request) });
     }
-    // Nobody goes on from a hundred tabs. Only where the first one got stuck, someone wants to look.
-    if (!isHere && !(row === first && isStuck)) {
-      await Promise.all([...trail.tabs].map((tab) => runner.close(tab).catch(() => {})));
-    }
+    if (!isHere && !(row === first && isStuck)) await closeAll(runner, trail);
     return ran;
   };
 
@@ -134,8 +145,39 @@ export async function doForEach(
     notices.push(`It did each row on a page, because ${learned.why}.`);
   }
   if (done.each && quick === 0 && steps.at(-1)?.do !== 'see') notices.push(NOBODY_LOOKED);
-  return { ...done, notices, what: `${steps.map(say).join(', ')} for ${used.join(', ')}` };
+  return { ...done, notices, what };
 }
+
+/** Someone has said how the site is asked or told, so there is nothing to learn from a page. */
+async function askForEach(
+  runner: Runner,
+  { tab: place, seconds, max }: Input,
+  { steps, rows, numbers, unused, startOf }: Job & Pick<Starting, 'startOf'>,
+): Promise<OutputOf<'do'>> {
+  const [first = {}] = rows;
+  const names = asksFor(steps);
+  const isQuick = steps.every(isAsking);
+  const putsOf = (row: Row) => putsFor(steps, startOf(row), row) as ReturnType<typeof putsFor>;
+  putsOf(first);
+  return forEach({
+    ...{ rows, numbers, unused, names, url: startOf(first), max, isOnlyDone: names.length === 0 },
+    atOnce: () => (isQuick ? QUESTIONS : PAGES),
+    run: async (row, hears) => {
+      const isHere = row === first && isTab(place);
+      const trail: Trail = { tabs: new Set(), from: '' };
+      const ran = await take<Step>(runner, {
+        ...{ tab: isHere ? place : startOf(row), steps, ...putsOf(row) },
+        ...{ seconds, hears, trail, isRow: true, max: ALL },
+      });
+      if (!isHere && !(row === first && ran.problems.length > 0)) await closeAll(runner, trail);
+      return ran;
+    },
+  });
+}
+
+/** Nobody goes on from a hundred tabs. Only where the first one got stuck, someone wants to look. */
+const closeAll = (runner: Runner, { tabs }: Trail) =>
+  Promise.all([...tabs].map((tab) => runner.close(tab).catch(() => {})));
 
 /**
  * Two things that are much alike show little: inside of a site, the first two issues can have the numbers 1 and 2
@@ -181,8 +223,13 @@ interface Job {
   isNew: boolean;
 }
 
+interface Starting {
+  /** Where a row begins: a tab is only for the first one. */
+  startOf: (row: Row) => string;
+}
+
 /** What to do for a whole table. All of it is looked at before the first row is done. */
-export async function jobFor(runner: Runner, input: Input) {
+export async function jobFor(runner: Runner, input: Input): Promise<Job & Starting> {
   const { tab: place } = input;
   const job = jobIn(input);
   const began = isTab(place) ? await addressOf(runner, place) : '';
@@ -206,13 +253,18 @@ function jobIn(input: Input): Job {
     throw new MatchaError('BAD_INPUT', problem, { next: 'docs many' });
   }
   const steps = readSteps(words, files).map(checkStep);
+  if (want.length > 0 && steps.some(isAsking)) {
+    const problem = 'A get(…) says itself what to read, so leave out --want.';
+    throw new MatchaError('BAD_INPUT', problem, { next: 'docs data' });
+  }
   const isLook = (step: Doing) => step.do === 'see';
-  const places = new Set([
-    ...(isTab(place) ? [] : blanksOfText(place)),
-    ...steps.flatMap((step) => (step.do === 'go' ? blanksIn(step) : [])),
-  ]);
-  const used = new Set([...places, ...steps.filter((step) => !isLook(step)).flatMap(blanksIn)]);
-  const looked = new Set(steps.filter(isLook).flatMap(blanksIn));
+  const inPlace = isTab(place) ? [] : blanksOfText(place);
+  // What one step reads, the next ones know. All else has to be in the table.
+  const needed = new Set([...inPlace, ...blanksOf({ steps })]);
+  const usedIn = (some: Doing[]) => some.flatMap(blanksIn).filter((name) => needed.has(name));
+  const places = new Set([...inPlace, ...usedIn(steps.filter((step) => step.do === 'go'))]);
+  const used = new Set([...places, ...usedIn(steps.filter((step) => !isLook(step)))]);
+  const looked = new Set(usedIn(steps.filter(isLook)));
   const seen = [...looked].filter((name) => !used.has(name));
   const blanks = [...used, ...seen];
   const table = readTable(each);

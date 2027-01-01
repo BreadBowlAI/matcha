@@ -77,6 +77,7 @@ so already? Then nothing happens. An agent that isn't sure whether something wor
 password and a code on three different pages. With `fill` and `click`, that took seven. `do` is the same for
 everything else: `matcha do t1 "First name=Ada" Country=Norway Continue` is a whole form. And with a table, it is a thousand of them:
 `matcha do shop.com/customers/new "Name={name}" Save see:Saved --each all.csv`. [How that goes](12-manifests.md#a-table-and-no-shortcut-yet).
+An agent that knows how the site wants it can [say that itself](12-manifests.md#said-in-the-command-itself), and then no row needs a page.
 
 And what it does again and again on a site gets a name: `matcha run linkedin.com message person=jane-doe text=Hi`. Those
 are [shortcuts](12-manifests.md#shortcuts). One that only reads can ask the site for its data, and then no page has to load.

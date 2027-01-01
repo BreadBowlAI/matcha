@@ -37,7 +37,7 @@ export {
   type RuleOf,
   rulesAt,
 } from './manifest.ts';
-export { isLentThere, mayBeSent, readManifest, siteCalled } from './read.ts';
+export { isLentThere, mayBeSent, readAsking, readManifest, siteCalled } from './read.ts';
 export {
   type Along,
   type Asking,
@@ -81,6 +81,7 @@ export {
   isAsking,
   type Own,
   type Shortcut,
+  unclearIn,
   usageOf,
   wantedIn,
   withBlanksApart,

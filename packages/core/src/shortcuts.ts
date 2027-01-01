@@ -28,7 +28,7 @@ import { namesIn } from './hide.ts';
 import { checkNamed, isTab, noTab } from './names.ts';
 import { NO_CHANGE } from './outline.ts';
 import type { Runner } from './ports.ts';
-import { checkPlace, Stuck, take } from './steps.ts';
+import { checkPlace, Stuck, type Taking, take } from './steps.ts';
 
 /** A shortcut, and the site that it is for. */
 export type ShortcutOf = Shortcut & { site: string };
@@ -97,7 +97,8 @@ const A_PAGE_EACH =
 const NOBODY_LOOKED =
   'No step looks at what came of it. So "done" only means that all of it was filled in and pressed. End the shortcut with what the page says when it worked, like see(\'Saved\').';
 
-const asksFor = (steps: Doing[]): string[] =>
+/** The names of what the steps read. */
+export const asksFor = (steps: Doing[]): string[] =>
   steps.flatMap((step) => {
     if (step.do === 'maybe') return asksFor(step.steps);
     return 'fields' in step ? Object.keys(step.fields) : [];
@@ -117,7 +118,8 @@ function inRow<T>(number: number | undefined, work: () => T): T {
 export const QUESTIONS = 6;
 /** As many as a person might open in tabs. */
 export const PAGES = 4;
-const ALL = 2_000_000;
+/** Letters of one row among many. What is too much is only known with all of them. */
+export const ALL = 2_000_000;
 
 interface One {
   shortcut: ShortcutOf;
@@ -131,11 +133,29 @@ interface One {
 
 export function runOne(runner: Runner, { shortcut, where, url, values, how }: One) {
   const { site, steps } = shortcut;
+  const whole = (address: string) => wholeAddress(address, site, url);
+  const puts = putsIn({ site, values, whole });
+  return take(runner, { tab: where, steps, site, ...puts, isTidy: true, ...how });
+}
+
+/** Puts in the blanks what was given, and what the steps before have read, and makes addresses whole. */
+export function putsIn({
+  site,
+  values,
+  whole,
+  goesAnywhere = false,
+}: {
+  site: string;
+  values: Record<string, string>;
+  whole: (address: string) => string;
+  /** A go step is as in a browser: to any page, and from the one that it is on. */
+  goesAnywhere?: boolean;
+}): Required<Pick<Taking<Doing>, 'fill' | 'ready'>> {
+  const isFree = (step: Doing) => !('address' in step) || (goesAnywhere && step.do === 'go');
   const fill = (step: Doing, read: Row): Doing => {
     const known = Object.entries(read).filter((one): one is [string, string] => one[1] !== null);
     const next = filled(step, { ...values, ...Object.fromEntries(known) });
-    if (!('address' in next)) return next;
-    const whole = (address: string) => wholeAddress(address, site, url);
+    if (!('address' in next) || isFree(next)) return next;
     const there = { ...next, address: whole(next.address) };
     if (!isAsking(there)) return there;
     // The pages that something is lent from are on this site too.
@@ -148,10 +168,11 @@ export function runOne(runner: Runner, { shortcut, where, url, values, how }: On
       if (Object.hasOwn(read, name)) checkRead(step, name, read[name]);
     }
     const next = fill(step, read);
-    if (!('address' in next) || isItsOwn(site, next.address) || isLentThere(step)) return next;
-    throw new Stuck(`That would go to ${next.address}, and the shortcut is for ${site}.`);
+    if (!('address' in next) || isFree(next)) return next;
+    if (isItsOwn(site, next.address) || isLentThere(step)) return next;
+    throw new Stuck(`That would go to ${next.address}, and this is only for ${site}.`);
   };
-  return take(runner, { tab: where, steps, site, fill, ready, isTidy: true, ...how });
+  return { fill, ready };
 }
 
 interface Rows {

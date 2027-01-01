@@ -348,7 +348,7 @@ describe('a shortcut that asks for data', () => {
     for (const away of ['https://evil.test/two', '//evil.test/two', 'http://evil.test', 'two']) {
       const { problem, asked } = await lead(away);
       expect(asked).toBe(1);
-      expect(problem).toMatch(/^That would go to .*and the shortcut is for example.com.$/);
+      expect(problem).toMatch(/^That would go to .*and this is only for example.com.$/);
     }
     expect(await lead(null)).toEqual({
       ...{ problem: 'There is no next, and the next step needs one.', asked: 1 },

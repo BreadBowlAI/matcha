@@ -180,7 +180,7 @@ const printers: Printers = {
     tabLine(tab, where),
     next(say(`look ${tab.tab}`)),
   ],
-  do: (output, here) => (output.each ? ranEach(output) : walked(output, here)),
+  do: (output, here) => ran(output, here),
   run: ({ shortcuts, ...output }, here) =>
     shortcuts
       ? shortcutLines(shortcuts, output.tab || new URL(output.url).host, here.say)
@@ -243,8 +243,7 @@ const printers: Printers = {
           requests.length === 0 &&
             'None. Do something on the page first, like a search. Or the site wrote it straight into the page: then read that.',
           left_out > 0 && `--- ${left_out} older ones. Narrow it with --find "text" ---`,
-          requests.some(({ step }) => step?.startsWith('send(')) &&
-            'Put a blank, like {text}, where it says something else each time. More: matcha docs send',
+          ...howToUse(requests),
         ]
       : [
           // Most want the data, and nothing else.
@@ -581,8 +580,18 @@ const requestLines = (one: OutputOf<'network'>['requests'][number]): Lines => {
     gave && gave.length > 0 && `    Came back: ${gave.join(', ')}`,
     ...(found ?? []).map(({ path, value }) => `    ${path}: ${value}`),
     found?.[0]?.beside ? `    Beside the first: ${found[0].beside}` : undefined,
-    step && `    For a shortcut: ${step}`,
-    why_not && `    Not for a shortcut: ${why_not}`,
+    step && `    As a step: ${step}`,
+    why_not && `    Not as a step: ${why_not}`,
+  ];
+};
+
+/** That step is code. Whoever has never seen one should know at once what it is good for. */
+const howToUse = (requests: OutputOf<'network'>['requests']): Lines => {
+  const steps = requests.flatMap(({ step }) => step ?? []);
+  const more = steps.some((step) => step.startsWith('send(')) ? 'send' : 'data';
+  return [
+    steps.length > 0 &&
+      `"do" can take that step, without a page. For a table: write {title} where it says something else each time, and add --each rows.csv. More: matcha docs ${more}`,
   ];
 };
 

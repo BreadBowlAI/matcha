@@ -5,13 +5,13 @@ import {
   isAsking,
   isItsOwn,
   listsIn,
+  readAsking,
   type Sending,
   wantedIn,
 } from '@matcha/manifest';
 import {
   type Action,
   type ForPage,
-  type InputOf,
   inQuotes,
   key,
   MatchaError,
@@ -83,12 +83,15 @@ const isField = (step: Step): boolean => step.do === 'set' || step.do === 'own';
 
 /**
  * `Login` presses, `Username=ada` fills in, `file:Resume=cv.pdf` gives a file, `key:Enter` presses a
- * key, `drag:Card=Done` drags, `go:/cart` goes to another page, and `see:Total` reads. The files come beside the words, in the
- * same order.
+ * key, `drag:Card=Done` drags, `go:/cart` goes to another page, and `see:Total` reads. What asks the site itself
+ * needs more than a word, so that is the same code as in a manifest: `send('PUT /tea/1', { price: 4 })`. The files
+ * come beside the words, in the same order.
  */
 export function readSteps(words: string[], given: ForPage[] = []): Step[] {
   const files = [...given];
   const steps = words.map((word): Step => {
+    if (/^(?:get|send)\(/.test(word)) return readAsking(word);
+    if (/^(?:get|send):/.test(word)) throw new MatchaError('BAD_INPUT', ...askingLike(word));
     const [, kind, rest = ''] = /^(key|see|file|go|drag):(.*)$/s.exec(word) ?? [];
     if (kind === 'see' && rest.trim()) return { do: 'see', text: rest.trim() };
     if (kind === 'go' && rest.trim()) return { do: 'go', address: rest.trim() };
@@ -132,6 +135,17 @@ export function readSteps(words: string[], given: ForPage[] = []): Step[] {
   }
   return steps;
 }
+
+/** That is how Matcha says shortly what it did. To do it, it has to be known what goes along. */
+const askingLike = (word: string) =>
+  [
+    `"${word}" does not say all of it. ${
+      word.startsWith('get')
+        ? "Write it like: get('/api/teas/{id}', { price: 'price' })"
+        : "Write it like: send('PUT /api/teas/{id}', { price: '{price}' })"
+    }`,
+    { next: word.startsWith('get') ? 'docs data' : 'docs send' },
+  ] as const;
 
 /** Its name, when this is a secret and nothing else. */
 const secretIn = (value: string): string | undefined => {
@@ -995,22 +1009,6 @@ const REST_OF_PAGE = 1000;
 /** Short lines are what others belong to, like "table". Those stay. */
 const isLong = (line: string) => line.trim().length > 40;
 
-/** "matcha do": a whole form, or a whole order, in one command. */
-export async function doSteps(
-  runner: Runner,
-  {
-    tab,
-    steps: words,
-    files,
-    ...how
-  }: Omit<InputOf<'do'>, 'env' | 'why' | 'each' | 'rows' | 'new' | 'want'>,
-): Promise<OutputOf<'do'> & { what: string }> {
-  const steps = readSteps(words, files);
-  checkPlace(tab);
-  const done = await take(runner, { tab, steps, ...how });
-  return { ...done, what: done.did.join(', ') };
-}
-
 /** Why nothing was found. Many fields can have the same reason. */
 const whyNothing = (missing: DataAnswer['missing']) =>
   [...new Set(Object.values(missing))].join(' ');
@@ -1079,8 +1077,8 @@ function checkSent(answer: SendAnswer, fields: Sending['fields']): void {
   }
 }
 
-type Read = Record<string, string | null>;
-interface Taking<S extends Step> extends Omit<Way, 'where' | 'ms'> {
+export type Read = Record<string, string | null>;
+export interface Taking<S extends Step> extends Omit<Way, 'where' | 'ms'> {
   tab: string;
   steps: S[];
   /** Whoever says how long knows why, so then it waits that long. */

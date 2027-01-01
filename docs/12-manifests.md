@@ -271,6 +271,24 @@ so the site is asked for it only once.
 The answer always says which rows went which way. Nothing of this is kept: for the next time there is
 [`keep`](#kept-from-what-you-did).
 
+### Said in the command itself
+
+Some pages can't show how the site is told. An editor sends ten things while someone writes, and a page that makes something new also sends
+what it filled in by itself. An agent that looks at it once often knows better what matters. So it can say that in the command, with the
+same two words as in a manifest:
+
+```sh
+matcha do blog.example.com --each titles.csv \
+  "get('/api/posts/{id}', { version: 'post.version' })" \
+  "send('PUT /api/posts/{id}', { title: '{title}', version: '{version}' })"
+```
+
+It is a shortcut that nobody gave a name. All that holds for one holds here too: what a step reads goes in the blanks of the next ones,
+it only goes to this site, no secret can be in it, and nothing is sent twice. The table says what goes in all other blanks. The first row goes
+alone, and then six at a time, without a page.
+
+A whole step fits in a command, so the one that `network` shows can be tried at once. Is it worth keeping? Then the same line goes in the manifest.
+
 ### Kept from what you did
 
 Nobody has to write one. An agent does it once on the page, and then says what to call it and what it typed there:
@@ -453,10 +471,10 @@ $ matcha network t1 --find "higher level HTTP"
 r71  GET 200  fetch  https://crates.io/api/v1/crates?page=1&per_page=10&q=reqwest
     crates[].description: higher level HTTP client library
     Beside the first: id, name, updated_at, versions, keywords, downloads, description, …
-    For a shortcut: get('/api/v1/crates?page=1&per_page=10&q=reqwest', { description: 'crates[].description' })
+    As a step: get('/api/v1/crates?page=1&per_page=10&q=reqwest', { description: 'crates[].description' })
 ```
 
-It puts a blank in that line, and that is the shortcut.
+That line is a step. It works in `do` [as it is](#said-in-the-command-itself), and with a blank in it, it is a shortcut.
 
 ### How it asks
 
@@ -707,7 +725,7 @@ $ matcha network t1 --find "Nice work"
 r88  POST 201  fetch  https://www.linkedin.com/api/posts/12/comments
     Sent text: Nice work
     Came back: comment.id, comment.by, comment.text
-    For a shortcut: send('POST /api/posts/12/comments', { text: 'Nice work' }, { headers: { 'csrf-token': cookie('JSESSIONID') } })
+    As a step: send('POST /api/posts/12/comments', { text: 'Nice work' }, { headers: { 'csrf-token': cookie('JSESSIONID') } })
 ```
 
 ### By its name
