@@ -111,6 +111,16 @@ const COUNT =
 const NOTE =
   /^[^\p{L}\p{N}]*(?:(?:activate|press|click|select) to sort\b.*|opens in (?:a )?new (?:tab|window)|current(?: page)?|selected)[^\p{L}\p{N}]*$/iu;
 
+/**
+ * Some fields have a whole sentence behind their name: "Comment, press / for more options". Less than that can
+ * be what tells two fields from each other, like "Address, line 2".
+ */
+const SENTENCE = /^\s*[,:;([–—-]\s*(?:\S+\s+){3}\S/;
+const isBeforeHint = (name: string, called: string) => {
+  const [has, wanted] = [plain(name), plain(called)];
+  return wanted !== '' && has.startsWith(wanted) && SENTENCE.test(has.slice(wanted.length));
+};
+
 const EQUALS = /=\s*$/;
 
 function likeness(name: string, called: string): 0 | 1 | 2 {
@@ -135,10 +145,13 @@ const IN_COLUMN = 3;
 function fit({ node, name, label, hint, column }: Thing, called: string, use: Use): number {
   const own = likeness(name, called);
   if (own > 0) return own + OWN - 1;
-  if (use !== 'set') return !fields.has(node.role) && isPartOf(node, called) ? 1 : 0;
-  if (fields.has(node.role)) {
+  const isField = fields.has(node.role);
+  if (isField ? isForThat(node, called) : use === 'click' && isPartOf(node, called)) return 1;
+  if (use !== 'set') return 0;
+  if (isField) {
     if (likeness(column, called) > 0) return IN_COLUMN;
     if (likeness(label, called) === 2 || likeness(hint, called) === 2) return 2;
+    if (isBeforeHint(name, called) || isBeforeHint(hint, called)) return 1;
   }
   return isOneOf(name, called) ? 1 : 0;
 }
@@ -157,6 +170,15 @@ const isPartOf = (node: Node, called: string): boolean =>
       (likeness(ownName(child), called) === 2 ||
         likeness(wordsIn(child), called) === 2 ||
         isPartOf(child, called)),
+  );
+
+/** Some lists that a site made itself have no name, and only show what they are for, like "Labels". */
+const isForThat = ({ role, name, children }: Node, called: string): boolean =>
+  role === 'combobox' &&
+  !unquoted(name) &&
+  children.some(
+    (child) =>
+      !['option', 'listbox', 'text'].includes(child.role) && likeness(wordsIn(child), called) === 2,
   );
 
 /** The one in a list that someone means: "33.8 oz" can be "33.8 oz  $49.00 (553 left)". */
@@ -228,6 +250,8 @@ function thingsIn(roots: Node[]): Thing[] {
       const at = table.heads.length === row.length ? row.indexOf(child) : -1;
       visit(child, inside, within, at < 0 ? column : table.heads[at]);
     }
+    // What a field shows is not the name of the next one.
+    if (fields.has(node.role)) [before, label] = ['', ''];
   };
   for (const node of roots) visit(node, [], { heads: [] });
   return things;

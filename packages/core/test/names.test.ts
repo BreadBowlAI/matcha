@@ -233,6 +233,38 @@ describe('finding things by name', () => {
     expect(findNamed(page, 'Sort me', 'click')).toEqual({ close: [], words: 'e5' });
   });
 
+  it('knows a list without a name by what it shows', () => {
+    const outline = `
+- combobox [ref=e1] [cursor=pointer]:
+  - generic [ref=e2]: Labels
+- combobox "Color" [ref=e5]:
+  - option "Red" [selected]
+- combobox [ref=e6]:
+  - option "Blue" [selected]
+- combobox [ref=e7]: typed here`;
+    expect(findNamed(outline, 'Labels', 'click')).toEqual({ ref: 'e1' });
+    expect(findNamed(outline, 'Labels', 'set')).toEqual({ ref: 'e1' });
+    // These are what was picked or typed, and not what the list is for.
+    for (const picked of ['Red', 'Blue', 'typed here'])
+      expect(findNamed(outline, picked, 'set')).not.toHaveProperty('ref');
+  });
+
+  it('knows a field without the hint behind its name', () => {
+    const outline = `
+- textbox "Add your comment, hit '/' for more options…" [ref=e1]
+- textbox "Address, line 2" [ref=e2]
+- textbox [ref=e3]:
+  - /placeholder: "Password (at least 8 letters and a number)"
+- button "Delete, and everything that is in it" [ref=e4]`;
+    expect(findNamed(outline, 'Add your comment', 'set')).toEqual({
+      ...{ ref: 'e1', as: "Add your comment, hit '/' for more options…" },
+    });
+    expect(findNamed(outline, 'Password', 'set')).toMatchObject({ ref: 'e3' });
+    expect(findNamed(outline, 'Address', 'set')).not.toHaveProperty('ref');
+    expect(findNamed(outline, 'Add your', 'set')).not.toHaveProperty('ref');
+    expect(findNamed(outline, 'Delete', 'click')).not.toHaveProperty('ref');
+  });
+
   it('does not take what is typed in a field for its name', () => {
     const search = `
 - generic [ref=e1]:
