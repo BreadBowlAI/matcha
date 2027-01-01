@@ -40,6 +40,8 @@ const MOST_SILENT = 4;
 const MOST_ALONE = 6;
 /** When so many got stuck on the page, one after the other, the next one will too. */
 const MOST_STUCK = 5;
+/** So many names of fields are enough to see what it is about. */
+const MOST_NAMED = 3;
 
 /**
  * "matcha do" with a table. It does the first rows on the page, one after the other, and looks at what the
@@ -247,10 +249,11 @@ function checkStep(step: Step): Doing {
   throw new MatchaError('BAD_INPUT', problem);
 }
 
-/** Most forms lead to what they made. */
+/** Most forms lead to what they made. Some sites have its number only behind the "?". */
 function placeOf(url: string): string {
-  const { pathname, hash } = new URL(url);
-  return pathname + hash;
+  const { pathname, search, hash } = new URL(url);
+  const isBehind = /\d/.test(search) && !/\d/.test(pathname);
+  return pathname + (isBehind ? search : '') + hash;
 }
 
 const dataOf = (url: string, values: Record<string, string>) => ({ url, values, left_out: 0 });
@@ -404,9 +407,10 @@ class Learned {
     if (near?.request !== one) return OTHER_WORDS;
     const isIn = ([name]: [string, string]) => !near.lacks.includes(name);
     const rest = Object.fromEntries(Object.entries(values).filter(isIn));
-    const again = this.#wayIn(await this.#runner.workOut(tab, rest, {}), one);
-    if (!again || typeof again === 'string') return again ?? OTHER_WORDS;
-    return this.#lessonOf({ tab, values, row }, one, worked, again, near.lacks);
+    const again = await this.#runner.workOut(tab, rest, {});
+    const way = this.#wayIn(again, one);
+    if (!way || typeof way === 'string') return way ?? OTHER_WORDS;
+    return this.#lessonOf({ tab, values, row }, one, again, way, near.lacks);
   }
 
   /** The way that this was sent, or why it can't be taken for others. */
@@ -419,10 +423,12 @@ class Learned {
   async #lessonOf(
     { tab, values, row }: { tab: string; values: Row; row: Row },
     request: string,
-    { url, kept = {}, began = {} }: WorkedOut,
+    { url, kept = {}, lists = {}, filled = {}, began = {} }: WorkedOut,
     way: WayFound,
     own: string[] = [],
   ): Promise<Lesson | string> {
+    const byCode = filled[request]?.slice(0, MOST_NAMED).join(' and ');
+    if (byCode) return `only the page knows what goes in ${byCode}`;
     const how = { url, name: 'do', about: undefined };
     const { site, shortcut } = await shortcutFrom(this.#shelf, way, how);
     // Once it has gone to another page, a browser no longer knows what came back.
@@ -435,7 +441,8 @@ class Learned {
     if (landed && !landed.isSeen) return 'only the page shows if it worked';
     const recipe = { ...shortcut, site };
     const its = {
-      ...{ landed: landed?.url, kept: kept[request] ?? {}, began: began[request] ?? [] },
+      ...{ landed: landed?.url, kept: kept[request] ?? {}, lists: lists[request] ?? {} },
+      began: began[request] ?? [],
     };
     return { row: values, recipe, url, own, made, ...its };
   }

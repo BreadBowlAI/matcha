@@ -260,6 +260,10 @@ describe('what a page has sent', () => {
       ['tag', '2'],
     ]);
     expect(writtenOut(withForm(put.body, form))?.text).toBe('key=a%2Bb&price=9&tag=1&tag=2');
+    // Nothing for a name takes away what the page has there, like a box that is not ticked any more.
+    const none = `send('POST /tea/{id}', form({ tag: [] }, page('/tea/{id}/edit')))`;
+    expect(writeAsking(only(none))).toBe(none);
+    expect(writtenOut(withForm(only(none).body, form))?.text).toBe('key=a%2Bb&price=5');
     const inParts = `send('POST /tea', parts({ price: '{price}' }, page('/tea/new')))`;
     expect(writeAsking(only(inParts))).toBe(inParts);
   });

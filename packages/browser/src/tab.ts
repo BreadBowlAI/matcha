@@ -35,6 +35,7 @@ import {
   type Once,
   PageWords,
   type Place,
+  restOf,
   textOf,
   waysFrom,
   waysIn,
@@ -74,7 +75,7 @@ import { steady } from './steady.ts';
 import { Trail } from './trail.ts';
 import type { Shown } from './unnamed.ts';
 import { shownFields } from './uploading.ts';
-import { sentPlaces, stepFor } from './written.ts';
+import { type About, sentPlaces, stepFor, type Touched } from './written.ts';
 
 export const LOAD_MS = 20_000;
 /** The longest we watch a page after an action before saying what changed. */
@@ -125,12 +126,25 @@ type ToHide = Awaited<ReturnType<Secrets['toHide']>>;
 /** Chromium says that a page is given up a moment before it says what for. */
 const ELSEWHERE_MS = 100;
 
+/** Not what nobody sees: that can be the number of the thing itself. */
 const filledIn = () =>
   [...document.querySelectorAll('input, textarea')].flatMap((one) => {
     const field = one as HTMLInputElement;
-    return /^(?:password|file|checkbox|radio|submit|button)$/.test(field.type) || !field.value
+    return /^(?:hidden|password|file|checkbox|radio|submit|button)$/.test(field.type) ||
+      !field.value
       ? []
       : field.value;
+  });
+
+/** Of all its forms, as a browser would send them now. Nobody has to know what the passwords are. */
+const inForms = () =>
+  [...document.forms].flatMap((form) => {
+    const hidden = [...form.querySelectorAll('[type=password]')].map((one) =>
+      one.getAttribute('name'),
+    );
+    return [...new FormData(form)].flatMap(([name, value]): [string, string][] =>
+      typeof value === 'string' && !hidden.includes(name) ? [[name, value]] : [],
+    );
   });
 
 /** What it takes to ask something again, without the page. */
@@ -147,6 +161,18 @@ interface Again {
 }
 
 const plainOf = (url: string) => url.replace(/#.*/s, '');
+
+/** Is it the same page? Some only note something at the end of their address, like that they were sent. */
+function isStillAt(first: string, now: string): boolean {
+  const [before, after] = [new URL(first), new URL(now)];
+  if (before.origin + before.pathname !== after.origin + after.pathname) return false;
+  const names = [...before.searchParams.keys()];
+  const textOf = (name: string, { searchParams }: URL) => searchParams.getAll(name).join('\n');
+  // Without anything there, what comes can say which one it shows.
+  return names.length > 0
+    ? names.every((name) => textOf(name, before) === textOf(name, after))
+    : after.search === '';
+}
 
 /** A page as its site gave it. */
 export interface Fresh {
@@ -171,6 +197,10 @@ interface Asked {
   fresh?: Promise<Fresh | undefined> | undefined;
   /** What the fields of the page had in them before anyone did something there. */
   began?: Promise<string[]> | undefined;
+  /** All that was in its forms then. */
+  first?: Promise<[string, string][]> | undefined;
+  /** What someone had done on that page before. */
+  touched?: Omit<Touched, 'first'> | undefined;
 }
 
 /** One tab: its page, what the agent saw of it, and what was done there. */
@@ -202,6 +232,12 @@ export class Tab {
   #found: { number: string; isSure: boolean }[] = [];
   #fresh: Asked['fresh'];
   #began: Asked['began'];
+  /** What was in its forms before anyone did something there. */
+  #first: Promise<[string, string][]> = Promise.resolve([]);
+  /** The names of the fields that someone filled in or picked on this page, also when it was like that already. */
+  readonly #set = new Set<string>();
+  /** For each thing that was done here: could it have set something that nobody can name? */
+  #odd: boolean[] = [];
   #status: number | undefined;
   /** The one before, for when what comes is not a page. */
   #oldStatus: number | undefined;
@@ -250,8 +286,16 @@ export class Tab {
       const byItself = this.loading.isNew && request.resourceType() !== 'ping';
       const { turn } = this.loading;
       const on = page.url();
-      const its = isSent(request) ? { fresh: this.#fresh, began: this.#began } : {};
+      // The last thing that was done is what has sent it.
+      const touched = { names: [...this.#set], isSure: !this.#odd.slice(0, -1).includes(true) };
+      const its = isSent(request)
+        ? { fresh: this.#fresh, began: this.#began, first: this.#first, touched }
+        : {};
       requests.push({ id: `r${nextRequest()}`, from, on, byItself, turn, request, ...its });
+      if (isPage(request)) {
+        this.#set.clear();
+        this.#odd = [];
+      }
       if (isPicture(request)) censor.sawImage(from, request.url());
       if (requests.length > MOST_REQUESTS) {
         // Pictures and scripts are the first to go. The page and its data came before most of them.
@@ -278,7 +322,10 @@ export class Tab {
     }
     page.on('requestfailed', (request) => {
       // Like when a file came of it. The page from before is still there then.
-      if (isPage(request)) this.#status = this.#oldStatus;
+      if (!isPage(request)) return;
+      this.#status = this.#oldStatus;
+      // And nobody knows any more what was done on it.
+      this.#odd = [true, true];
     });
   }
 
@@ -290,6 +337,8 @@ export class Tab {
     if (!this.loading.isNew) return;
     const filled = this.page.evaluate(filledIn).catch(() => []);
     this.#began = soon(filled, FRAME_MS, []);
+    const first = this.page.evaluate(inForms).catch(() => []);
+    this.#first = soon(first, FRAME_MS, []);
     const isIt = ({ request, response }: Asked) =>
       response?.ok() && request.isNavigationRequest() && frameOf(request) === this.page.mainFrame();
     const response = this.requests.findLast(isIt)?.response;
@@ -301,6 +350,13 @@ export class Tab {
             () => undefined,
           )
         : undefined;
+  }
+
+  /** Call this before something is done with this thing, or somewhere on the page. */
+  async touch(ref?: string): Promise<void> {
+    const { field, isKnown } = (ref && (await this.ask(ref, touchedBy).catch(() => {}))) || {};
+    if (field) this.#set.add(field);
+    this.#odd.push(!isKnown);
   }
 
   /** Waits until its site has what the page was sending. Asking for something can't be cut short. */
@@ -552,7 +608,8 @@ export class Tab {
         });
         // It went away right then, and there may be another one in its place.
         if (!about) continue;
-        const { picked, ...held } = about;
+        const { picked, field, ...held } = about;
+        if (use === 'set' && field) this.#set.add(field);
         if (!picked) return { ...found, ...held };
         const { value } = hide(picked, await this.#secrets.toHide());
         return { ...found, ...held, picked: value.map((one) => this.#secrets.quiet(one)) };
@@ -839,15 +896,17 @@ export class Tab {
       return [{ request: id, why: `The site answered ${status}.` }];
     });
     // What goes to others only counts when it is about this.
-    const sent = this.requests
+    const doings = this.requests
       .filter(({ request, byItself }) => {
         const isDoing = isSent(request) && !byItself && request.resourceType() !== 'ping';
         const isIts = sameSite(hostOf(request.url()), host) || says(request, values);
         return isDoing && isIts && !isMeasure(request.url());
       })
-      .filter((one, at, all) => !(onlyLeads(one) && all.slice(0, at).some(sameTurn(one))))
-      .map(({ id }) => id);
-    const kept: NonNullable<WorkedOut['kept']> = {};
+      .filter((one, at, all) => !(onlyLeads(one) && all.slice(0, at).some(sameTurn(one))));
+    const about = new Map<string, About>();
+    const note = (request: string, told: Awaited<ReturnType<typeof stepFor>>) => {
+      if ('kept' in told) about.set(request, told);
+    };
     const soonAsked = async (step: Asking) => {
       const late = { status: 504, text: '', url: '' };
       return soon(ask(step), AGAIN_MS, late);
@@ -882,7 +941,7 @@ export class Tab {
           const { id, request, turn } = one;
           const told = await this.#stepFor(this.#beginOf(one), [], { untouched });
           const step = 'step' in told ? told.step : undefined;
-          if ('kept' in told && told.kept) kept[id] = told.kept;
+          note(id, told);
           const isHere = sameSite(hostOf(request.url()), host) || (step && isLentThere(step));
           if (!step || !isHere) {
             const why = 'why_not' in told ? told.why_not : `It is for ${hostOf(request.url())}.`;
@@ -919,17 +978,35 @@ export class Tab {
       const made = this.#beginOf(this.#requestCalled(request));
       const told = await this.#stepFor(made, [], { untouched, isForm: true });
       if (!('step' in told) || told.step.do !== 'send') return undefined;
-      if (told.kept) kept[request] = told.kept;
+      note(request, told);
       return told.step;
     };
     const ways = await waysFrom(known, page, values, again, seen, { formOf, asForm, isSure });
     const isUnsaid = (text: string) => !/^\S*\/\/?\S+$/.test(text) && !page.find(page.said(text));
     const unsaid = Object.keys(seen).filter((name) => isUnsaid(seen[name] ?? ''));
-    const begun = this.requests.filter(({ id }) => sent.includes(id));
+    // Many pages keep a draft while someone fills them in, or say now and then that someone is there. When all that
+    // was set goes along in the last one, that is the one that counts.
+    const last = doings.at(-1);
+    const isDraft = (one: Asked) => {
+      const set = last && one !== last && about.get(last.id)?.set;
+      return set && (one.turn < last.turn || !says(one.request, set));
+    };
+    const begun = doings.filter((one) => !isDraft(one));
+    const sent = begun.map(({ id }) => id);
     const began = Object.fromEntries(
       await Promise.all(begun.map(async (one) => [one.id, (await one.began) ?? []] as const)),
     );
-    return { url, notices, refused, sent, kept, began, unsaid, ...ways };
+    const isForm = (id: string) =>
+      ways.ways.some(({ requests, steps }) => {
+        const last = steps.at(-1);
+        return requests.at(-1) === id && last && 'body' in last && restOf(last) !== undefined;
+      });
+    const its = <Name extends 'kept' | 'lists' | 'filled'>(what: Name) =>
+      Object.fromEntries(
+        [...about].flatMap(([id, { [what]: one }]) => (isForm(id) && one ? [[id, one]] : [])),
+      );
+    const forms = { kept: its('kept'), lists: its('lists'), filled: its('filled') };
+    return { url, notices, refused, sent, ...forms, began, unsaid, ...ways };
   }
 
   /** Some pages say where all of it is as data. When what was asked for is in that address, it is about that. */
@@ -1000,13 +1077,13 @@ export class Tab {
     const others = this.requests.filter((one) => one.byItself);
     return stepFor(made, places, {
       ...{ cookies, hide: hideIn, quiet, others, isForm },
+      touched: made.touched && { ...made.touched, first: (await made.first) ?? [] },
       untouched: async (names) => {
         const fresh = untouched && (await made.fresh);
         // Some sites show another page without loading one, and then this is not the one with the form.
-        const isIt = fresh && plainOf(fresh.url) === plainOf(made.on);
-        if (!isIt) return undefined;
+        if (!fresh || !isStillAt(fresh.url, made.on)) return undefined;
         const form = await untouched(fresh, request.url(), names).catch(() => undefined);
-        return form?.pairs;
+        return form && { pairs: form.pairs, page: plainOf(fresh.url) };
       },
     });
   }
@@ -1156,23 +1233,40 @@ export function placeOf(address: string): string {
 export const firstLine = (error: unknown) =>
   (error instanceof Error ? error.message : String(error)).split('\n')[0] ?? '';
 
-/** Runs inside the page. */
-function heldBy(element: Element): Held {
+/** Runs inside the page. Is it a field that its form has a name for? Or does it only show more of the page? */
+function touchedBy(element: Element): { field: string | undefined; isKnown: boolean } {
+  const field = element instanceof HTMLOptionElement ? element.closest('select') : element;
+  const isField = field?.matches('input[name], select[name], textarea[name], button[name]');
+  // What comes of pressing a button is more than that it was pressed.
+  const isButton = field?.matches('button, [type=button], [type=submit], [type=image]');
+  const shows = element.closest('[role=tab], a[href^="#"]:not([href="#"]), summary');
+  return {
+    field: (isField && field?.getAttribute('name')) || undefined,
+    isKnown: shows !== null || (isField === true && !isButton),
+  };
+}
+
+/** Runs inside the page. `field` is what its form calls it. */
+function heldBy(element: Element): Held & { field?: string } {
+  const list = element instanceof HTMLOptionElement ? element.closest('select') : null;
+  const name = (list ?? element).getAttribute('name');
+  const field = name && (list ?? element).matches('input, select, textarea') ? { field: name } : {};
   if (element instanceof HTMLSelectElement) {
-    return { is: 'list', picked: [...element.selectedOptions].map((one) => one.label.trim()) };
+    const picked = [...element.selectedOptions].map((one) => one.label.trim());
+    return { is: 'list', picked, ...field };
   }
   if (element.matches('input[type=checkbox], input[type=radio]')) {
-    return { is: (element as HTMLInputElement).checked ? 'on' : 'off' };
+    return { is: (element as HTMLInputElement).checked ? 'on' : 'off', ...field };
   }
   // Where several can be picked, pressing one again takes it away.
-  if (element instanceof HTMLOptionElement && element.matches('select[multiple] option')) {
-    return { is: element.selected ? 'on' : 'off' };
+  if (element instanceof HTMLOptionElement && list?.multiple) {
+    return { is: element.selected ? 'on' : 'off', ...field };
   }
   const isOneOfMany = element.closest('[role=option]')?.closest('[aria-multiselectable=true]');
   const checked = element.getAttribute(isOneOfMany ? 'aria-selected' : 'aria-checked');
   if (checked !== null) return { is: checked === 'true' ? 'on' : 'off' };
   if (element.matches('input:not([readonly]), textarea:not([readonly])')) {
-    return { is: 'field', isEmpty: (element as HTMLInputElement).value === '' };
+    return { is: 'field', isEmpty: (element as HTMLInputElement).value === '', ...field };
   }
   if ((element as HTMLElement).isContentEditable) {
     return { is: 'field', isEmpty: !element.textContent?.trim() };

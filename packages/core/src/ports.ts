@@ -343,6 +343,10 @@ export interface WorkedOut extends WaysFound {
   unsaid?: string[];
   /** For a request that was the form of its page: what was in there already, and went along just like that. */
   kept?: Record<string, Record<string, string>>;
+  /** The same for what was set there and can be there a few times, like the boxes of one question. */
+  lists?: Record<string, Record<string, string>>;
+  /** And what code of its page has put in there, and nobody has set. It can be something else for another one. */
+  filled?: Record<string, string[]>;
   /** For a request: what the page had in its fields before anyone did something there. */
   began?: Record<string, string[]>;
 }

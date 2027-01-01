@@ -1,4 +1,4 @@
-import { copiedIn, type Field, isOfOne } from './copies.ts';
+import { copiedIn, type Field, isOfOne, isOtherNow } from './copies.ts';
 import {
   allAt,
   isCss,
@@ -728,23 +728,26 @@ export async function waysFrom(
     const last = steps.map(finished).at(-1);
     if (last?.do !== 'send') return;
     const before = all.slice(0, at).filter(({ turn }) => turn !== undefined);
-    const copies = copiedIn(last, {
-      ...{ values, from: one.from, before: before.map(({ data }) => data).reverse() },
-      form: isOfOne(one.from, values) ? await formOf(one.request, namesAlong(last.body)) : [],
-    });
+    const whole = steps.length === 1 ? await asForm(one.request) : undefined;
+    const isIts = isOfOne(one.from, values);
+    const form = whole || isIts ? await formOf(one.request, namesAlong(last.body)) : [];
+    const said = before.map(({ data }) => data).reverse();
+    const copies = copiedIn(last, { values, from: one.from, before: said, form });
+    const put = whole && withBlanks(whole, values);
+    // What belongs to this one only is on the page of each of them, in the same form. And some pages have another
+    // key or number in it each time that they open.
+    const isOfPage = copies ? !copies.without : whole && isOtherNow(last, whole, form);
+    if (isOfPage && put && has(put, names) && put.unclear.length === 0) {
+      add([put.step], { requests, ...nothing }, rank);
+      return;
+    }
     if (copies) {
-      const { names, without } = copies;
-      const found = { request: one.request, names, isLeftOut: without !== undefined };
-      // What belongs to this one only is on the page of each of them, in the same form.
-      const whole = without || steps.length > 1 ? undefined : await asForm(one.request);
-      const put = whole && withBlanks(whole, values);
-      if (put && has(put, Object.keys(values)) && put.unclear.length === 0) {
-        add([put.step], { requests, ...nothing }, rank);
-        return;
-      }
-      if (without) {
+      const found = {
+        ...{ request: one.request, names: copies.names, isLeftOut: copies.without !== undefined },
+      };
+      if (copies.without) {
         copied.push(found);
-        add([...steps.slice(0, -1), without], { requests, ...nothing }, rank);
+        add([...steps.slice(0, -1), copies.without], { requests, ...nothing }, rank);
       } else {
         copied.push({ ...found, way: { requests, steps: steps.map(finished), ...nothing } });
         lost = Math.max(lost, rank);

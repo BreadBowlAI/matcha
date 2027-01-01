@@ -217,17 +217,18 @@ the table was different.
 **And two rows that are not alike.** Issue 1 of a project can also be number 1 inside of the site, and issue 2 number 2. Then both rows
 say the same wrong thing. Issue 312 doesn't. So the second row is the one that is least like the first, by its address.
 
-| What is there                                                         | What Matcha does                                                                              |
-| --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| The page has another word for it, like 4 for "High"                   | Learns each word on the page, and sends the rest with that word on its own                    |
-| The page sent more than one thing, or a secret, or opened another tab | Does each row on a page                                                                       |
-| The page sent nothing, because it was like that already               | Says for which rows. They teach nothing                                                       |
-| The site says no to the first one that goes without a page            | Goes back to the page, for that one and all others                                            |
-| It did not say if that one worked                                     | Stops, and names the rows that nobody has tried                                               |
-| Five in a row don't work                                              | Stops                                                                                         |
-| Each row makes something new, and the page sends what it filled in    | Does each row on a page, and says that `--new` would make it quick ([why](#sending-a-change)) |
-| The page makes up something for each new one, like a color            | The same. With `--new`, all those without a page get the same color, and it says so           |
-| It goes up each time, like INV-41 and INV-42                          | Does each row on a page, also with `--new`. Nobody else can have the same number              |
+| What is there                                                                     | What Matcha does                                                                              |
+| --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| The page has another word for it, like 4 for "High"                               | Learns each word on the page, and sends the rest with that word on its own                    |
+| The page sent more than one thing, or a secret, or opened another tab             | Does each row on a page                                                                       |
+| The page kept a draft while the form was filled in, or said that someone is there | Leaves that out, when the form that was sent at the end has all that was filled in            |
+| The page sent nothing, because it was like that already                           | Says for which rows. They teach nothing                                                       |
+| The site says no to the first one that goes without a page                        | Goes back to the page, for that one and all others                                            |
+| It did not say if that one worked                                                 | Stops, and names the rows that nobody has tried                                               |
+| Five in a row don't work                                                          | Stops                                                                                         |
+| Each row makes something new, and the page sends what it filled in                | Does each row on a page, and says that `--new` would make it quick ([why](#sending-a-change)) |
+| The page makes up something for each new one, like a color                        | The same. With `--new`, all those without a page get the same color, and it says so           |
+| It goes up each time, like INV-41 and INV-42                                      | Does each row on a page, also with `--new`. Nobody else can have the same number              |
 
 **Reading goes the same way.** Someone says what the page of the first row has, and gets it for all of them:
 
@@ -819,15 +820,19 @@ export default site('linkedin.com', {
 ```
 
 No agent ever sees that code. Nothing in the page runs, and it is never drawn. `do` with a table and `keep` find this out by
-themselves: they compare what was sent with the form as the page had it before anybody touched it.
+themselves: they compare what was sent with the form as the page had it before anybody touched it. And they know which fields the
+steps have set, by the names that the form has for them. So a price that is set to what it was already is still set in all others.
 
-| What is there                                                       | What Matcha does                                                            |
-| ------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| The page of this row has no such form                               | Sends nothing, and says so                                                  |
-| Something in the form was alike in all rows so far, and is not here | Sends nothing. This row is done on the page, and teaches what belongs there |
-| The site leads on to the same kind of page as for the first rows    | It worked, if that page says what the steps look for                        |
-| It leads back to the form                                           | Asks for the form once more. It worked, if what was sent is in there now    |
-| It leads to another page, or the form doesn't have it               | Nobody can tell, so it says that, with the row                              |
+| What is there                                                                                                                                         | What Matcha does                                                                                        |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| The page of this row has no such form                                                                                                                 | Sends nothing, and says so                                                                              |
+| Code of the page put something in the form that is not in what the site sent for that page                                                            | Does each row on a page. Only that code knows what belongs there                                        |
+| The steps turned something off                                                                                                                        | Leaves it out of the form: `form({ sold: [] }, page(…))`                                                |
+| The steps added one to a list, like a tag                                                                                                             | Sends the whole list, but only where that list was the same before. All other rows are done on the page |
+| The steps pressed something that no one can name, like in a list that the site made itself, and a field was alike in all rows so far, but is not here | Sends nothing. This row is done on the page, and teaches what belongs there                             |
+| The site leads on to the same kind of page as for the first rows                                                                                      | It worked, if that page says what the steps look for                                                    |
+| It leads back to the form                                                                                                                             | Asks for the form once more. It worked, if what was sent is in there now                                |
+| It leads to another page, or the form doesn't have it                                                                                                 | Nobody can tell, so it says that, with the row                                                          |
 
 `cookie('csrf')` repeats a cookie of the site, in a header or in what is sent. Many sites want that, to know that it comes from
 a page of theirs. The agent never sees what is in it.

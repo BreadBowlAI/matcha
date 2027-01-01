@@ -5,6 +5,12 @@ export interface Tea {
   kind: string;
   note: string;
   isSold: boolean;
+  /** Only the forms of those that have this ask for it. */
+  goesWith?: string[];
+  /** Its page sends what is typed in there right away, and has a box of its own that is not in the form. */
+  hasDrafts?: boolean;
+  /** Only code of its page puts this in the form. */
+  owner?: string;
 }
 export interface TeaBook {
   teas: Map<string, Tea>;
@@ -12,7 +18,7 @@ export interface TeaBook {
   /** How many times the site has sent its form back, because it did not take it. */
   refused: number;
   /** For some, it only says that it has saved them. Or it does, and tells somebody else. */
-  ways: Map<string, 'only says so' | 'tells another one'>;
+  ways: Map<string, 'only says so' | 'tells another one' | 'says a key'>;
 }
 
 /** What the site puts in each of its forms, in other letters each time. Nothing is taken without it. */
@@ -66,7 +72,25 @@ type Answer = { title: string; body: string } | { to: string } | { status: numbe
 const escaped = (text: string) =>
   text.replace(/[&<"]/g, (one) => ({ '&': '&amp;', '<': '&lt;', '"': '&quot;' })[one] ?? one);
 
-const formOf = ({ name, kind, note, isSold }: Tea, problem = '') => `
+/** Some sites put one in the address after a form is sent. */
+const IN_ADDRESS = 'q8Zr2LwX0vTn5KbY7sHd';
+const WITH = ['Milk', 'Sugar', 'Honey'];
+const boxesOf = (has: string[]) =>
+  WITH.map(
+    (one) =>
+      `<label><input type="checkbox" name="with[]" value="${one}"${has.includes(one) ? ' checked' : ''}>${one}</label>`,
+  ).join(' ');
+
+const DRAFTS = `<label>Starred <input type="checkbox" name="star"></label>
+  <script>for (const [name, on] of [['note', 'input'], ['star', 'change']]) {
+    const field = document.querySelector(\`[name=\${name}]\`);
+    const body = () => JSON.stringify({ [name]: name === 'star' ? field.checked : field.value });
+    field.addEventListener(on, () => fetch('/forms/drafts', { method: 'POST', body: body() }));
+  }
+  document.querySelector('[name=press]').addEventListener('click', () =>
+    fetch('/forms/drafts', { method: 'POST', body: '{"isSomeoneHere":true}' }));</script>`;
+
+const formOf = ({ name, kind, note, isSold, goesWith, hasDrafts, owner }: Tea, problem = '') => `
   <form action="/search"><input name="q" aria-label="Search"></form>
   <p>${problem}</p>
   <form method="post"><input type="hidden" name="form_key" value="${newCode()}">
@@ -77,7 +101,12 @@ const formOf = ({ name, kind, note, isSold }: Tea, problem = '') => `
     )}</select></label>
     <label>Note <textarea name="note">\n${escaped(note)}</textarea></label>
     <label>Sold out <input type="checkbox" name="sold"${isSold ? ' checked' : ''}></label>
-    <input name="by" type="hidden" value="ada"><button name="press" value="save">Save</button></form>`;
+    ${goesWith ? boxesOf(goesWith) : ''}
+    <details><summary>More</summary><p>Nothing more.</p></details>
+    <button type="button" name="count">Count it</button>
+    <input name="by" type="hidden" value="ada"><button name="press" value="save">Save</button></form>
+  ${hasDrafts ? DRAFTS : ''}
+  ${owner ? `<script>document.forms[1].insertAdjacentHTML('beforeend', '<input type="hidden" name="owner" value="${owner}">')</script>` : ''}`;
 
 /** A site that makes its pages itself, and where all that one can change is in a form. */
 export async function answerForms(
@@ -90,6 +119,7 @@ export async function answerForms(
     book.labels.push(label);
     return { status: 201, json: { id: book.labels.length, ...label } };
   }
+  if (url.pathname === '/forms/drafts') return { status: 200, json: { isKept: true } };
   const [, id = '', what = ''] = /^\/forms\/teas\/(\w+)(?:\/(\w+))?$/.exec(url.pathname) ?? [];
   if (!id) return undefined;
   const tea = id === 'new' ? { name: '', kind: '', note: '', isSold: false } : book.teas.get(id);
@@ -110,6 +140,9 @@ export async function answerForms(
   const next = {
     ...{ name: textOf('name'), kind: textOf('kind'), note: textOf('note') },
     isSold: form.has('sold'),
+    ...(tea.goesWith && { goesWith: form.getAll('with[]') }),
+    ...(tea.hasDrafts && { hasDrafts: true }),
+    ...(tea.owner && { owner: textOf('owner') }),
   };
   if (!next.name || !next.kind) {
     book.refused += 1;
@@ -117,6 +150,8 @@ export async function answerForms(
   }
   const to = id === 'new' ? String(book.teas.size + 11) : id;
   if (book.ways.get(to) !== 'only says so') book.teas.set(to, next);
+  if (book.ways.get(to) === 'says a key')
+    return { to: `/forms/teas/${to}/edit?done&token=${IN_ADDRESS}` };
   if (book.ways.get(to) === 'tells another one') return { to: `/forms/teas/${to}/edit` };
   return { to: id === 'new' ? `/forms/teas/${to}` : `/forms/teas/${to}/edit?done` };
 }

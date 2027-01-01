@@ -30,8 +30,10 @@ export interface Lesson {
   own: string[];
   /** Where the site led on to, when it took the form. */
   landed?: string | undefined;
-  /** What was in the form of its page already, and stayed like that. */
+  /** What was in the form of its page already, and could be what a step has set. */
   kept: Record<string, string>;
+  /** What was there of a list that a step has changed. What was sent depends on that. */
+  lists: Record<string, string>;
   /** What the fields of its page had in them before anyone did something there. */
   began: string[];
 }
@@ -63,14 +65,16 @@ export function agreed(lesson: Lesson, other: Lesson): Lesson {
 
 /**
  * What was in the form of each of them already, and was the same. Nobody knows if it would stay like that where
- * it is not: a step can have picked just what was there.
+ * it is not: a step can have picked just what was there. And one more for a list is only right for the same list.
  */
-export const sameIn = ([first, ...others]: Lesson[]): Record<string, string> =>
-  Object.fromEntries(
+export const sameIn = ([first, ...others]: Lesson[]): Record<string, string> => ({
+  ...Object.fromEntries(
     Object.entries(first?.kept ?? {}).filter(([name, text]) =>
       others.every(({ kept }) => kept[name] === text),
     ),
-  );
+  ),
+  ...first?.lists,
+});
 
 /** Each part of an address, with a mark for what is from the table, and the names behind the "?". */
 function partsOf({ url, row }: { url: string; row: Row }): string[] {
@@ -156,7 +160,7 @@ const leafAt = (step: Asking | Sending, spot: Spot) =>
   along(step).find((one) => String(one.spot) === String(spot))?.leaf;
 
 /** What comes back can have other parts for each one. But not what the steps after it need. */
-export const codeOf = ({ recipe: { steps } }: Lesson): string => {
+export const codeOf = ({ recipe: { steps }, lists }: Lesson): string => {
   const isLast = (at: number) => at === steps.length - 1;
   const all = steps.map((step, at) => {
     if (!isAsking(step)) return step;
@@ -167,5 +171,5 @@ export const codeOf = ({ recipe: { steps } }: Lesson): string => {
     );
     return isLast(at) ? { ...same, fields: {} } : same;
   });
-  return JSON.stringify(all);
+  return JSON.stringify([all, lists]);
 };

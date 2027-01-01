@@ -73,16 +73,97 @@ export function formsContract(name: string, makeHost: () => Promise<RunnerHost>)
       const { tab, worked, request, step } = await saved(
         ...[runner, '/forms/teas/12/edit', { Note: note }, values, 'Black'],
       );
-      // The key in it stands for itself, and that it was black already can't be seen here.
+      // The key in it stands for itself. It was black already, and somebody still wants it to be that.
       expect(step?.body).toEqual({
-        ...{ written: 'form', of: { all: { note: '{note}', press: 'save' } } },
+        ...{ written: 'form', of: { all: { note: '{note}', kind: '5', press: 'save' } } },
         rest: { page: '/forms/teas/{id}/edit' },
       });
-      expect(worked.kept?.[request]).toMatchObject({ name: 'Assam', kind: '5', sold: 'on' });
+      expect(worked.kept?.[request]).toEqual({});
       expect(await runner.landed(tab, request, ['Saved'])).toEqual({
         ...{ url: `${site.origin}/forms/teas/12/edit?done`, isSeen: true },
       });
       expect(await runner.landed(tab, request, ['Saved', 'Lost'])).toMatchObject({ isSeen: false });
+    });
+
+    it('knows what was set there, and when nobody can know all of it', async ({ runner }) => {
+      const { teas } = site.book;
+      const tea = { name: 'Tamaryokucha', kind: '3', note: '', isSold: true };
+      for (const id of ['80', '81']) teas.set(id, { ...tea });
+      teas.set('82', { ...tea, goesWith: ['Milk'] });
+      for (const id of ['85', '86']) teas.set(id, { ...tea, owner: 'bo' });
+      const open = async (id: string) =>
+        (await runner.open(`${site.origin}/forms/teas/${id}/edit`)).tab;
+      const press = async (tab: string, name: string) => {
+        const found = await runner.find(tab, name, 'click', 0);
+        if ('ref' in found) await runner.act(tab, { do: 'click', ref: found.ref });
+      };
+      const sent = async (tab: string, id: string) => {
+        await press(tab, 'Save');
+        const { ways, sent, kept, lists, filled } = await runner.workOut(tab, { id }, {});
+        const [request = ''] = sent;
+        const way = ways.find(({ requests }) => requests.includes(request));
+        const { body } = (way?.steps.at(-1) ?? {}) as Partial<Sending>;
+        const about = { kept: kept?.[request], lists: lists?.[request], filled: filled?.[request] };
+        return { body, ...about };
+      };
+      const all = (fields: object) => ({ of: { all: { press: 'save', ...fields } } });
+
+      const off = await open('80');
+      await press(off, 'More');
+      await press(off, 'Sold out');
+      expect(await sent(off, '80')).toMatchObject({ body: all({ sold: [] }), kept: {}, lists: {} });
+      expect(teas.get('80')).toMatchObject({ isSold: false });
+
+      // This could be a list that the site made itself, and nobody can see what it has set.
+      const odd = await open('81');
+      await press(odd, 'Count it');
+      expect(await sent(odd, '81')).toMatchObject({
+        body: all({}),
+        kept: { kind: '3', sold: 'on' },
+      });
+
+      // One more for a list is all of that list, so it says what was in there.
+      const more = await open('82');
+      await press(more, 'Honey');
+      const body = all({ 'with[]': ['Milk', 'Honey'] });
+      expect(await sent(more, '82')).toMatchObject({
+        body,
+        lists: { 'with[]': 'Milk' },
+        filled: [],
+      });
+
+      // Nobody has set this, and it is not in what the site sent for the page. Another one can belong to someone else.
+      for (const [id, thing] of [
+        ['85', 'Sold out'],
+        ['86', 'Count it'],
+      ] as const) {
+        const own = await open(id);
+        await press(own, thing);
+        expect(await sent(own, id)).toMatchObject({ filled: ['owner'] });
+      }
+    });
+
+    it('leaves out a draft when all that was set is in the form too', async ({ runner }) => {
+      const tea = { name: 'Kabusecha', kind: '3', note: '', isSold: false, hasDrafts: true };
+      for (const id of ['83', '84']) site.book.teas.set(id, { ...tea });
+      const sentFor = async (id: string, names: string[]) => {
+        const { tab } = await runner.open(`${site.origin}/forms/teas/${id}/edit`);
+        const note = await runner.find(tab, 'Note', 'set', 0);
+        const ref = 'ref' in note ? note.ref : '';
+        await runner.act(tab, { do: 'type', ref, text: 'Two minutes', enter: false });
+        for (const name of names) {
+          const found = await runner.find(tab, name, 'click', 0);
+          if ('ref' in found) await runner.act(tab, { do: 'click', ref: found.ref });
+        }
+        const { sent } = await runner.workOut(tab, { id, note: 'Two minutes' }, {});
+        const all = await runner.requests(tab);
+        return all.filter(({ request }) => sent.includes(request)).map(({ url }) => url);
+      };
+      const drafts = `${site.origin}/forms/drafts`;
+      expect(await sentFor('83', ['Save'])).toEqual([`${site.origin}/forms/teas/83/edit`]);
+      // The form does not say that it has a star now.
+      const all = [drafts, drafts, drafts, `${site.origin}/forms/teas/84/edit`];
+      expect(await sentFor('84', ['Starred', 'Save'])).toEqual(all);
     });
 
     it('sends the form as that page has it now, with only this changed', async ({ runner }) => {
@@ -112,6 +193,10 @@ export function formsContract(name: string, makeHost: () => Promise<RunnerHost>)
       expect(await sent('c')).toMatchObject({ isSeen: false, isKept: true });
       site.book.ways.set('15', 'only says so');
       expect(await sent('d')).toMatchObject({ isSeen: true, isKept: false });
+      site.book.ways.set('15', 'says a key');
+      const { url = '' } = (await sent('e')) ?? {};
+      expect(url).toMatch(/edit\?done=?&token=/);
+      expect(url).not.toContain('q8Zr');
     });
 
     it('sends nothing when the page does not have that form, or has something else in it', async ({

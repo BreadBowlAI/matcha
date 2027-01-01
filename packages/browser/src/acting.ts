@@ -481,6 +481,7 @@ export class Acting {
 
   async #do(tab: Tab, action: Action): Promise<void> {
     const { page } = tab;
+    if (action.do !== 'scroll') await tab.touch('ref' in action ? action.ref : undefined);
     switch (action.do) {
       case 'click':
         await use(action.ref, async () => {

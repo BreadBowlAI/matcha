@@ -541,7 +541,7 @@ export class ChromiumRunner implements Runner {
   }
 
   #landedOn = async (html: string, url: string, words: string[] = []): Promise<Landed> => ({
-    ...{ url, isSeen: await this.#reader.says(html, url, words) },
+    ...{ url: this.#secrets.quietAddress(url), isSeen: await this.#reader.says(html, url, words) },
   });
 
   /** `from` is where it comes from first, and then the pages that would show it. */

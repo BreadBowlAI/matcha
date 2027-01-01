@@ -365,11 +365,36 @@ describe('working out a shortcut', () => {
     expect(asked).toEqual([]);
   });
 
+  const form = (all: Record<string, string>, rest?: { page: string }): Sent => ({
+    ...{ written: 'form', of: { all } },
+    ...(rest && { rest }),
+  });
+
+  it('takes the page of a form along when that has another number in it each time', async () => {
+    const from = 'https://shop.example/teas/new';
+    const body = form({ number: '812', kind: 'green', name: 'Sencha' });
+    const one: Once = { request: 'r1', step: send('/teas', { body }), from };
+    const asForm = async () =>
+      send('/teas', { body: form({ kind: 'green', name: 'Sencha' }, { page: '/teas/new' }) });
+    const now = (number: string) => async () => [
+      { name: 'number', value: number, isHidden: true },
+      { name: 'kind', value: 'black', isHidden: false },
+      { name: 'name', value: '', isHidden: false },
+    ];
+    const written = async (formOf: ReturnType<typeof now>) => {
+      const { ways } = await work([one], { name: 'Sencha' }, { help: { formOf, asForm } });
+      return ways.flatMap(({ steps }) => steps.map((step) => writeAsking(step)));
+    };
+    expect(await written(now('813'))).toEqual([
+      "send('POST /teas', form({ kind: 'green', name: '{name}' }, page('/teas/new')))",
+    ]);
+    // Nothing of it is made for this one only, so nobody has to open that page again.
+    expect(await written(now('812'))).toEqual([
+      "send('POST /teas', form({ number: '812', kind: 'green', name: '{name}' }))",
+    ]);
+  });
+
   it('takes all else from the page of each one, when a form has what belongs to one only', async () => {
-    const form = (all: Record<string, string>, rest?: { page: string }): Sent => ({
-      ...{ written: 'form', of: { all } },
-      ...(rest && { rest }),
-    });
     const body = form({ name: 'Sencha', price: '9' });
     const from = 'https://shop.example/teas/7/edit?tab=1';
     const one: Once = { request: 'r1', step: send('/teas/7', { body }), from };

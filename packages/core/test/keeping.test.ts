@@ -50,8 +50,19 @@ describe('keeping what was just done', () => {
     const kept = await keep('price', ['id=7', 'price=9']);
     expect(kept).toMatchObject({
       steps: ["send('POST /teas/{id}', form({ price: '{price}' }, page('/teas/{id}/edit')))"],
-      notices: [expect.stringContaining('All else in that form stays as its page has it.')],
+      notices: ['All else in that form stays as its page has it.'],
     });
+    const about = {
+      kept: { r2: { color: 'green' } },
+      lists: { r2: { 'tags[]': 'new' } },
+      filled: { r2: ['owner'] },
+    };
+    const more = await start({ ways: [way(step)], sent: ['r1'], ...about });
+    const { notices } = (await more.keep('price', ['id=7', 'price=9'])) as { notices: string[] };
+    expect(notices[0]).toContain('Was something like that already when you set it?');
+    expect(notices[0]).toContain(
+      'It sets all of tags[], so it is only for those that had the same',
+    );
   });
 
   it('tries it without the page, and then it is one command', async () => {

@@ -1,5 +1,14 @@
 import { isGroup } from './fields.ts';
-import { isLent, plainOf, restOf, type Sending, type Sent, type Spot } from './sending.ts';
+import {
+  isLent,
+  namesAlong,
+  plainOf,
+  restOf,
+  type Sending,
+  type Sent,
+  type Spot,
+  textIn,
+} from './sending.ts';
 import { blanksOfText } from './shortcuts.ts';
 
 /** A field of a form on a page, with what the site has put in it. A box that is not ticked is empty. */
@@ -214,6 +223,17 @@ function copiesOfForm(body: Sent, { values, from, form = [] }: Here): string[] {
     if (isHidden) return its !== undefined && /\d/.test(value) && !/^[01]$/.test(value) ? name : [];
     // A box that is not ticked is not sent, and the others may have it ticked.
     return isFilledIn ? name : [];
+  });
+}
+
+/** Is there something else now in a field that nobody had touched? Then each one who opens that page gets another. */
+export function isOtherNow(step: Sending, asForm: Sending, form: Field[]): boolean {
+  const set = namesAlong(asForm.body);
+  const sent = new Map(entriesOf(step.body ?? null).map((one) => [one.name, one.sent]));
+  return form.some(({ name, value }) => {
+    const its = sent.get(name);
+    const isLeft = typeof its === 'string' && !set.includes(name);
+    return isLeft && value !== '' && textIn([[name, its]], name) !== textIn([[name, value]], name);
   });
 }
 

@@ -128,6 +128,11 @@ describe('doing the same for a table', () => {
     ],
     ['what nobody can take over', { sent: ['r9'] }, 'in other words'],
     [
+      'what code of the page has put in',
+      { ...sent(), filled: { r9: ['owner'] } },
+      'only the page knows what goes in owner',
+    ],
+    [
       'something else than what it looked for',
       { sent: ['r8'], ways: [way(close())] },
       'in other words',
@@ -329,6 +334,12 @@ describe('doing the same for a table', () => {
       expect(bodies.slice(1)).toHaveLength(3);
       for (const body of bodies.slice(1)) expect(body).toContain('"level":"low"');
       expect(done.each?.rows.at(-2)).toEqual({ id: '5', answer: '/done/5' });
+    });
+
+    it('says which one came of it, also when only the end of its address has that', async () => {
+      const { table } = await forms((id) => `/show?id=${id}&state=new`);
+      const done = await table(ids(1, 2, 3, 4, 5, 6));
+      expect(done.each?.rows.at(-2)).toEqual({ id: '5', answer: '/show?id=5&state=new' });
     });
 
     it.each<[string, object]>([

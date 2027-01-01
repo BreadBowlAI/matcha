@@ -44,8 +44,6 @@ interface Made {
   request: Request;
   /** The page that made it. */
   from: string;
-  /** What the tab showed then. A form is on that page. */
-  on: string;
   /** Did the page do it by itself, when it opened? */
   byItself: boolean;
 }
@@ -57,10 +55,24 @@ interface Helpers {
   quiet: (address: string) => string;
   /** What the pages of this tab have asked by themselves. */
   others: Made[];
-  /** All that a browser would have sent for that form if nobody had touched it. Undefined when nobody knows. */
-  untouched?: (names: string[]) => Promise<[string, string][] | undefined>;
+  /**
+   * All that a browser would have sent for that form if nobody had touched it, and the address of its page. Undefined
+   * when nobody knows.
+   */
+  untouched?: (names: string[]) => Promise<{ pairs: [string, string][]; page: string } | undefined>;
   /** Then it has to be the form of that page, with something else in it. */
   isForm?: boolean | undefined;
+  touched?: Touched | undefined;
+}
+
+/** What someone did on a page with a form. */
+export interface Touched {
+  /** What was in its forms before that. Code of the page can have put something in there. */
+  first?: [string, string][];
+  /** The fields that were filled in or picked, by their names. */
+  names: string[];
+  /** Nothing else was done there, like in a list that the site made itself. So there are no other ones. */
+  isSure: boolean;
 }
 
 const typeOf = (request: Request) => request.headers()['content-type'] ?? '';
@@ -97,8 +109,8 @@ const isHidden = (one: unknown): boolean =>
 export async function stepFor(
   made: Made,
   places: Place[],
-  { cookies, hide, quiet, others, untouched, isForm: isItsForm }: Helpers,
-): Promise<{ step: Asking | Sending; kept?: Kept | undefined } | { why_not: string }> {
+  { cookies, hide, quiet, others, untouched, touched, isForm: isItsForm }: Helpers,
+): Promise<({ step: Asking | Sending } & About) | { why_not: string }> {
   const { request, from, byItself } = made;
   const method = request.method();
   if (![...methods, 'GET'].includes(method)) return no(`It is asked with ${method}`);
@@ -170,9 +182,10 @@ export async function stepFor(
   // What is hidden in a form stands on its page, and so does all else that nobody has changed there.
   const isInForm =
     isItsForm || (isMissing.length > 0 && missingIn.every(([where]) => where === 'body'));
-  const { kept, ...form } = (isInForm && (await asForm(what.body, filled.body, untouched))) || {};
+  const as = isInForm && (await asForm(what.body, filled.body, { untouched, touched }));
+  const { kept, lists, set, filled: own, page = '', ...form } = as || {};
   if ('written' in form) {
-    filled.body = { ...form, rest: { page: shortOf(quiet(made.on).replace(/#.*/s, ''), from) } };
+    filled.body = { ...form, rest: { page: shortOf(quiet(page), from) } };
   } else if (isItsForm) return no('It is not the form that is on its page');
   else if (isMissing.length > 0) {
     const all = isMissing.slice(0, 3).join(', ');
@@ -195,37 +208,69 @@ export async function stepFor(
     ? { do: 'get', ...(method === 'POST' && { method }), ...asking }
     : { do: 'send', method: method as Sending['method'], ...asking };
   const { length } = writeAsking(step);
-  return length > LONGEST ? no(`What it sends is ${length} letters long`) : { step, kept };
+  return length > LONGEST
+    ? no(`What it sends is ${length} letters long`)
+    : { step, kept, lists, set, filled: own };
 }
 
 type Kept = Record<string, string>;
+export interface About {
+  /** What was in the form already and went along, and could be what someone has set. */
+  kept?: Kept | undefined;
+  /** What was there of those that can be there a few times. Something more for a list depends on all of it. */
+  lists?: Kept | undefined;
+  /** What code of the page has put in there, and nobody has set. Another one can have something else there. */
+  filled?: string[] | undefined;
+  /** All that someone has set on that page. Undefined when some of that is not in here. */
+  set?: Kept | undefined;
+}
 
 /**
- * What someone has changed in a form, and all else is as its page has it. What has to be hidden is never a
- * change, because nobody saw it: many sites put another key in there each time. Undefined when something of the
- * form did not go along, and nobody knows why.
+ * What someone has set in a form, also when it was like that already. All else is as its page has it. What has to be
+ * hidden is never a change, because nobody saw it: many sites put another key in there each time. Undefined when
+ * something of the form did not go along, and nobody knows why.
  */
 async function asForm(
   sent: Sent | undefined,
   safe: Sent | undefined,
-  untouched: Helpers['untouched'],
-): Promise<(Extract<Sent, { written: unknown }> & { kept: Kept }) | undefined> {
+  { untouched, touched }: { [Name in 'untouched' | 'touched']: Helpers[Name] | undefined },
+): Promise<(Extract<Sent, { written: unknown }> & About & { page: string }) | undefined> {
   const [all, seen] = [fieldsOf(sent), fieldsOf(safe)];
-  const pairs = all && seen && (await untouched?.(Object.keys(all.fields)));
-  if (!pairs) return undefined;
+  const form = all && seen && (await untouched?.(Object.keys(all.fields)));
+  if (!form) return undefined;
+  const { pairs, page } = form;
   const own = new Set(pairs.map(([name]) => name));
-  if ([...own].some((name) => !(name in all.fields))) return undefined;
+  const isSet = (name: string) => touched?.names.includes(name) ?? false;
+  // A switch that someone has turned off is not sent any more.
+  const off = [...own].filter((name) => !(name in all.fields));
+  if (!off.every(isSet)) return undefined;
   const now = pairsOf(all.fields);
   const isKept = ([name, one]: [string, Sent]) =>
-    own.has(name) && (isHidden(one) || textIn(now, name) === textIn(pairs, name));
-  const fields = Object.entries(seen.fields);
+    own.has(name) && (isHidden(one) || (!isSet(name) && textIn(now, name) === textIn(pairs, name)));
+  const fields: [string, Sent][] = [
+    ...Object.entries(seen.fields),
+    ...off.map((name): [string, Sent] => [name, []]),
+  ];
   const changed = fields.filter((one) => !isKept(one));
   // One that is hidden and not in the form is nothing that anyone can say.
   if (changed.some(([, one]) => isHidden(one))) return undefined;
-  const kept = fields.filter((one) => isKept(one) && !isHidden(one[1]));
+  const kept = touched?.isSure ? [] : fields.filter((one) => isKept(one) && !isHidden(one[1]));
+  const countIn = (some: [string, string][], name: string) =>
+    some.filter(([one]) => one === name).length;
+  const isIn = (name: string) => fields.some(([one]) => one === name);
+  const isWhole = touched?.isSure && touched.names.every(isIn);
+  const lists = changed.filter(
+    ([name]) => /\[\]$/.test(name) || countIn(pairs, name) > 1 || countIn(now, name) > 1,
+  );
+  const isOfCode = ([name]: [string, Sent]) =>
+    !isSet(name) && (touched?.isSure || textIn(touched?.first ?? [], name) === textIn(now, name));
+  const filled = changed.filter(isOfCode).map(([name]) => name);
+  const before = (some: [string, Sent][]) =>
+    Object.fromEntries(some.map(([name]) => [name, textIn(pairs, name)]));
   return {
-    ...{ written: all.way, of: { all: Object.fromEntries(changed) } },
-    kept: Object.fromEntries(kept.map(([name]) => [name, textIn(pairs, name)])),
+    ...{ page, written: all.way, of: { all: Object.fromEntries(changed) } },
+    ...{ kept: before(kept), lists: before(lists), filled },
+    ...(isWhole && { set: Object.fromEntries(now.filter(([name]) => isSet(name))) }),
   };
 }
 

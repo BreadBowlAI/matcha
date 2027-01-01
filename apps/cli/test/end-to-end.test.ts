@@ -436,17 +436,42 @@ describe('matcha, from end to end', () => {
   it('leaves all else in a form as each page has it, and never what a step has set', async () => {
     const { teas } = site.book;
     const before = new Map(teas);
-    // Two that are black already come first, so nothing shows there that someone picks it.
+    // One that is black already comes first. Someone picks that there too, so it is no less sure.
     const input = 'id\n12\n13\n14\n15\n16\n';
     const words = ['do', `${site.origin}/forms/teas/{id}/edit`, 'Kind=Black', 'Save', 'see:Saved'];
     const done = await run([...words, '--each', '-'], { input });
     expect(done).toMatchObject({ code: 0, err: '' });
     expect(done.out).toContain('Done: all 5.');
-    expect(done.out).toMatch(/It did rows 1,3[,-]5 on the page, and the others/);
+    expect(done.out).toMatch(/It did rows 1,\d on the page, and the others/);
     for (const id of ['12', '13', '14', '15', '16']) {
       expect(teas.get(id)).toEqual({ ...before.get(id), kind: '5' });
     }
     expect(site.book.refused).toBe(0);
+  });
+
+  it('puts one more in a list only where that list is the same, and turns things off', async () => {
+    const { teas } = site.book;
+    const has = [['Milk'], ['Milk'], ['Milk', 'Sugar'], [], ['Honey', 'Milk']];
+    has.forEach((goesWith, at) => {
+      teas.set(`9${at}`, {
+        name: `Tea ${at}`,
+        kind: '5',
+        note: '',
+        isSold: at % 2 === 0,
+        goesWith,
+      });
+    });
+    const input = 'id\n90\n91\n92\n93\n94\n';
+    const steps = ['Honey=on', 'Sold out=off', 'Save', 'see:Saved'];
+    const words = ['do', `${site.origin}/forms/teas/{id}/edit`, ...steps, '--each', '-'];
+    const done = await run(words, { input });
+    expect(done).toMatchObject({ code: 0, err: '' });
+    expect(done.out).toContain('Done: all 5.');
+    has.forEach((before, at) => {
+      const { goesWith, isSold } = teas.get(`9${at}`) ?? {};
+      expect(new Set(goesWith)).toEqual(new Set([...before, 'Honey']));
+      expect(isSold).toBe(false);
+    });
   });
 
   it('makes many new ones from a page that picks a color for each', async () => {

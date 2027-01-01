@@ -70,7 +70,8 @@ export async function keepShortcut(
     const left = worked.copied.find((one) => one.request === first.requests.at(-1));
     const more = left && (left.isLeftOut ? leftOut(left) : sameForAll(left));
     const isOfPage = first.steps.some((step) => step.do === 'send' && restOf(step));
-    const notices = [...worked.notices, ...(more ? [more] : []), ...(isOfPage ? [OF_PAGE] : [])];
+    const ofPage = isOfPage ? [aboutForm(worked, first.requests.at(-1) ?? '')] : [];
+    const notices = [...worked.notices, ...(more ? [more] : []), ...ofPage];
     return { ...kept(site, shortcut, { ...worked, notices }), tried: false, others: [] };
   }
 
@@ -84,8 +85,22 @@ export async function keepShortcut(
   };
 }
 
-const OF_PAGE =
-  'All else in that form stays as its page has it. Was something like that already when you set it? Then the shortcut does not set it: keep it from one where it was not.';
+function aboutForm({ kept = {}, lists = {}, filled = {} }: WorkedOut, request: string): string {
+  const all = Object.keys(lists[request] ?? {}).join(' and ');
+  const byCode = filled[request]?.join(' and ');
+  return [
+    'All else in that form stays as its page has it.',
+    // Only a list that the site made itself does not say what it has set.
+    Object.keys(kept[request] ?? {}).length > 0 &&
+      'Was something like that already when you set it? Then the shortcut does not set it: keep it from one where it was not.',
+    byCode &&
+      `Code of that page fills in ${byCode}, and the shortcut always sends what that was now. So it is only for those that have the same there.`,
+    all &&
+      `It sets all of ${all}, so it is only for those that had the same there before. For others, use "do" with --each.`,
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
 
 const isSend = (way: WayFound) => way.steps.at(-1)?.do === 'send';
 
