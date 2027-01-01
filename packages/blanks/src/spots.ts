@@ -14,6 +14,11 @@ export interface Spot {
   open?: true | undefined;
   /** Data says 2618312, where the page says 2,618,312. */
   commas?: true | undefined;
+  /**
+   * The page where it was learned says it in more than one place, and this is from that one. It is gone when another
+   * page has shown which of them are right.
+   */
+  of?: number | undefined;
 }
 
 /** What someone says a blank holds, or the piece they point at. */
@@ -97,6 +102,36 @@ export function vote(answers: (string | undefined)[]): Vote {
   const all = ranked.reduce((sum, [, count]) => sum + count, 0);
   if (first[1] * 3 >= all * 2) return { sure: first[0], votes: first[1] };
   return { unsure: ranked.slice(0, 3).map(([value]) => value) };
+}
+
+/**
+ * A menu can say what this page says too, and on the next page it still says that. So as long as nobody knows which
+ * place is the right one, all of them have to say the same.
+ */
+export function voteByPlace(page: Page, spots: Spot[]): Vote {
+  const places = [...Map.groupBy(spots, ({ of }) => of).values()];
+  const votes = places.map((some) => vote(some.map((spot) => readSpot(page, spot))));
+  const [first] = votes;
+  if (places.length < 2 || !votes.some(Boolean)) return first;
+  const said = votes.flatMap((one) => (!one ? [] : 'sure' in one ? [one.sure] : one.unsure));
+  const all = [...new Set(said)];
+  const isSure = all.length === 1 && votes.every((one) => one !== undefined && 'sure' in one);
+  return isSure ? first : { unsure: all.slice(0, 3) };
+}
+
+/** Some of them, and as many from each place. */
+export function someOf(spots: Spot[], most: number): Spot[] {
+  const places = [...Map.groupBy(spots, ({ of }) => of).values()];
+  const each = Math.max(1, Math.floor(most / Math.max(1, places.length)));
+  return places.flatMap((some) => some.slice(0, each));
+}
+
+/** A link in a heading says the same as the heading. That is one place, and not two. */
+function placesOf(page: Page, found: Found[]): Map<number, number> {
+  const all = new Set(found.map(({ at }) => at));
+  const outer = (at: number) => page.chain(at, Infinity).findLast((up) => all.has(up)) ?? at;
+  const places = [...new Set([...all].map(outer))];
+  return new Map([...all].map((at) => [at, places.indexOf(outer(at))]));
 }
 
 /** Everywhere on the page where this value is, as the page writes it. */
@@ -215,20 +250,31 @@ export function spotsFor(page: Page, found: Found[], row?: number): Spot[] {
   // What says only this comes first: a title is more often a heading than a word in a sentence.
   const length = ({ at, read, value }: Found) =>
     (held(page.pieces[at], read)?.length ?? 0) - value.length;
+  const places = placesOf(page, found);
+  const many = new Set(places.values()).size;
+  const isMany = row === undefined && many > 1;
+  const most = isMany ? Math.ceil(MOST_SPOTS / many) : MOST_SPOTS;
+  const counts = new Map<number | undefined, number>();
   for (const one of found.toSorted((a, b) => length(a) - length(b))) {
+    const from = isMany ? { of: places.get(one.at) } : {};
+    const count = () => counts.get(from.of) ?? 0;
+    if (count() >= most) continue;
     for (const way of wayNames) {
       const place = page.place(way, one.at, row);
       if (place === undefined) continue;
       for (const words of wordsAround(page, one)) {
-        const spot = { way, place, ...(one.read !== 'text' && { read: one.read }), ...words };
+        const read = one.read !== 'text' && { read: one.read };
+        const spot = { way, place, ...read, ...words, ...from };
         // The row itself has one place, whatever way you say it.
-        const key = JSON.stringify({ ...spot, ...(place === 'row' && { way: 'row' }) });
-        if (!spots.has(key) && readSpot(page, spot, row) === one.value) spots.set(key, spot);
+        const same = { of: undefined, ...(place === 'row' && { way: 'row' }) };
+        const key = JSON.stringify({ ...spot, ...same });
+        if (spots.has(key) || readSpot(page, spot, row) !== one.value) continue;
+        spots.set(key, spot);
+        counts.set(from.of, count() + 1);
       }
     }
-    if (spots.size >= MOST_SPOTS) break;
   }
-  return [...spots.values()].slice(0, MOST_SPOTS);
+  return someOf([...spots.values()], MOST_SPOTS).slice(0, MOST_SPOTS);
 }
 
 function wordsAround(page: Page, { at, read, from, value, commas }: Found) {

@@ -92,6 +92,52 @@ describe('learning', () => {
     expect(isConfirmed(twice.blanks.name)).toBe(true);
   });
 
+  describe('when the page says it in more than one place', () => {
+    const shelves: Tree = [
+      'nav.shelves',
+      ...['Top', 'Middle', 'Bottom'].map((one): Tree => [`a#${one}.shelf->/shelves/${one}`, one]),
+    ];
+    const crate = (id: number, ...inside: Tree[]) =>
+      pageOf(`${site}/crates/${id}`, shelves, ['main', ['h1', `Crate ${id}`], ...inside]);
+    const on = (shelf: string): Tree => ['p.on', ['b.shelf-name', shelf]];
+
+    it('is not sure after one page, because a menu says the same everywhere', () => {
+      const { kind } = learn([crate(1, on('Middle')), { shelf: ['Middle'] }]);
+      const { values, missing } = read(crate(2, on('Bottom')), kind);
+      expect(values).toEqual({});
+      expect(missing.shelf?.toSorted()).toEqual(['Bottom', 'Middle']);
+    });
+
+    it('is not sure either when one of the places is not there', () => {
+      const { kind } = learn([crate(1, on('Middle')), { shelf: ['Middle'] }]);
+      expect(read(crate(2), kind)).toMatchObject({ values: {}, missing: { shelf: ['Middle'] } });
+    });
+
+    it('is sure when all of them say the same', () => {
+      const { kind } = learn([crate(1, on('Middle')), { shelf: ['Middle'] }]);
+      expect(read(crate(2, on('Middle')), kind).values).toEqual({ shelf: 'Middle' });
+    });
+
+    it('knows the right place after a page that says something else', () => {
+      const lessons = [
+        [crate(1, on('Middle')), { shelf: ['Middle'] }],
+        [crate(2, on('Bottom')), { shelf: ['Bottom'] }],
+      ] as Parameters<typeof learn>;
+      const { kind } = learn(...lessons);
+      expect(read(crate(3, on('Top')), kind).values).toEqual({ shelf: 'Top' });
+      expect(read(crate(4), kind)).toMatchObject({ values: {}, missing: { shelf: [] } });
+    });
+
+    it('learns nothing about the place from a page that says the same', () => {
+      const lessons = [
+        [crate(1, on('Middle')), { shelf: ['Middle'] }],
+        [crate(2, on('Middle')), { shelf: ['Middle'] }],
+      ] as Parameters<typeof learn>;
+      const { kind } = learn(...lessons);
+      expect(read(crate(3, on('Top')), kind).values).toEqual({});
+    });
+  });
+
   describe('from choices, where one is picked', () => {
     const settings = (id: number, picked: string) =>
       pageOf(

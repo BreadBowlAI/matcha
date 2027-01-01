@@ -13,13 +13,15 @@ import type { Page } from './page.ts';
 import { type Blank, type Example, kindFor, type PageKind, type SiteMap } from './site-map.ts';
 import {
   isOtherChoice,
+  isSame,
   isTold,
   readSpot,
   type Spot,
+  someOf,
   spotsFor,
   type Told,
   type Vote,
-  vote,
+  voteByPlace,
   whereIs,
 } from './spots.ts';
 
@@ -61,8 +63,7 @@ export function readBlanks(page: Page, blanks: Record<string, Blank>, names: str
   return reading;
 }
 
-const readOne = (page: Page, { spots }: Blank): Vote =>
-  vote(spots.map((spot) => readSpot(page, spot)));
+const readOne = (page: Page, { spots }: Blank): Vote => voteByPlace(page, spots);
 
 export interface Lesson {
   kind: PageKind;
@@ -123,8 +124,9 @@ export function teach(
       else lesson.absent.push(name);
       continue;
     }
+    const others = kind.examples.flatMap(({ values }) => values[name] ?? []);
     blanks[name] = {
-      spots: (kept?.spots ?? now.spots).slice(0, kept ? ENOUGH_SPOTS : undefined),
+      spots: kept ? decided(kept.spots, others, texts) : now.spots,
       lessons: kept ? kept.lessons + (before[name] ? 0 : 1) : 1,
       on: today,
       ...(isList && { rows: kept?.rows ?? now.rows }),
@@ -225,6 +227,13 @@ function agreeing(blank: Blank, page: Page, values: string[]): Blank | undefined
   return spots.length > 0 ? { ...blank, spots } : undefined;
 }
 
+/** When it was something else on the page before, a place that is right for both is right. */
+function decided(spots: Spot[], before: string[], now: string[]): Spot[] {
+  const isOther = before.some((one) => !now.some((text) => isSame(one, text)));
+  const all = isOther ? spots.map(({ of: _, ...spot }) => spot) : spots;
+  return someOf(all, ENOUGH_SPOTS);
+}
+
 interface Learned {
   spots: Spot[];
   rows?: RowName[];
@@ -281,13 +290,18 @@ export function findAgain(
     if (!now) continue;
     blanks[name] = {
       ...now,
-      spots: now.spots.slice(0, ENOUGH_SPOTS),
+      spots: decided(now.spots, ...valuesOf(lessons, name)),
       ...(old.moves && { moves: old.moves }),
     };
     isFound = true;
   }
   return isFound ? { ...kind, blanks } : undefined;
 }
+
+const valuesOf = (lessons: { example: Example }[], name: string): [string[], string[]] => {
+  const [first = [], ...others] = lessons.map(({ example }) => example.values[name] ?? []);
+  return [others.flat(), first];
+};
 
 /** Does the page still show what it showed before? Then nothing moved. */
 export const stillReads = (kind: PageKind, page: Page, { values }: Example, name: string) => {

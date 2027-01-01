@@ -26,6 +26,7 @@ const spot = z.strictObject({
   end: z.string().optional(),
   open: z.literal(true).optional(),
   commas: z.literal(true).optional(),
+  of: z.number().int().optional(),
 });
 
 const blank = z.strictObject({
