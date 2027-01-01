@@ -618,7 +618,7 @@ describe('a shortcut that asks for data', () => {
       const done = await runEach('write', table);
       expect(done.each).toMatchObject({ done: 5, rows: [{ title: 'Mug' }, { title: 'Jar' }] });
       expect(done.notices).toEqual([
-        'Nothing came back for row 3, so it is not in the table here.',
+        'For row 3, the site only said that it worked. So it is not in the table here, and it is done.',
         'Rows 1,4: example.com says that nothing changed. It was like that already.',
       ]);
       const same = 'example.com says that nothing changed. It was like that already.';

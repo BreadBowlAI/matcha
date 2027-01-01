@@ -589,12 +589,14 @@ export interface Runner {
   requests(tab: string, find?: string): Promise<RequestInfo[]>;
   /**
    * Works out the steps from these values to what a tab shows now, or to what was changed there. Nothing
-   * of it was tried. With `seen` it looks for that, by the names that are given there.
+   * of it was tried. With `seen` it looks for that, by the names that are given there. What is the same for
+   * another one is mostly a menu, so that does not count, unless someone is sure of it.
    */
   workOut(
     tab: string,
     values: Record<string, string>,
     seen: Record<string, string>,
+    isSure?: boolean,
   ): Promise<WorkedOut>;
   /** One of them, with what came back for it. */
   requestOf(tab: string, request: string): Promise<RequestInfo & { body: string }>;

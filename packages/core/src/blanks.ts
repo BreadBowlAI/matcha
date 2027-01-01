@@ -575,7 +575,7 @@ function readLesson(words: string[]) {
   return { told, forget };
 }
 
-const plainName = (said: string) => {
+export const plainName = (said: string) => {
   const name = said.trim().toLowerCase().replaceAll(/\s+/g, '_');
   return blankName.safeParse(name).success ? name : said.trim();
 };

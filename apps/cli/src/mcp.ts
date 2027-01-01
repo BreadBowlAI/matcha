@@ -167,7 +167,8 @@ const showing =
 
 /** For an agent on another machine. What it gets is in the answer, and it has no file to give. */
 const nowhere: Carry = async (name, asked, call) => {
-  const hasFile = name === 'do' && (asked.steps as string[]).some((step) => /^file:/.test(step));
+  const hasFile =
+    name === 'do' && ((asked.steps ?? []) as string[]).some((step) => /^file:/.test(step));
   // With "secret write", the keys themselves would be in the answer.
   if (name === 'secret.write' || name === 'upload' || hasFile || asked.to !== undefined) {
     throw new MatchaError(

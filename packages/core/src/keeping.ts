@@ -15,6 +15,8 @@ import { isTab } from './names.ts';
 import type { Runner, WorkedOut } from './ports.ts';
 import { addressOf, helpOf, type Row, readBlanks, runShortcut } from './shortcuts.ts';
 
+type Values = Record<string, string>;
+
 /** Where shortcuts are kept. */
 export interface Shelf {
   /** The site that a shortcut for this page is for, when it asks at these addresses. */
@@ -46,19 +48,12 @@ export async function keepShortcut(
   checkName(name);
   const values = readBlanks(blanks);
   for (const [blank, value] of Object.entries(values)) checkBlank(blank, value);
-  const seen = readBlanks(want);
-  for (const [field, value] of Object.entries(seen)) checkWanted(field, value, values);
+  const seen = wantedOf(want, values);
   const url = await addressOf(runner, tab);
   await checkFree(shelf, { url, name, replace });
 
-  const worked = await runner.workOut(tab, values, seen);
-  if (saysBotCheck(worked.notices)) {
-    throw new MatchaError('NOT_ALLOWED', BOT_CHECK, {
-      next: askAtCheck(url, tab),
-    });
-  }
+  const worked = await workedOut(runner, url, { tab, values, want: seen });
   const found = worked.ways.filter((one) => !request || one.requests.includes(request));
-  const isSend = (way: WayFound) => way.steps.at(-1)?.do === 'send';
   const whole = worked.copied.find(
     (one) => !one.isLeftOut && (!request || one.request === request),
   );
@@ -77,29 +72,100 @@ export async function keepShortcut(
     return { ...kept(site, shortcut, { ...worked, notices }), tried: false, others: [] };
   }
 
+  const how = { tab, url, name, about, values };
+  const { site, shortcut, ms, data, others } = await readingOf(runner, shelf, ways, how);
+  await shelf.keep(site, shortcut);
+  const also = worked.another && (await runWith(runner, { ...shortcut, site }, worked.another));
+  return {
+    ...{ ...kept(site, shortcut, worked), tried: true, ms, ...(data && { data }), others },
+    ...(also && { also: { blanks: worked.another ?? {}, ...also } }),
+  };
+}
+
+const isSend = (way: WayFound) => way.steps.at(-1)?.do === 'send';
+
+interface Reading {
+  site: string;
+  shortcut: Shortcut;
+  ms: number;
+  data?: OutputOf<'run'>['data'];
+  /** What else the site says. */
+  others: string[];
+}
+
+/** The first of these ways that says the same as the page, when it is asked without the page. */
+async function readingOf(
+  runner: Runner,
+  shelf: Pick<Shelf, 'siteFor'>,
+  ways: WayFound[],
+  how: { tab: string; url: string; name: string; about: string | undefined; values: Values },
+): Promise<Reading> {
   const problems: string[] = [];
   for (const way of ways.filter((one) => !isSend(one)).slice(0, MOST_TRIES)) {
-    const { site, shortcut: whole } = await shortcutFrom(shelf, way, { url, name, about });
-    const tried = await tryLess(runner, { ...whole, site }, values, way);
-    if ('problem' in tried) {
-      problems.push(`${way.requests.join(' and ')}: ${tried.problem}`);
-      continue;
+    const { site, shortcut } = await shortcutFrom(shelf, way, how);
+    const tried = await tryLess(runner, { ...shortcut, site }, how.values, way);
+    if (!('problem' in tried)) {
+      const { steps, ms, data } = tried;
+      return {
+        site,
+        shortcut: { ...shortcut, steps },
+        ms,
+        ...(data && { data }),
+        others: way.others,
+      };
     }
-    const { ms } = tried;
-    const shortcut = { ...whole, steps: tried.steps };
-    await shelf.keep(site, shortcut);
-    const also = worked.another && (await runWith(runner, { ...shortcut, site }, worked.another));
-    return {
-      ...{ ...kept(site, shortcut, worked), tried: true, ms },
-      ...{ ...(tried.data && { data: tried.data }), others: way.others },
-      ...(also && { also: { blanks: worked.another ?? {}, ...also } }),
-    };
+    problems.push(`${way.requests.join(' and ')}: ${tried.problem}`);
   }
   throw new MatchaError(
     'NOT_DONE',
     `Matcha found how the page gets it, but without the page it is not the same, so nothing was kept. ${problems.join(' ')}`,
-    { next: `network ${tab} ${first.requests.at(-1)}` },
+    { next: `network ${how.tab} ${ways[0]?.requests.at(-1)}` },
   );
+}
+
+/** What the page in a tab says of this, as a way to ask the same about another one. Nothing is kept. */
+export async function learnReading(
+  runner: Runner,
+  shelf: Pick<Shelf, 'siteFor'>,
+  { tab, values, want }: { tab: string; values: Values; want: Values },
+): Promise<Reading & { url: string; fields: string[] }> {
+  const url = await addressOf(runner, tab);
+  const worked = await workedOut(runner, url, { tab, values, want });
+  const ways = worked.ways.filter((one) => !isSend(one));
+  if (ways.length === 0) throw nothingFound(tab, values, worked);
+  const how = { tab, url, name: 'do', about: undefined, values };
+  return { ...(await readingOf(runner, shelf, ways, how)), url, fields: Object.keys(want) };
+}
+
+/**
+ * Has the page in this tab asked for these in the same way? Then it is the right way for more than one. A number of
+ * one thing can be the number of another one inside of the site, by chance.
+ */
+export async function isAskedSo(
+  runner: Runner,
+  shelf: Pick<Shelf, 'siteFor'>,
+  { shortcut }: Pick<Reading, 'shortcut'>,
+  { tab, values, want }: { tab: string; values: Values; want: Values },
+): Promise<boolean> {
+  const { url, ways } = await runner.workOut(tab, values, want, true);
+  const codesOf = ({ steps }: Shortcut) =>
+    steps
+      .filter(isAsking)
+      .map(({ method, address, body }) => JSON.stringify([method, address, body]));
+  const known = new Set(codesOf(shortcut));
+  const how = { url, name: shortcut.name, about: undefined };
+  const all = await Promise.all(ways.map((way) => shortcutFrom(shelf, way, how)));
+  return all.some((one) => codesOf(one.shortcut).every((code) => known.has(code)));
+}
+
+async function workedOut(
+  runner: Runner,
+  url: string,
+  { tab, values, want }: { tab: string; values: Values; want: Values },
+): Promise<WorkedOut> {
+  const worked = await runner.workOut(tab, values, want);
+  if (!saysBotCheck(worked.notices)) return worked;
+  throw new MatchaError('NOT_ALLOWED', BOT_CHECK, { next: askAtCheck(url, tab) });
 }
 
 const kept = (site: string, shortcut: Shortcut, { notices }: WorkedOut) => ({
@@ -127,6 +193,13 @@ function checkBlank(blank: string, value: string): void {
       `Say what ${blank} was, like ${blank}="tea". Matcha looks for that in what the page asked.`,
     );
   }
+}
+
+/** What someone wants to know, as the page has it now. */
+export function wantedOf(words: string[], values: Values): Values {
+  const wanted = readBlanks(words);
+  for (const [field, value] of Object.entries(wanted)) checkWanted(field, value, values);
+  return wanted;
 }
 
 function checkWanted(field: string, value: string, values: Record<string, string>): void {

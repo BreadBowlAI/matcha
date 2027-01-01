@@ -592,11 +592,13 @@ export class ChromiumRunner implements Runner {
     id: string,
     values: Record<string, string>,
     seen: Record<string, string>,
+    isSure = false,
   ): Promise<WorkedOut> {
     return (await this.#tab(id)).workOut(values, seen, {
       ask: (step) => this.#reader.ask(step),
       elements: this.#elements,
       form: (html, url, names) => this.#reader.form(html, url, names),
+      isSure,
     });
   }
 

@@ -414,6 +414,22 @@ describe('matcha, from end to end', () => {
     expect(all.of('POST')).toHaveLength(4);
   });
 
+  it('reads the same for a table in one command, also from two pages of each', async () => {
+    const input = 'tea\nhojicha\ngyokuro\nsencha\n';
+    const place = `${site.origin}/keeping/jar/{tea}`;
+    const wants = ['--want', 'stock=Full', '--want', 'open=1,204', '--want', 'closed=0'];
+    const words = ['do', place, 'go:/keeping/shelf/{tea}', ...wants, '--each', '-'];
+    const to = join(home, 'teas.csv');
+    const done = await run([...words, '--to', to], { input });
+    expect(done).toMatchObject({ code: 0, err: '' });
+    expect(done.out).toContain('Done: all 3.');
+    expect(await readFile(to, 'utf8')).toBe(
+      'tea,stock,open,closed\nhojicha,Full,"1,204",0\ngyokuro,Almost gone,4,2\nsencha,Almost gone,3,1\n',
+    );
+    const alone = await run(['do', place, 'see:Tea', '--to', to]);
+    expect(alone.err).toContain('--to is for a table');
+  });
+
   it('finds out what a page has sent, and sends that without the page', async () => {
     const opened = await matcha('open', `${site.origin}/sending/notes`);
     const [tab = ''] = /^t\d+/.exec(opened) ?? [];

@@ -587,7 +587,7 @@ describe('the guide', () => {
     for (const words of lines) {
       const { name, input } = read(words, 'text');
       // Files are read and saved by the command itself, before and after it asks for the rest.
-      if (['download', 'screenshot', 'run'].includes(name)) delete input.to;
+      if (['download', 'screenshot', 'do', 'run'].includes(name)) delete input.to;
       const files = (input.files as string[] | undefined)?.map((file) => ({
         name: file,
         data: '',

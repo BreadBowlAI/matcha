@@ -368,6 +368,19 @@ export function keepingContract(name: string, makeHost: () => Promise<RunnerHost
       expect(part.ways[0]?.[0]).not.toHaveProperty('body.all.price');
     });
 
+    it('still knows what a page said when the tab has gone on to the next one', async ({
+      runner,
+    }) => {
+      const { tab } = await runner.open(`${site.origin}/keeping/jar/hojicha`);
+      await runner.go(tab, `${site.origin}/keeping/shelf/hojicha`);
+      const seen = { stock: 'Full', open: '1,204' };
+      const { ways, unclear } = await runner.workOut(tab, { tea: 'hojicha' }, seen);
+      expect(unclear).toEqual([]);
+      expect(ways[0]?.steps.map(({ address }) => address).toSorted()).toEqual([
+        ...['/keeping/jar/{tea}', '/keeping/shelf/{tea}'],
+      ]);
+    });
+
     it('says all that was sent, but not what only takes the browser on', async ({ runner }) => {
       const texts = { 'Your words': 'So good' };
       const values = { tea: 'sencha', text: 'So good' };

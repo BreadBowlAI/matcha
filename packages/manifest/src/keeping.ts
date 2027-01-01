@@ -519,6 +519,9 @@ function whyNotTaken({ name, path, count, others }: Doubt, value = ''): string {
  * With `seen`, it looks for that, and not for all that the page shows.
  *
  * `formOf` reads the form that some request was sent with, on the page that it came from.
+ *
+ * With `isSure` someone knows already that this is the answer, so it is not compared with another one. Two things
+ * can say the same: many orders are sent.
  */
 export async function waysFrom(
   all: Once[],
@@ -527,6 +530,7 @@ export async function waysFrom(
   ask: (step: Asking, request: string) => Promise<unknown>,
   seen: Seen = {},
   formOf: (request: string, names: string[]) => Promise<Field[]> = async () => [],
+  isSure = false,
 ): Promise<WaysFound> {
   const names = Object.keys(values);
   const asked = Object.values(values);
@@ -761,7 +765,9 @@ export async function waysFrom(
     (b.shown?.score ?? 0) - (a.shown?.score ?? 0);
   await Promise.all([
     ...direct.toSorted(most).map(async ({ one, step, shown }) => {
-      if (names.length === 0) return addShown([step], [one.request], one, shown, SIMPLER);
+      if (names.length === 0 || isSure) {
+        return addShown([step], [one.request], one, shown, SIMPLER);
+      }
       // Some pages only have what they lend when someone looks for something there.
       const asIs = withBlanks(one.step, values, true).step as Asking;
       const isOther = JSON.stringify(asIs) !== JSON.stringify(step);

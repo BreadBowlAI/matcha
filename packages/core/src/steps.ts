@@ -970,7 +970,7 @@ export async function doSteps(
     steps: words,
     files,
     ...how
-  }: Omit<InputOf<'do'>, 'env' | 'why' | 'each' | 'rows' | 'new'>,
+  }: Omit<InputOf<'do'>, 'env' | 'why' | 'each' | 'rows' | 'new' | 'want'>,
 ): Promise<OutputOf<'do'> & { what: string }> {
   const steps = readSteps(words, files);
   checkPlace(tab);

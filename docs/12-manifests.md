@@ -201,7 +201,7 @@ matcha do "crm.example.com/leads/{number}" "Mark as won" see:Won --each leads.cs
 ```
 
 ```
- row 1                      row 2                       rows 3 to 1000
+ row 1                      the one least like it       all others
 ┌─────────────────────┐    ┌──────────────────────┐    ┌───────────────────────────┐
 │ on the page.        │    │ on the page.         │    │ sent the same way,        │
 │ What did it send?   │ ─► │ Did it send the same,│ ─► │ six at a time,            │
@@ -214,6 +214,9 @@ matcha do "crm.example.com/leads/{number}" "Mark as won" see:Won --each leads.cs
 title that it had. The second row shows that. So Matcha only leaves the page when two rows sent the same thing, and only what is in
 the table was different.
 
+**And two rows that are not alike.** Issue 1 of a project can also be number 1 inside of the site, and issue 2 number 2. Then both rows
+say the same wrong thing. Issue 312 doesn't. So the second row is the one that is least like the first, by its address.
+
 | What is there                                                         | What Matcha does                                                                              |
 | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | The page has another word for it, like 4 for "High"                   | Learns each word on the page, and sends the rest with that word on its own                    |
@@ -223,6 +226,24 @@ the table was different.
 | It did not say if that one worked                                     | Stops, and names the rows that nobody has tried                                               |
 | Five in a row don't work                                              | Stops                                                                                         |
 | Each row makes something new, and the page sends what it filled in    | Does each row on a page, and says that `--new` would make it quick ([why](#sending-a-change)) |
+
+**Reading goes the same way.** Someone says what the page of the first row has, and gets it for all of them:
+
+```sh
+matcha do "shop.example.com/orders/{number}" --want total=12.50 --want state=Sent --each orders.csv --to out.csv
+```
+
+Matcha looks for these two in all that the page got from its site. That shows what to ask, and where in the answer they are. Then it opens
+the page of the row that is least like the first. Does that page ask in the same way, and get the same? Then the others are asked without
+a page.
+
+| What is there                                                     | What Matcha does                                               |
+| ----------------------------------------------------------------- | -------------------------------------------------------------- |
+| It is on two pages, and a step goes to the second one             | Asks for both                                                  |
+| The page has another word for it than the site, like "High" for 4 | Reads that one on the page of each row, and the others without |
+| The second row has nothing there                                  | Looks at the next one                                          |
+| The page of the second row asks in another way                    | Reads each row on its page. When steps lead there, it stops    |
+| The first page does not say it                                    | Stops, leaves that page open, and says what it does say        |
 
 The answer always says which rows went which way. Nothing of this is kept: for the next time there is
 [`keep`](#kept-from-what-you-did).

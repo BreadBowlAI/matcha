@@ -34,8 +34,6 @@ type Row = Record<string, string>;
 type Input = Omit<InputOf<'do'>, 'env' | 'why'>;
 type Where = Pick<Shelf, 'siteFor'>;
 
-/** When no two of so many show the same, the others won't either. */
-const MOST_LESSONS = 4;
 /** After so many that show nothing, nobody looks any more. */
 const MOST_SILENT = 4;
 /** So many go one after the other, as long as they can show something. */
@@ -45,6 +43,8 @@ const MOST_STUCK = 5;
 
 /** What the page sent for one row, as the way to do the same for another one. */
 interface Lesson {
+  /** What was in the table. */
+  row: Row;
   recipe: ShortcutOf;
   url: string;
   /** What the site said that it made of that row. */
@@ -64,16 +64,9 @@ export async function doForEach(
   input: Input,
 ): Promise<OutputOf<'do'> & { what: string }> {
   const { tab: place, seconds, max } = input;
-  const job = jobIn(input);
-  const { steps, rows, numbers, used, unused, seen } = job;
-  const began = isTab(place) ? await addressOf(runner, place) : '';
-  /** Each row begins where the first one did. */
-  const startOf = (row: Row) => {
-    const start = filled({ do: 'go', address: place }, row);
-    return isTab(place) || start.do !== 'go' ? began : start.address;
-  };
+  const job = await jobFor(runner, input);
+  const { steps, rows, numbers, used, unused, seen, startOf } = job;
   const [first = {}] = rows;
-  checkPlace(startOf(first));
 
   const learned = new Learned(runner, shelf, job);
   const onPage: Row[] = [];
@@ -107,7 +100,7 @@ export async function doForEach(
   };
 
   const done = await forEach({
-    ...{ rows, numbers, unused, names: [], url: startOf(first), max },
+    ...{ rows, numbers, unused, names: [], url: startOf(first), max, order: orderOf(job) },
     isAlone: () => learned.isAlone(onPage.length),
     atOnce: () => (quick > 0 ? QUESTIONS : PAGES),
     run: async (row, hears) => {
@@ -136,6 +129,31 @@ export async function doForEach(
   return { ...done, notices, what: `${steps.map(say).join(', ')} for ${used.join(', ')}` };
 }
 
+/**
+ * Two things that are much alike show little: inside of a site, the first two issues can have the numbers 1 and 2
+ * too, and the tenth one 312. So after the first one comes the one that is least like it, by its address. What is
+ * new has no address yet, and is made in the order of the table.
+ */
+export function orderOf({ rows, used, places }: Pick<Job, 'rows' | 'used' | 'places'>): number[] {
+  const all = [...rows.keys()];
+  const [first = {}] = rows;
+  const sizeOf = (value = '') => (/^\d{1,15}$/.test(value) ? Number(value) : 0);
+  const unlike = (row: Row) => [
+    places.filter((name) => row[name] !== first[name]).length,
+    places.reduce((sum, name) => sum + sizeOf(row[name]), 0),
+  ];
+  const isMore = ([a = 0, b = 0]: number[], [c = 0, d = 0]: number[]) =>
+    a > c || (a === c && b > d);
+  let [second, most] = [1, [0, 0]];
+  for (const at of all.slice(1)) {
+    const row = rows[at] ?? {};
+    // One with an empty cell shows nothing.
+    if (!used.every((name) => row[name]?.trim()) || !isMore(unlike(row), most)) continue;
+    [second, most] = [at, unlike(row)];
+  }
+  return places.length === 0 ? all : [...new Set([0, second, ...all])].slice(0, all.length);
+}
+
 const NOBODY_LOOKED =
   'No step looks at what came of it, so "done" only means that all of it was filled in and pressed. End with what the page says when it worked, like see:Saved.';
 
@@ -146,6 +164,8 @@ interface Job {
   numbers: number[];
   /** The blanks that something is done with. */
   used: string[];
+  /** Those of them that say where to go, and so which thing is meant. */
+  places: string[];
   /** Those that it only looks for on the page. */
   seen: string[];
   /** What else the table says about each of them. */
@@ -153,16 +173,37 @@ interface Job {
   isNew: boolean;
 }
 
+/** What to do for a whole table. All of it is looked at before the first row is done. */
+export async function jobFor(runner: Runner, input: Input) {
+  const { tab: place } = input;
+  const job = jobIn(input);
+  const began = isTab(place) ? await addressOf(runner, place) : '';
+  /** Each row begins where the first one did. */
+  const startOf = (row: Row) => {
+    const start = filled({ do: 'go', address: place }, row);
+    return isTab(place) || start.do !== 'go' ? began : start.address;
+  };
+  checkPlace(startOf(job.rows[0] ?? {}));
+  return { ...job, startOf };
+}
+
 /** A name can have spaces in the table, and a blank is one word. */
 const blankOf = (name: string) => name.trim().replaceAll(/\W+/g, '_').toLowerCase();
 
-function jobIn({ tab: place, steps: words, files, each = '', rows: only, new: isNew }: Input): Job {
+function jobIn(input: Input): Job {
+  const { tab: place, steps: words, files, each = '', rows: only, new: isNew, want } = input;
+  if (words.length + want.length === 0) {
+    const problem =
+      'Say what to do for each row, like "Name={name}" Save see:Saved. Or what to read there, like --want total=12.50';
+    throw new MatchaError('BAD_INPUT', problem, { next: 'docs many' });
+  }
   const steps = readSteps(words, files).map(checkStep);
   const isLook = (step: Doing) => step.do === 'see';
-  const used = new Set([
+  const places = new Set([
     ...(isTab(place) ? [] : blanksOfText(place)),
-    ...steps.filter((step) => !isLook(step)).flatMap(blanksIn),
+    ...steps.flatMap((step) => (step.do === 'go' ? blanksIn(step) : [])),
   ]);
+  const used = new Set([...places, ...steps.filter((step) => !isLook(step)).flatMap(blanksIn)]);
   const looked = new Set(steps.filter(isLook).flatMap(blanksIn));
   const seen = [...looked].filter((name) => !used.has(name));
   const blanks = [...used, ...seen];
@@ -201,7 +242,7 @@ function jobIn({ tab: place, steps: words, files, each = '', rows: only, new: is
   }
   const isUsed = (name: string) => [...used].some((one) => one.toLowerCase() === blankOf(name));
   const unused = picked.map((row) => Object.fromEntries(row.filter(([name]) => !isUsed(name))));
-  return { steps, rows, numbers, used: [...used], seen, unused, isNew };
+  return { steps, rows, numbers, used: [...used], places: [...places], seen, unused, isNew };
 }
 
 function checkStep(step: Step): Doing {
@@ -234,11 +275,12 @@ interface OnPage {
 
 /** Rows that a page says with the same words of its own, like 4 for "High". */
 interface Group {
+  /** All of them showed the same. Two are enough to know how it is done without a page. */
   lessons: Lesson[];
-  /** How it is done without a page: two of them showed the same. */
-  recipe?: Lesson | undefined;
   /** It worked once. */
   isTried: boolean;
+  /** One showed something else than the others, or the site does not take it. */
+  isOff: boolean;
 }
 
 /** What the rows so far have shown of how the site is told. */
@@ -277,7 +319,7 @@ class Learned {
     Object.fromEntries(this.#job.used.map((name) => [name, row[name] ?? '']));
   #groupOf(row: Row): Group {
     const key = JSON.stringify((this.#own ?? []).map((name) => row[name]));
-    const group = this.#groups.get(key) ?? { lessons: [], isTried: false };
+    const group = this.#groups.get(key) ?? { lessons: [], isTried: false, isOff: false };
     this.#groups.set(key, group);
     return group;
   }
@@ -294,25 +336,42 @@ class Learned {
       if (error instanceof MatchaError) return 'nobody could see what it sent';
       throw error;
     });
-    // The next one can still show it: in this one, a number can be there twice by chance.
-    if (found === undefined || typeof found === 'string') {
-      if (found === undefined) this.unsent.push(row);
+    if (found === undefined) {
+      this.unsent.push(row);
       this.#silent += 1;
-      if (!this.#own) this.why = found;
-      this.#isOver = !this.#own && this.#silent >= MOST_SILENT;
+      this.#isOver ||= !this.#own && this.#silent >= MOST_SILENT;
+      return;
+    }
+    if (typeof found === 'string') {
+      this.#silent += 1;
+      // The next one can still show it: in this one, a number can be there twice by chance.
+      if (this.#own || this.#silent >= MOST_SILENT) this.#stop(found);
+      this.why = found;
       return;
     }
     const { made, url, own } = found;
     if (Object.keys(made).length > 0) one.said = dataOf(url, made);
-    this.#own ??= own;
-    if (own.join() !== this.#own.join()) return;
+    const before = this.#own ?? own;
+    // In this one, a number of the table and one of the site are the same by chance.
+    if (before.some((name) => !own.includes(name))) return;
+    // And then it was so in those before it.
+    if (before.length < own.length) this.#groups.clear();
+    this.#own = own;
     const group = this.#groupOf(row);
-    if (group.recipe || group.lessons.length === MOST_LESSONS) return;
-    const code = codeOf(found);
-    group.recipe = group.lessons.find((other) => codeOf(other) === code);
+    const [other] = group.lessons;
+    if (other && codeOf(other) !== codeOf(found)) group.isOff = true;
     group.lessons.push(found);
-    this.#isKnown ||= group.recipe !== undefined;
+    this.#isKnown = [...this.#groups.values()].some(isLearned);
     this.why = own.length > 0 ? OTHER_WORDS : 'it sends something else each time';
+    if (group.isOff && own.length === 0) this.#stop(this.why);
+  }
+
+  /** From now on, each one is done on the page. */
+  #stop(why: string): void {
+    this.why = why;
+    this.#isOver = true;
+    this.#isKnown = false;
+    this.#groups.clear();
   }
 
   /** Why there is none, in words. And nothing at all when the page sent nothing. */
@@ -331,14 +390,17 @@ class Learned {
     if (!one) return undefined;
     if (more.length > 0) return 'a page sends several things for it';
     const found = this.#wayIn(worked, one);
-    if (found) return typeof found === 'string' ? found : this.#lessonOf(tab, one, worked, found);
+    if (found)
+      return typeof found === 'string'
+        ? found
+        : this.#lessonOf({ tab, values }, one, worked, found);
     const { near } = worked;
     if (near?.request !== one) return OTHER_WORDS;
     const isIn = ([name]: [string, string]) => !near.lacks.includes(name);
     const rest = Object.fromEntries(Object.entries(values).filter(isIn));
     const again = this.#wayIn(await this.#runner.workOut(tab, rest, {}), one);
     if (!again || typeof again === 'string') return again ?? OTHER_WORDS;
-    return this.#lessonOf(tab, one, worked, again, near.lacks);
+    return this.#lessonOf({ tab, values }, one, worked, again, near.lacks);
   }
 
   /** The way that this was sent, or why it can't be taken for others. */
@@ -349,7 +411,7 @@ class Learned {
   }
 
   async #lessonOf(
-    tab: string,
+    { tab, values }: { tab: string; values: Row },
     request: string,
     { url }: WorkedOut,
     way: WayFound,
@@ -359,15 +421,26 @@ class Learned {
     const { site, shortcut } = await shortcutFrom(this.#shelf, way, how);
     // Once it has gone to another page, a browser no longer knows what came back.
     const { body } = await this.#runner.requestOf(tab, request).catch(() => ({ body: '' }));
-    return { recipe: { ...shortcut, site }, url, own, made: madeOf(body, way.steps.at(-1)) };
+    const made = madeOf(body, way.steps.at(-1));
+    return { row: values, recipe: { ...shortcut, site }, url, own, made };
+  }
+
+  /** Has someone seen what happens when this is another one? If not, only the page knows what goes along with it. */
+  #isSeen(row: Row, { lessons }: Group): boolean {
+    return this.#job.used.every((name) => {
+      const all = new Set(lessons.map((one) => one.row[name]));
+      return all.size > 1 || all.has(row[name]) || this.#own?.includes(name);
+    });
   }
 
   /** Does it without a page. Gives nothing when it can't, and then nothing was done. */
   async run(row: Row, hears: Hears): Promise<Ran | undefined> {
     const values = this.#valuesOf(row);
     const group = this.#groupOf(row);
-    if (!group.recipe || !this.#isWhole(row)) return undefined;
-    const { recipe, url } = group.recipe;
+    const [lesson] = group.lessons;
+    const isSure = isLearned(group) && this.#isWhole(row) && this.#isSeen(row, group);
+    if (!lesson || !isSure) return undefined;
+    const { recipe, url } = lesson;
     try {
       checkValues(recipe, values);
     } catch {
@@ -392,14 +465,12 @@ class Learned {
     } catch (error) {
       if (!refused) throw error;
     }
-    group.recipe = undefined;
-    group.lessons = [];
-    this.#isOver = true;
-    this.#isKnown = false;
-    this.why = 'the site does not take it without one';
+    this.#stop('the site does not take it without one');
     return undefined;
   }
 }
+
+const isLearned = ({ lessons, isOff }: Group) => lessons.length > 1 && !isOff;
 
 /** For the others there is only what the site says, so that is what these show too. */
 function tidy({ ran, said }: OnPage): void {

@@ -51,6 +51,7 @@ import {
   type Vault,
   type VaultDesk,
 } from './ports.ts';
+import { eyesOf, readForEach } from './reading.ts';
 import { runShortcut } from './shortcuts.ts';
 import { type SigningIn, signIn, signUp, usageOfWay } from './signing.ts';
 import { act, checkPlace, doSteps, seenAs } from './steps.ts';
@@ -274,13 +275,15 @@ export class Matcha {
       if (input.each !== undefined) {
         const siteFor = (...where: [string, string[]]) =>
           this.#manifests.siteFor(who.tenant, ...where);
-        return doForEach(await this.#runner(who.tenant, env), { siteFor }, input);
+        const runner = await this.#runner(who.tenant, env);
+        if (input.want.length === 0) return doForEach(runner, { siteFor }, input);
+        const eyes = eyesOf(
+          (blanks, tab) => this.#blanks.learn(who, { env, tab, blanks }),
+          (url, names) => this.#blanks.read(who, { env, urls: [url], names, max: 0 }),
+        );
+        return readForEach(runner, { siteFor }, eyes, input);
       }
-      if (input.rows !== undefined || input.new) {
-        const flag = input.new ? '--new' : '--rows';
-        const problem = `${flag} is for a table. Give it with --each rows.csv`;
-        throw new MatchaError('BAD_INPUT', problem, { next: 'docs many' });
-      }
+      checkAlone(input);
       const done = await doSteps(await this.#runner(who.tenant, env), input);
       const learned = await this.#blanks.watch(who, env, done);
       const all = { ...done, notices: [...done.notices, ...learned] };
@@ -1090,6 +1093,17 @@ const envOf = (request: unknown): string => {
 
 const mayUse = (who: Principal, env: string) =>
   who.environments === 'all' || who.environments.includes(env);
+
+/** Some of what "do" takes only makes sense for a table, and it needs something to do. */
+function checkAlone({ steps, rows, new: isNew, want }: Omit<InputOf<'do'>, 'env'>): void {
+  const flag = rows !== undefined ? '--rows' : isNew ? '--new' : want.length > 0 && '--want';
+  const problem = flag
+    ? `${flag} is for a table. Give it with --each rows.csv`
+    : steps.length === 0 && 'Say what to do there, like "Name=Ada" Save see:Saved';
+  if (problem) {
+    throw new MatchaError('BAD_INPUT', problem, { next: flag ? 'docs many' : 'help do' });
+  }
+}
 
 function needsAll(who: Principal, what: string): void {
   if (who.environments === 'all') return;

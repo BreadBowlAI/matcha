@@ -21,27 +21,22 @@ matcha pub.dev/packages/{http,path,dio} version likes points
 
 ## The same for a table
 
-Write it as for one, with the columns of the table in `{}`, and give it the table. That is one command for up to 1000 rows:
+Write it as for one, with the columns of the table in `{}`, and give it the table. That is one command for up to 1000 rows.
+**This is all you need for it.** When something does not work, the answer says what to do.
 
 ```sh
 matcha do "shop.example.com/orders/{number}" "Mark as sent" see:Sent --each orders.csv
 matcha do shop.example.com/customers/new "Name={name}" "Email={email}" Save see:Saved --each all.csv
+# To read: open the first one, and say what it has, just as it is there. Then the same for all of them.
+matcha do "shop.example.com/orders/{number}" --want total=12.50 --want state=Sent --each orders.csv --to out.csv
 ```
 
-- The first line of the file has the names: `name,email`. Each row starts at that address. You need not try one before.
-- **It does the first rows on the page, and learns from them what the page sends.** Then the others need no page, and 1000 rows
-  take seconds. When that can't be, it does each one on the page.
+- The first line of the file has the names: `name,email`. Each row starts at that address. Is it on two pages? `go:/other/{number}`.
+- **It does the first rows on the page, and learns from them how the page does it.** Then the others need no page, and 1000 rows
+  take seconds. Is it not sure? Then it does each one on the page.
 - The first row goes alone. Is a name wrong? Then nothing else is tried, and you see what is there. Nothing is sent twice.
-- You see what the site made of each. That is the proof, so don't look at them again.
-- **To read many:** open one, say what you want to know the way that the page has it, and then ask for all of them:
-
-```sh
-matcha open shop.example.com/orders/7
-matcha keep t1 order number=7 --want total=12.50 state=Sent
-matcha run shop.example.com order --each orders.csv --to out.csv
-```
-
-`keep` also makes one command of what you just did, for the next time: `matcha docs keep`.
+- **It changes only what you say.** What else a row has stays as it is.
+- You see what the site made of each, or what it has. That is the proof, so don't look at them again.
 
 ## What a page looks like
 
@@ -92,13 +87,13 @@ matcha screenshot t1 d1                   # its first chart or map. Without d1, 
 
 ## More, for when you need it
 
-Read one of these when you get there, and not before. `matcha help run` has all that one command can do.
+Read one of these when you get there, and not before. `matcha help click` has all that one command can do.
 
 - `matcha docs sign-in`: a site wants a login. `matcha docs sign-up`: you make an account
 - `matcha docs secrets`: a page shows a new API key, or code needs one
 - `matcha docs person`: only a person can do it, like a CAPTCHA or a payment
 - `matcha docs files`: you save or give files, or need a picture
-- `matcha docs keep`: one command of what you just did, or `keep` does not give what you want
+- `matcha docs keep`: you will do the same again on another day
 - `matcha docs learning`: you set one thing of a page by its name, like `status=Closed`
 - `matcha docs details`: more about steps, `all`, and long answers
 - `matcha docs hiding`: you should not see photos or emails of a site
@@ -251,8 +246,8 @@ Cy Moe,cy@example.com,/customers/312
   not work, no other is tried. "Not done: rows 40-99" were not tried: put right what it says, and go on with `--rows 17,40-99`.
 - **"It did each row on a page"?** Then it is done too, only slower. It says why. Does each row make something new, and the page
   sends along what it had filled in? Then `--new` makes it quick.
-- **For reading,** `keep` one, and then `run` it with `--each` and `--to out.csv`. That file has all that came back, beside what it
-  was for. Never type a table again by hand.
+- **For reading,** each thing that you want gets its own `--want`, with what the page of the first row has for it. `--to out.csv`
+  makes a file with all that came back, beside what it was for. Never type a table again by hand.
 - **Something that you kept works the same:** `matcha run a.example.com add-customer --each all.csv`. Only a few:
   `matcha run a.example.com order number={7,8,9}`. What is the same for all goes in the command: `team=tea`.
 - **More than 1000?** `--rows 1-1000`, and then `--rows 1001-2000`.

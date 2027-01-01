@@ -112,6 +112,8 @@ interface How {
   max?: number | undefined;
   /** The first one always goes alone. While this says so, the next ones do too. */
   isAlone?: () => boolean;
+  /** Which one goes after which, when that is not as in the table. */
+  order?: number[];
   /** Does it for one of them. */
   run: (row: Row, hears: Hears) => Promise<Ran>;
 }
@@ -125,6 +127,7 @@ export type Hears = (error: Error, isOver?: boolean) => void;
  */
 export async function forEach(how: How): Promise<Ran> {
   const { rows, numbers, atOnce, names, url, max, run, isAlone = () => false } = how;
+  const order = how.order ?? [...rows.keys()];
   const [first = {}] = rows;
   const others =
     rows.length > 1 ? ` This was the first of ${rows.length}, so the others were not tried.` : '';
@@ -149,7 +152,7 @@ export async function forEach(how: How): Promise<Ran> {
   }
   const worker = async (goesOn = () => true) => {
     while (!isOver && begun.size < rows.length && goesOn()) {
-      const at = begun.size;
+      const at = order[begun.size] ?? 0;
       begun.add(at);
       const row = rows[at] ?? {};
       try {
@@ -184,7 +187,7 @@ export async function forEach(how: How): Promise<Ran> {
     }));
   });
   const failed = new Set(problems.map(({ name }) => name)).size;
-  const left = rows.length - begun.size;
+  const left = numbers.filter((_, at) => !begun.has(at));
   const isSilent = (at: number) => {
     const { notices = [], problems = [] } = ran[at] ?? {};
     return came[at]?.length === 0 && notices.length + problems.length === 0;
@@ -193,15 +196,18 @@ export async function forEach(how: How): Promise<Ran> {
   // Many sites never say more than that it worked.
   if (silent.length > 0 && (names.length > 0 || all.length > 0)) {
     const isOne = silent.length === 1;
+    const which = whichRows(silent);
     notices.push(
-      `Nothing came back for ${whichRows(silent)}, so ${isOne ? 'it is' : 'they are'} not in the table here.`,
+      names.length > 0
+        ? `Nothing came back for ${which}, so ${isOne ? 'it is' : 'they are'} not in the table here.`
+        : `For ${which}, the site only said that it worked. So ${isOne ? 'it is' : 'they are'} not in the table here, and ${isOne ? 'it is' : 'they are'} done.`,
     );
   }
   return {
     ...{ tab: '', url, title: '', hidden: [], did: [], seen: [], ...NO_CHANGE, left_out: 0 },
     notices: [...notices, ...newsOf(ran, numbers).slice(0, MOST_NEWS)],
     problems: problems.toSorted((a, b) => rowIn(a.name) - rowIn(b.name)),
-    not_done: left > 0 ? [inWords(numbers.slice(begun.size))] : [],
+    not_done: left.length > 0 ? [inWords(left)] : [],
     each: { of: rows.length, done: begun.size - failed, ...cut(all, max) },
   };
 }

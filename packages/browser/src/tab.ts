@@ -131,6 +131,8 @@ interface Again {
   elements: (html: string, url: string, texts: string[]) => Promise<object>;
   /** The form on a page that has these names in it, with what the site has filled in. */
   form: (html: string, url: string, names: string[]) => Promise<Field[]>;
+  /** Someone knows already that this is the answer. */
+  isSure: boolean;
 }
 
 interface Asked {
@@ -765,7 +767,7 @@ export class Tab {
   async #workOut(
     values: Record<string, string>,
     seen: Record<string, string>,
-    { ask, elements, form }: Again,
+    { ask, elements, form, isSure }: Again,
   ): Promise<WorkedOut> {
     const { url, lines, notices } = await this.look();
     const { host } = new URL(url);
@@ -798,32 +800,6 @@ export class Tab {
       })
       .filter((one, at, all) => !(onlyLeads(one) && all.slice(0, at).some(sameTurn(one))))
       .map(({ id }) => id);
-    // Some pages ask a lot, and what they asked first can still be the one.
-    const isLikely = ({ request }: Asked) =>
-      request.resourceType() === 'document' || says(request, values);
-    const late = new Set(made.slice(-MOST_LOOKED));
-    const all = await Promise.all(
-      made
-        .filter((one) => late.has(one) || isLikely(one))
-        .map(async (one): Promise<Once | undefined> => {
-          const { id, request, turn } = one;
-          const told = await this.#stepFor(this.#beginOf(one));
-          const step = 'step' in told ? told.step : undefined;
-          const isHere = sameSite(hostOf(request.url()), host) || (step && isLentThere(step));
-          if (!step || !isHere) {
-            const why = 'why_not' in told ? told.why_not : `It is for ${hostOf(request.url())}.`;
-            if (says(request, values)) refused.push({ request: id, why });
-            return undefined;
-          }
-          if (step.do === 'send') return { request: id, step, turn, from: one.on };
-          const { 'content-length': size = 0 } = one.response?.headers() ?? {};
-          const body = this.body(id).catch(() => '');
-          const ms = request.resourceType() === 'document' ? PAGE_MS : STREAM_MS;
-          const text = Number(size) > MOST_DATA ? '' : await soon(body, ms, '');
-          return { request: id, step, turn, data: await allIn(text, request.url()) };
-        }),
-    );
-    const found = all.filter((one) => one !== undefined);
     const soonAsked = async (step: Asking) => {
       const late = { status: 504, text: '', url: '' };
       return soon(ask(step), AGAIN_MS, late);
@@ -847,6 +823,41 @@ export class Tab {
       if (status === 504) throw new MatchaError('SITE_CHANGED', 'It does not answer in time.');
       return status < 400 ? allIn(await this.#hideIn(text, made), url) : undefined;
     };
+    // Some pages ask a lot, and what they asked first can still be the one.
+    const isLikely = ({ request }: Asked) =>
+      request.resourceType() === 'document' || says(request, values);
+    const late = new Set(made.slice(-MOST_LOOKED));
+    const all = await Promise.all(
+      made
+        .filter((one) => late.has(one) || isLikely(one))
+        .map(async (one): Promise<Once | undefined> => {
+          const { id, request, turn } = one;
+          const told = await this.#stepFor(this.#beginOf(one));
+          const step = 'step' in told ? told.step : undefined;
+          const isHere = sameSite(hostOf(request.url()), host) || (step && isLentThere(step));
+          if (!step || !isHere) {
+            const why = 'why_not' in told ? told.why_not : `It is for ${hostOf(request.url())}.`;
+            if (says(request, values)) refused.push({ request: id, why });
+            return undefined;
+          }
+          if (step.do === 'send') return { request: id, step, turn, from: one.on };
+          const { 'content-length': size = 0 } = one.response?.headers() ?? {};
+          let isGone = false;
+          const body = this.body(id).catch(() => {
+            isGone = true;
+            return '';
+          });
+          const ms = request.resourceType() === 'document' ? PAGE_MS : STREAM_MS;
+          const text = Number(size) > MOST_DATA ? '' : await soon(body, ms, '');
+          // A browser forgets what a page said when it goes to the next one.
+          const data =
+            isGone && says(request, values)
+              ? await again(step, id).catch(() => undefined)
+              : await allIn(text, request.url());
+          return { request: id, step, turn, data };
+        }),
+    );
+    const found = all.filter((one) => one !== undefined);
     const linked = await Promise.all(
       this.#linkedData(found, url, values).map(async ({ request, step }): Promise<Once[]> => {
         const data = await again(step, request).catch(() => undefined);
@@ -855,7 +866,7 @@ export class Tab {
     );
     const known = [...linked.flat(), ...found];
     const page = new PageWords(lines, { url });
-    const ways = await waysFrom(known, page, values, again, seen, formOf);
+    const ways = await waysFrom(known, page, values, again, seen, formOf, isSure);
     return { url, notices, refused, sent, ...ways };
   }
 

@@ -62,7 +62,8 @@ export const needsDisk = (words: string[]): boolean =>
     (word) => /^(upload|download|screenshot|secret\.write)$/.test(word) || FILE_STEP.test(word),
   ) ||
   (words.includes('secret') && words.includes('write')) ||
-  (words.includes('run') && words.some((word) => /^--to(=|$)/.test(word)));
+  (words.some((word) => word === 'run' || word === 'do') &&
+    words.some((word) => /^--to(=|$)/.test(word)));
 
 /** Swaps names for files on the way in, and files for places on the disk on the way out. */
 export async function carry<T extends object>(
@@ -72,8 +73,13 @@ export async function carry<T extends object>(
 ): Promise<T> {
   if (name === 'upload') return call({ ...input, files: await read(input.files as string[]) });
   if (name === 'do') {
-    const paths = (input.steps as string[]).flatMap((step) => FILE_STEP.exec(step)?.[1] ?? []);
-    return call({ ...input, files: await read(paths) });
+    if (input.to !== undefined && input.each === undefined) {
+      throw new UsageError('--to is for a table. Give it with --each rows.csv');
+    }
+    const steps = (input.steps ?? []) as string[];
+    const files = await read(steps.flatMap((step) => FILE_STEP.exec(step)?.[1] ?? []));
+    const all = { ...input, files };
+    return input.to === undefined ? call(all) : ((await saveRows(all, call as never)) as never);
   }
   if (name === 'secret.write') return (await writeKeys(input as never, call as never)) as never;
   if (name === 'run' && input.to !== undefined)
@@ -104,7 +110,7 @@ async function saveRows(
   const isJson = /\.json$/i.test(to as string);
   const text = isJson ? JSON.stringify(rows, undefined, 2) : linesOfCsv(rows).join('\n');
   const data = Buffer.from(`${text}\n`);
-  const file = { name: `${input.name}.csv`, size: data.length, hidden: [] };
+  const file = { name: `${input.name ?? 'rows'}.csv`, size: data.length, hidden: [] };
   const files = await save([{ ...file, data: data.toString('base64') }]).catch((error: Error) => {
     if (error instanceof MatchaError) return error.message;
     throw error;

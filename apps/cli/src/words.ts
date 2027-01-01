@@ -68,17 +68,17 @@ const to: Field = {
   type: 'string',
   description: 'Where to save it: a folder, or a name for the file. Usually a new folder',
 };
+const toTable: Field = {
+  type: 'string',
+  description:
+    'Save the table that comes back in a new file, like out.csv or out.json, and show only its first rows',
+};
 /** What only the command line can do, because it has a disk. */
 const onDisk: Partial<Record<OperationName, Record<string, Field>>> = {
   download: { to },
   screenshot: { to },
-  run: {
-    to: {
-      type: 'string',
-      description:
-        'Save the table that comes back in a new file, like out.csv or out.json, and show only its first rows',
-    },
-  },
+  do: { to: toTable },
+  run: { to: toTable },
   'secret.write': {
     replace: {
       type: 'boolean',

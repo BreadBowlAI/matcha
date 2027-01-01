@@ -86,14 +86,15 @@ describe('doing the same for a table', () => {
   it('does two on the page, and the others the way that those were sent', async () => {
     const { table, opened, sent, browser } = await start();
     const done = await table(ids(7, 8, 9, 10, 11));
-    expect(opened()).toEqual(['7', '8']);
-    expect(sent()).toEqual(['9', '10', '11']);
+    // The second one is the one that is least like the first.
+    expect(opened()).toEqual(['7', '11']);
+    expect(sent()).toEqual(['8', '9', '10']);
     expect(done).toMatchObject({ tab: '', problems: [], not_done: [], each: { of: 5, done: 5 } });
     expect(done.each?.rows).toEqual(
       ['7', '8', '9', '10', '11'].map((id) => ({ id, answer: `id ${id}`, done: 'true' })),
     );
     expect(done.notices).toEqual([
-      'It did rows 1-2 on the page, and the others the way that the page sent those, without a page.',
+      'It did rows 1,5 on the page, and the others the way that the page sent those, without a page.',
     ]);
     // Nobody is left with tabs that nobody asked for.
     expect(browser.close.mock.calls.map(([tab]: unknown[]) => tab)).toEqual(['t2', 't3']);
@@ -144,7 +145,7 @@ describe('doing the same for a table', () => {
     const copied = [{ request: 'r9', names: ['kind'], isLeftOut: false, way: way(close()) }];
     const { table, sent } = await start({ sent: ['r9'], copied });
     await table(ids(1, 2, 3), { new: true });
-    expect(sent()).toEqual(['3']);
+    expect(sent()).toEqual(['2']);
   });
 
   it('looks at the next one when a number is there twice by chance', async () => {
@@ -156,8 +157,52 @@ describe('doing the same for a table', () => {
       values.id === '1' ? { sent: ['r9'], unclear: ['"1" is there 2 times.'] } : sent(),
     );
     await table(ids(1, 2, 3, 4, 5));
-    expect(opened()).toEqual(['1', '2', '3']);
-    expect(quick()).toEqual(['4', '5']);
+    expect(opened()).toEqual(['1', '5', '2']);
+    expect(quick()).toEqual(['3', '4']);
+  });
+
+  it('is not led astray when the first ones have the same number inside of the site by chance', async () => {
+    const inside: Row = { 1: '1', 2: '2', 3: '40', 4: '41' };
+    const fixed = () => way({ ...close(), address: `/api/tasks/${inside[now]}` });
+    let now = '';
+    const others: Told[] = [
+      // It sends something that the table has no word for,
+      (values) =>
+        values.id ? { sent: ['r9'], near: near(values) } : { sent: ['r9'], ways: [fixed()] },
+      // or nobody can tell what it sends.
+      () => ({ sent: ['r9'] }),
+    ];
+    const near = ({ id = '' }: Row) => {
+      now = id;
+      return { request: 'r9', has: [], lacks: ['id'], sent: [] };
+    };
+    for (const other of others) {
+      const {
+        table,
+        opened,
+        sent: quick,
+      } = await start((values) => {
+        const isSame = values.id ? inside[values.id] === values.id : false;
+        return isSame || typeof other !== 'function' ? sent() : other(values);
+      });
+      await table(ids(1, 2, 3, 4));
+      expect(quick()).toEqual([]);
+      expect(opened()).toHaveLength(4);
+    }
+  });
+
+  it('only changes without a page what it has seen change', async () => {
+    const steps = ['Words={words}', 'Done'];
+    const same = await start();
+    await same.table('id,words\n1,Tea\n2,Milk\n3,Milk\n4,Tea\n5,Milk\n6,Tea', { steps });
+    // Number 2 is the first with other words.
+    expect(same.opened()).toEqual(['1', '6', '2']);
+    expect(same.sent()).toEqual(['3', '4', '5']);
+
+    const other = await start(({ words }) => sent(close({ all: { text: words === 'Tea' } })));
+    await other.table('id,words\n1,Tea\n2,Milk\n3,Milk\n4,Tea\n5,Milk\n6,Tea', { steps });
+    expect(other.opened()).toEqual(['1', '6', '2', '3', '4', '5']);
+    expect(other.sent()).toEqual([]);
   });
 
   it('learns what a site has other words for, one by one', async () => {
@@ -179,7 +224,7 @@ describe('doing the same for a table', () => {
       steps: ['Priority={priority}', 'see:Saved'],
     });
     // Two with "Low" and two with "High" on the page, and the one that is like no other.
-    expect(opened()).toEqual(['1', '2', '3', '5', '16']);
+    expect(opened()).toEqual(['1', '16', '2', '3', '5']);
     expect(quick()).toHaveLength(11);
     const bodyOf = (id: string) =>
       browser.send.mock.calls.find(([{ address }]) => address.endsWith(`/${id}`))?.[0].body;
@@ -191,16 +236,16 @@ describe('doing the same for a table', () => {
     const { table, opened, sent } = await start();
     const steps = ['Words={words}', 'Done'];
     await table('id,words\n1,a\n2,b\n3,\n4,d\n5,', { steps });
-    expect(opened()).toEqual(['1', '2', '3', '5']);
-    expect(sent()).toEqual(['4']);
+    expect(opened()).toEqual(['1', '4', '3', '5']);
+    expect(sent()).toEqual(['2']);
   });
 
   it('goes back to the page when the site does not take it without one', async () => {
     const { table, opened, sent, browser } = await start(undefined, () => ({ status: 403 }));
     const done = await table(ids(1, 2, 3, 4, 5));
     // That was a plain no, so nothing was done, and it can be done on the page.
-    expect(sent()).toEqual(['3']);
-    expect(opened()).toEqual(['1', '2', '3', '4', '5']);
+    expect(sent()).toEqual(['2']);
+    expect(opened()).toEqual(['1', '5', '2', '3', '4']);
     expect(done).toMatchObject({ problems: [], each: { of: 5, done: 5 } });
     expect(done.notices.join()).toContain('the site does not take it without one');
     expect(browser.close).toHaveBeenCalledTimes(5);
@@ -209,10 +254,10 @@ describe('doing the same for a table', () => {
   it('never does again what may be done', async () => {
     const { table, opened, sent } = await start(undefined, () => ({ status: 502 }));
     const done = await table(ids(1, 2, 3, 4, 5));
-    expect(opened()).toEqual(['1', '2']);
-    expect(sent()).toEqual(['3']);
-    expect(done.problems).toMatchObject([{ name: 'row 3 (id=3)' }]);
-    expect(done.not_done).toEqual(['rows 4-5']);
+    expect(opened()).toEqual(['1', '5']);
+    expect(sent()).toEqual(['2']);
+    expect(done.problems).toMatchObject([{ name: 'row 2 (id=2)' }]);
+    expect(done.not_done).toEqual(['rows 3-4']);
     expect(done.each).toMatchObject({ of: 5, done: 2 });
   });
 
@@ -220,8 +265,8 @@ describe('doing the same for a table', () => {
     const answer = (id: string) => (id === '5' ? { status: 422, instead: 'Too late' } : {});
     const { table, opened, sent } = await start(undefined, answer);
     const done = await table(ids(3, 4, 6, 5, 7));
-    expect(opened()).toEqual(['3', '4']);
-    expect(sent()).toEqual(['6', '5', '7']);
+    expect(opened()).toEqual(['3', '7']);
+    expect(sent()).toEqual(['4', '6', '5']);
     expect(done.each).toMatchObject({ of: 5, done: 4 });
     expect(done.problems[0]).toMatchObject({ name: 'row 4 (id=5)' });
     expect(done.problems[0]?.problem).toContain('Too late');
@@ -251,7 +296,7 @@ describe('doing the same for a table', () => {
     stuckAt(...many.slice(1));
     const done = await table(ids(...many));
     expect(opened().length).toBeLessThan(12);
-    expect(done.not_done[0]).toMatch(/^rows \d+-40$/);
+    expect(done.not_done[0]).toMatch(/^rows \d+-39$/);
   });
 
   it('begins each one where the first one began, also in a tab', async () => {
@@ -271,14 +316,24 @@ describe('doing the same for a table', () => {
     expect(browser.close.mock.calls).toEqual([['t2']]);
   });
 
+  it('makes new ones in the order of the table', async () => {
+    const step = { ...close({ all: { title: '{title}' } }), address: '/api/tasks' };
+    const { table, browser } = await start(sent(step));
+    browser.requestOf.mockResolvedValue({ body: '{"id":1}' } as never);
+    const steps = ['Words={title}', 'Done'];
+    await table('title\n5\n6\n7\n900', { tab: 'todo.example.com/new', steps });
+    const made = browser.send.mock.calls.map(([{ body }]) => (body as { all?: Row }).all);
+    expect(made).toEqual([{ title: '7' }, { title: '900' }]);
+  });
+
   it('compares what it need not type with what the site says', async () => {
     const { table } = await start(undefined, (id) => ({
       made: { answer: `id ${id}`, title: 'Tea' },
     }));
-    const done = await table('ID,Title\n1,Tea\n2,Tea\n3,Tea\n4,Milk', {
+    const done = await table('ID,Title\n1,Tea\n2,Tea\n3,Milk\n4,Tea', {
       steps: ['Done', 'see:Saved'],
     });
-    expect(done.notices.join()).toContain('In row 4, the site has another Title than the table.');
+    expect(done.notices.join()).toContain('In row 3, the site has another Title than the table.');
   });
 
   it('keeps a secret on the page', async () => {

@@ -144,6 +144,9 @@ const someRows = z
   .string()
   .optional()
   .describe('Only these rows of the table, like 2-40 or 17,23. And 2- is all but the first');
+const WANTED =
+  'What you want to know, the way that the page says it now, like price="12.99". Can repeat.';
+const wanted = z.array(z.string()).default([]);
 const isNew = z
   .boolean()
   .default(false)
@@ -450,7 +453,7 @@ export const operations = {
     output: tabInfo.extend({ found: z.boolean() }),
   }),
   do: operation({
-    usage: 'do <tab> <steps>...',
+    usage: 'do <tab> [<steps>...]',
     about:
       'Do several things in one command, like a whole form. Call things by the name that the page shows: Name=value fills in, picks or switches, and just Name presses. Each step waits until its thing is there, and it stops at the first that does not work. With --each it does that for a whole table: write {title} where the title goes.',
     kind: 'write',
@@ -459,12 +462,15 @@ export const operations = {
       tab: z.string().describe('A tab, like t1, or an address to open'),
       steps: z
         .array(z.string())
-        .min(1)
+        .default([])
         .describe(
           'Like "First name=Ada", Country=Norway, "I agree=on" or Continue. "Tea pot > Add to cart" is the one near those words. key:Enter presses a key, file:Resume=cv.pdf gives a file, drag:Card=Done drags one thing to another, at:120,80 presses that place in the picture, go:/cart goes to that page, and see:Total waits for that text and shows it',
         ),
       files: z.array(forPage).default([]).describe('For file: steps, in the same order'),
       each,
+      want: wanted.describe(
+        `${WANTED} It is for a table: say what the page of its first row has, and you get that for each row`,
+      ),
       rows: someRows,
       new: isNew,
       seconds: stepSeconds,
@@ -511,12 +517,7 @@ export const operations = {
         .array(z.string())
         .default([])
         .describe('What is different each time, and what it was now, like words="http client"'),
-      want: z
-        .array(z.string())
-        .default([])
-        .describe(
-          'What you want to know, the way that the page says it now, like price="12.99". Can repeat. Without it: all that the page shows about it',
-        ),
+      want: wanted.describe(`${WANTED} Without it: all that the page shows about it`),
       about: z
         .string()
         .max(500)
