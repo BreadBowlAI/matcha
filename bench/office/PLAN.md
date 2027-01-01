@@ -274,3 +274,19 @@ every site, and nothing in it knows of these jobs or of the two apps.
 - What counts: is all of it right, the AI use at list price, and the time, for a first and a second table.
 
 `python3 bench/office/run.py one-try labels-make,issues-label,repos-read,tasks-comment,tasks-priority,tasks-delete matcha 1,2 4 6`
+
+### After it, and once more
+
+Written on 2027-01-01 at 17:34 UTC, before any of the runs of "once more".
+
+24 of the 26 ran, and all were right. The two big ones did not run. What the transcripts showed, and what was changed in Matcha for every site:
+
+- Agents read three or four more parts of the guide before they began. Now the top of the guide says that it is all they need for a table, and it is.
+- Reading took the old three steps, each with a part of the guide to read. Now it is the same one command, with `--want`.
+- After deleting, "Nothing came back" made agents look again. Now it says that the site only said that it worked.
+- A list without a name that shows "Labels", and a field that is called "Add your comment, hit '/' for more options…", are found by the words that people see.
+- Two rows that are alike can teach the same wrong thing. Now the second one is the row that is least like the first.
+
+Once more: the same six tables and the two big jobs, repeat 1, only Matcha, 16 runs. It is there to find flaws, and it is not held against another tool.
+
+`python3 bench/office/run.py one-more labels-make,issues-label,repos-read,tasks-comment,tasks-priority,tasks-delete,big-tasks-done,big-issues-file matcha 1 4 4`
