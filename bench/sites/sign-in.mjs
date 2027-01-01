@@ -1,12 +1,14 @@
 // Signs in once, the way a person does, for the tools that take a saved sign-in.
-// sign-in.mjs <site url> <gitea|vikunja> <file to save it in> [port of a Chrome that gets it too]
+// sign-in.mjs <site url> <gitea|vikunja|pretalx> <file to save it in> [port of a Chrome that gets it too]
 import { chromium } from './playwright.mjs';
 
 const [, , url, kind, file, port] = process.argv;
-const [login, name, word] =
-  kind === 'gitea'
-    ? ['/user/login', '#user_name', '#password']
-    : ['/login', '#username', '#password'];
+const ways = {
+  gitea: ['/user/login', '#user_name', '#password', 'ada'],
+  vikunja: ['/login', '#username', '#password', 'ada'],
+  pretalx: ['/orga/login/', '#id_login_email', '[name=login_password]', 'ada@example.org'],
+};
+const [login, name, word, user] = ways[kind];
 
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM,
@@ -15,7 +17,7 @@ const browser = await chromium.launch({
 const context = await browser.newContext();
 const page = await context.newPage();
 await page.goto(url + login);
-await page.fill(name, 'ada');
+await page.fill(name, user);
 await page.fill(word, 'tea-and-toast-42');
 await page.press(word, 'Enter');
 await page.waitForURL((now) => !now.pathname.includes('login'), { timeout: 20_000 });

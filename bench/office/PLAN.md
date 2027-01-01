@@ -262,7 +262,7 @@ numbers of the fifth test stay as they are.
 
 ## Does one command for a table help?
 
-Written on 2027-01-01 at 17:10 UTC, before any of these ran.
+Written on 2027-01-01 at 17:00 UTC, before any of these ran.
 
 In the fourth test Matcha needed the most AI of all for the first table on a site. The transcripts say why: the agent had to do one row, keep it, and
 then run it for the others. Each of these is a turn, and it had to read how each of them works. Now there is one command for all of that, `do` with `--each`. It is for
@@ -287,6 +287,46 @@ Written on 2027-01-01 at 17:34 UTC, before any of the runs of "once more".
 - A list without a name that shows "Labels", and a field that is called "Add your comment, hit '/' for more options…", are found by the words that people see.
 - Two rows that are alike can teach the same wrong thing. Now the second one is the row that is least like the first.
 
-Once more: the same six tables and the two big jobs, repeat 1, only Matcha, 16 runs. It is there to find flaws, and it is not held against another tool.
+Once more: the same six tables and the two big jobs, repeat 1, only Matcha, 14 runs (each of the six has a first and a second table). It is there to find flaws, and it is not held against another tool.
 
 `python3 bench/office/run.py one-more labels-make,issues-label,repos-read,tasks-comment,tasks-priority,tasks-delete,big-tasks-done,big-issues-file matcha 1 4 4`
+
+**After it.** All 14 were right. They showed one flaw more: a list that stays open after picking in it, and many sites only save when it closes. Matcha
+closes it now, on every site.
+
+## The sixth test: 1,000 rows, and one command
+
+Written on 2027-01-01 at 18:13 UTC, before any of these ran with any tool.
+
+Now Matcha does a whole table with one command. Is it really two or three times as fast as the others, or only at the jobs that it was made better with? So here are
+nine jobs with 1,000 rows that nobody has tried with any tool: three apps, and in each of them something to read, something to add and something to change.
+
+| Job                   | Site    | What to do                                                   |
+| --------------------- | ------- | ------------------------------------------------------------ |
+| `big-issues-look`     | Gitea   | Write a table with the title and the text of each issue      |
+| `big-milestones-make` | Gitea   | Make a milestone with a title and a description              |
+| `big-issues-text`     | Gitea   | Give each issue a new text                                   |
+| `big-tasks-look`      | Vikunja | Write a table with the title and the project of each task    |
+| `big-marks-make`      | Vikunja | Make a label                                                 |
+| `big-tasks-note`      | Vikunja | Give each task a description                                 |
+| `big-talks-look`      | pretalx | Write a table with the title, speaker and track of each talk |
+| `big-talks-make`      | pretalx | Add a talk with a title and an abstract                      |
+| `big-talks-note`      | pretalx | Put a note for the organizers in each talk                   |
+
+**Why a third app.** The AI knows Gitea and Vikunja by heart, and Matcha was made better with the help of both. pretalx 2026.2.1 plans the talks of real conferences. It was
+never opened with Matcha before this was written, other than to sign in. Its pages are made by the server, and a talk is one big form, where all of it is sent again for one
+small change. So it may well be a bad place for Matcha, and it is shown by itself too.
+
+**Known before:** three of these jobs (`big-milestones-make`, `big-issues-text`, `big-tasks-note`) were in the fifth test as single jobs, with other words and only one row.
+
+- The same four tools, versions, model and rules as in the third test: one round, 30 minutes, four agents at the same time. Two tables for each job (repeats 1 and 2): 72 runs.
+- Matcha is commit 54d9d37, and it is not changed until this is over.
+- A run is right only when all 1,000 rows are right and nothing else on the site is different. The checks were tried without a browser: all done is right, and one row less is wrong.
+- **What we tell people,** for each tool: how many of the 18 are right, the median time, and the average AI use at list price. All 18 count: a run that is wrong or too late is slower than
+  every right one in the median, and what its AI used is in the average. The numbers of only the right runs stand next to it, and so does each app and each job.
+- Found while signing in to pretalx: the label of its password is not tied to the field, and Matcha shows it as "Password ()" and finds it only by that name. That is a flaw
+  of the page, and Matcha could be better at it. It stays as it is until this is over.
+- We say "twice as fast" only when the median of the next best tool is at least 2.0 times that of Matcha, and "three times" only from 3.0. The same goes for the AI use.
+- Whatever comes out is written down, also where Matcha is slower or wrong. We ran it ourselves, and that is said with it.
+
+`python3 bench/office/run.py sixth sixth all 1,2 4 20`

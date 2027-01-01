@@ -1,4 +1,4 @@
-"""Copies of two real web apps, each with a port of its own, and what is in them."""
+"""Copies of three real web apps, each with a port of its own, and what is in them."""
 
 import datetime
 import html
@@ -18,6 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 HOME = os.path.realpath(os.environ.get("MATCHA_BENCH", os.path.expanduser("~/.cache/matcha-bench")))
 GITEA = f"{HOME}/apps/gitea"
 VIKUNJA = f"{HOME}/apps/vikunja"
+PRETALX = f"{HOME}/apps/pretalx"
 # A test account on this computer, and nowhere else.
 USER, PASSWORD = "ada", "tea-and-toast-42"
 
@@ -194,5 +195,62 @@ class Vikunja(Site):
             for key, title, text, done, priority, project, due, repeat in rows
         ]
         said = [(task, words(text)) for task, text in db.execute("select task_id, comment from task_comments")]
+        marks = [(title, text or "") for title, text in db.execute("select title, description from labels")]
         db.close()
-        return dict(projects=sorted(projects.values()), tasks=tasks, said=said)
+        return dict(projects=sorted(projects.values()), tasks=tasks, said=said, marks=marks)
+
+
+class Pretalx(Site):
+    NAME, PING, LOGIN = "pretalx", "/orga/login/", "/orga/login/"
+
+    def start(self):
+        settings = {
+            "DATA_DIR": self.dir,
+            "FILESYSTEM_STATIC": f"{PRETALX}/static",
+            "SITE_URL": self.url,
+            "HTTPS": "False",
+            "DEBUG": "False",
+            "NO_INITIAL_LOG": "1",
+        }
+        self.env = {f"PRETALX_{name}": value for name, value in settings.items()}
+        self.env.update(DJANGO_SETTINGS_MODULE="pretalx_here", PYTHONPATH=HERE, HOME=self.dir, PATH=os.environ["PATH"])
+        how = [
+            "--interface",
+            "wsgi",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(self.port),
+            "--workers",
+            "6",
+            "--blocking-threads",
+            "2",
+        ]
+        self.run([f"{PRETALX}/bin/granian", *how, "--no-log", "pretalx.wsgi:application"], self.env)
+
+    def state(self):
+        db = self.database("db.sqlite3")
+        speakers = {}
+        rows = "select r.submission_id, p.name from submission_speakerrole r join person_speakerprofile p on p.id = r.speaker_id"
+        for talk, name in db.execute(rows):
+            speakers.setdefault(talk, []).append(name)
+        tracks = dict(db.execute("select id, name from submission_track"))
+        kinds = dict(db.execute("select id, name from submission_submissiontype"))
+        names = "code title state abstract internal_notes description notes".split()
+        rest = "duration is_featured slot_count pending_state do_not_record".split()
+        rows = f"select id, track_id, submission_type_id, {', '.join(names + rest)} from submission_submission"
+        talks = []
+        for key, track, kind, *row in db.execute(rows):
+            code, title, state, about, note, *more = [(one or "").replace("\r", "") for one in row[: len(names)]]
+            talk = dict(code=code, title=title, state=state, about=about, note=note, rest=str([*more, *row[len(names) :]]))
+            talks.append(
+                {**talk, "track": tracks.get(track), "kind": kinds[kind], "speaker": ", ".join(speakers.get(key, []))}
+            )
+        # Each talk has a place for its time, and what people do is written down. That is fine.
+        kept = "submission_submission schedule_talkslot django_session sqlite_sequence common_activitylog".split()
+        kept += ["person_usereventpreferences"]
+        tables = [name for (name,) in db.execute("select name from sqlite_master where type = 'table' order by name")]
+        tables = [name for name in tables if name not in kept]
+        others = [(name, db.execute(f'select count(*) from "{name}"').fetchone()[0]) for name in tables]
+        db.close()
+        return dict(talks=talks, others=others)

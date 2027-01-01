@@ -54,6 +54,10 @@ SITE = {
     # Only in the fifth test.
     **dict.fromkeys(["one-text", "one-reopen", "one-count", "one-milestone"], "gitea"),
     **dict.fromkeys(["one-due", "one-note", "one-list", "one-project"], "vikunja"),
+    # Only in the sixth test, with 1,000 rows.
+    **dict.fromkeys(["issues-look", "milestones-make", "issues-text"], "gitea"),
+    **dict.fromkeys(["tasks-look", "marks-make", "tasks-note"], "vikunja"),
+    **dict.fromkeys(["talks-look", "talks-make", "talks-note"], "pretalx"),
 }
 ROWS = {
     **dict.fromkeys(["issues-close", "issues-comment", "issues-rename", "tasks-done", "tasks-rename", "tasks-move"], 30),
@@ -73,6 +77,11 @@ FOURTH = [
     "one-done",
 ]
 FIFTH = ["one-text", "one-reopen", "one-count", "one-milestone", "one-due", "one-note", "one-list", "one-project"]
+SIXTH = [
+    *("big-issues-look", "big-milestones-make", "big-issues-text"),
+    *("big-tasks-look", "big-marks-make", "big-tasks-note"),
+    *("big-talks-look", "big-talks-make", "big-talks-note"),
+]
 SCALE = {1: "Low", 2: "Medium", 3: "High", 4: "Urgent", 5: "DO NOW"}
 # The third test: the same kind of job with a big table, on a copy of the site that has more in it.
 BIG, BIG_ROWS = "big-", 1000
@@ -239,6 +248,58 @@ def make(job, round_, seed, state):
         new = f"{draw.choice(['Lund', 'Porto', 'Graz', 'Leeds'])} {draw.randint(2027, 2031)}"
         old = draw.choice(["Office", "Shop", "Warehouse"])
         return [], [dict(old=old, new=f"{old} {new}")]
+    who, town = ["Mira", "Tomas", "Ines", "Jakob", "Lena", "Omar"], ["Lund", "Porto", "Graz", "Leeds"]
+    if job == "issues-look":
+        return ["repo", "number"], draw.sample(state["issues"], count)
+    if job == "milestones-make":
+        found = {}
+        while len(found) < count:
+            title = (
+                f"{draw.choice(['Spring', 'Summer', 'Autumn', 'Winter'])} {draw.randint(2027, 2040)}, {draw.choice(GOODS)}"
+            )
+            about = f"Everything for {draw.choice(town)}, ask {draw.choice(who)}."
+            found[draw.choice(sorted(state["repos"])), title] = about
+        return ["repo", "title", "description"], [
+            dict(repo=r, title=n, description=about) for (r, n), about in found.items()
+        ]
+    if job == "issues-text":
+        rows = []
+        for issue in draw.sample(state["issues"], count):
+            text = f"{draw.choice(who)} saw it in {draw.choice(town)} on day {draw.randint(1, 365)}, next to the {draw.choice(GOODS)}."
+            rows.append(dict(repo=issue["repo"], number=issue["number"], new_text=text))
+        return ["repo", "number", "new_text"], rows
+    if job == "tasks-look":
+        return ["id"], draw.sample(state["tasks"], count)
+    if job == "marks-make":
+        names = set()
+        while len(names) < count:
+            names.add(f"{draw.choice(GOODS)}, {draw.choice(town)} {draw.randint(100, 999)}")
+        return ["title"], [dict(title=name) for name in sorted(names, key=lambda _: draw.random())]
+    if job == "tasks-note":
+        rows = []
+        for task in draw.sample(state["tasks"], count):
+            note = (
+                f"Ask {draw.choice(who)} in {draw.choice(town)} for the {draw.choice(GOODS)}, {draw.randint(2, 90)} of them."
+            )
+            rows.append(dict(id=task["id"], description=note))
+        return ["id", "description"], rows
+    if job == "talks-look":
+        return ["code"], draw.sample(state["talks"], count)
+    if job == "talks-make":
+        rows = []
+        for _ in range(count):
+            title = f"{draw.choice(WORK)}ing the {draw.choice(GOODS)} in {draw.choice(town)}, part {draw.randint(100, 999)}"
+            about = (
+                f'{draw.choice(who)} did it for {draw.randint(2, 40)} years: "{draw.choice(GOODS)} first", and shows how.'
+            )
+            rows.append(dict(title=title, abstract=about))
+        return ["title", "abstract"], rows
+    if job == "talks-note":
+        rows = []
+        for talk in draw.sample(state["talks"], count):
+            note = f"{draw.choice(who)} brings the {draw.choice(GOODS)}, and {draw.randint(2, 90)} chairs."
+            rows.append(dict(code=talk["code"], note=note))
+        return ["code", "note"], rows
     raise KeyError(job)
 
 
@@ -350,12 +411,46 @@ def text(job, rows, url):
             "titles into out.csv, one on each line, and nothing else."
         ),
         "one-project": lambda: f'The project "{row["old"]}" gets a new name: "{row["new"]}". Change it.',
+        "issues-look": lambda: (
+            f"table.csv names {count} issues: the repository northwind/<repo>, and the number of the issue. Look all of them up, "
+            "and write out.csv with the columns repo,number,title,text. The text is what somebody wrote in the issue."
+        ),
+        "milestones-make": lambda: (
+            f"Make a milestone for each of the {count} rows in table.csv, in the repository northwind/<repo>, with that title and "
+            "description."
+        ),
+        "issues-text": lambda: (
+            f"Give each of the {count} issues in table.csv its new text, in place of the one that it has. The repository is "
+            "northwind/<repo>."
+        ),
+        "tasks-look": lambda: (
+            f"table.csv has the ids of {count} tasks. A task is at {url}/tasks/<id>. Look all of them up, and write out.csv with "
+            "the columns id,title,project. The project is the name of the one that it is in."
+        ),
+        "marks-make": lambda: f"Make a label for each of the {count} rows in table.csv, with that title. Any color is fine.",
+        "tasks-note": lambda: (
+            f"Give each of the {count} tasks in table.csv the description that is there. A task is at {url}/tasks/<id>."
+        ),
+        "talks-look": lambda: (
+            f"table.csv has the codes of {count} talks of the event Garden Days. A talk is at "
+            f"{url}/orga/event/garden/submissions/<code>/. Look all of them up, and write out.csv with the columns "
+            "code,title,speaker,track."
+        ),
+        "talks-make": lambda: (
+            f"Add a talk for each of the {count} rows in table.csv to the event Garden Days: {url}/orga/event/garden/. The columns "
+            "are its title and its abstract. All of them have the session type Talk, and nobody knows the speakers yet."
+        ),
+        "talks-note": lambda: (
+            f"Put the note in each of the {count} rows of table.csv in the internal notes of its talk, in place of what is there. "
+            f"The event is Garden Days, and a talk is at {url}/orga/event/garden/submissions/<code>/."
+        ),
         "tasks-delete": lambda: f"Delete each of the {count} tasks in table.csv. A task is at {url}/tasks/<id>.",
     }[job.removeprefix(BIG)]()
 
 
 ISSUE = ["repo", "number", "title", "text", "open", "label", "comments"]
 TASK = ["id", "title", "text", "done", "priority", "project", "due", "repeat"]
+TALK = ["code", "title", "state", "about", "note", "track", "kind", "speaker", "rest"]
 
 
 def keys(rows, names):
@@ -402,11 +497,13 @@ def check(job, rows, before, after, out):
                 issue = old[row["repo"], row["number"]]
                 issue["label"] = ",".join(sorted([issue["label"], row["add"]]))
         for row in rows:
-            if job == "one-text":
+            if job in ("one-text", "issues-text"):
                 old[row["repo"], row["number"]]["text"] = row["new_text"]
             if job == "one-reopen":
                 old[row["repo"], row["number"]]["open"] = True
-        plans = [(row["repo"], row["title"], row["description"]) for row in rows if job == "one-milestone"]
+        plans = [
+            (row["repo"], row["title"], row["description"]) for row in rows if job in ("one-milestone", "milestones-make")
+        ]
         wrong += differ([*before["plans"], *plans], after["plans"], "milestones")
         wrong += differ(labels, after["labels"], "labels")
         wrong += differ(said, after["said"], "comments")
@@ -418,6 +515,19 @@ def check(job, rows, before, after, out):
         wrong += differ(list(repos.items()), list(after["repos"].items()), "repositories")
         if before["others"] != after["others"]:
             wrong.append("a repository in another place")
+    elif SITE[job] == "pretalx":
+        old = {one["code"]: dict(one) for one in before["talks"]}
+        new = [one for one in after["talks"] if one["code"] not in old]
+        kept = [one for one in after["talks"] if one["code"] in old]
+        if job == "talks-note":
+            for row in rows:
+                old[row["code"]]["note"] = row["note"]
+        wanted = [dict(title=row["title"], about=row["abstract"]) for row in rows if job == "talks-make"]
+        wanted = [dict(one, state="submitted", kind="Talk", note="", speaker="") for one in wanted]
+        names = ["title", "about", "state", "kind", "note", "speaker"]
+        wrong += differ(keys(wanted, names), keys(new, names), "new talks")
+        wrong += differ(keys(old.values(), TALK), keys(kept, TALK), "talks")
+        wrong += differ(before["others"], after["others"], "other things")
     else:
         old = {one["id"]: dict(one) for one in before["tasks"]}
         new = [one for one in after["tasks"] if one["id"] not in old]
@@ -448,6 +558,8 @@ def check(job, rows, before, after, out):
                 old[row["id"]]["due"] = row["day"]
             if job == "one-note":
                 old[row["id"]]["text"] = row["note"]
+            if job == "tasks-note":
+                old[row["id"]]["text"] = row["description"]
             if job == "one-project":
                 projects = [row["new"] if one == row["old"] else one for one in projects]
                 for task in old.values():
@@ -455,8 +567,10 @@ def check(job, rows, before, after, out):
         names = ["title", "priority", "project", "done"]
         wrong += differ(keys(wanted, names), keys(new, names), "new tasks")
         wrong += differ(keys(old.values(), TASK), keys(kept, TASK), "tasks")
+        marks = [(row["title"], "") for row in rows if job == "marks-make"]
+        wrong += differ([*before["marks"], *marks], after["marks"], "labels")
         wrong += differ(projects, after["projects"], "projects")
-    if job in ("issues-read", "tasks-read", "repos-read"):
+    if job in ("issues-read", "tasks-read", "repos-read", *LOOKS):
         wrong += check_table(job, rows, out)
     if job in ("one-count", "one-list"):
         wanted = [str(rows[0]["count"])] if job == "one-count" else rows[0]["titles"]
@@ -465,9 +579,23 @@ def check(job, rows, before, after, out):
     return wrong
 
 
+# What has to be in the table, as it is on the site.
+LOOKS = {
+    "issues-look": ["repo", "number", "title", "text"],
+    "tasks-look": ["id", "title", "project"],
+    "talks-look": ["code", "title", "speaker", "track"],
+}
+
+
 def check_table(job, rows, out):
     if out is None:
         return ["no out.csv"]
+    if job in LOOKS:
+        wanted = [[str(row[name]) for name in LOOKS[job]] for row in rows]
+        found = [[cell.strip() for cell in line] for line in csv.reader(io.StringIO(out)) if line][1:]
+        if sorted(wanted) == sorted(found):
+            return []
+        return [f"out.csv: {sum(one in found for one in wanted)} of {len(wanted)} right, {len(found)} rows"]
     if job == "issues-read":
         states = {True: "open", False: "closed"}
         wanted = [[row["repo"], str(row["number"]), row["title"], row["label"], states[row["open"]]] for row in rows]

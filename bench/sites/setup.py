@@ -1,6 +1,6 @@
-"""Gets the two web apps, the pages of MiniWoB++ and the other tools, and fills the copies that every job starts from.
+"""Gets the three web apps, the pages of MiniWoB++ and the other tools, and fills the copies that every job starts from.
 
-    setup.py [big: only make the bigger copies, from the ones that are there]
+    setup.py [big: only make the bigger copies, from the ones that are there | pretalx: only the third app]
 
 Only for Linux on x64.
 
@@ -17,7 +17,7 @@ import sys
 import urllib.request
 import zipfile
 
-from sites import GITEA, HERE, HOME, PASSWORD, USER, VIKUNJA, Gitea, Vikunja, ask
+from sites import GITEA, HERE, HOME, PASSWORD, PRETALX, USER, VIKUNJA, Gitea, Pretalx, Vikunja, ask
 
 TEMPLATES = f"{HOME}/templates"
 DOWNLOADS = {
@@ -203,9 +203,29 @@ def fill_big(more=1200):
     site.stop()
 
 
+def fill_pretalx():
+    """The third app: a conference with 1,300 talks. It comes from PyPI, and one thing that it needs is only there as source."""
+    python, folder = f"{PRETALX}/bin/python", f"{TEMPLATES}/pretalx-big"
+    if not os.path.exists(f"{PRETALX}/bin/granian"):
+        subprocess.run([sys.executable, "-m", "venv", PRETALX], check=True)
+        ready = ["--only-binary", ":all:", "--no-binary", "drf-flex-fields"]
+        subprocess.run([python, "-m", "pip", "install", *ready, "pretalx==2026.2.1", "granian==3.0.0"], check=True)
+    shutil.rmtree(folder, ignore_errors=True)
+    os.makedirs(folder)
+    site = Pretalx.__new__(Pretalx)
+    site.dir, site.port, site.url, site.run = folder, 4822, "http://127.0.0.1:4822", lambda *_: None
+    site.start()
+    for words in (["-m", "pretalx", "migrate"], ["-m", "pretalx", "rebuild", "--silent"], [f"{HERE}/fill-pretalx.py"]):
+        subprocess.run([python, *words], check=True, env=site.env, cwd=folder, stdout=subprocess.DEVNULL)
+    print("pretalx:", len(site.state()["talks"]), "talks")
+
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["pretalx"]:
+        raise SystemExit(fill_pretalx())
     if sys.argv[1:] != ["big"]:
         get()
         fill_gitea()
         fill_vikunja()
+        fill_pretalx()
     fill_big()

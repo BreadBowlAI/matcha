@@ -1,6 +1,6 @@
 """Gives office jobs to AI agents, each with another browser tool.
 
-    run.py <name of this run> <jobs|all|big|fourth|fifth> <tools|all> <repeats, like 1,2,3> <how many at once> <most dollars, list price>
+    run.py <name of this run> <jobs|all|big|fourth|fifth|sixth> <tools|all> <repeats, like 1,2,3> <how many at once> <most dollars, list price>
 
 It needs Claude Code, signed in, and it uses your plan. Each agent may only use the command of its tool, a few commands
 that read, and files in its own work folder.
@@ -19,7 +19,7 @@ sys.path[:0] = [HERE, f"{HERE}/../sites", f"{HERE}/../tools"]
 import jobs
 from agents import GUIDES, HOME, READING, Book, ask_agent, env_for, plug_in, sh, short_way, start_chrome
 
-from sites import PASSWORD, USER, Gitea, Vikunja
+from sites import PASSWORD, USER, Gitea, Pretalx, Vikunja
 
 RUNS = f"{HOME}/runs"
 TOOLS = ["matcha", "agent-browser", "playwright-cli", "playwright-mcp"]
@@ -46,9 +46,13 @@ def may(tool, folder, short, work):
 def sign_in(tool, site, kind, port, env, folder, short):
     """After this the browser of the tool runs, and is signed in. Gives back Chrome, if it had to be started here."""
     if tool == "matcha":
-        name = "Username or Email Address" if kind == "gitea" else "Username or email address"
-        seen = "see:ada" if kind == "gitea" else "see:Shop"
-        words = [f"{name}={USER}", f"Password={PASSWORD}", "key:Enter", seen]
+        # On pretalx the label of the password is not tied to its field, and this is how the page shows it.
+        who, word, seen = {
+            "gitea": (f"Username or Email Address={USER}", "Password", "see:ada"),
+            "vikunja": (f"Username or email address={USER}", "Password", "see:Shop"),
+            "pretalx": (f"Email address={USER}@example.org", "Password ()", "see:Garden Days"),
+        }[kind]
+        words = [who, f"{word}={PASSWORD}", "key:Enter", seen]
         done = sh(["matcha", "do", site.url + site.LOGIN, *words], env, folder)
         sh(["matcha", "close", "t1"], env, folder)
         return None, done
@@ -150,7 +154,7 @@ def chain(job, tool, repeat, run):
     shutil.rmtree(folder, ignore_errors=True)
     for name in ("tmp", "m", "run"):
         os.makedirs(f"{folder}/{name}", mode=0o700)
-    make = Gitea if kind == "gitea" else Vikunja
+    make = {"gitea": Gitea, "vikunja": Vikunja, "pretalx": Pretalx}[kind]
     site = make(f"{RUNS}/r{port}-site", port, f"{HOME}/templates/{copy}")
     env = env_for(tool, short, f"r{port}")
     chrome = None
@@ -177,8 +181,8 @@ if __name__ == "__main__":
     book = Book(f"{HOME}/results.jsonl", float(most))
     # Another way to the same folder, because sockets need a short path.
     SHORT = short_way("bench", RUNS)
-    first = [job for job in jobs.SITE if job not in jobs.FOURTH + jobs.FIFTH]
-    named = {"all": first, "big": jobs.BIG_JOBS, "fourth": jobs.FOURTH, "fifth": jobs.FIFTH}
+    first = [job for job in jobs.SITE if job not in jobs.FOURTH + jobs.FIFTH and f"big-{job}" not in jobs.SIXTH]
+    named = {"all": first, "big": jobs.BIG_JOBS, "fourth": jobs.FOURTH, "fifth": jobs.FIFTH, "sixth": jobs.SIXTH}
     which = named.get(which) or which.split(",")
     tools = TOOLS if tools == "all" else tools.split(",")
     # Without its tool, an agent only says that it can't, and that would count against the tool.

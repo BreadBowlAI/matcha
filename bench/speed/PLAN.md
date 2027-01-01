@@ -54,7 +54,7 @@ That is why file has to stand next to it.
 
 ## One command, and nothing before it
 
-Written on 2027-01-01 at 17:10 UTC, before the runs that count.
+Written on 2027-01-01 at 17:00 UTC, before the runs that count.
 
 In the race above, Matcha did the job once and kept it before the clock started. Now `do` takes a table itself: it does the first rows on the page, and
 sends the others the way that the page sent those. So there is a new way, **one**: that single command, from its start to its end. Nobody did
