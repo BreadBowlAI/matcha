@@ -42,3 +42,27 @@
 {"way": "pages-1", "job": "read", "rows": 250, "ms": 13685, "wrong": [], "load": 4.2}
 {"way": "pages-4", "job": "read", "rows": 250, "ms": 4438, "wrong": [], "load": 4.7}
 {"way": "matcha", "job": "read", "rows": 250, "ms": 2362, "wrong": [], "load": 4.4, "learned_ms": 584}
+{"run": "one-command", "way": "matcha", "job": "file", "rows": 1000, "ms": 8957, "wrong": [], "load": 8.5, "learned_ms": 1127}
+{"run": "one-command", "way": "matcha", "job": "tick", "rows": 1000, "ms": 3253, "wrong": [], "load": 8.9, "learned_ms": 1187}
+{"run": "one-command", "way": "one", "job": "file", "rows": 1000, "ms": 11207, "wrong": [], "load": 8.0, "said": ["Done: all 1000.", "! It did rows 1-2 on the page, and the others the way that the page sent those, without a page."]}
+{"run": "one-command", "way": "matcha", "job": "tick", "rows": 1000, "ms": 3242, "wrong": [], "load": 6.7, "learned_ms": 1249}
+{"run": "one-command", "way": "one", "job": "file", "rows": 1000, "ms": 11155, "wrong": [], "load": 8.3, "said": ["Done: all 1000.", "! It did rows 1-2 on the page, and the others the way that the page sent those, without a page."]}
+{"run": "one-command", "way": "one", "job": "file", "rows": 1000, "ms": 11179, "wrong": [], "load": 7.1, "said": ["Done: all 1000.", "! It did rows 1-2 on the page, and the others the way that the page sent those, without a page."]}
+{"run": "one-command", "way": "matcha", "job": "file", "rows": 1000, "ms": 8778, "wrong": [], "load": 6.1, "learned_ms": 1117}
+{"run": "one-command", "way": "matcha", "job": "file", "rows": 1000, "ms": 9215, "wrong": [], "load": 5.2, "learned_ms": 1117}
+{"run": "one-command", "way": "one", "job": "tick", "rows": 1000, "ms": 5497, "wrong": [], "load": 5.7, "said": ["Done: all 1000.", "! It did rows 1-2 on the page, and the others the way that the page sent those, without a page."]}
+{"run": "one-command", "way": "one", "job": "tick", "rows": 1000, "ms": 5545, "wrong": [], "load": 5.4, "said": ["Done: all 1000.", "! It did rows 1-2 on the page, and the others the way that the page sent those, without a page."]}
+{"run": "one-command", "way": "one", "job": "tick", "rows": 1000, "ms": 5661, "wrong": [], "load": 6.1, "said": ["Done: all 1000.", "! It did rows 1-2 on the page, and the others the way that the page sent those, without a page."]}
+{"run": "one-command", "way": "matcha", "job": "tick", "rows": 1000, "ms": 3345, "wrong": [], "load": 6.5, "learned_ms": 1205}
+{"run": "one-command-final", "way": "matcha", "job": "file", "rows": 1000, "ms": 9486, "wrong": [], "load": 6.4, "learned_ms": 1136}
+{"run": "one-command-final", "way": "matcha", "job": "tick", "rows": 1000, "ms": 3362, "wrong": [], "load": 6.2, "learned_ms": 1160}
+{"run": "one-command-final", "way": "one", "job": "file", "rows": 1000, "ms": 11348, "wrong": [], "load": 5.8, "said": ["Done: all 1000.", "! It did rows 1-2 on the page, and the others the way that the page sent those, without a page."]}
+{"run": "one-command-final", "way": "matcha", "job": "tick", "rows": 1000, "ms": 3377, "wrong": [], "load": 5.3, "learned_ms": 1235}
+{"run": "one-command-final", "way": "one", "job": "file", "rows": 1000, "ms": 11259, "wrong": [], "load": 5.5, "said": ["Done: all 1000.", "! It did rows 1-2 on the page, and the others the way that the page sent those, without a page."]}
+{"run": "one-command-final", "way": "one", "job": "file", "rows": 1000, "ms": 11321, "wrong": [], "load": 5.3, "said": ["Done: all 1000.", "! It did rows 1-2 on the page, and the others the way that the page sent those, without a page."]}
+{"run": "one-command-final", "way": "matcha", "job": "file", "rows": 1000, "ms": 9592, "wrong": [], "load": 4.8, "learned_ms": 1150}
+{"run": "one-command-final", "way": "matcha", "job": "file", "rows": 1000, "ms": 9414, "wrong": [], "load": 5.1, "learned_ms": 1132}
+{"run": "one-command-final", "way": "one", "job": "tick", "rows": 1000, "ms": 5565, "wrong": [], "load": 5.8, "said": ["Done: all 1000.", "! It did rows 1,1000 on the page, and the others the way that the page sent those, without a page."]}
+{"run": "one-command-final", "way": "one", "job": "tick", "rows": 1000, "ms": 5625, "wrong": [], "load": 6.5, "said": ["Done: all 1000.", "! It did rows 1,1000 on the page, and the others the way that the page sent those, without a page."]}
+{"run": "one-command-final", "way": "one", "job": "tick", "rows": 1000, "ms": 5567, "wrong": [], "load": 7.0, "said": ["Done: all 1000.", "! It did rows 1,1000 on the page, and the others the way that the page sent those, without a page."]}
+{"run": "one-command-final", "way": "matcha", "job": "tick", "rows": 1000, "ms": 3409, "wrong": [], "load": 6.1, "learned_ms": 1233}

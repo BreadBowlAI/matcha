@@ -330,3 +330,6 @@ small change. So it may well be a bad place for Matcha, and it is shown by itsel
 - Whatever comes out is written down, also where Matcha is slower or wrong. We ran it ourselves, and that is said with it.
 
 `python3 bench/office/run.py sixth sixth all 1,2 4 20`
+
+**After it.** All 72 ran. Matcha was the slowest, with one run that is wrong: [the results](RESULTS.md#the-sixth-test-1000-rows-and-one-command). It is changed now because of what
+they showed, so these nine jobs and pretalx can't be a test against the others any more.

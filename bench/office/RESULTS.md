@@ -5,6 +5,65 @@ checked, is in [the plan](PLAN.md). Every run is in [`results.jsonl`](results.js
 price. Where nothing else is said, a time is the average of the runs that are right. So a run that took 15 minutes and failed makes no
 tool slower here.
 
+## The sixth test: 1,000 rows, and one command
+
+72 runs on 2027-01-01, with Matcha as it is in commit 54d9d37, and nine jobs with 1,000 rows each that nobody had tried with any tool. **Matcha lost this one.**
+
+| Tool           | Right    | Time, the middle one | Time of the right ones | AI use for a job |
+| -------------- | -------- | -------------------- | ---------------------- | ---------------- |
+| Playwright MCP | 18 of 18 | **46 s**             | **46 s**               | **$0.097**       |
+| Playwright CLI | 18 of 18 | 49 s                 | 49 s                   | $0.128           |
+| agent-browser  | 18 of 18 | 102 s                | 102 s                  | $0.141           |
+| Matcha         | 17 of 18 | 283 s                | 166 s                  | $0.124           |
+
+In the first time, a wrong run counts as slower than every right one, as the plan says. There is no "twice as fast" here, in no way.
+
+**Each job:** seconds and AI use, two runs each.
+
+| Job                   | Site    | Matcha                | Playwright MCP  | Playwright CLI | agent-browser  |
+| --------------------- | ------- | --------------------- | --------------- | -------------- | -------------- |
+| `big-milestones-make` | Gitea   | **15**, $0.070        | 46, $0.129      | 49, $0.142     | 106, $0.182    |
+| `big-tasks-note`      | Vikunja | **16**, $0.080        | 50, $0.077      | 44, $0.108     | 122, $0.143    |
+| `big-issues-text`     | Gitea   | **71**, $0.177        | 77, $0.106      | 82, $0.126     | 143, $0.161    |
+| `big-issues-look`     | Gitea   | 33, $0.047            | 27, $0.069      | 30, $0.100     | **25**, $0.098 |
+| `big-talks-look`      | pretalx | 283, $0.264           | **42**, $0.116  | 53, $0.127     | 90, $0.139     |
+| `big-talks-note`      | pretalx | 489, $0.076           | **192**, $0.110 | 309, $0.148    | 294, $0.149    |
+| `big-talks-make`      | pretalx | 732, $0.138           | **239**, $0.164 | 240, $0.188    | 572, $0.180    |
+| `big-marks-make`      | Vikunja | 599, $0.124           | **27**, $0.050  | 31, $0.104     | 68, $0.133     |
+| `big-tasks-look`      | Vikunja | 488, $0.139 (1 wrong) | **23**, $0.054  | 31, $0.108     | 27, $0.089     |
+
+**What it says.** Where Matcha found out how the page tells its site, it was the fastest in three of four jobs: 3.1, 2.7 and 1.1 times as fast as the next one. In the other five it
+opened a page for each of the 1,000 rows. That works, and it takes five to twelve minutes. The other agents wrote a small program for it, which asks the site without a page.
+
+**One run was wrong, and that is the worst of it.** In `big-tasks-look`, 8 of 1,000 tasks got the project "Shop", and were in another one. The word was in two places on the
+first page: in the menu, and where it belongs. Matcha was sure of the menu. The agent could not know.
+
+**Why it opened pages:**
+
+- **pretalx:** each form has a code that is good for one time, and sends all of a talk again. Matcha did not know how to send such a form without its page.
+- **Labels:** the page picks another color for each new one. So no two of them were alike, and Matcha did not dare to send one itself.
+- **Tasks:** the site says only the number of the project, and has the names in another list.
+
+None of that is about these sites: most sites with forms work like pretalx. All of it is being mended. We began with that while the last runs went on, and the Matcha in the
+test stayed the same to the end. So these jobs are no fair test any more, and **new
+numbers need new jobs.**
+
+**What else to know:** we worked on Matcha on the same computer at that time, and ran its own tests there, once for about two minutes with all that the computer has. All four tools ran side by
+side through all of it. But single times can be longer than on a quiet computer.
+
+## Did one command for a table help?
+
+38 runs of Matcha alone on 2027-01-01, before the sixth test. They are the six tables of the fourth test, and two of the third. All of them are right.
+
+| Matcha                       | A table, first time | A table, second time | Two jobs with 1,000 rows |
+| ---------------------------- | ------------------- | -------------------- | ------------------------ |
+| in the fourth test           | $0.146, 45 s        | $0.064, 19 s         |                          |
+| after its repairs            | $0.121, 34 s        | $0.068, 17 s         |                          |
+| one command, first try (24)  | $0.111, 35 s        | $0.063, 21 s         |                          |
+| one command, second try (14) | $0.096, 36 s        | $0.070, 25 s         | $0.071, 19 s             |
+
+The first table takes less AI, and not less time. Matcha had been made better with these jobs, so this is no number against another tool.
+
 ## The fifth test: single jobs
 
 96 runs on 2026-12-31, with Matcha as it is in commit 95847b3, and eight jobs of kinds that nobody had tried with any tool. **We picked single
