@@ -58,6 +58,10 @@ SITE = {
     **dict.fromkeys(["issues-look", "milestones-make", "issues-text"], "gitea"),
     **dict.fromkeys(["tasks-look", "marks-make", "tasks-note"], "vikunja"),
     **dict.fromkeys(["talks-look", "talks-make", "talks-note"], "pretalx"),
+    # Only in the seventh test, drawn from the list below, with 1,000 rows.
+    **dict.fromkeys(["tickets-look", "wiki-look", "tickets-comment"], "redmine"),
+    **dict.fromkeys(["versions-make", "tickets-priority", "tickets-text"], "redmine"),
+    **dict.fromkeys(["tags-look", "posts-look", "pages-make", "posts-make", "posts-rename", "tags-rename"], "ghost"),
 }
 ROWS = {
     **dict.fromkeys(["issues-close", "issues-comment", "issues-rename", "tasks-done", "tasks-rename", "tasks-move"], 30),
@@ -133,6 +137,12 @@ def drawn(commit):
     return {(app, kind): draw.sample(jobs, 2) for app, kinds in LOT.items() for kind, jobs in kinds.items()}
 
 
+# Drawn with b7c2c6891bab67a6f6e7f354f6b1aa205a66dbfb.
+SEVENTH = [
+    *("big-tickets-look", "big-wiki-look", "big-tickets-comment", "big-versions-make", "big-tickets-priority"),
+    *("big-tickets-text", "big-tags-look", "big-posts-look", "big-pages-make", "big-posts-make", "big-posts-rename"),
+    "big-tags-rename",
+]
 SCALE = {1: "Low", 2: "Medium", 3: "High", 4: "Urgent", 5: "DO NOW"}
 # The third test: the same kind of job with a big table, on a copy of the site that has more in it.
 BIG, BIG_ROWS = "big-", 1000
@@ -142,7 +152,7 @@ BIG_JOBS = ["big-tasks-done", "big-issues-file", "big-issues-comment", "big-task
 def site_of(job):
     """Which app, and which copy of it."""
     kind = SITE[job.removeprefix(BIG)]
-    return kind, f"{kind}-big" if job.startswith(BIG) else kind
+    return kind, f"{kind}-big" if job.startswith(BIG) and kind not in LOT else kind
 
 
 def table(names, rows):
@@ -351,6 +361,64 @@ def make(job, round_, seed, state):
             note = f"{draw.choice(who)} brings the {draw.choice(GOODS)}, and {draw.randint(2, 90)} chairs."
             rows.append(dict(code=talk["code"], note=note))
         return ["code", "note"], rows
+    if job == "tickets-look":
+        return ["number"], draw.sample(state["issues"], count)
+    if job == "wiki-look":
+        return ["page"], [dict(page=title, text=text) for _, title, text in draw.sample(state["pages"], count)]
+    if job == "tickets-comment":
+        rows = []
+        for issue in draw.sample(state["issues"], count):
+            said = f"{draw.choice(who)} looked at the {draw.choice(GOODS)} in {draw.choice(town)}, and needs {draw.randint(2, 90)} more."
+            rows.append(dict(number=issue["number"], comment=said))
+        return ["number", "comment"], rows
+    if job == "versions-make":
+        names = set()
+        while len(names) < count:
+            names.add(f"{draw.choice(GOODS).capitalize()} {draw.randint(2028, 2040)}.{draw.randint(1, 99)}")
+        rows = []
+        for name in sorted(names, key=lambda _: draw.random()):
+            about = f'All for {draw.choice(town)}, says {draw.choice(who)}: "{draw.randint(2, 90)} of them".'
+            project = draw.choice(sorted({one["project"] for one in state["issues"]}))
+            rows.append(dict(project=project, name=name, description=about))
+        return ["project", "name", "description"], rows
+    if job == "tickets-priority":
+        rows = []
+        for issue in draw.sample(state["issues"], count):
+            others = [one for one in ("Low", "Normal", "High", "Urgent", "Immediate") if one != issue["priority"]]
+            rows.append(dict(number=issue["number"], new_priority=draw.choice(others)))
+        return ["number", "new_priority"], rows
+    if job == "tickets-text":
+        rows = []
+        for issue in draw.sample(state["issues"], count):
+            text = f"{draw.choice(who)} found {draw.randint(2, 90)} of the {draw.choice(GOODS)} in {draw.choice(town)}, and sent them back."
+            rows.append(dict(number=issue["number"], new_description=text))
+        return ["number", "new_description"], rows
+    if job == "tags-look":
+        tags = [one for one in state["tags"] if one["about"]]
+        return ["slug"], [dict(one, description=one["about"]) for one in draw.sample(tags, count)]
+    if job in ("posts-look", "posts-rename"):
+        posts = [one for one in state["posts"] if one["kind"] == "post" and one["tags"]]
+        rows = [dict(id=one["id"], title=one["title"], tag=one["tags"]) for one in draw.sample(posts, count)]
+        if job == "posts-look":
+            return ["id"], rows
+        for row in rows:
+            row["new_title"] = (
+                f"{draw.choice(WORK)} a {draw.choice(GOODS)} with {draw.choice(who)}, {draw.randint(100, 999)}"
+            )
+        return ["id", "new_title"], rows
+    if job in ("posts-make", "pages-make"):
+        rows = []
+        for _ in range(count):
+            title = f"How to {draw.choice(WORK).lower()} the {draw.choice(GOODS)} in {draw.choice(town)}, part {draw.randint(100, 999)}"
+            text = f'{draw.choice(who)} wrote: "{draw.randint(2, 90)} days with a {draw.choice(GOODS)}", and sent a picture.'
+            rows.append(dict(title=title, text=text))
+        return ["title", "text"], rows
+    if job == "tags-rename":
+        rows = []
+        tags = draw.sample([one for one in state["tags"] if one["about"]], count)
+        for tag, number in zip(tags, draw.sample(range(1000, 9999), count), strict=True):
+            rows.append(dict(slug=tag["slug"], new_name=f"{draw.choice(GOODS)} of {draw.choice(town)} {number}"))
+        return ["slug", "new_name"], rows
     raise KeyError(job)
 
 
@@ -495,12 +563,59 @@ def text(job, rows, url):
             f"Put the note in each of the {count} rows of table.csv in the internal notes of its talk, in place of what is there. "
             f"The event is Garden Days, and a talk is at {url}/orga/event/garden/submissions/<code>/."
         ),
+        "tickets-look": lambda: (
+            f"table.csv has the numbers of {count} issues. An issue is at {url}/issues/<number>. Look all of them up, and write "
+            "out.csv with the columns number,subject,priority,assignee. Nobody is the assignee? Then leave that empty, or as the page shows it."
+        ),
+        "wiki-look": lambda: (
+            f"table.csv names {count} pages of the wiki of the project Shop. A page is at {url}/projects/shop/wiki/<page>. Look all "
+            "of them up, and write out.csv with the columns page,text. The text is what the page says, without its title."
+        ),
+        "tickets-comment": lambda: (
+            f"Add the comment in each of the {count} rows of table.csv to its issue. An issue is at {url}/issues/<number>."
+        ),
+        "versions-make": lambda: (
+            f"Make a version for each of the {count} rows in table.csv, in the project {url}/projects/<project>, with that name and "
+            "description."
+        ),
+        "tickets-priority": lambda: (
+            f"Give each of the {count} issues in table.csv its new priority. An issue is at {url}/issues/<number>."
+        ),
+        "tickets-text": lambda: (
+            f"Give each of the {count} issues in table.csv its new description, in place of the one that it has. An issue is at "
+            f"{url}/issues/<number>."
+        ),
+        "tags-look": lambda: (
+            f"table.csv has the slugs of {count} tags. A tag is at {url}/ghost/#/tags/<slug>. Look all of them up, and write out.csv "
+            "with the columns slug,name,description."
+        ),
+        "posts-look": lambda: (
+            f"table.csv has the ids of {count} posts. A post is at {url}/ghost/#/editor/post/<id>. Look all of them up, and write "
+            "out.csv with the columns id,title,tag. Each post has one tag, and its name is meant."
+        ),
+        "pages-make": lambda: (
+            f"Write a page for each of the {count} rows in table.csv, with that title and that text. All of them stay drafts. A new "
+            f"page is made at {url}/ghost/#/editor/page."
+        ),
+        "posts-make": lambda: (
+            f"Write a post for each of the {count} rows in table.csv, with that title and that text. All of them stay drafts. A new "
+            f"post is made at {url}/ghost/#/editor/post."
+        ),
+        "posts-rename": lambda: (
+            f"Give each of the {count} posts in table.csv its new title. A post is at {url}/ghost/#/editor/post/<id>. A draft stays "
+            "a draft, and what is published stays published."
+        ),
+        "tags-rename": lambda: (
+            f"Give each of the {count} tags in table.csv its new name. A tag is at {url}/ghost/#/tags/<slug>, and its slug stays as it is."
+        ),
         "tasks-delete": lambda: f"Delete each of the {count} tasks in table.csv. A task is at {url}/tasks/<id>.",
     }[job.removeprefix(BIG)]()
 
 
 ISSUE = ["repo", "number", "title", "text", "open", "label", "comments"]
 TASK = ["id", "title", "text", "done", "priority", "project", "due", "repeat"]
+TICKET = ["number", "project", "tracker", "state", "priority", "assignee", "subject", "text", "due", "rest"]
+POST = ["id", "kind", "title", "text", "excerpt", "state", "seen", "featured", "tags"]
 TALK = ["code", "title", "state", "about", "note", "track", "kind", "speaker", "rest"]
 
 
@@ -579,6 +694,43 @@ def check(job, rows, before, after, out):
         wrong += differ(keys(wanted, names), keys(new, names), "new talks")
         wrong += differ(keys(old.values(), TALK), keys(kept, TALK), "talks")
         wrong += differ(before["others"], after["others"], "other things")
+    elif SITE[job] == "redmine":
+        old = {one["number"]: dict(one) for one in before["issues"]}
+        for row in rows:
+            if job == "tickets-priority":
+                old[row["number"]]["priority"] = row["new_priority"]
+            if job == "tickets-text":
+                old[row["number"]]["text"] = row["new_description"]
+        said = [(row["number"], row["comment"]) for row in rows if job == "tickets-comment"]
+        made = [dict(row, about=row["description"], due="", state="open") for row in rows if job == "versions-make"]
+        names = ["project", "name", "about", "due", "state"]
+        wrong += differ(keys(old.values(), TICKET), keys(after["issues"], TICKET), "issues")
+        wrong += differ([*before["said"], *said], after["said"], "comments")
+        wrong += differ(keys([*before["versions"], *made], names), keys(after["versions"], names), "versions")
+        for what in ("news", "pages", "others"):
+            wrong += differ(before[what], after[what], what)
+    elif SITE[job] == "ghost":
+        posts = {one["id"]: dict(one) for one in before["posts"]}
+        tags = {one["slug"]: dict(one) for one in before["tags"]}
+        for row in rows:
+            if job == "posts-rename":
+                posts[row["id"]]["title"] = row["new_title"]
+            if job == "tags-rename":
+                old, tags[row["slug"]]["name"] = tags[row["slug"]]["name"], row["new_name"]
+                for post in posts.values():
+                    post["tags"] = row["new_name"] if post["tags"] == old else post["tags"]
+        new = [one for one in after["posts"] if one["id"] not in posts]
+        kept = [one for one in after["posts"] if one["id"] in posts]
+        kinds = {"posts-make": "post", "pages-make": "page"}
+        made = [dict(row, kind=kinds[job], state="draft", tags="", excerpt="") for row in rows if job in kinds]
+        names = ["kind", "title", "text", "state", "tags", "excerpt"]
+        wrong += differ(keys(made, names), keys(new, names), "new posts")
+        wrong += differ(keys(posts.values(), POST), keys(kept, POST), "posts")
+        names = ["slug", "name", "about", "seen"]
+        wrong += differ(keys(tags.values(), names), keys(after["tags"], names), "tags")
+        names = ["id", "name", "email", "note", "state"]
+        wrong += differ(keys(before["members"], names), keys(after["members"], names), "members")
+        wrong += differ(before["others"], after["others"], "others")
     else:
         old = {one["id"]: dict(one) for one in before["tasks"]}
         new = [one for one in after["tasks"] if one["id"] not in old]
@@ -635,6 +787,10 @@ LOOKS = {
     "issues-look": ["repo", "number", "title", "text"],
     "tasks-look": ["id", "title", "project"],
     "talks-look": ["code", "title", "speaker", "track"],
+    "tickets-look": ["number", "subject", "priority", "assignee"],
+    "wiki-look": ["page", "text"],
+    "tags-look": ["slug", "name", "description"],
+    "posts-look": ["id", "title", "tag"],
 }
 
 
@@ -644,6 +800,9 @@ def check_table(job, rows, out):
     if job in LOOKS:
         wanted = [[str(row[name]) for name in LOOKS[job]] for row in rows]
         found = [[cell.strip() for cell in line] for line in csv.reader(io.StringIO(out)) if line][1:]
+        if job == "tickets-look":
+            # Redmine shows a "-" when nobody is the assignee.
+            found = [["" if cell == "-" else cell for cell in line] for line in found]
         if sorted(wanted) == sorted(found):
             return []
         return [f"out.csv: {sum(one in found for one in wanted)} of {len(wanted)} right, {len(found)} rows"]

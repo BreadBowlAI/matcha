@@ -365,3 +365,17 @@ The list leaves out what the app itself can take from a CSV file, like new issue
 - **Known before:** whoever wrote this has seen pictures of four pages of these apps, to see if the data is in there. Since the sixth test, Matcha was practised on WordPress with
   WooCommerce, and on the nine jobs of that test.
 - Whatever comes out is written down, also where Matcha is slower or wrong. We ran it ourselves, and that is said with it.
+
+**What the lot gave.** The list came with commit `b7c2c6891bab67a6f6e7f354f6b1aa205a66dbfb`, and that name drew these, written down on 2027-01-01 at 21:08 UTC, before any of them ran with a tool:
+
+| App     | To read                                  | To add                                  | To change                 |
+| ------- | ---------------------------------------- | --------------------------------------- | ------------------------- |
+| Redmine | subject, priority and assignee of issues | a comment on issues                     | the priority of issues    |
+| Redmine | the text of pages of the wiki            | versions with a name and a description  | the description of issues |
+| Ghost   | name and description of tags             | drafts of pages with a title and a text | the title of posts        |
+| Ghost   | title and tag of posts                   | drafts of posts with a title and a text | the name of tags          |
+
+`SEVENTH` in `jobs.py` has their names, and what the agents are told is in `text()` there. The checks were tried like this: with all 1,000 rows each of the 12 says "right", and with one row less,
+or with nothing done, each says "wrong". Three rows of each job were also done by hand-written clicks, without any of the four tools, and those are right too. This found two mistakes in the checks,
+which are mended: a post also shows the new name of its tag, and for "nobody is the assignee" both an empty cell and the "-" of the page are right. Whoever wrote this saw some of the pages while doing so. Matcha is still
+commit f6fda54.
