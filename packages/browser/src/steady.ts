@@ -9,8 +9,12 @@ const DROPPED =
 /** Such a change often comes as a few, right after each other. */
 const WAITS_MS = [100, 600];
 
-/** Chromium shows a page of its own for that. On a slow computer it comes when the next try is on its way. */
-const LATE = /interrupted by another navigation to "chrome-error:/;
+/**
+ * Chromium shows a page of its own for that, and after a while it asks for the same one again by itself. On a
+ * slow computer, both can come when the next try is on its way.
+ */
+const LATE =
+  /Navigation to "([^"]+)" is interrupted by another navigation to "(?:chrome-error:|\1")/;
 
 /** Asks again when the connection was lost on the way. Only for what changes nothing. */
 export async function steady<T>(ask: () => Promise<T>): Promise<T> {

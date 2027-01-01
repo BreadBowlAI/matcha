@@ -23,6 +23,9 @@ test('asks again when the connection was lost, but not for ever', async () => {
 test('goes on when the page that says so comes late, and gets in the way of the next try', async () => {
   // That try never got to the site, so it does not count.
   expect(await steady(after(lost, late, lost, late))).toBe('Tea');
+  // Or Chromium asks for the same page again, by itself.
+  const again = late.replace('chrome-error://chromewebdata/', 'https://shop.example/teas');
+  expect(await steady(after(lost, again))).toBe('Tea');
   const other = late.replace('chrome-error://chromewebdata/', 'https://shop.example/login');
   await expect(steady(after(other))).rejects.toThrow('interrupted');
 });
