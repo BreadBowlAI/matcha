@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,8 +18,14 @@ it('knows that a window is closed when Chromium lets go of the profile, and goes
     fs.openSync(profile + '/Local State', 'w');
     process.stdin.on('data', () => {
       if (file) fs.closeSync(file); else file = fs.openSync(profile + '/Default/Cookies', 'w');
+      console.log('done');
     });`;
   const program = spawn(process.execPath, ['-e', code, profile]);
+  // On a busy computer, two words that come right after each other are one.
+  const say = async (word: string) => {
+    program.stdin.write(word);
+    await once(program.stdout, 'data');
+  };
   let isClosed = false;
   const closed = lastWindowClosed(program.pid ?? 0, profile, over.signal).then(() => {
     isClosed = true;
@@ -26,10 +33,10 @@ it('knows that a window is closed when Chromium lets go of the profile, and goes
   const later = () => new Promise((resolve) => setTimeout(resolve, 2500));
   await later();
   expect(isClosed, 'before the first window').toBe(false);
-  program.stdin.write('open');
+  await say('open');
   await later();
   expect(isClosed, 'while it is open').toBe(false);
-  program.stdin.write('close');
+  await say('close');
   await closed;
   expect(program.exitCode).toBe(null);
   program.kill();
