@@ -106,6 +106,20 @@ describe('reading the same for a table', () => {
     await expect(read(['name=Gyokuro'], { steps })).rejects.toThrow('So nothing more was asked.');
   });
 
+  it('does not believe what the page of another one does not say', async () => {
+    const { read, browser } = await start();
+    const workOut = browser.workOut.getMockImplementation();
+    // Beside the name of each tea is the one of the week, and on the first page both are the same.
+    browser.workOut.mockImplementation(async (tab, values, seen) => ({
+      ...(await workOut?.(tab, values, seen)),
+      ...({ unsaid: values.id === '1' ? [] : ['name'] } as Awaited<
+        ReturnType<typeof browser.workOut>
+      >),
+    }));
+    const steps = ['go:/teas/{id}'];
+    await expect(read(['name=Gyokuro'], { steps })).rejects.toThrow('So nothing more was asked.');
+  });
+
   it('looks at the next one when one has nothing', async () => {
     const { read, opened } = await start({ ...teas, 40: {} });
     const done = await read(['name=Gyokuro']);

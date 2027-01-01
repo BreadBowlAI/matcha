@@ -50,7 +50,9 @@ function sentOf(sent: Sent): string {
   if (Array.isArray(sent)) return `[${sent.map(sentOf).join(', ')}]`;
   if (typeof sent !== 'object' || sent === null) return String(sent);
   if ('all' in sent) return groupOfAll(sent.all, sentOf);
-  if ('written' in sent) return `${sent.written}(${sentOf(sent.of)})`;
+  if ('written' in sent) {
+    return `${sent.written}(${[sent.of, ...(sent.rest ? [sent.rest] : [])].map(sentOf).join(', ')})`;
+  }
   const [[word, text] = ['', '']] = Object.entries(sent);
   return `${word}(${quoted(text)})`;
 }
@@ -282,10 +284,14 @@ declare module 'matcha' {
   interface Text {
     readonly text: true;
   }
-  /** Sends it the way that a form on a page does: send('POST /search', form({ q: '{words}' })). */
-  export function form(what: Record<string, Sent>): Text;
+  /**
+   * Sends it the way that a form on a page does: send('POST /search', form({ q: '{words}' })). With a page
+   * behind it, it is the form on that page, and all else in there goes along as the page has it:
+   * send('POST /tea/{id}/edit', form({ price: '{price}' }, page('/tea/{id}/edit'))).
+   */
+  export function form(what: Record<string, Sent>, rest?: Lent): Text;
   /** The same for a form that could have files in it, but has none: multipart/form-data. */
-  export function parts(what: Record<string, Sent>): Text;
+  export function parts(what: Record<string, Sent>, rest?: Lent): Text;
   /** Data that a site wants as a text, inside of other data: { variables: json({ id: '{id}' }) }. */
   export function json(what: Sent): Text;
   /** For a blank that the site wants as a number: { stars: number('{stars}') }. */

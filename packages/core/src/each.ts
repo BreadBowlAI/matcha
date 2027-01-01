@@ -12,6 +12,7 @@ const MOST_ROWS = 1000;
 /** Letters to show of all rows together. Programs that agents run in cut off what is much longer. */
 const MOST_LETTERS = 20_000;
 const MOST_NEWS = 5;
+const MOST_SPANS = 5;
 /** Enough of a value to know the row by. */
 const LONGEST_VALUE = 40;
 
@@ -220,22 +221,29 @@ function newsOf(ran: Ran[], numbers: number[]): string[] {
   const count = ran.filter(Boolean).length;
   return [...Map.groupBy(all, ({ notice }) => notice)].map(([notice, those]) => {
     const which = whichRows(those.map(({ number }) => number));
-    return those.length === count ? notice : `R${which.slice(1)}: ${notice}`;
+    return those.length === count ? notice : `${which.replace(/^r/, 'R')}: ${notice}`;
   });
 }
 
-export const whichRows = (numbers: number[]) =>
-  numbers.length === 1 ? `row ${numbers[0]}` : inWords(numbers);
+/** Like "row 7" or "rows 2,5-9". Hundreds of them are only counted, with a few to look at. */
+export function whichRows(numbers: number[]): string {
+  const spans = spansOf(numbers);
+  if (spans.length > MOST_SPANS) {
+    return `${numbers.length} rows (like ${spans.slice(0, MOST_SPANS).join(',')})`;
+  }
+  return numbers.length === 1 ? `row ${numbers[0]}` : inWords(numbers);
+}
 const rowIn = (name: string) => Number(/\d+/.exec(name)?.[0]);
 /** Like "rows 40-99", which is what "--rows" takes. */
-function inWords(numbers: number[]): string {
+const inWords = (numbers: number[]): string => `rows ${spansOf(numbers).join(',')}`;
+function spansOf(numbers: number[]): string[] {
   const spans: [number, number][] = [];
   for (const one of numbers) {
     const last = spans.at(-1);
     if (last && one === last[1] + 1) last[1] = one;
     else spans.push([one, one]);
   }
-  return `rows ${spans.map(([from, to]) => (from === to ? from : `${from}-${to}`)).join(',')}`;
+  return spans.map(([from, to]) => (from === to ? `${from}` : `${from}-${to}`));
 }
 const nameOf = (number: number | undefined, row: Row) => {
   const some = Object.entries(inShort(row)).map(

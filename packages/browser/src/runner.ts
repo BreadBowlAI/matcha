@@ -7,6 +7,8 @@ import type {
   Found,
   Glance,
   Hand,
+  Judging,
+  Landed,
   Look,
   Picture,
   Runner,
@@ -497,9 +499,10 @@ export class ChromiumRunner implements Runner {
     return { ...(data as object), ...(await this.#reader.elements(text, url, { wanted })) };
   }
 
-  async send({ fields, ...wanted }: Omit<Sending, 'do'>): Promise<SendAnswer> {
+  async send({ fields, ...wanted }: Omit<Sending, 'do'>, how: Judging = {}): Promise<SendAnswer> {
     this.#secrets.knows([wanted.address, ...textsAlong(wanted)].join('\n'));
-    const { text, ...answer } = await this.#reader.send(wanted);
+    const { text, hasLed, isKept, ...answer } = await this.#reader.send(wanted, how.same);
+    if (answer.isOther) return { ...answer, ...NO_DATA };
     const from = [answer.url, ...pagesIn(wanted)];
     // It is sent now. So from here on nothing may sound as if it was not.
     try {
@@ -508,7 +511,10 @@ export class ChromiumRunner implements Runner {
       const wants = Object.keys(fields).length > 0;
       const isSaid = answer.status >= 400 || isBotCheck(titleIn(text) ?? '');
       if (isSaid || (isWritten && !(wants && data !== undefined))) {
-        return { ...answer, ...NO_DATA, instead: await this.#wordsIn(text, from) };
+        const landed = hasLed && !isSaid && (await this.#landedOn(text, answer.url, how.words));
+        const instead = await this.#wordsIn(text, from);
+        const its = landed && { landed: { ...landed, ...(isKept !== undefined && { isKept }) } };
+        return { ...answer, ...NO_DATA, instead, ...its };
       }
       if (data === undefined) {
         const says = await this.#wordsIn(text, from);
@@ -528,6 +534,15 @@ export class ChromiumRunner implements Runner {
       return { ...answer, ...NO_DATA, unsure: error.message };
     }
   }
+
+  async landed(id: string, request: string, words: string[]): Promise<Landed | undefined> {
+    const page = await (await this.#tab(id)).landed(request);
+    return page && this.#landedOn(page.html, page.url, words);
+  }
+
+  #landedOn = async (html: string, url: string, words: string[] = []): Promise<Landed> => ({
+    ...{ url, isSeen: await this.#reader.says(html, url, words) },
+  });
 
   /** `from` is where it comes from first, and then the pages that would show it. */
   #safeFrom = (from: string[]) => async (text: string) =>
@@ -598,6 +613,7 @@ export class ChromiumRunner implements Runner {
       ask: (step) => this.#reader.ask(step),
       elements: this.#elements,
       form: (html, url, names) => this.#reader.form(html, url, names),
+      untouched: (...args) => this.#reader.untouched(...args),
       isSure,
     });
   }

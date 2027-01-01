@@ -158,10 +158,10 @@ export function censored(
         () => runner.get(wanted),
         [wanted.address, ...textsAlong(wanted)].join('\n'),
       ),
-    send: (wanted) =>
+    send: (wanted, how) =>
       door(
         (done) => [wanted.address, ...pagesIn(wanted), done?.url],
-        () => runner.send(wanted),
+        () => runner.send(wanted, how),
         [wanted.address, ...textsAlong(wanted)].join('\n'),
       ),
     sites: () => runner.sites(),
@@ -170,6 +170,7 @@ export function censored(
     workOut: (tab, values, seen, isSure) =>
       inTab(tab, () => runner.workOut(tab, values, seen, isSure), Object.values(values).join('\n')),
     requestOf: (tab, request) => inTab(tab, () => runner.requestOf(tab, request)),
+    landed: (tab, request, words) => inTab(tab, () => runner.landed(tab, request, words)),
     read: (visit) =>
       door(
         (done) => [visit.address, done?.url],

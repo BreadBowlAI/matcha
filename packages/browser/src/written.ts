@@ -10,11 +10,13 @@ import {
   nameInPage,
   type Path,
   type Place,
+  pairsOf,
   plainOf,
   type Sending,
   type Sent,
   type Spot,
   sentFrom,
+  textIn,
   whereIs,
   withAlong,
   withBlanksApart,
@@ -42,6 +44,8 @@ interface Made {
   request: Request;
   /** The page that made it. */
   from: string;
+  /** What the tab showed then. A form is on that page. */
+  on: string;
   /** Did the page do it by itself, when it opened? */
   byItself: boolean;
 }
@@ -53,6 +57,10 @@ interface Helpers {
   quiet: (address: string) => string;
   /** What the pages of this tab have asked by themselves. */
   others: Made[];
+  /** All that a browser would have sent for that form if nobody had touched it. Undefined when nobody knows. */
+  untouched?: (names: string[]) => Promise<[string, string][] | undefined>;
+  /** Then it has to be the form of that page, with something else in it. */
+  isForm?: boolean | undefined;
 }
 
 const typeOf = (request: Request) => request.headers()['content-type'] ?? '';
@@ -77,14 +85,20 @@ export async function sentPlaces(
   return whereIs(JSON.parse(await hide(JSON.stringify(plainOf(body)))), text);
 }
 
-const isHidden = (one: unknown) => typeof one === 'string' && /\[(?:hidden|secret)\b/.test(one);
+const isHidden = (one: unknown): boolean =>
+  Array.isArray(one)
+    ? one.some(isHidden)
+    : typeof one === 'string' && /\[(?:hidden|secret)\b/.test(one);
 
-/** What to write in a manifest to do the same as a page did, or why nobody can write that. */
+/**
+ * What to write in a manifest to do the same as a page did, or why nobody can write that. `kept` is what else was in
+ * the form of a page, and went along just like that.
+ */
 export async function stepFor(
   made: Made,
   places: Place[],
-  { cookies, hide, quiet, others }: Helpers,
-): Promise<{ step: Asking | Sending } | { why_not: string }> {
+  { cookies, hide, quiet, others, untouched, isForm: isItsForm }: Helpers,
+): Promise<{ step: Asking | Sending; kept?: Kept | undefined } | { why_not: string }> {
   const { request, from, byItself } = made;
   const method = request.method();
   if (![...methods, 'GET'].includes(method)) return no(`It is asked with ${method}`);
@@ -144,14 +158,23 @@ export async function stepFor(
     return lender && shortOf(quiet(lender.from).replace(/#.*/s, ''), from);
   };
   const isMissing: string[] = [];
+  const missingIn: Spot[] = [];
   const filled = withAlong(safe, (one, spot) => {
     if (!isHidden(one)) return one;
     const page = pageWith(spot);
     if (page) return { page };
     isMissing.push(`${spot.slice(1).join('.')}: ${String(one)}`);
+    missingIn.push(spot);
     return one;
   });
-  if (isMissing.length > 0) {
+  // What is hidden in a form stands on its page, and so does all else that nobody has changed there.
+  const isInForm =
+    isItsForm || (isMissing.length > 0 && missingIn.every(([where]) => where === 'body'));
+  const { kept, ...form } = (isInForm && (await asForm(what.body, filled.body, untouched))) || {};
+  if ('written' in form) {
+    filled.body = { ...form, rest: { page: shortOf(quiet(made.on).replace(/#.*/s, ''), from) } };
+  } else if (isItsForm) return no('It is not the form that is on its page');
+  else if (isMissing.length > 0) {
     const all = isMissing.slice(0, 3).join(', ');
     return no(`Something in it is hidden, and no page here sends that when it opens (${all})`);
   }
@@ -172,7 +195,46 @@ export async function stepFor(
     ? { do: 'get', ...(method === 'POST' && { method }), ...asking }
     : { do: 'send', method: method as Sending['method'], ...asking };
   const { length } = writeAsking(step);
-  return length > LONGEST ? no(`What it sends is ${length} letters long`) : { step };
+  return length > LONGEST ? no(`What it sends is ${length} letters long`) : { step, kept };
+}
+
+type Kept = Record<string, string>;
+
+/**
+ * What someone has changed in a form, and all else is as its page has it. What has to be hidden is never a
+ * change, because nobody saw it: many sites put another key in there each time. Undefined when something of the
+ * form did not go along, and nobody knows why.
+ */
+async function asForm(
+  sent: Sent | undefined,
+  safe: Sent | undefined,
+  untouched: Helpers['untouched'],
+): Promise<(Extract<Sent, { written: unknown }> & { kept: Kept }) | undefined> {
+  const [all, seen] = [fieldsOf(sent), fieldsOf(safe)];
+  const pairs = all && seen && (await untouched?.(Object.keys(all.fields)));
+  if (!pairs) return undefined;
+  const own = new Set(pairs.map(([name]) => name));
+  if ([...own].some((name) => !(name in all.fields))) return undefined;
+  const now = pairsOf(all.fields);
+  const isKept = ([name, one]: [string, Sent]) =>
+    own.has(name) && (isHidden(one) || textIn(now, name) === textIn(pairs, name));
+  const fields = Object.entries(seen.fields);
+  const changed = fields.filter((one) => !isKept(one));
+  // One that is hidden and not in the form is nothing that anyone can say.
+  if (changed.some(([, one]) => isHidden(one))) return undefined;
+  const kept = fields.filter((one) => isKept(one) && !isHidden(one[1]));
+  return {
+    ...{ written: all.way, of: { all: Object.fromEntries(changed) } },
+    kept: Object.fromEntries(kept.map(([name]) => [name, textIn(pairs, name)])),
+  };
+}
+
+function fieldsOf(body: Sent | undefined) {
+  if (typeof body !== 'object' || body === null || !('written' in body)) return undefined;
+  const { written: way, of } = body;
+  return way !== 'json' && typeof of === 'object' && of !== null && 'all' in of
+    ? { way, fields: of.all }
+    : undefined;
 }
 
 const no = (why: string) => ({ why_not: `${why}. So take the steps on the page instead.` });

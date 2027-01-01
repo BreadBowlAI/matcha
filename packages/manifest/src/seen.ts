@@ -54,8 +54,11 @@ const LONG = 40;
 /** The words are only a part of what is said there. More than that around them is another text. */
 const AROUND = 3;
 
-/** Does some data say what someone saw? They wrote it the way that the page has it, like "1,234". */
-function sayer(page: PageWords, text: string): (value: string) => 'all' | 'part' | undefined {
+/** Does some data say what someone saw, or is that a part of it? They wrote it the way that the page has it, like "1,234". */
+export function sayer(
+  page: PageWords,
+  text: string,
+): (value: string) => 'all' | 'part' | undefined {
   const wanted = page.said(text).ways[0]?.join(' ') ?? '';
   const isLink = /^(?:https?:)?\/\/?\S+$/.test(text);
   const whole = (address: string) => bare(URL.parse(address, page.url)?.href ?? address);

@@ -5,12 +5,14 @@ import {
   blanksOf,
   dataFrom,
   filled,
+  groupOf,
   inShort,
   isLent,
   madeIn,
   plainOf,
   readManifest,
   refusalIn,
+  restOf,
   type Seen,
   type Sending,
   type Sent,
@@ -19,6 +21,7 @@ import {
   waysIn,
   withAlong,
   withBlanksApart,
+  withForm,
   writeAsking,
   writeManifest,
   writtenOut,
@@ -152,6 +155,9 @@ describe('sending something to a site', () => {
     [`send('POST /a', {}, 'form')`, 'Only this can come after it: { read:'],
     [`send('POST /a', form('a'))`, 'Write it like: form({'],
     [`send('POST /a', parts('a'))`, 'Write it like: parts({'],
+    [`send('POST /a', form({ a: 'b' }, '/edit'))`, 'Say which page has that form: form({'],
+    [`send('POST /a', form({ a: 'b' }, cookie('c')))`, 'Say which page has that form: form({'],
+    [`send('POST /a', { a: form({ b: 'c' }, page('/d')) })`, 'A form of a page has to be all'],
     [`send('POST /a', { a: parts({ b: 'c' }) })`, 'has to be all that is sent'],
     [
       `send('POST /a', parts({}), { headers: { 'content-type': 'a' } })`,
@@ -237,6 +243,25 @@ describe('what a page has sent', () => {
     const file = '; filename="a.txt"\r\nContent-Type: text/plain';
     expect(sentFrom(`${part('a', 'b')}${part('c', 'd', file)}--x1--\r\n`, type)).toBeUndefined();
     expect(sentFrom(part('a', 'b'), type)).toBeUndefined();
+  });
+
+  it('can be the form of a page, with only some of it in other words', () => {
+    const step = `send('POST /tea/{id}', form({ price: '{price}' }, page('/tea/{id}/edit')))`;
+    expect(writeAsking(only(step))).toBe(step);
+    expect(blanksOf(tell(`[${step}]`))).toEqual(['id', 'price']);
+    const put = filled(only(step), { id: '7', price: '9' }) as Sending;
+    expect(restOf(put)).toEqual({ page: '/tea/7/edit', fields: { price: '9' } });
+    // Without that page nobody knows what else is in there.
+    expect(() => writtenOut(put.body)).toThrow();
+    const form = groupOf([
+      ['key', 'a+b'],
+      ['price', '5'],
+      ['tag', '1'],
+      ['tag', '2'],
+    ]);
+    expect(writtenOut(withForm(put.body, form))?.text).toBe('key=a%2Bb&price=9&tag=1&tag=2');
+    const inParts = `send('POST /tea', parts({ price: '{price}' }, page('/tea/new')))`;
+    expect(writeAsking(only(inParts))).toBe(inParts);
   });
 
   it('has no blanks of its own', () => {

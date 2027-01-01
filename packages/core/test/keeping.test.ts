@@ -40,6 +40,20 @@ async function start(worked: Partial<WorkedOut>, answer: Partial<DataAnswer> = {
 }
 
 describe('keeping what was just done', () => {
+  it('says what it leaves as it is when it is the form of a page', async () => {
+    const body = { written: 'form', of: { all: { price: '{price}' } } } as const;
+    const step: Sending = {
+      ...{ do: 'send', method: 'POST', address: '/teas/{id}', headers: {}, fields: {} },
+      body: { ...body, rest: { page: '/teas/{id}/edit' } },
+    };
+    const { keep } = await start({ ways: [way(step)], sent: ['r1'] });
+    const kept = await keep('price', ['id=7', 'price=9']);
+    expect(kept).toMatchObject({
+      steps: ["send('POST /teas/{id}', form({ price: '{price}' }, page('/teas/{id}/edit')))"],
+      notices: [expect.stringContaining('All else in that form stays as its page has it.')],
+    });
+  });
+
   it('tries it without the page, and then it is one command', async () => {
     const { browser, keep, manifests, matcha } = await start({ ways: [way(search)] });
     const kept = await keep('find', ['words=green tea'], { about: 'words: like green tea' });

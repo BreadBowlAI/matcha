@@ -226,6 +226,8 @@ say the same wrong thing. Issue 312 doesn't. So the second row is the one that i
 | It did not say if that one worked                                     | Stops, and names the rows that nobody has tried                                               |
 | Five in a row don't work                                              | Stops                                                                                         |
 | Each row makes something new, and the page sends what it filled in    | Does each row on a page, and says that `--new` would make it quick ([why](#sending-a-change)) |
+| The page makes up something for each new one, like a color            | The same. With `--new`, all those without a page get the same color, and it says so           |
+| It goes up each time, like INV-41 and INV-42                          | Does each row on a page, also with `--new`. Nobody else can have the same number              |
 
 **Reading goes the same way.** Someone says what the page of the first row has, and gets it for all of them:
 
@@ -237,13 +239,33 @@ Matcha looks for these two in all that the page got from its site. That shows wh
 the page of the row that is least like the first. Does that page ask in the same way, and get the same? Then the others are asked without
 a page.
 
-| What is there                                                     | What Matcha does                                               |
-| ----------------------------------------------------------------- | -------------------------------------------------------------- |
-| It is on two pages, and a step goes to the second one             | Asks for both                                                  |
-| The page has another word for it than the site, like "High" for 4 | Reads that one on the page of each row, and the others without |
-| The second row has nothing there                                  | Looks at the next one                                          |
-| The page of the second row asks in another way                    | Reads each row on its page. When steps lead there, it stops    |
-| The first page does not say it                                    | Stops, leaves that page open, and says what it does say        |
+| What is there                                                     | What Matcha does                                                             |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| It is on two pages, and a step goes to the second one             | Asks for both                                                                |
+| The page has another word for it than the site, like "High" for 4 | Reads that one on the page of each row, and the others without               |
+| The site says only its number, like `project_id: 2`               | Looks for a list that has the name for it. [See below](#a-number-for-a-name) |
+| It is in a field of a form, or the one that is picked there       | Reads it there, and never one of the others that could be picked             |
+| The second row has nothing there                                  | Looks at the next one                                                        |
+| The page of the second row asks in another way                    | Reads each row on its page. When steps lead there, it stops                  |
+| The first page does not say it                                    | Stops, leaves that page open, and says what it does say                      |
+
+**When Matcha isn't sure, it asks.** A menu has the names of all projects, and the first page says one of them too. Then one page
+can't show which of the two places is the right one. As long as both say the same, that is the answer. As soon as they don't, it
+stops, names the row, and says what each of them says. Someone looks at that one page, and then it is clear for all of them.
+
+#### A number for a name
+
+The page of a task says "Office". What the site sent for it says `project_id: 4`, and the names of all projects are in another
+answer. Then it takes two questions:
+
+```
+get('/api/tasks/{id}', { title: 'title', project_id: 'project_id' })
+get('/api/projects', { project: '[id={project_id}].title' })
+```
+
+Matcha finds that by itself. What has the number has to be called like the list, or like what someone asks for: many things
+have the number 4. And then the page of a second row has to say the name that came out of it. The list is the same for all rows,
+so the site is asked for it only once.
 
 The answer always says which rows went which way. Nothing of this is kept: for the next time there is
 [`keep`](#kept-from-what-you-did).
@@ -363,6 +385,8 @@ So before `keep` writes down a change, it looks at everything that went along wi
 What then?
 
 - **`PATCH` says by its own rules that only this changes.** So Matcha leaves the rest out, and says what it left out.
+- **A form on a page of that thing is sent from its own page each time.** So each one has its own title in there, and only
+  what was changed is different ([how](#what-can-be-sent)).
 - **For all others, nothing is kept.** It names what went along. The steps on the page are the right way then: there, each one
   has its own title in the form.
 
@@ -769,6 +793,41 @@ when it has none, and that is `parts({ text: '{text}' })`. Some sites want data 
 there is `json({ … })`. A blank is always a text. For a site that wants a number there is `number('{stars}')`, and when that is
 no number, nothing is sent. What goes in a blank is never read as a part of the rest:
 a text with quotes or brackets in it stays a text.
+
+**A form of a page needs that page.** Most sites put a code in each form that is good for one time, and a form that changes
+something comes with all that is there already. So a step can say which page has the form, and only what should be different:
+
+```ts
+import { form, page, send, site } from 'matcha';
+
+export default site('linkedin.com', {
+  shortcuts: {
+    // id: the number of the talk. note: what to write there.
+    note: [send('POST /talks/{id}/edit', form({ note: '{note}' }, page('/talks/{id}/edit')))],
+  },
+});
+```
+
+```
+  asks for the page,             puts in only what           and sends all of it,
+  which is one question          the step says               like a browser does
+┌─────────────────────┐        ┌─────────────────────┐      ┌─────────────────────┐
+│ code:   (one time)  │        │ code:   the same    │      │ The title is still  │
+│ title:  its own     │ ─────► │ title:  the same    │ ───► │ its own, and the    │
+│ note:   empty       │        │ note:   {note}      │      │ note is new         │
+└─────────────────────┘        └─────────────────────┘      └─────────────────────┘
+```
+
+No agent ever sees that code. Nothing in the page runs, and it is never drawn. `do` with a table and `keep` find this out by
+themselves: they compare what was sent with the form as the page had it before anybody touched it.
+
+| What is there                                                       | What Matcha does                                                            |
+| ------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| The page of this row has no such form                               | Sends nothing, and says so                                                  |
+| Something in the form was alike in all rows so far, and is not here | Sends nothing. This row is done on the page, and teaches what belongs there |
+| The site leads on to the same kind of page as for the first rows    | It worked, if that page says what the steps look for                        |
+| It leads back to the form                                           | Asks for the form once more. It worked, if what was sent is in there now    |
+| It leads to another page, or the form doesn't have it               | Nobody can tell, so it says that, with the row                              |
 
 `cookie('csrf')` repeats a cookie of the site, in a header or in what is sent. Many sites want that, to know that it comes from
 a page of theirs. The agent never sees what is in it.

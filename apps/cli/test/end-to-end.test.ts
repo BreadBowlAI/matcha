@@ -414,6 +414,113 @@ describe('matcha, from end to end', () => {
     expect(all.of('POST')).toHaveLength(4);
   });
 
+  it('sends a form with a key in it for a whole table, and opens only a few pages', async () => {
+    const { teas } = site.book;
+    const input =
+      'name,note\nMatcha,"Sift, then whisk"\nOolong,Half way\nRooibos,No tea\nChai,With milk\n';
+    const fill = ['Name={name}', 'Kind=Green', 'Note={note}', 'Save', 'see:{name}'];
+    const made = await run(['do', `${site.origin}/forms/teas/new`, ...fill, '--each', '-'], {
+      input,
+    });
+    expect(made).toMatchObject({ code: 0, err: '' });
+    expect(made.out).toContain('Done: all 4.');
+    expect(made.out).toContain('It did rows 1-2 on the page, and the others');
+    expect(made.out).toMatch(/^Chai,With milk,\/forms\/teas\/\d+$/m);
+    const last = [...teas.values()].slice(-4);
+    expect(last.map(({ name, kind }) => [name, kind])).toEqual(
+      ['Matcha', 'Oolong', 'Rooibos', 'Chai'].map((name) => [name, '3']),
+    );
+    expect(last[0]).toEqual({ name: 'Matcha', kind: '3', note: 'Sift, then whisk', isSold: false });
+  });
+
+  it('leaves all else in a form as each page has it, and never what a step has set', async () => {
+    const { teas } = site.book;
+    const before = new Map(teas);
+    // Two that are black already come first, so nothing shows there that someone picks it.
+    const input = 'id\n12\n13\n14\n15\n16\n';
+    const words = ['do', `${site.origin}/forms/teas/{id}/edit`, 'Kind=Black', 'Save', 'see:Saved'];
+    const done = await run([...words, '--each', '-'], { input });
+    expect(done).toMatchObject({ code: 0, err: '' });
+    expect(done.out).toContain('Done: all 5.');
+    expect(done.out).toMatch(/It did rows 1,3[,-]5 on the page, and the others/);
+    for (const id of ['12', '13', '14', '15', '16']) {
+      expect(teas.get(id)).toEqual({ ...before.get(id), kind: '5' });
+    }
+    expect(site.book.refused).toBe(0);
+  });
+
+  it('makes many new ones from a page that picks a color for each', async () => {
+    const input = 'title\nRed tea\nOld tea\nFine tea\nLate tea\nNew tea\n';
+    const words = ['do', `${site.origin}/forms/labels/new`, 'Title={title}', 'Make it'];
+    const { labels } = site.book;
+    const done = await run([...words, 'see:It is made', '--new', '--each', '-'], { input });
+    expect(done).toMatchObject({ code: 0, err: '' });
+    expect(done.out).toContain('Done: all 5.');
+    expect(done.out).toContain('The page makes up another color each time.');
+    expect(labels.map(({ title }) => title).toSorted()).toEqual([
+      'Fine tea',
+      'Late tea',
+      'New tea',
+      'Old tea',
+      'Red tea',
+    ]);
+    expect(new Set(labels.map(({ color }) => color)).size).toBe(2);
+    expect(site.seen.filter((one) => one === 'GET /forms/labels/new')).toHaveLength(2);
+  });
+
+  it('looks up what something belongs to, when its data has only a number for that', async () => {
+    const input = 'id\n101\n102\n103\n250\n';
+    const wants = ['--want', 'label=Cups', '--want', 'shelf=Middle'];
+    const before = site.seen.length;
+    const done = await run(['do', `${site.origin}/keeping/crate/{id}`, ...wants, '--each', '-'], {
+      input,
+    });
+    expect(done).toMatchObject({ code: 0, err: '' });
+    expect(done.out).toContain(
+      'id,label,shelf\n101,Cups,Middle\n102,From the Cellar,Top\n103,Pots,Cellar\n250,Lids,Cellar',
+    );
+    expect(done.out).toContain('asked the site for the others in the same way, without a page');
+    const seen = site.seen.slice(before);
+    const pages = seen.filter((one) => one.startsWith('GET /keeping/crate/'));
+    expect([...new Set(pages)]).toEqual(['GET /keeping/crate/101', 'GET /keeping/crate/250']);
+  });
+
+  it('asks which one it is, when the first page has the same in two places', async () => {
+    const box = `${site.origin}/keeping/box/`;
+    const words = ['do', `${box}{id}`, '--want', 'shelf=Middle', '--each', '-'];
+    const first = await run(words, { input: 'id\n1\n4\n2\n3\n5\n' });
+    expect(first.code).toBe(1);
+    const said = first.out + first.err;
+    expect(said).toContain('Not sure about shelf. It could be "');
+    expect(said).toContain('and say which one it is, with "learn".');
+    expect(said).toContain('1,Middle\n4,Middle');
+    expect(said).not.toMatch(/^[235],/m);
+    const [tab = ''] = /^t\d+/.exec(await matcha('open', `${box}2`)) ?? [];
+    await matcha('learn', tab, 'shelf=Cellar');
+    const again = await run(words, { input: 'id\n1\n4\n2\n3\n5\n' });
+    expect(again).toMatchObject({ code: 0, err: '' });
+    expect(again.out).toContain('id,shelf\n1,Middle\n4,Middle\n2,Cellar\n3,Top\n5,Cellar');
+  });
+
+  it('reads what is in the fields of a form, and which one is picked in a list', async () => {
+    const input = 'id\n11\n13\n15\n16\n';
+    const wants = ['--want', 'name=Gyokuro', '--want', 'kind=Green'];
+    const edit = `${site.origin}/forms/teas/{id}/edit`;
+    const { teas } = site.book;
+    teas.set('11', { name: 'Gyokuro', kind: '3', note: 'Gyokuro is shaded', isSold: false });
+    teas.set('13', { name: 'Ceylon', kind: '5', note: '', isSold: false });
+    teas.set('15', { name: 'Silver needle', kind: '8', note: 'Gyokuro', isSold: true });
+    // Nobody has picked a kind for this one, so the list shows only a line.
+    teas.set('16', { name: 'Keemun', kind: '', note: '', isSold: false });
+    const done = await run(['do', edit, ...wants, '--each', '-'], { input });
+    expect(done).toMatchObject({ code: 0, err: '' });
+    expect(done.out).toContain(
+      'id,name,kind\n11,Gyokuro,Green\n13,Ceylon,Black\n15,Silver needle,White',
+    );
+    expect(done.out).toMatch(/^16,Keemun,$/m);
+    expect(done.out).toContain('asked the site for the others in the same way, without a page');
+  });
+
   it('reads the same for a table in one command, also from two pages of each', async () => {
     const input = 'tea\nhojicha\ngyokuro\nsencha\n';
     const place = `${site.origin}/keeping/jar/{tea}`;

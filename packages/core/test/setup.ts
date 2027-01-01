@@ -249,6 +249,9 @@ export function setup(readings: Found[] = [], more: Partial<Parts> = {}, map?: S
           },
         }),
       ),
+      landed: vi.fn(
+        async (..._: Parameters<Runner['landed']>): ReturnType<Runner['landed']> => undefined,
+      ),
       read: vi.fn(async (_visit: Visit) => readings.shift() ?? found({})),
       findAgain: vi.fn(async (): Promise<PageKind | undefined> => undefined),
       teach: vi.fn(async (): Promise<Taught> => {

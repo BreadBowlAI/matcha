@@ -220,6 +220,7 @@ export class Acting {
     };
     tab.opened = undefined;
     tab.wantsFile = false;
+    tab.keepFresh();
     await loading.watch(await tab.frameOf(ref));
     return (how) => this.#changed(tab, seen, done, how);
   }

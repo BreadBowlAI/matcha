@@ -133,6 +133,15 @@ describe('the other fields of a form', () => {
     expect(copiedIn(label, filled)?.names).toContain('order');
   });
 
+  it('has nothing of this one when all the rest is from its page', () => {
+    const { body, ...step } = save({});
+    const rest = { page: '/ada/{repo}/settings' };
+    const whole = { ...step, body: { ...(body as object), rest } as Sent };
+    const here = { values: given, before: [], from, form: settings };
+    expect(copiedIn(save({}), here)).toEqual({ names: ['website'] });
+    expect(copiedIn(whole, here)).toBeUndefined();
+  });
+
   it('sees a hidden id of that one', () => {
     const say = send('POST /ada/{repo}/say', form({ text: '{about}', repo_id: '7431', yes: '1' }));
     const hidden = [field('text'), field('repo_id', '7431', true), field('yes', '1', true)];

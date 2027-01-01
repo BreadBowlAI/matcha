@@ -43,6 +43,9 @@ Later the spots **vote**. Two thirds of those that say something have to agree. 
 
 - **One page can mislead.** On a second page, spots that were right by luck drop out. On the real pages we
   tried, one lesson gave 246 right answers and 4 wrong ones out of 260. After two lessons it was 195 out of 195.
+- **The same words can stand in two places,** like in a menu and in the page itself. After one lesson nobody knows which place
+  is the right one. So the two thirds count for each place alone, and all places have to say the same. A second page
+  that says something else shows which of them are right.
 - **Two rows teach a list.** What the rows share is what a row looks like. Things that a site spreads over
   several rows, like a title and then its author, are put together.
 - **A choice is read from its group.** The word "Dark" is on a settings page whether it is picked or not. So Matcha

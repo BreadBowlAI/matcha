@@ -26,7 +26,7 @@ Write it as for one, with the columns of the table in `{}`, and give it the tabl
 
 ```sh
 matcha do "shop.example.com/orders/{number}" "Mark as sent" see:Sent --each orders.csv
-matcha do shop.example.com/customers/new "Name={name}" "Email={email}" Save see:Saved --each all.csv
+matcha do shop.example.com/customers/new "Name={name}" "Email={email}" Save see:Saved --new --each all.csv
 # To read: open the first one, and say what it has, just as it is there. Then the same for all of them.
 matcha do "shop.example.com/orders/{number}" --want total=12.50 --want state=Sent --each orders.csv --to out.csv
 ```
@@ -36,6 +36,7 @@ matcha do "shop.example.com/orders/{number}" --want total=12.50 --want state=Sen
   take seconds. Is it not sure? Then it does each one on the page.
 - The first row goes alone. Is a name wrong? Then nothing else is tried, and you see what is there. Nothing is sent twice.
 - **It changes only what you say.** What else a row has stays as it is.
+- **`--new`** says that each row makes something new, and changes nothing that is there. Then all get what the page fills in.
 - You see what the site made of each, or what it has. That is the proof, so don't look at them again.
 
 ## What a page looks like
@@ -135,6 +136,7 @@ matcha screenshot example.com/chart                  # opens it first
 
 - `Norway=on` is one more in a list where several can be picked. `"Size=33.8 oz"` picks "33.8 oz $49.00".
 - The words before a field are its name too, and so is the head of its column: `Brand=Acme` filters a table.
+- A field with no name at all is called what it is: `"textbox=Seen it"`, when it is the only one like that.
 - `at:120,80` presses that place in the picture of `screenshot`: 120 from the left, and 80 from the top.
 
 **Lines for `all`**
@@ -226,7 +228,7 @@ back, it is kept.** The answer shows the first rows and the steps.
 One command does up to 1000 rows: add customers, close issues, read orders. No loop, and not a command for each:
 
 ```sh
-matcha do shop.example.com/customers/new "Name={name}" "Email={email}" Save see:Saved --each all.csv
+matcha do shop.example.com/customers/new "Name={name}" "Email={email}" Save see:Saved --new --each all.csv
 ```
 
 ```
@@ -245,7 +247,7 @@ Cy Moe,cy@example.com,/customers/312
 - **Nothing is sent twice.** Is there a row with something missing? Then nothing is done. The first row goes alone, and if it does
   not work, no other is tried. "Not done: rows 40-99" were not tried: put right what it says, and go on with `--rows 17,40-99`.
 - **"It did each row on a page"?** Then it is done too, only slower. It says why. Does each row make something new, and the page
-  sends along what it had filled in? Then `--new` makes it quick.
+  sends along what it had filled in, like a color? Then `--new` makes it quick, and all get the same there.
 - **For reading,** each thing that you want gets its own `--want`, with what the page of the first row has for it. `--to out.csv`
   makes a file with all that came back, beside what it was for. Never type a table again by hand.
 - **Something that you kept works the same:** `matcha run a.example.com add-customer --each all.csv`. Only a few:
@@ -432,6 +434,7 @@ export default site('linkedin.com', {
 | `{ read: { id: 'comment.id' } }`       | what to read from the answer. The next steps can use `{id}`                    |
 | `{ headers: { 'x-app': 'web' } }`      | what else the page sends along. `cookie('…')` works here, and in what you send |
 | `form({ text: '{text}' })`             | sends it the way a form on a page does, and not as JSON                        |
+| `form({ text: '{text}' }, page('/x'))` | the form that is on that page, with all that is in it, and only this changed   |
 | `parts({ text: '{text}' })`            | the same for `multipart/form-data`, as long as no file is in it                |
 | `json({ id: '{id}' })`                 | data as a text, inside of other data or of a form                              |
 

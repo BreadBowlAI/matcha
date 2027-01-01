@@ -32,16 +32,20 @@ import {
   addressOf,
   along,
   type Field,
+  groupOf,
   isLent,
+  pairsOf,
+  restOf,
   type Sending,
   type Wanted,
+  withForm,
   writtenOut,
 } from '@matcha/manifest';
 import { MatchaError, sameSite } from '@matcha/protocol';
 import type { BrowserContext, ElementHandle, Page, Request, Response } from 'playwright-core';
 import { BlankPages } from './blank-pages.ts';
 import { readElements, type Written } from './elements.ts';
-import { readForm } from './form.ts';
+import { hasKept, hasSame, type Rest, readForm, readRest, saysAll } from './form.ts';
 import { Lending } from './lending.ts';
 import { fileIn, Loading, outlineOf } from './loading.ts';
 import { type Taken, takePieces } from './pieces.ts';
@@ -49,7 +53,7 @@ import { newPage } from './quiet.ts';
 import type { Secrets } from './secrets.ts';
 import { shut } from './session.ts';
 import { steady } from './steady.ts';
-import { isDownload } from './tab.ts';
+import { type Fresh, isDownload } from './tab.ts';
 
 const LOAD_MS = 20_000;
 /** Giving up on something that was sent helps nobody, so a slow site has more time for it. */
@@ -305,6 +309,38 @@ export class Reader {
     return this.#blank.on(url, (page) => page.evaluate(readForm, { html, names }));
   }
 
+  /** All that a browser would send for the form of this page that goes there, when nobody has touched it. */
+  untouched({ html, url }: Fresh, to: string, names: string[]) {
+    return this.#blank.on(url, (page) => page.evaluate(readRest, { html, url, to, names }));
+  }
+
+  /** The same for the page at this address, the way it is now. */
+  async #formAt(page: string, to: string, names: string[]): Promise<Rest> {
+    const { status, text, url } = await this.ask({ address: page, headers: { accept: A_PAGE } });
+    const { host, pathname } = new URL(page);
+    if (status >= 400) {
+      const problem = `${pathname} answered ${status}, so there is no form, and nothing was sent.`;
+      throw new MatchaError('NOT_FOUND', problem, { next: `open ${host}${pathname}` });
+    }
+    const form = await this.untouched({ html: text, url }, to, names);
+    if (form) return form;
+    const at = new URL(url).pathname;
+    const moved = at === pathname ? '' : ` It leads to ${at}, so maybe someone has to sign in.`;
+    const problem = `${pathname} has no form for ${new URL(to).pathname}, so nothing was sent.${moved}`;
+    throw new MatchaError('NOT_FOUND', problem, { next: `open ${host}${pathname}` });
+  }
+
+  /** Was it saved? The page with the form says what is there now, whoever asks. */
+  async #keeps({ page, fields }: NonNullable<ReturnType<typeof restOf>>, to: string) {
+    const form = await this.#formAt(page, to, Object.keys(fields)).catch(() => undefined);
+    return form !== undefined && hasKept(form, pairsOf(fields));
+  }
+
+  /** Are all of these words on a page that came back? Nothing of that page runs. */
+  says(html: string, url: string, words: string[]): Promise<boolean> {
+    return this.#blank.on(url, (page) => page.evaluate(saysAll, { html, words }));
+  }
+
   /**
    * What the page needs to ask it. Another host is asked by the page that has lent something for it, so
    * it is up to that host if the page may read the answer, like always.
@@ -317,12 +353,15 @@ export class Reader {
     const what = { headers, ...(query && { query }), ...(body !== undefined && { body }) };
     const { filled, origin, ...lent } = await this.#lending.fill(what, where);
     const isOther = origin !== undefined && !sameSite(new URL(origin).host, new URL(address).host);
-    const written = writtenOut(filled.body);
+    const rest = restOf(filled);
+    const form = rest && (await this.#formAt(rest.page, address, Object.keys(rest.fields)));
+    const written = writtenOut(form ? withForm(filled.body, groupOf(form.pairs)) : filled.body);
     const said = Object.entries(filled.headers).map(([name, value]) => [name.toLowerCase(), value]);
     const how: How = {
       method,
       headers: {
         ...(written && { 'content-type': written.type }),
+        ...(form && { accept: A_PAGE }),
         ...(Object.fromEntries(said) as Record<string, string>),
       },
       ...(written && { body: written.text }),
@@ -335,21 +374,28 @@ export class Reader {
       const about = { origin };
       await this.#options.context.grantPermissions(['local-network-access'], about);
     }
-    return { from, to, how, ...lent };
+    return { from, to, how, rest, form, ...lent };
   }
 
   /**
    * Sends something the way the site's own pages do, and only once. The browser goes along with nothing
    * here: where the site sends it on to, says if it was taken already, or has to go there instead.
+   *
+   * With `same`, that has to be in the form of the page. If it has something else there, nothing is sent.
    */
-  async send({ address, method, ...what }: Omit<Sending, 'do' | 'fields'>): Promise<Answered> {
+  async send(
+    { address, method, ...what }: Omit<Sending, 'do' | 'fields'>,
+    same: Record<string, string> = {},
+  ): Promise<Answered> {
     const first = this.#check(address);
     const { host } = new URL(first);
     let at = first;
     for (let hops = 0; hops < MOST_HOPS; hops++) {
-      const { from, how, to, forget } = await this.#ready(what, {
+      const { from, how, to, rest, form, forget } = await this.#ready(what, {
         ...{ method, address: at, ms: LENT_MS },
       });
+      if (form && !hasSame(form.pairs, same))
+        return { url: at, status: 0, text: '', isOther: true };
       const send = (page: Page) => this.#sendFrom(page, to, how);
       const { to: on, ...answer } = await this.#blank.on(from.page, send, from.host);
       const { status } = answer;
@@ -365,7 +411,12 @@ export class Reader {
         // It was taken, and what came of it is there. The browser would go and look too.
         const { 'content-type': _, ...headers } = how.headers;
         const seen = await this.ask({ address: next.href, headers }).catch(() => undefined);
-        if (seen && seen.status < 400) return seen;
+        if (seen && seen.status < 400) {
+          // Many sites lead back to the form when it was taken, and also when it was not.
+          const isBack = rest && new URL(rest.page).pathname === new URL(seen.url).pathname;
+          const isKept = isBack ? await this.#keeps(rest, address) : undefined;
+          return { ...seen, hasLed: true, ...(isKept !== undefined && { isKept }) };
+        }
         const why = seen ? `answered ${seen.status}` : 'did not open';
         const unsure = `${host} shows what came of it on another page, and that one ${why}.`;
         return { url: next.href, status, text: '', unsure };
@@ -668,11 +719,20 @@ interface Answered {
   status: number;
   text: string;
   unsure?: string;
+  /** It was taken, and the site led on to this page. */
+  hasLed?: boolean;
+  /** That was the page with the form again, and it says now what was sent. */
+  isKept?: boolean;
+  /** Nothing was sent, because there is something else in the form of this page. */
+  isOther?: boolean;
 }
 
 /** With these, not one byte has left. */
 const NEVER_LEFT =
   /ERR_(?:NAME_NOT_RESOLVED|CONNECTION_REFUSED|ADDRESS_|UNSAFE_PORT|CERT_|SSL_VERSION|TUNNEL_|PROXY_)/;
+
+/** What a browser says that it wants when someone goes somewhere. Some sites answer with data to others. */
+const A_PAGE = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8';
 
 /** Whoever asks is not known there any more, or never was. So nothing was done. */
 const REFUSED = [401, 403, 419];

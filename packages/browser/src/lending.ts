@@ -3,6 +3,9 @@ import {
   along,
   groupFrom,
   isLent,
+  isRest,
+  type Leaf,
+  type Lent,
   type Seen,
   type Spot,
   seenAt,
@@ -101,7 +104,11 @@ export class Lending {
     { method, address, ms = Infinity }: { method: string; address: string; ms?: number },
   ): Promise<Filled<T>> {
     const question = { method, url: new URL(address) };
-    const lent = along(what).flatMap(({ leaf, spot }) => (isLent(leaf) ? [{ leaf, spot }] : []));
+    // All the rest of a form is nothing that a page sends by itself.
+    const isLoan = (leaf: Leaf, spot: Spot): leaf is Lent => isLent(leaf) && !isRest(spot);
+    const lent = along(what).flatMap(({ leaf, spot }) =>
+      isLoan(leaf, spot) ? [{ leaf, spot }] : [],
+    );
     if (lent.length === 0) return { filled: what };
     const cookieOf = await this.#cookiesOf(
       address,
@@ -117,7 +124,7 @@ export class Lending {
       loans.set(page, await this.#loan(page, question, spots, since));
     }
     const filled = withAlong(what, (leaf, spot) => {
-      if (!isLent(leaf)) return leaf;
+      if (!isLoan(leaf, spot)) return leaf;
       if ('cookie' in leaf) return cookieOf(leaf.cookie);
       return loans.get(leaf.page)?.loan.values.get(String(spot)) ?? '';
     });

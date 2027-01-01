@@ -629,6 +629,12 @@ describe('a shortcut that asks for data', () => {
       browser.get.mockImplementation(async ({ address }) =>
         address.endsWith('/8') ? answer({ values: {} }) : answer({ values: { title: 'Tea' } }),
       );
+      // Hundreds of numbers help nobody, so it counts them.
+      const mixed = ['Pot', 'Tea', 'Mug', 'Tea', 'Mug', 'Tea', 'Mug', 'Tea', 'Mug', 'Tea', 'Mug'];
+      const long = [...mixed, 'Tea', 'Tea', 'Mug'].map((title) => `a,${title}`);
+      expect((await runEach('write', ['repo,title', ...long].join('\n'))).notices).toContain(
+        `7 rows (like 2,4,6,8,10): ${same}`,
+      );
       expect((await runEach('issue', 'repo,number\na,7\na,8\nb,8')).notices).toEqual([
         'Nothing came back for rows 2-3, so they are not in the table here.',
       ]);

@@ -10,12 +10,15 @@ import {
   plain,
   textOf,
 } from './fields.ts';
-import { type Seen, seenIn } from './seen.ts';
+import { joinedIn } from './joins.ts';
+import { type Seen, sayer, seenIn } from './seen.ts';
 import {
   type Asking,
   addressOf,
   calledAt,
+  isLent,
   isNumber,
+  isRest,
   type Leaf,
   namesAlong,
   type Sending,
@@ -92,6 +95,8 @@ const isMade = (text: string) => !/[,;|]\s/.test(text) && text.split(/[,;|]/).le
 interface Spot {
   called: string;
   text: string;
+  /** In the address of the page that the rest of a form is from. */
+  isRest?: boolean;
 }
 
 /** What kind of data an address gives, like the end of "tea.json". It is no part of what is asked for. */
@@ -107,6 +112,9 @@ function withValues(
   const next = withAlong(step, (leaf: Leaf, way): Sent => {
     const isCounted = typeof leaf === 'object' && leaf !== null && 'number' in leaf;
     if (typeof leaf === 'object' && leaf !== null && 'page' in leaf) {
+      if (isRest(way)) {
+        return { page: inAddress(leaf.page, (spot) => put({ ...spot, isRest: true })) };
+      }
       // What a page lends does not depend on what someone was looking for there.
       const [page = '', search] = leaf.page.split('?');
       const isAsked = search !== undefined && asked.some((one) => says(search, one));
@@ -121,7 +129,12 @@ function withValues(
     // A number stays a number.
     return isOnly(changed) ? { number: changed } : leaf;
   });
-  const [, path = '', query, place = ''] = /^([^?#]*)(?:\?([^#]*))?(.*)$/s.exec(step.address) ?? [];
+  return { ...next, address: inAddress(step.address, put) };
+}
+
+/** An address with something else for each part of it. */
+function inAddress(whole: string, put: (spot: Spot) => string | undefined): string {
+  const [, path = '', query, place = ''] = /^([^?#]*)(?:\?([^#]*))?(.*)$/s.exec(whole) ?? [];
   const [, host = '', ways = ''] = /^(https?:\/\/[^/]*)?(.*)$/s.exec(path) ?? [];
   const inPath = ways.split('/').map((part) => {
     const [kind = ''] = KIND.exec(part) ?? [];
@@ -136,8 +149,7 @@ function withValues(
     const changed = text && put({ called: decoded(pair.slice(0, at)), text });
     return changed ? `${pair.slice(0, at)}=${encoded(changed)}` : pair;
   });
-  const address = `${host}${inPath.join('/')}${inQuery ? `?${inQuery.join('&')}` : ''}${place}`;
-  return { ...next, address };
+  return `${host}${inPath.join('/')}${inQuery ? `?${inQuery.join('&')}` : ''}${place}`;
 }
 
 const says = (search: string, value: string) =>
@@ -174,7 +186,8 @@ function withBlanks(step: Asking | Sending, values: Record<string, string>, isAs
     .filter((name) => small(values[name] ?? ''))
     .sort((a, b) => (values[b] ?? '').length - (values[a] ?? '').length);
   const spots: Spot[] = [];
-  withValues(step, (spot) => void spots.push(spot));
+  // The page of a form has the same parts in its address, and they are the same ones.
+  withValues(step, (spot) => void (spot.isRest || spots.push(spot)));
   const unclear: string[] = [];
   for (const name of names) {
     const value = values[name] ?? '';
@@ -245,8 +258,8 @@ function withBlanks(step: Asking | Sending, values: Record<string, string>, isAs
 function finished(step: Asking | Sending): Asking | Sending {
   const next = withAlong(step, (leaf): Sent => {
     if (typeof leaf === 'string') return written(leaf);
-    const isCounted = typeof leaf === 'object' && leaf !== null && 'number' in leaf;
-    return isCounted ? { number: written(leaf.number) } : leaf;
+    if (typeof leaf !== 'object' || leaf === null || 'cookie' in leaf) return leaf;
+    return isLent(leaf) ? { page: written(leaf.page) } : { number: written(leaf.number) };
   });
   const inPath = (path: Path): Path =>
     path.map((part) => {
@@ -508,6 +521,25 @@ function whyNotTaken({ name, path, count, others }: Doubt, value = ''): string {
   return `${name}=${JSON.stringify(value)} is only there as one of ${count} things in a list${some && `, beside ${some}`}. Nothing says that they all are a ${name}, so nothing was kept. Do you want that whole list? Then say something else too that is in the same row, or put it in the manifest yourself: ${name}: '${textOf(path)}'. If not, leave ${name} out.`;
 }
 
+/** One that says a part of what someone saw. */
+interface Part {
+  step: Asking;
+  one: Once;
+  shown: ShownParts;
+}
+
+interface Help {
+  /** Reads the form that some request was sent with, on the page that it came from. */
+  formOf?: (request: string, names: string[]) => Promise<Field[]>;
+  /** The same request, as the form on the page that it came from with something else in it. */
+  asForm?: (request: string) => Promise<Sending | undefined>;
+  /**
+   * Someone knows already that this is the answer, so it is not compared with another one. Two things can say the
+   * same: many orders are sent.
+   */
+  isSure?: boolean;
+}
+
 /**
  * Works out how to get from what someone typed to what a page shows, or to what they changed there: which
  * of all that the page asked and sent was it, where in that are the values, and which parts of the answer
@@ -518,10 +550,6 @@ function whyNotTaken({ name, path, count, others }: Doubt, value = ''): string {
  *
  * With `seen`, it looks for that, and not for all that the page shows.
  *
- * `formOf` reads the form that some request was sent with, on the page that it came from.
- *
- * With `isSure` someone knows already that this is the answer, so it is not compared with another one. Two things
- * can say the same: many orders are sent.
  */
 export async function waysFrom(
   all: Once[],
@@ -529,8 +557,7 @@ export async function waysFrom(
   values: Record<string, string>,
   ask: (step: Asking, request: string) => Promise<unknown>,
   seen: Seen = {},
-  formOf: (request: string, names: string[]) => Promise<Field[]> = async () => [],
-  isSure = false,
+  { formOf = async () => [], asForm = async () => undefined, isSure = false }: Help = {},
 ): Promise<WaysFound> {
   const names = Object.keys(values);
   const asked = Object.values(values);
@@ -557,7 +584,9 @@ export async function waysFrom(
     ways.push({ ...more, steps: steps.map(finished), rank });
   };
   /** Those that say only a part of what someone saw. */
-  const parts: { step: Asking; one: Once; shown: ShownParts }[] = [];
+  const parts: Part[] = [];
+  /** Questions about just this, and others of the same page that are not about it. */
+  const [about, around]: [Pick<Part, 'step' | 'one'>[], Once[]] = [[], []];
   const addShown = (
     steps: WayFound['steps'],
     requests: string[],
@@ -616,6 +645,8 @@ export async function waysFrom(
       }
       continue;
     }
+    if (isDirect && put.unclear.length === 0) about.push({ one, step: put.step });
+    if (put.has.length === 0) around.push(one);
     const shown = look(one.data);
     if (!shown) {
       if (names.length > 0 && isDirect) silent.push(one);
@@ -704,6 +735,13 @@ export async function waysFrom(
     if (copies) {
       const { names, without } = copies;
       const found = { request: one.request, names, isLeftOut: without !== undefined };
+      // What belongs to this one only is on the page of each of them, in the same form.
+      const whole = without || steps.length > 1 ? undefined : await asForm(one.request);
+      const put = whole && withBlanks(whole, values);
+      if (put && has(put, Object.keys(values)) && put.unclear.length === 0) {
+        add([put.step], { requests, ...nothing }, rank);
+        return;
+      }
       if (without) {
         copied.push(found);
         add([...steps.slice(0, -1), without], { requests, ...nothing }, rank);
@@ -714,6 +752,29 @@ export async function waysFrom(
       return;
     }
     add(steps, { requests, ...nothing }, rank);
+  }
+
+  /** The thing says only the number of what it belongs to, and a list beside it has its name. */
+  function joined(name: string, its: Map<string, string>) {
+    const says = sayer(page, seen[name] ?? '');
+    for (const { one, step } of about) {
+      for (const other of around) {
+        const wanted = { name, says: (text: string) => says(text) === 'all' };
+        const { address } = other.step;
+        const found = joinedIn(one.data, other.data, { ...wanted, address });
+        if (!found) continue;
+        const { from, list, key, value, said } = found;
+        const code = `${one.request} ${textOf(from)}`;
+        const called =
+          its.get(code) ?? nameFor(from, [...names, ...Object.keys(seen), ...its.values()]);
+        its.set(code, called);
+        const way: Path = [...list, { its: [key], is: mark(called) }, ...value];
+        const question = { ...(other.step as Asking), fields: { [name]: way } };
+        const shown = { fields: { [called]: from }, score: 0, others: [] };
+        return { name, said, request: other.request, question, part: { one, step, shown } };
+      }
+    }
+    return undefined;
   }
 
   /** What someone saw can come from two answers, like a thing and its price. */
@@ -732,6 +793,18 @@ export async function waysFrom(
       taken.push({ ...best, shown: { ...best.shown, fields } });
       for (const name of names) left.delete(name);
     }
+    const lists: NonNullable<ReturnType<typeof joined>>[] = [];
+    const numbers = new Map<string, string>();
+    for (const name of left) {
+      const found = joined(name, numbers);
+      if (!found) continue;
+      left.delete(name);
+      lists.push(found);
+      const at = taken.findIndex(({ one }) => one === found.part.one);
+      const { step, one, shown } = taken[at] ?? found.part;
+      const fields = { ...shown.fields, ...found.part.shown.fields };
+      taken.splice(at < 0 ? taken.length : at, 1, { step, one, shown: { ...shown, fields } });
+    }
     const doubts = parts.flatMap(({ shown }) => shown.doubts ?? []);
     const doubted = doubts.filter(({ name }) => left.delete(name));
     for (const doubt of doubted) unclear.add(whyNotTaken(doubt, seen[doubt.name]));
@@ -749,12 +822,19 @@ export async function waysFrom(
     const all = taken.map(({ one, shown }) => pick(one.data, shown.fields));
     const rows = all.findLast((one) => one.rows.length > 0)?.rows ?? [];
     const sample = {
-      values: Object.assign({}, ...all.map(({ values }) => values)),
+      values: Object.assign(
+        ...[{}, ...all.map(({ values }) => values)],
+        Object.fromEntries(lists.map(({ name, said }) => [name, said])),
+      ),
       rows: rows.slice(0, SAMPLE),
     };
+    const requests = [...taken.map(({ one }) => one.request), ...lists.map((one) => one.request)];
     add(
-      taken.map(({ step, shown }) => ({ ...step, fields: withNames(shown.fields, given) })),
-      { requests: taken.map(({ one }) => one.request), score: 1, others: [], sample },
+      [
+        ...taken.map(({ step, shown }) => ({ ...step, fields: withNames(shown.fields, given) })),
+        ...lists.map(({ question }) => question),
+      ],
+      { requests, score: 1, others: [], sample },
       1,
     );
   }

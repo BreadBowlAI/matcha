@@ -25,12 +25,16 @@ interface Given {
   /** What someone saw on the page, and wants to know. */
   seen?: Record<string, string>;
 }
-async function work(all: Once[], values: Record<string, string>, given: Given = {}) {
+async function work(
+  all: Once[],
+  values: Record<string, string>,
+  { help, ...given }: Given & { help?: Parameters<typeof waysFrom>[5] } = {},
+) {
   const page = new PageWords(given.lines ?? lines, {
     url: given.url ?? 'https://shop.example/find',
   });
   const ask = vi.fn(async ({ address }: Asking) => given.others?.[address]);
-  const { ways, ...rest } = await waysFrom(all, page, values, ask, given.seen);
+  const { ways, ...rest } = await waysFrom(all, page, values, ask, given.seen, help);
   const steps = ways.map((one) =>
     one.steps.map((step) =>
       step.do === 'get' ? writeAsking(step) : `${step.method} ${step.address}`,
@@ -359,5 +363,86 @@ describe('working out a shortcut', () => {
       ...['teas[].title', 'teas[].sold'],
     ]);
     expect(asked).toEqual([]);
+  });
+
+  it('takes all else from the page of each one, when a form has what belongs to one only', async () => {
+    const form = (all: Record<string, string>, rest?: { page: string }): Sent => ({
+      ...{ written: 'form', of: { all } },
+      ...(rest && { rest }),
+    });
+    const body = form({ name: 'Sencha', price: '9' });
+    const from = 'https://shop.example/teas/7/edit?tab=1';
+    const one: Once = { request: 'r1', step: send('/teas/7', { body }), from };
+    const filled = [
+      { name: 'name', value: 'Sencha', isHidden: false },
+      { name: 'price', value: '5', isHidden: false },
+    ];
+    const formOf = async () => filled;
+    const values = { id: '7', price: '9' };
+    const alone = await work([one], values, { help: { formOf } });
+    expect(alone).toMatchObject({ ways: [], copied: [{ names: ['name'] }] });
+    const asForm = async () => send('/teas/7', { body: form({ price: '9' }, { page: from }) });
+    const { ways, copied } = await work([one], values, { help: { formOf, asForm } });
+    expect(copied).toEqual([]);
+    expect(ways.map(({ steps }) => steps.map((step) => writeAsking(step)))).toEqual([
+      [
+        "send('POST /teas/{id}', form({ price: '{price}' }, page('https://shop.example/teas/{id}/edit?tab=1')))",
+      ],
+    ]);
+  });
+
+  describe('what a thing belongs to', () => {
+    const shelves = [
+      { id: 1, title: 'Top' },
+      { id: 2, title: 'Middle' },
+      { id: 3, title: 'Cellar' },
+    ];
+    const menu: Once = { request: 'r1', step: get('/api/shelves?all=1'), data: shelves };
+    const crate = { id: 101, label: 'Cups', shelf_id: 2, weight: 3 };
+    const one: Once = { request: 'r2', step: get('/api/crates/101'), data: crate };
+    const page = {
+      url: 'https://shop.example/crate/101',
+      lines: ['link "Top"', 'link "Middle"', 'link "Cellar"', '# Cups', 'paragraph "Middle"'],
+    };
+    const joined = [
+      "get('/api/crates/{id}', { label: 'label', shelf_id: 'shelf_id' })",
+      "get('/api/shelves?all=1', { shelf: '[id={shelf_id}].title' })",
+    ];
+
+    it('is looked up in the list that has its name', async () => {
+      const seen = { label: 'Cups', shelf: 'Middle' };
+      const { steps, ways } = await work([menu, one], { id: '101' }, { ...page, seen });
+      expect(steps).toEqual([joined]);
+      expect(ways[0]).toMatchObject({
+        requests: ['r2', 'r1'],
+        sample: { values: { label: 'Cups', shelf: 'Middle' } },
+      });
+      const alone = await work([menu, one], { id: '101' }, { ...page, seen: { shelf: 'Middle' } });
+      expect(alone.steps).toEqual([[joined[0]?.replace("label: 'label', ", ''), joined[1]]]);
+    });
+
+    it('is not any list that has the same number', async () => {
+      const seen = { label: 'Cups', shelf: 'Middle' };
+      const other = async (crate: object, list: unknown = shelves, address = '/api/shelves') => {
+        const all = [
+          { ...menu, step: get(address), data: list },
+          { ...one, data: crate },
+        ];
+        return (await work(all, { id: '101' }, { ...page, seen })).steps;
+      };
+      // Nothing says that its weight is the number of a shelf.
+      expect(await other({ id: 101, label: 'Cups', weight: 2 })).toEqual([]);
+      expect(await other({ ...crate, shelf_id: 3 })).toEqual([]);
+      // With two of that number, nobody knows which one it is.
+      expect(await other(crate, [...shelves, { id: 2, title: 'Attic' }])).toEqual([]);
+      expect(
+        await other({ id: 101, label: 'Cups', place: { id: 2 } }, { places: shelves }, '/api/all'),
+      ).toEqual([
+        [
+          "get('/api/crates/{id}', { label: 'label', its_id: 'place.id' })",
+          "get('/api/all', { shelf: 'places[id={its_id}].title' })",
+        ],
+      ]);
+    });
   });
 });

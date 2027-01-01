@@ -94,10 +94,13 @@ class Loan {
 class Written {
   readonly way: Way;
   readonly of: Value;
+  /** The page with the form that all else is from. */
+  readonly rest: { page: string } | undefined;
 
-  constructor(way: Way, of: Value) {
+  constructor(way: Way, of: Value, rest?: { page: string }) {
     this.way = way;
     this.of = of;
+    this.rest = rest;
   }
 }
 
@@ -594,9 +597,10 @@ function sendingFrom(node: AnyNode, [to, what, more, ...others]: Value[]): Sendi
 function bodyFrom(node: AnyNode, what: Value, headers: Record<string, Header>): { body: Sent } {
   const way = what instanceof Written && what.way !== 'json' ? what.way : undefined;
   checkType(node, headers, way);
-  // Only all of it can be in parts.
-  if (what instanceof Written && way === 'parts') {
-    return { body: { written: way, of: sentFrom(node, what.of) } };
+  // Only all of it can be in parts, or be the form of a page.
+  if (what instanceof Written && way) {
+    const { rest } = what;
+    return { body: { written: way, of: sentFrom(node, what.of), ...(rest && { rest }) } };
   }
   return { body: sentFrom(node, what) };
 }
@@ -622,7 +626,10 @@ function sentFrom(node: AnyNode, value: Value, name = 'This'): Sent {
   if (value instanceof Loan) return value.lent;
   if (value instanceof Count) return { number: value.text };
   if (value instanceof Written) {
-    if (value.way === 'parts') throw wrong(node, 'parts(…) has to be all that is sent.');
+    if (value.way === 'parts' || value.rest) {
+      const what = value.rest ? 'A form of a page' : 'parts(…)';
+      throw wrong(node, `${what} has to be all that is sent.`);
+    }
     return { written: value.way, of: sentFrom(node, value.of, name) };
   }
   if (Array.isArray(value)) return value.map((one) => sentFrom(node, one, name));
@@ -641,15 +648,19 @@ const formLike = (way: Way) => `Write it like: ${way}({ text: '{text}', tags: ['
 const JSON_TEXT = "Write it like: json({ id: '{id}' }), for data that a site wants as a text";
 
 /** form({ text: '{text}' }), parts({ text: '{text}' }), json({ id: '{id}' }) */
-function writtenFrom(node: AnyNode, way: Way, [of, ...others]: Value[]): Written {
+function writtenFrom(node: AnyNode, way: Way, [of, from, ...others]: Value[]): Written {
   const right = way === 'json' ? JSON_TEXT : formLike(way);
   if (of === undefined || others.length > 0) throw wrong(node, right);
-  if (way === 'json') return new Written(way, of);
-  if (!(of instanceof Group)) throw wrong(node, right);
+  if (way === 'json' && from === undefined) return new Written(way, of);
+  if (way === 'json' || !(of instanceof Group)) throw wrong(node, right);
+  const rest = from instanceof Loan && 'page' in from.lent ? from.lent : undefined;
+  if (from !== undefined && !rest) {
+    throw wrong(node, `Say which page has that form: ${way}({ text: '{text}' }, page('/edit'))`);
+  }
   // A list is there a few times. What is more than that has to be written as a text too.
   const isFlat = (one: Value) => !Array.isArray(one) && !(one instanceof Group);
   const isRight = [...of.all.values()].flat().every(isFlat);
-  if (isRight) return new Written(way, of);
+  if (isRight) return new Written(way, of, rest);
   throw wrong(node, 'A form has names with texts. Data goes in one like: json({ … })');
 }
 

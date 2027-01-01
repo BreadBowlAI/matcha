@@ -16,7 +16,17 @@ export type Header = string | Lent;
  * What goes along, as plain data. A number is written the way it was given: many ids have more digits than
  * a number in JavaScript can hold. And some sites want data as a text inside of other data.
  */
-export type Sent = Leaf | Sent[] | All | { written: Way; of: Sent };
+export type Sent = Leaf | Sent[] | All | Written;
+/**
+ * With `rest` it is a form of that page, the way that the page has it, and only what is in `of` is said in
+ * another way. So nobody has to know what else is in that form, or look at a key in it.
+ */
+interface Written {
+  written: Way;
+  of: Sent;
+  rest?: FromPage;
+}
+type FromPage = Extract<Lent, { page: string }>;
 export type Leaf = string | number | boolean | null | Lent | { number: string };
 type All = { all: Record<string, Sent> };
 export type Way = 'form' | 'json' | 'parts';
@@ -69,7 +79,7 @@ export const isNumber = (text: string): boolean => NUMBER.test(text);
 
 const isAll = (sent: Sent): sent is All =>
   typeof sent === 'object' && sent !== null && 'all' in sent;
-const isWritten = (sent: Sent): sent is { written: Way; of: Sent } =>
+const isWritten = (sent: Sent): sent is Written =>
   typeof sent === 'object' && sent !== null && 'written' in sent;
 export const isLent = (sent: Sent | undefined): sent is Lent =>
   typeof sent === 'object' && sent !== null && ('cookie' in sent || 'page' in sent);
@@ -81,7 +91,10 @@ export function withLeaves(
   spot: Spot = [],
 ): Sent {
   if (Array.isArray(sent)) return sent.map((one, at) => withLeaves(one, put, [...spot, at]));
-  if (isWritten(sent)) return { ...sent, of: withLeaves(sent.of, put, spot) };
+  if (isWritten(sent)) {
+    const of = withLeaves(sent.of, put, spot);
+    return sent.rest ? { ...sent, of, rest: put(sent.rest, spot) as FromPage } : { ...sent, of };
+  }
   return isAll(sent) ? { all: withEach(sent.all, put, spot) } : put(sent, spot);
 }
 
@@ -103,6 +116,27 @@ export function withAlong<T extends Along>(step: T, put: (leaf: Leaf, spot: Spot
     headers: withEach(headers, put, ['headers']) as Record<string, Header>,
     ...(body !== undefined && { body: withLeaves(body, put, ['body']) }),
   };
+}
+
+/** The page that all the rest of a form is from stands where the form itself is. */
+export const isRest = (spot: Spot): boolean => spot.length === 1 && spot[0] === 'body';
+/** What is said about a form of some page. Undefined when there is no such page. */
+export function restOf({
+  body,
+}: Pick<Along, 'body'>): { page: string; fields: Record<string, Sent> } | undefined {
+  if (body === undefined || !isWritten(body) || !body.rest || !isAll(body.of)) return undefined;
+  return { page: body.rest.page, fields: body.of.all };
+}
+/** The whole form, when this is what the page has in it. */
+export function withForm(body: Sent | undefined, form: Record<string, Sent>): Sent | undefined {
+  if (body === undefined || !isWritten(body) || !isAll(body.of)) return body;
+  return { written: body.written, of: { all: { ...form, ...body.of.all } } };
+}
+/** The same form of that page, with these in it. */
+export function withFields<T extends Along>(step: T, fields: Record<string, Sent>): T {
+  const { body } = step;
+  if (body === undefined || !isWritten(body)) return step;
+  return { ...step, body: { ...body, of: { all: fields } } };
 }
 
 /** Every value that goes along with it, and where. */
@@ -209,8 +243,12 @@ function jsonOf(sent: Sent): string {
   return `{${all.join(',')}}`;
 }
 
+/** All that is in a field, when one can be there a few times. A browser ends each line in its own way. */
+export const textIn = (all: [string, string][], name: string): string =>
+  all.flatMap(([one, text]) => (one === name ? [text.replaceAll(/\r\n?/g, '\n')] : [])).join('\0');
+
 /** A form has names, and only texts for them. One with a list is there a few times. */
-const pairsOf = (all: Record<string, Sent>) =>
+export const pairsOf = (all: Record<string, Sent>) =>
   Object.entries(all).flatMap(([name, one]) =>
     (Array.isArray(one) ? one : [one]).map((each): [string, string] => [name, textOf(each)]),
   );
@@ -242,6 +280,7 @@ function partsOf(all: Record<string, Sent>): { text: string; type: string } {
 /** As it stands in a text: in a form, in an address, or inside of other data. */
 function textOf(sent: Sent): string {
   if (isWritten(sent)) {
+    if (sent.rest) return notLent(sent.rest);
     return sent.written === 'form' && isAll(sent.of) ? formOf(sent.of.all) : jsonOf(sent.of);
   }
   if (typeof sent !== 'object' || sent === null) return String(sent ?? '');
@@ -253,6 +292,7 @@ function textOf(sent: Sent): string {
 export function writtenOut(body: Sent | undefined): { text: string; type: string } | undefined {
   if (body === undefined) return undefined;
   if (!isWritten(body)) return { text: jsonOf(body), type: 'application/json' };
+  if (body.rest) return notLent(body.rest);
   if (body.written === 'parts' && isAll(body.of)) return partsOf(body.of.all);
   const isForm = body.written === 'form';
   const type = isForm ? 'application/x-www-form-urlencoded;charset=UTF-8' : 'application/json';
@@ -302,7 +342,7 @@ function pairsFrom(text: string, line: string): [string, string][] | undefined {
 /** The names in a form, or behind the "?" of an address. */
 export const groupFrom = (text: string): Record<string, Sent> => groupOf(new URLSearchParams(text));
 
-function groupOf(pairs: Iterable<[string, string]>): Record<string, Sent> {
+export function groupOf(pairs: Iterable<[string, string]>): Record<string, Sent> {
   const all = new Map<string, Sent[]>();
   for (const [name, value] of pairs) {
     all.set(name, [...(all.get(name) ?? []), unpacked(value)]);

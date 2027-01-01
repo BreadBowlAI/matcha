@@ -54,6 +54,7 @@ import type {
 } from 'playwright-core';
 import { behindBox, openBox } from './cover.ts';
 import { countDrawings } from './drawings.ts';
+import type { Rest } from './form.ts';
 import { ACT_MS } from './hands.ts';
 import {
   FRAME_MS,
@@ -124,6 +125,14 @@ type ToHide = Awaited<ReturnType<Secrets['toHide']>>;
 /** Chromium says that a page is given up a moment before it says what for. */
 const ELSEWHERE_MS = 100;
 
+const filledIn = () =>
+  [...document.querySelectorAll('input, textarea')].flatMap((one) => {
+    const field = one as HTMLInputElement;
+    return /^(?:password|file|checkbox|radio|submit|button)$/.test(field.type) || !field.value
+      ? []
+      : field.value;
+  });
+
 /** What it takes to ask something again, without the page. */
 interface Again {
   ask: (step: Asking) => Promise<{ status: number; text: string; url: string }>;
@@ -131,8 +140,18 @@ interface Again {
   elements: (html: string, url: string, texts: string[]) => Promise<object>;
   /** The form on a page that has these names in it, with what the site has filled in. */
   form: (html: string, url: string, names: string[]) => Promise<Field[]>;
+  /** All that a browser would send for the form on this page that goes to that address. */
+  untouched: (page: Fresh, to: string, names: string[]) => Promise<Rest | undefined>;
   /** Someone knows already that this is the answer. */
   isSure: boolean;
+}
+
+const plainOf = (url: string) => url.replace(/#.*/s, '');
+
+/** A page as its site gave it. */
+export interface Fresh {
+  html: string;
+  url: string;
 }
 
 interface Asked {
@@ -148,6 +167,10 @@ interface Asked {
   turn: number;
   request: Request;
   response?: Response;
+  /** For what was sent: the page that it was sent from, before anyone did something there. */
+  fresh?: Promise<Fresh | undefined> | undefined;
+  /** What the fields of the page had in them before anyone did something there. */
+  began?: Promise<string[]> | undefined;
 }
 
 /** One tab: its page, what the agent saw of it, and what was done there. */
@@ -177,6 +200,8 @@ export class Tab {
   readonly #censor: Censor;
   /** Secrets that nobody was told about yet. */
   #found: { number: string; isSure: boolean }[] = [];
+  #fresh: Asked['fresh'];
+  #began: Asked['began'];
   #status: number | undefined;
   /** The one before, for when what comes is not a page. */
   #oldStatus: number | undefined;
@@ -225,7 +250,8 @@ export class Tab {
       const byItself = this.loading.isNew && request.resourceType() !== 'ping';
       const { turn } = this.loading;
       const on = page.url();
-      requests.push({ id: `r${nextRequest()}`, from, on, byItself, turn, request });
+      const its = isSent(request) ? { fresh: this.#fresh, began: this.#began } : {};
+      requests.push({ id: `r${nextRequest()}`, from, on, byItself, turn, request, ...its });
       if (isPicture(request)) censor.sawImage(from, request.url());
       if (requests.length > MOST_REQUESTS) {
         // Pictures and scripts are the first to go. The page and its data came before most of them.
@@ -254,6 +280,27 @@ export class Tab {
       // Like when a file came of it. The page from before is still there then.
       if (isPage(request)) this.#status = this.#oldStatus;
     });
+  }
+
+  /**
+   * Call this before something is done. A page with a form says what was in it at first, and a browser forgets
+   * that page when the form is sent.
+   */
+  keepFresh(): void {
+    if (!this.loading.isNew) return;
+    const filled = this.page.evaluate(filledIn).catch(() => []);
+    this.#began = soon(filled, FRAME_MS, []);
+    const isIt = ({ request, response }: Asked) =>
+      response?.ok() && request.isNavigationRequest() && frameOf(request) === this.page.mainFrame();
+    const response = this.requests.findLast(isIt)?.response;
+    const { 'content-length': size = 0 } = response?.headers() ?? {};
+    this.#fresh =
+      response && Number(size) <= MOST_DATA
+        ? response.text().then(
+            (html) => (/<form\b/i.test(html) ? { html, url: response.url() } : undefined),
+            () => undefined,
+          )
+        : undefined;
   }
 
   /** Waits until its site has what the page was sending. Asking for something can't be cut short. */
@@ -767,7 +814,7 @@ export class Tab {
   async #workOut(
     values: Record<string, string>,
     seen: Record<string, string>,
-    { ask, elements, form, isSure }: Again,
+    { ask, elements, form, untouched, isSure }: Again,
   ): Promise<WorkedOut> {
     const { url, lines, notices } = await this.look();
     const { host } = new URL(url);
@@ -800,6 +847,7 @@ export class Tab {
       })
       .filter((one, at, all) => !(onlyLeads(one) && all.slice(0, at).some(sameTurn(one))))
       .map(({ id }) => id);
+    const kept: NonNullable<WorkedOut['kept']> = {};
     const soonAsked = async (step: Asking) => {
       const late = { status: 504, text: '', url: '' };
       return soon(ask(step), AGAIN_MS, late);
@@ -832,8 +880,9 @@ export class Tab {
         .filter((one) => late.has(one) || isLikely(one))
         .map(async (one): Promise<Once | undefined> => {
           const { id, request, turn } = one;
-          const told = await this.#stepFor(this.#beginOf(one));
+          const told = await this.#stepFor(this.#beginOf(one), [], { untouched });
           const step = 'step' in told ? told.step : undefined;
+          if ('kept' in told && told.kept) kept[id] = told.kept;
           const isHere = sameSite(hostOf(request.url()), host) || (step && isLentThere(step));
           if (!step || !isHere) {
             const why = 'why_not' in told ? told.why_not : `It is for ${hostOf(request.url())}.`;
@@ -866,8 +915,21 @@ export class Tab {
     );
     const known = [...linked.flat(), ...found];
     const page = new PageWords(lines, { url });
-    const ways = await waysFrom(known, page, values, again, seen, formOf, isSure);
-    return { url, notices, refused, sent, ...ways };
+    const asForm = async (request: string) => {
+      const made = this.#beginOf(this.#requestCalled(request));
+      const told = await this.#stepFor(made, [], { untouched, isForm: true });
+      if (!('step' in told) || told.step.do !== 'send') return undefined;
+      if (told.kept) kept[request] = told.kept;
+      return told.step;
+    };
+    const ways = await waysFrom(known, page, values, again, seen, { formOf, asForm, isSure });
+    const isUnsaid = (text: string) => !/^\S*\/\/?\S+$/.test(text) && !page.find(page.said(text));
+    const unsaid = Object.keys(seen).filter((name) => isUnsaid(seen[name] ?? ''));
+    const begun = this.requests.filter(({ id }) => sent.includes(id));
+    const began = Object.fromEntries(
+      await Promise.all(begun.map(async (one) => [one.id, (await one.began) ?? []] as const)),
+    );
+    return { url, notices, refused, sent, kept, began, unsaid, ...ways };
   }
 
   /** Some pages say where all of it is as data. When what was asked for is in that address, it is about that. */
@@ -924,7 +986,11 @@ export class Tab {
     };
   }
 
-  async #stepFor(made: Asked, places: Place[] = []) {
+  async #stepFor(
+    made: Asked,
+    places: Place[] = [],
+    { untouched, isForm }: Partial<Pick<Again, 'untouched'>> & { isForm?: boolean } = {},
+  ) {
     const { request } = made;
     const cookies = await this.page.context().cookies(request.url());
     const hideIn = (data: string) => this.#hideIn(data, made);
@@ -932,7 +998,17 @@ export class Tab {
     const veil = this.#censor.at([made.from]);
     const quiet = (url: string) => veil.hide(hide(this.quietAddress(url), list).value).value;
     const others = this.requests.filter((one) => one.byItself);
-    return stepFor(made, places, { cookies, hide: hideIn, quiet, others });
+    return stepFor(made, places, {
+      ...{ cookies, hide: hideIn, quiet, others, isForm },
+      untouched: async (names) => {
+        const fresh = untouched && (await made.fresh);
+        // Some sites show another page without loading one, and then this is not the one with the form.
+        const isIt = fresh && plainOf(fresh.url) === plainOf(made.on);
+        if (!isIt) return undefined;
+        const form = await untouched(fresh, request.url(), names).catch(() => undefined);
+        return form?.pairs;
+      },
+    });
   }
 
   /** Where in an answer a text is. Never in what is hidden there, so nobody can find it by guessing. */
@@ -963,6 +1039,15 @@ export class Tab {
     throw new MatchaError('NOT_FOUND', `There is no request ${id}.`, {
       next: `network ${this.id}`,
     });
+  }
+
+  /** The page that the site led on to when this was sent. Undefined when it did not. */
+  async landed(id: string): Promise<{ url: string; html: string } | undefined> {
+    let last = this.#requestCalled(id).request;
+    for (let next = last.redirectedTo(); next; next = last.redirectedTo()) last = next;
+    if (!last.redirectedFrom()) return undefined;
+    const html = await (await last.response())?.text().catch(() => undefined);
+    return html && isPage(html) ? { url: last.url(), html } : undefined;
   }
 
   /** What the site answered. */

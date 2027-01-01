@@ -41,6 +41,7 @@ import { sideBySide } from './side-by-side.ts';
 const SAME_MS = 60 * 60_000;
 /** How every answer starts that is only a guess. */
 const UNSURE = 'Not sure';
+export const isUnsure = (problem: string) => problem.startsWith(UNSURE);
 /** Of a list that is only a guess. */
 const SOME_GUESSED = 3;
 const LINES_ONLY =
@@ -252,7 +253,7 @@ export class Blanks {
           problems: open.map((name) => {
             const word = name.replaceAll('_', ' ');
             const unsure = answer.problems.find(
-              (one) => one.name === name && one.problem.startsWith(UNSURE),
+              (one) => one.name === name && isUnsure(one.problem),
             );
             if (unsure) return { name, problem: unsure.problem, shown: mentions(text, word) };
             return mentions(text, word)

@@ -63,8 +63,14 @@ export function readElements({
     return /\d/.test(words) ? undefined : { number: one, words: tidy(words) };
   };
 
+  /** The line that a list shows while nothing in it is picked, like "---------". */
+  const isNone = (element: Element) =>
+    element instanceof HTMLOptionElement &&
+    element.value === '' &&
+    !/[\p{L}\p{N}]/u.test(element.label);
+
   const written = (element: Element, name: string): string | undefined => {
-    if (name === 'text') return tidy(wordsOf(element));
+    if (name === 'text') return isNone(element) ? '' : tidy(wordsOf(element));
     if (name === 'own') return tidy(ownOf(element));
     if (name === 'number' || name === 'words') return countedBy(element)?.[name];
     const value = element.getAttribute(name);
@@ -146,6 +152,11 @@ export function readElements({
       const value = element.getAttribute(kind) ?? '';
       return isPlain(value) ? [`[${kind}=${value}]`] : [];
     });
+    // What a field is called when it is sent is the one name that a site can't do without.
+    const field = /^(?:input|select|textarea)$/.test(element.localName)
+      ? (element.getAttribute('name') ?? '')
+      : '';
+    if (isPlain(field)) said.unshift(`[name=${field}]`);
     const all = [...element.classList];
     const isMade = all.some((name) => /^[a-z]*css-/.test(name));
     const classes = all.flatMap((name) => {
@@ -411,8 +422,29 @@ export function readElements({
   const saysIt = (element: Element) =>
     asked.has(lettersOf(wordsOf(element))) ||
     (element.localName === 'a' && asked.has(lettersOf(written(element, 'href') ?? '')));
+  /** What a field holds now, and how to read that. What else one could pick there is not on the page. */
+  const heldIn = (field: Element): { way: string; what: Written } | undefined => {
+    if (field instanceof HTMLSelectElement) {
+      const [picked] = field.selectedOptions;
+      const way = `${wayTo(field)} option:checked`;
+      return picked && { way, what: { '@text': tidy(wordsOf(picked)) } };
+    }
+    if (!(field instanceof HTMLInputElement)) return undefined;
+    const isShown = /^(?:text|search|email|tel|url|number|date|time|month|week|datetime-local)$/;
+    const value = field.getAttribute('value')?.trim();
+    return isShown.test(field.type) && value
+      ? { way: wayTo(field), what: { '@value': value } }
+      : undefined;
+  };
+  for (const field of asked.size > 0 ? root.body.querySelectorAll('input, select') : []) {
+    const { way, what } = heldIn(field) ?? {};
+    if (!what || !asked.has(lettersOf(String(Object.values(what)[0])))) continue;
+    const [label] = (field as HTMLInputElement).labels ?? [];
+    const called = label ? tidy(ownOf(label)).replace(/\s*:$/, '') : '';
+    data[`(${way})`] ??= [{ ...what, ...(called && called.length < 40 && { '@called': called }) }];
+  }
   for (const element of asked.size > 0 ? root.body.querySelectorAll('*') : []) {
-    if (element.closest(skipped.join()) || !saysIt(element)) continue;
+    if (element.closest([...skipped, 'SELECT', 'DATALIST'].join()) || !saysIt(element)) continue;
     // The smallest one that says it.
     if ([...element.children].some((one) => !isStyle(one) && saysIt(one))) continue;
     const way = wayTo(element);

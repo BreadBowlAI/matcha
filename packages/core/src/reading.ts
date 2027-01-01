@@ -1,12 +1,12 @@
 import { filled } from '@matcha/manifest';
 import { type InputOf, MatchaError, type OutputOf } from '@matcha/protocol';
-import { plainName } from './blanks.ts';
+import { isUnsure, plainName } from './blanks.ts';
 import { forEach, type Hears, whichRows } from './each.ts';
 import { isAskedSo, learnReading, type Shelf, wantedOf } from './keeping.ts';
 import { NO_CHANGE } from './outline.ts';
 import type { Runner } from './ports.ts';
 import { PAGES, QUESTIONS, runOne } from './shortcuts.ts';
-import { say, type Trail, take } from './steps.ts';
+import { type Known, say, type Trail, take } from './steps.ts';
 import { jobFor, orderOf } from './table.ts';
 
 type Row = Record<string, string>;
@@ -18,8 +18,8 @@ const MOST_SILENT = 4;
 
 /** How Matcha reads what a page shows, when nobody knows its data. */
 export interface Eyes {
-  /** Learns where these are, on a page that says them now. Is one of them not there? Then it gives back false. */
-  learn(tab: string, want: Row): Promise<boolean>;
+  /** Learns where these are, on a page that says them now. Gives back nothing when one of them is not there. */
+  learn(tab: string, want: Row): Promise<{ isSure: boolean } | undefined>;
   read(url: string, names: string[]): Promise<{ values: Row; problem?: string | undefined }>;
 }
 
@@ -71,7 +71,7 @@ export async function readForEach(
   const isRight = async (reading: Reading): Promise<boolean> => {
     let isRefused = false;
     for (const row of others) {
-      const { data = [], problems } = await ask(reading, row);
+      const { data = [], problems } = onlyWanted(await ask(reading, row), reading.fields);
       isRefused ||= problems.length > 0;
       const found = Object.entries(Object.assign({}, ...data.map((one) => one.values)) as Row);
       const want = Object.fromEntries(found.filter(([, value]) => value?.trim()));
@@ -85,8 +85,9 @@ export async function readForEach(
     }
     return !isRefused;
   };
+  const known: Known = new Map();
   const ask = ({ site, shortcut, url }: Reading, values: Row, hears?: Hears) => {
-    const how = { isRow: true, ...(hears && { hears }) };
+    const how = { isRow: true, known, ...(hears && { hears }) };
     return runOne(runner, { shortcut: { ...shortcut, site }, where: site, url, values, how });
   };
 
@@ -107,9 +108,10 @@ export async function readForEach(
     const readings = all.filter((_, at) => right[at]);
     const known = new Set(readings.flatMap(({ fields }) => fields));
     const shown = Object.fromEntries(Object.entries(want).filter(([name]) => !known.has(name)));
-    if (Object.keys(shown).length === 0) return { readings, shown: [] };
-    if (steps.length > 0 || !(await eyes.learn(tab, shown))) throw problem ?? OTHER;
-    return { readings, shown: Object.keys(shown) };
+    if (Object.keys(shown).length === 0) return { readings, shown: [], isSure: true };
+    const seen = steps.length > 0 ? undefined : await eyes.learn(tab, shown);
+    if (!seen) throw problem ?? OTHER;
+    return { readings, shown: Object.keys(shown), ...seen };
   };
 
   let learned: Awaited<ReturnType<typeof learn>> | undefined;
@@ -124,15 +126,20 @@ export async function readForEach(
         // Did it not work? Then someone wants to look at that page. Now nobody does.
         await runner.close(tab).catch(() => {});
       }
-      const { readings, shown } = learned;
+      const { readings, shown, isSure } = learned;
       const data: NonNullable<Ran['data']> = [];
       for (const reading of readings) {
-        const ran = await ask(reading, values, hears);
+        const ran = onlyWanted(await ask(reading, values, hears), reading.fields);
         if (ran.problems.length > 0 || readings.length + shown.length === 1) return ran;
         data.push(...(ran.data ?? []));
       }
       const url = startOf(values);
       const page = shown.length > 0 ? await eyes.read(url, shown) : { values: {} };
+      // The first page could not show which place is the right one. Then it is the same for all of the others.
+      if (!isSure && page.problem && isUnsure(page.problem)) {
+        hears(new MatchaError('NOT_DONE', page.problem), true);
+        page.problem += ` The first page had the same in both places. Open ${url} and say which one it is, with "learn". Then do this again.`;
+      }
       const problems = page.problem ? [{ name: shown.join(', '), problem: page.problem }] : [];
       data.push({ url, values: page.values, left_out: 0 });
       return { ...NOTHING, url, data, problems };
@@ -140,7 +147,7 @@ export async function readForEach(
   });
   const notices = [...done.notices];
   if (done.each && learned) {
-    const { shown } = learned;
+    const { shown, isSure } = learned;
     const isAll = shown.length === Object.keys(want).length;
     const pages = numbers.filter((_, at) => looked.has(rows[at] ?? {}));
     if (!isAll) {
@@ -149,14 +156,26 @@ export async function readForEach(
       );
     }
     if (shown.length > 0) {
-      notices.push(
-        `It read ${shown.join(' and ')} on the page of each row. Where that is, it learned from row ${numbers[0]} only.`,
-      );
+      const from = isSure ? '' : ` Where that is, it learned from row ${numbers[0]} only.`;
+      notices.push(`It read ${shown.join(' and ')} on the page of each row.${from}`);
     }
   }
   const what = [...steps.map(say), ...Object.keys(want)].join(', ');
   return { ...done, notices, what: `${what} for ${used.join(', ')}` };
 }
+
+/** Without what one answer says for the next question. */
+const onlyWanted = (ran: Ran, names: string[]): Ran => ({
+  ...ran,
+  ...(ran.data && {
+    data: ran.data.map((one) => ({
+      ...one,
+      values: Object.fromEntries(
+        Object.entries(one.values).filter(([name]) => names.includes(name)),
+      ),
+    })),
+  }),
+});
 
 /** When it is not there, somebody else may know where it is. */
 const orMissing = <T>(work: Promise<T>): Promise<T | undefined> =>
@@ -186,8 +205,8 @@ export const eyesOf = (
 ): Eyes => ({
   learn: async (tab, want) => {
     const words = Object.entries(want).map(([name, value]) => `${name}=${value}`);
-    const { problems } = await learn(words, tab);
-    return problems.length === 0;
+    const { problems, learned } = await learn(words, tab);
+    return problems.length > 0 ? undefined : { isSure: learned.every(({ sure }) => sure) };
   },
   read: async (url, names) => {
     const { pages } = await read(url, names);

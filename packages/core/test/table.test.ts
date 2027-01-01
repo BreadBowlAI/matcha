@@ -148,6 +148,52 @@ describe('doing the same for a table', () => {
     expect(sent()).toEqual(['2']);
   });
 
+  describe('when the page fills in something else each time', () => {
+    /** Each page begins with another one of these, and sends it along. */
+    const labels = (...all: string[]): Told => {
+      const colors = [...all];
+      return () => {
+        const color = colors.shift() ?? 'none';
+        const body = { all: { title: '{id}', color } };
+        const step = { ...close(body), method: 'POST' as const, address: '/api/labels' };
+        return { ...sent(step), began: { r9: ['', `#${color}`] } };
+      };
+    };
+
+    it('gives all others the same when they are new, and says so', async () => {
+      const { table, opened, browser } = await start(labels('1b2c3d', 'ff00aa', '77e0d1'));
+      const done = await table(ids(1, 2, 3, 4), { new: true });
+      expect(opened()).toEqual(['1', '4']);
+      const colors = browser.send.mock.calls.map(([{ body }]) => body);
+      expect(colors).toEqual(['2', '3'].map((title) => ({ all: { title, color: '1b2c3d' } })));
+      expect(done.notices).toContain(
+        'The page makes up another color each time. All those without a page got the same one.',
+      );
+    });
+
+    it('does each on a page when nobody said that they are new, and says what it is', async () => {
+      const colors = ['1b2c3d', 'ff00aa', '77e0d1', '0a0b0c'];
+      const { table, sent: quick } = await start(labels(...colors));
+      const done = await table(ids(1, 2, 3, 4));
+      expect(quick()).toEqual([]);
+      expect(done.notices[0]).toContain('because the page makes up another color each time.');
+      expect(done.notices[0]).toContain('Then --new makes it quick');
+    });
+
+    it.each([
+      ['a number that goes up', labels('INV-41', 'INV-42', 'INV-43', 'INV-44')],
+      [
+        'what the page had nowhere before',
+        (values: Row) => ({ ...sent(close({ all: { code: `x${values.id}y` } })), began: {} }),
+      ],
+    ])('never gives them the same when it is %s', async (_, told) => {
+      const { table, sent: quick } = await start(told);
+      const done = await table(ids(1, 2, 3, 4), { new: true });
+      expect(quick()).toEqual([]);
+      expect(done.notices[0]).toContain('because it sends something else each time');
+    });
+  });
+
   it('looks at the next one when a number is there twice by chance', async () => {
     const {
       table,
@@ -238,6 +284,102 @@ describe('doing the same for a table', () => {
     await table('id,words\n1,a\n2,b\n3,\n4,d\n5,', { steps });
     expect(opened()).toEqual(['1', '4', '3', '5']);
     expect(sent()).toEqual(['2']);
+  });
+
+  describe('with a form that its page has to give', () => {
+    const origin = 'https://todo.example.com';
+    /** What is in the form of each task before anyone does something. */
+    const levels: Row = { 1: 'low', 2: 'high', 3: 'low', 4: 'low', 5: 'low', 6: 'low' };
+    const form = (all: Record<string, string>): Sent => ({
+      ...{ written: 'form', of: { all }, rest: { page: '/tasks/{id}' } },
+    });
+    /** Each step picks "low", and where it was low already, nobody can see that. */
+    async function forms(after: (id: string) => string, answer?: (id: string) => object) {
+      const told = ({ id = '' }: Row): Partial<WorkedOut> => {
+        const isLow = levels[id] === 'low';
+        const body = form({ ...(!isLow && { level: 'low' }), press: 'save' });
+        const kept = { r9: { title: `Task ${id}`, ...(isLow && { level: 'low' }) } };
+        return { ...sent({ ...close(), method: 'POST', body }), kept };
+      };
+      const made = await start(told);
+      const { browser, pages } = made;
+      browser.landed.mockImplementation(async (tab) => {
+        const id = pages.get(tab)?.split('/').at(-1) ?? '';
+        return { url: origin + after(id), isSeen: true };
+      });
+      browser.send.mockImplementation(async ({ address }, { same = {} } = {}) => {
+        const { level }: Row = same;
+        const id = address.split('/').at(-1) ?? '';
+        const page = { url: address, status: 200, values: {}, rows: [], missing: {} };
+        if (level && level !== levels[id]) return { ...page, isOther: true };
+        const landed = { url: origin + after(id), isSeen: true };
+        return { ...page, instead: 'Task', landed, ...answer?.(id) };
+      });
+      return made;
+    }
+
+    it('does one on the page when something else was in it, and then knows more', async () => {
+      const { table, opened, browser } = await forms((id) => `/done/${id}`);
+      const done = await table(ids(1, 2, 3, 4, 5, 6));
+      expect(done).toMatchObject({ problems: [], each: { of: 6, done: 6 } });
+      expect(opened()).toEqual(['1', '6', '2']);
+      const bodies = browser.send.mock.calls.map(([{ body }]) => JSON.stringify(body));
+      // What nobody saw at first is said from then on.
+      expect(bodies[0]).not.toContain('"level"');
+      expect(bodies.slice(1)).toHaveLength(3);
+      for (const body of bodies.slice(1)) expect(body).toContain('"level":"low"');
+      expect(done.each?.rows.at(-2)).toEqual({ id: '5', answer: '/done/5' });
+    });
+
+    it.each<[string, object]>([
+      [
+        'the page does not say that it worked',
+        { landed: { url: `${origin}/done/2`, isSeen: false } },
+      ],
+      ['it leads to another kind of place', { landed: { url: `${origin}/login`, isSeen: true } }],
+      ['it leads back to the form', { landed: { url: `${origin}/tasks/2`, isSeen: true } }],
+      ['it shows the form again', { landed: undefined }],
+    ])('does not go on like that when %s', async (_, answer) => {
+      const { table, opened, browser } = await forms(
+        (id) => `/done/${id}`,
+        () => answer,
+      );
+      levels[2] = 'low';
+      const done = await table(ids(1, 2, 3, 4, 5, 6));
+      levels[2] = 'high';
+      // That one may be done, so it is not done again. And the others go where one can see if it worked.
+      expect(browser.send).toHaveBeenCalledTimes(1);
+      expect(opened()).toEqual(['1', '6', '3', '4', '5']);
+      expect(done).toMatchObject({ problems: [{ name: 'row 2 (id=2)' }], not_done: [] });
+      expect(done.notices.join()).toContain('nobody could tell if it worked');
+    });
+
+    it('goes on with pages when the form never says what was sent', async () => {
+      const after = (id: string) => `/tasks/${id}?ok`;
+      // It writes some of it in another way, like 1,200 for 1200.
+      const { table, opened, browser } = await forms(after, (id) => ({
+        landed: { url: origin + after(id), isSeen: true, isKept: false },
+      }));
+      const done = await table(ids(1, 3, 4, 5, 6), { steps: ['Done', 'see:Saved'] });
+      // The first one was alone, so the words on the page were about that one.
+      expect(browser.send).toHaveBeenCalledTimes(1);
+      expect(done).toMatchObject({ problems: [], each: { of: 5, done: 5 } });
+      expect(opened()).toEqual(['1', '6', '4', '5']);
+      expect(done.notices.join()).toContain('nobody could tell if it worked');
+    });
+
+    it('believes what is in the form when that leads back to itself, and not the words on it', async () => {
+      const after = (id: string) => `/tasks/${id}?ok`;
+      const { table, opened } = await forms(after, (id) => ({
+        // Another one got the words of 4, and 5 got those of another one.
+        landed: { url: origin + after(id), isSeen: id !== '4', isKept: id !== '5' },
+      }));
+      const done = await table(ids(1, 3, 4, 5, 6));
+      expect(opened()).toEqual(['1', '6']);
+      expect(done.each).toMatchObject({ of: 5, done: 4 });
+      expect(done.problems).toMatchObject([{ name: 'row 4 (id=5)' }]);
+      expect(done.problems[0]?.problem).toContain('does not say if it worked');
+    });
   });
 
   it('goes back to the page when the site does not take it without one', async () => {

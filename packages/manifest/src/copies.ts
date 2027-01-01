@@ -1,5 +1,5 @@
 import { isGroup } from './fields.ts';
-import { isLent, plainOf, type Sending, type Sent, type Spot } from './sending.ts';
+import { isLent, plainOf, restOf, type Sending, type Sent, type Spot } from './sending.ts';
 import { blanksOfText } from './shortcuts.ts';
 
 /** A field of a form on a page, with what the site has put in it. A box that is not ticked is empty. */
@@ -110,7 +110,8 @@ export const isOfOne = (from: string | undefined, values: Record<string, string>
  * the site had said of this thing before, and what goes along just like that.
  */
 export function copiedIn(step: Sending, here: Here): Copied | undefined {
-  if (step.body === undefined) return undefined;
+  // The rest of a form comes from the page of each one, so nothing of this one goes along.
+  if (step.body === undefined || restOf(step)) return undefined;
   const inData = copiesOfData(step, step.body, here);
   const names = [...new Set([...inData.map(({ name }) => name), ...copiesOfForm(step.body, here)])];
   if (names.length === 0) return undefined;

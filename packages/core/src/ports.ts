@@ -339,6 +339,12 @@ export interface WorkedOut extends WaysFound {
   refused: { request: string; why: string }[];
   /** All that was sent by what someone did there, also what nobody can take over. */
   sent: string[];
+  /** What someone saw, by its name, that the page does not say anywhere. */
+  unsaid?: string[];
+  /** For a request that was the form of its page: what was in there already, and went along just like that. */
+  kept?: Record<string, Record<string, string>>;
+  /** For a request: what the page had in its fields before anyone did something there. */
+  began?: Record<string, string[]>;
 }
 
 /** What came of something that was sent to a site. */
@@ -351,6 +357,30 @@ export interface SendAnswer extends DataAnswer {
   says?: string | undefined;
   /** What it says about the thing that it made or changed. Only when no fields are asked. */
   made?: Record<string, string> | undefined;
+  /** When it took something, and then led on to a page. */
+  landed?: Landed | undefined;
+  /** Nothing was sent, because the form of its page does not have what it should have. */
+  isOther?: boolean | undefined;
+}
+
+/** For whoever sends many that are alike. */
+export interface Judging {
+  /** What the page that it leads to has to say. */
+  words?: string[] | undefined;
+  /** What has to be in the form of its page. If there is something else, nothing may be sent. */
+  same?: Record<string, string> | undefined;
+}
+
+/** Most forms lead on to another page when they were taken. */
+export interface Landed {
+  url: string;
+  /** The words that say that it worked are on that page. */
+  isSeen: boolean;
+  /**
+   * It is the page with the form again. Is all that was sent in there now? Words on it are no proof, when a few
+   * are sent at the same time: a site says "Saved" on the next page that anyone asks for.
+   */
+  isKept?: boolean | undefined;
 }
 
 /** A page to read blanks from. */
@@ -581,7 +611,7 @@ export interface Runner {
    * once, whatever happens, and never to another site. It throws only when nothing was sent. In an
    * answer that is a page, `instead` is there.
    */
-  send(wanted: Omit<Sending, 'do'>): Promise<SendAnswer>;
+  send(wanted: Omit<Sending, 'do'>, how?: Judging): Promise<SendAnswer>;
   /** What websites keep in this environment. Never the values. */
   sites(): Promise<EnvInfo['sites']>;
   html(tab: string, ref: string): Promise<{ inside: string[]; html: string }>;
@@ -600,6 +630,8 @@ export interface Runner {
   ): Promise<WorkedOut>;
   /** One of them, with what came back for it. */
   requestOf(tab: string, request: string): Promise<RequestInfo & { body: string }>;
+  /** Where a tab went when it had sent this, as long as it is still there. Undefined when it stayed. */
+  landed(tab: string, request: string, words: string[]): Promise<Landed | undefined>;
   /** Reads blanks the quickest way it knows, without touching the agent's tabs. */
   read(visit: Visit): Promise<Found>;
   /** Learns where these are on a tab. A value like "@e3" points at something. */

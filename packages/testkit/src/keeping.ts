@@ -342,8 +342,11 @@ export function keepingContract(name: string, makeHost: () => Promise<RunnerHost
       const how = { texts: { Name: 'Sencha of 2027' }, press: 'Save' };
       const values = { tea: 'sencha', name: 'Sencha of 2027' };
       const { ways, copied } = await changed(runner, '/sign/sencha', values, how);
-      expect(ways).toEqual([]);
-      expect(copied).toMatchObject([{ names: ['from', 'sold_out'], isLeftOut: false }]);
+      // All else in there is of that one, so it comes from the page of each.
+      const rest = { page: '/keeping/sign/{tea}' };
+      expect(ways).toMatchObject([[{ body: { of: { all: { name: '{name}' } }, rest } }]]);
+      expect(ways[0]?.[0]).not.toHaveProperty('body.of.all.from');
+      expect(copied).toEqual([]);
       // This form comes empty for everyone, so there is nothing in it of that one.
       const said = { texts: { 'Your words': 'So good' }, press: 'Say it' };
       const words = { tea: 'sencha', text: 'So good' };

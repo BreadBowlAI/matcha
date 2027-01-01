@@ -105,10 +105,51 @@ const menu = `<nav><a href="/keeping/shops">All our shops</a> <a href="/keeping/
 const foot = `<footer><p class="hours">We are open from nine to five</p></footer>`;
 
 /** A tea house that has its teas in two ways: written on its pages, and as data. */
+const shelves = [
+  { id: 1, title: 'Top', colour: 'red' },
+  { id: 2, title: 'Middle', colour: 'red' },
+  { id: 3, title: 'Cellar', colour: 'blue' },
+];
+const crates = [
+  { id: 101, label: 'Cups', shelf_id: 2, weight: 3 },
+  { id: 102, label: 'From the Cellar', shelf_id: 1, weight: 2 },
+  { id: 103, label: 'Pots', shelf_id: 3, weight: 1 },
+  { id: 250, label: 'Lids', shelf_id: 3, weight: 2 },
+];
+/** All shelves are in its menu too. The data of a crate has only the number of its own. */
+const cratePage = (
+  id: string,
+) => `<nav id="menu"></nav><main><h1 id="label"></h1><p id="shelf"></p></main>
+  <script>
+    const get = (path) => fetch('/keeping/api/' + path).then((answer) => answer.json());
+    get('shelves').then(async (all) => {
+      menu.innerHTML = all.map((one) => '<a href="/keeping/shelves/' + one.id + '">' + one.title + '</a>').join(' ');
+      const crate = await get('crates/${id}');
+      label.textContent = crate.label;
+      shelf.textContent = all.find((one) => one.id === crate.shelf_id).title;
+    });
+  </script>`;
+
+/** The page itself makes these words, so nothing that the site sends has them. And its menu has all of them too. */
+const boxPage = (
+  id: string,
+) => `<nav id="menu"></nav><main><h1>Box ${id}</h1><p id="shelf"></p></main>
+  <script>
+    const all = ['poT', 'elddiM', 'ralleC'].map((one) => [...one].reverse().join(''));
+    menu.innerHTML = all.map((one) => '<a href="/keeping/shelves/' + one + '">' + one + '</a>').join(' ');
+    shelf.textContent = all[${id} % 3];
+  </script>`;
+
 export function answerKeeping({ url, request, response, page, json }: Asked) {
   const words = (url.searchParams.get('q') ?? '').toLowerCase();
   const found = teas.filter(({ name }) => name.toLowerCase().includes(words));
   const path = url.pathname.replace('/keeping', '');
+  const [, api, crate = ''] = /^(\/api)?\/crates?\/(\d+)$/.exec(path) ?? [];
+  if (crate && !api) return page('Crate', cratePage(crate));
+  if (crate) return json(200, crates.find(({ id }) => String(id) === crate) ?? {});
+  if (path === '/api/shelves') return json(200, shelves);
+  const [, box] = /^\/box\/(\d+)$/.exec(path) ?? [];
+  if (box) return page('Box', boxPage(box));
   switch (path) {
     case '/written':
       return page(

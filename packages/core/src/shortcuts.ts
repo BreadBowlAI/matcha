@@ -123,7 +123,9 @@ interface One {
   where: string;
   url: string;
   values: Record<string, string>;
-  how: Partial<Pick<Parameters<typeof take>[1], 'seconds' | 'max' | 'isRow' | 'hears'>>;
+  how: Partial<
+    Pick<Parameters<typeof take>[1], 'seconds' | 'max' | 'isRow' | 'hears' | 'lands' | 'known'>
+  >;
 }
 
 export function runOne(runner: Runner, { shortcut, where, url, values, how }: One) {

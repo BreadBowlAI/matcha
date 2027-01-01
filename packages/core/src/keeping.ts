@@ -2,6 +2,7 @@ import {
   type Asking,
   isAsking,
   isLent,
+  restOf,
   type Sending,
   type Shortcut,
   type WayFound,
@@ -68,7 +69,8 @@ export async function keepShortcut(
     await shelf.keep(site, shortcut);
     const left = worked.copied.find((one) => one.request === first.requests.at(-1));
     const more = left && (left.isLeftOut ? leftOut(left) : sameForAll(left));
-    const notices = [...worked.notices, ...(more ? [more] : [])];
+    const isOfPage = first.steps.some((step) => step.do === 'send' && restOf(step));
+    const notices = [...worked.notices, ...(more ? [more] : []), ...(isOfPage ? [OF_PAGE] : [])];
     return { ...kept(site, shortcut, { ...worked, notices }), tried: false, others: [] };
   }
 
@@ -81,6 +83,9 @@ export async function keepShortcut(
     ...(also && { also: { blanks: worked.another ?? {}, ...also } }),
   };
 }
+
+const OF_PAGE =
+  'All else in that form stays as its page has it. Was something like that already when you set it? Then the shortcut does not set it: keep it from one where it was not.';
 
 const isSend = (way: WayFound) => way.steps.at(-1)?.do === 'send';
 
@@ -123,31 +128,41 @@ async function readingOf(
   );
 }
 
+interface Learned extends Reading {
+  url: string;
+  fields: string[];
+  /** Those that this page does not say, although someone wants to know them. */
+  unsaid: string[];
+}
+
 /** What the page in a tab says of this, as a way to ask the same about another one. Nothing is kept. */
 export async function learnReading(
   runner: Runner,
   shelf: Pick<Shelf, 'siteFor'>,
   { tab, values, want }: { tab: string; values: Values; want: Values },
-): Promise<Reading & { url: string; fields: string[] }> {
+): Promise<Learned> {
   const url = await addressOf(runner, tab);
   const worked = await workedOut(runner, url, { tab, values, want });
   const ways = worked.ways.filter((one) => !isSend(one));
   if (ways.length === 0) throw nothingFound(tab, values, worked);
   const how = { tab, url, name: 'do', about: undefined, values };
-  return { ...(await readingOf(runner, shelf, ways, how)), url, fields: Object.keys(want) };
+  const reading = await readingOf(runner, shelf, ways, how);
+  return { ...reading, url, fields: Object.keys(want), unsaid: worked.unsaid ?? [] };
 }
 
 /**
- * Has the page in this tab asked for these in the same way? Then it is the right way for more than one. A number of
- * one thing can be the number of another one inside of the site, by chance.
+ * Has the page in this tab asked for these in the same way, and does it say them? Then it is the right way for more
+ * than one. A number of one thing can be the number of another one inside of the site, by chance. And what was read
+ * can be something beside it, that says the same on the first page.
  */
 export async function isAskedSo(
   runner: Runner,
   shelf: Pick<Shelf, 'siteFor'>,
-  { shortcut }: Pick<Reading, 'shortcut'>,
+  { shortcut, unsaid }: Pick<Learned, 'shortcut' | 'unsaid'>,
   { tab, values, want }: { tab: string; values: Values; want: Values },
 ): Promise<boolean> {
-  const { url, ways } = await runner.workOut(tab, values, want, true);
+  const { url, ways, unsaid: now = [] } = await runner.workOut(tab, values, want, true);
+  if (now.some((name) => !unsaid.includes(name))) return false;
   const codesOf = ({ steps }: Shortcut) =>
     steps
       .filter(isAsking)

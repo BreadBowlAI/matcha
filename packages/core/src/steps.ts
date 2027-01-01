@@ -37,6 +37,7 @@ import {
   type Change,
   type DataAnswer,
   type Kind,
+  type Landed,
   type Look,
   NO_PASSKEY,
   type Runner,
@@ -398,6 +399,28 @@ interface Way {
   site?: string | undefined;
   login?: Login | undefined;
   trail?: Trail | undefined;
+  lands?: Landing | undefined;
+  known?: Known | undefined;
+}
+
+/** What was asked already, for whoever does the same for many. What is there for all of them is asked once. */
+export type Known = Map<string, Promise<DataAnswer>>;
+
+/** Nothing was sent, because there is something in the form of that page that is not like in the ones before. */
+export class OtherForm extends MatchaError {
+  constructor() {
+    super('SITE_CHANGED', 'The form of that page has something else in it, so nothing was sent.');
+  }
+}
+
+/** For whoever knows what it looks like when a form was taken. */
+export interface Landing {
+  /** What the page that it leads to has to say then. */
+  words: string[];
+  /** What has to be in the form of its page. If not, nothing is sent, and the steps end with `OtherForm`. */
+  same?: Record<string, string> | undefined;
+  /** What there is to say about it. Undefined when nobody can tell if it worked. */
+  saysOf: (landed: Landed) => Record<string, string> | undefined;
 }
 
 /** Where some steps were taken, for whoever wants to know. */
@@ -554,9 +577,12 @@ class Walk {
   /** Asks for data that a later step wants. It changes nothing, so it need not wait for its turn. */
   ask(step: Asking): void {
     const { do: _, ...wanted } = step;
-    const answer = this.#runner.get(wanted);
-    // A problem with it counts when its turn comes.
-    answer.catch(() => {});
+    const { known } = this.#way;
+    const code = JSON.stringify(wanted);
+    const answer = known?.get(code) ?? this.#runner.get(wanted);
+    known?.set(code, answer);
+    // A problem with it counts when its turn comes. The next one may ask again.
+    answer.catch(() => known?.delete(code));
     this.#asked.push(answer);
   }
 
@@ -698,7 +724,9 @@ class Walk {
     const { do: _, ...wanted } = step;
     // What the page shows was there before.
     this.#outdate();
-    const answer = await this.#runner.send(wanted);
+    const { lands } = this.#way;
+    const answer = await this.#runner.send(wanted, ...(lands ? [lands] : []));
+    if (answer.isOther) throw new OtherForm();
     checkSent(answer, step.fields);
     this.#keep(answer, step.fields);
     const { host } = new URL(answer.url);
@@ -708,9 +736,13 @@ class Walk {
     }
     if (answer.made) this.data.push({ ...answer, values: answer.made });
     if (answer.instead !== undefined && Object.keys(step.fields).length === 0) {
-      const page = answer.instead ? `a page, ${JSON.stringify(answer.instead)}` : 'an empty page';
-      const problem = `${host} answered with ${page}, and that does not say if it worked. ${LOOK_FIRST}`;
-      this.doubt = { name: say(step), problem };
+      const said = answer.landed && lands?.saysOf(answer.landed);
+      if (said) this.data.push({ ...answer, values: said });
+      else {
+        const page = answer.instead ? `a page, ${JSON.stringify(answer.instead)}` : 'an empty page';
+        const why = `${host} answered with ${page}, and that does not say if it worked.`;
+        this.doubt = { name: say(step), problem: `${why} ${LOOK_FIRST}` };
+      }
     }
     return String(answer.status);
   }
@@ -1064,12 +1096,36 @@ interface Taking<S extends Step> extends Omit<Way, 'where' | 'ms'> {
 
 export async function take<S extends Step>(
   runner: Runner,
-  { tab: where, steps, seconds, max, site, login, hears, isRow, trail, ...how }: Taking<S>,
+  {
+    tab: where,
+    steps,
+    seconds,
+    max,
+    site,
+    login,
+    hears,
+    isRow,
+    trail,
+    lands,
+    known,
+    ...how
+  }: Taking<S>,
 ): Promise<OutputOf<'run'>> {
   const { fill = same, ready = same, isTidy } = how;
   const ms = (seconds ?? STEP_SECONDS) * 1000;
   const givesUp = seconds === undefined;
-  const walk = new Walk(runner, { where, ms, givesUp, max, isRow, site, login, trail });
+  const walk = new Walk(runner, {
+    where,
+    ms,
+    givesUp,
+    max,
+    isRow,
+    site,
+    login,
+    trail,
+    lands,
+    known,
+  });
   const did: string[] = [];
   let problem: { problem: string; next?: string | undefined; isUnsure: boolean } | undefined;
   let asked = 0;

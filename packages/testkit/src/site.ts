@@ -7,6 +7,7 @@ import { answerDesk, type Desk, newDesk } from './blank-pages.ts';
 import { answerClub, type Club, newClub } from './club-pages.ts';
 import { answerData } from './data-pages.ts';
 import { answerFiles } from './file-pages.ts';
+import { answerForms, newTeaBook, type TeaBook } from './form-pages.ts';
 import { answerKeeping } from './keeping-pages.ts';
 import { answerLending } from './lending-pages.ts';
 import { answerPeople } from './people-pages.ts';
@@ -51,6 +52,8 @@ export interface TestSite {
   desk: Desk;
   /** Where people can make an account. */
   club: Club;
+  /** Teas, and forms to change them. */
+  book: TeaBook;
   /** Messages that nobody cut short. */
   arrived: string[];
   close(): Promise<void>;
@@ -64,6 +67,7 @@ export async function startTestSite(): Promise<TestSite> {
   const seen: string[] = [];
   const known: Known = {
     ...{ passkeys: new Map(), usedCodes: new Set(), desk: newDesk(), club: newClub(), arrived: [] },
+    book: newTeaBook(),
   };
   const server = createServer((request, response) => {
     seen.push(`${request.method} ${request.url}`);
@@ -79,6 +83,7 @@ export async function startTestSite(): Promise<TestSite> {
     seen,
     desk: known.desk,
     club: known.club,
+    book: known.book,
     arrived: known.arrived,
     close: () =>
       new Promise((resolve) => {
@@ -94,6 +99,7 @@ interface Known {
   usedCodes: Set<string>;
   desk: Desk;
   club: Club;
+  book: TeaBook;
   arrived: string[];
 }
 
@@ -174,6 +180,12 @@ async function respond(
     if ('to' in answer) return redirect(answer.to);
     if ('json' in answer) return json(answer.status, answer.json);
     return page(answer.title, answer.body);
+  }
+  const form = await answerForms({ url, method, sent }, known.book);
+  if (form) {
+    if ('to' in form) return redirect(form.to);
+    if ('status' in form) return json(form.status, form.json ?? {});
+    return page(form.title, form.body);
   }
   if (/^\/(club|ids)\//.test(url.pathname)) {
     const { cookie = '', host } = request.headers;

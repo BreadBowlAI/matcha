@@ -5,29 +5,29 @@ import {
   type Doing,
   filled,
   inShort,
-  isAsking,
-  isLent,
   madeIn,
   type Sending,
   type WayFound,
-  withAlong,
 } from '@matcha/manifest';
 import { type InputOf, MatchaError, type OutputOf } from '@matcha/protocol';
 import { forEach, type Hears, readTable, rowsToDo, whichRows } from './each.ts';
 import { namesIn } from './hide.ts';
 import { type Shelf, shortcutFrom } from './keeping.ts';
+import { agreed, codeOf, isBack, type Lesson, landsLike, madeUpIn, sameIn } from './lessons.ts';
 import { checkNamed, isTab } from './names.ts';
 import type { Runner, WorkedOut } from './ports.ts';
+import { addressOf, checkValues, MANY_PAGES, PAGES, QUESTIONS, runOne } from './shortcuts.ts';
 import {
-  addressOf,
-  checkValues,
-  MANY_PAGES,
-  PAGES,
-  QUESTIONS,
-  runOne,
-  type ShortcutOf,
-} from './shortcuts.ts';
-import { checkPlace, isForAll, readSteps, type Step, say, type Trail, take } from './steps.ts';
+  checkPlace,
+  isForAll,
+  type Landing,
+  OtherForm,
+  readSteps,
+  type Step,
+  say,
+  type Trail,
+  take,
+} from './steps.ts';
 
 type Ran = OutputOf<'run'>;
 type Row = Record<string, string>;
@@ -40,18 +40,6 @@ const MOST_SILENT = 4;
 const MOST_ALONE = 6;
 /** When so many got stuck on the page, one after the other, the next one will too. */
 const MOST_STUCK = 5;
-
-/** What the page sent for one row, as the way to do the same for another one. */
-interface Lesson {
-  /** What was in the table. */
-  row: Row;
-  recipe: ShortcutOf;
-  url: string;
-  /** What the site said that it made of that row. */
-  made: Record<string, string>;
-  /** The blanks that are not in there, because the page has words of its own for them. */
-  own: string[];
-}
 
 /**
  * "matcha do" with a table. It does the first rows on the page, one after the other, and looks at what the
@@ -88,7 +76,8 @@ export async function doForEach(
     if (!isStuck) {
       // It waited for these, so they are there.
       const said = Object.fromEntries(seen.map((name) => [name, row[name] ?? '']));
-      const answer = ran.url && ran.url !== trail.from ? placeOf(ran.url) : undefined;
+      const isBack = !ran.url || (trail.from && placeOf(ran.url) === placeOf(trail.from));
+      const answer = isBack ? undefined : placeOf(ran.url);
       ran.data = [dataOf(ran.url, { ...(answer && { answer }), ...said })];
       await learned.from(row, { ran, tabs: [...trail.tabs], old: old.map((one) => one.request) });
     }
@@ -106,7 +95,7 @@ export async function doForEach(
     run: async (row, hears) => {
       const ran = await learned.run(row, hears);
       if (!ran) return walk(row, hears);
-      quick += 1;
+      if (ran.problems.length === 0) quick += 1;
       return ran;
     },
   });
@@ -117,6 +106,13 @@ export async function doForEach(
     notices.unshift(
       `It did ${which(onPage)} on the page, and the others the way that the page sent those, without a page.`,
     );
+    if (learned.isOver) notices.push(`It went on with pages, because ${learned.why}.`);
+    if (learned.same.length > 0) {
+      const names = learned.same.join(' and ');
+      notices.push(
+        `The page makes up another ${names} each time. All those without a page got the same one.`,
+      );
+    }
     if (learned.unsent.length > 0) {
       notices.push(
         `The page sent nothing for ${which(learned.unsent)}. Mostly that is because it was like that already.`,
@@ -289,6 +285,10 @@ class Learned {
   why: string | undefined;
   /** For these, the page sent nothing. */
   readonly unsent: Row[] = [];
+  /** What the page makes up for each one. All those without a page get the same there. */
+  same: string[] = [];
+  /** From now on, each one is done on the page. */
+  isOver = false;
   readonly #runner: Runner;
   readonly #shelf: Where;
   readonly #job: Job;
@@ -298,7 +298,6 @@ class Learned {
   #own: string[] | undefined;
   #isKnown = false;
   #isTried = false;
-  #isOver = false;
   /** Rows that showed nothing. */
   #silent = 0;
 
@@ -310,7 +309,7 @@ class Learned {
 
   /** As long as the next row can show something, it goes by itself. */
   isAlone(walked: number): boolean {
-    return this.#isKnown ? !this.#isTried : !this.#isOver && walked < MOST_ALONE;
+    return this.#isKnown ? !this.#isTried : !this.isOver && walked < MOST_ALONE;
   }
 
   /** Empty can be told in many ways, and only the page knows which one is right. */
@@ -326,20 +325,20 @@ class Learned {
 
   async from(row: Row, { ran, ...walked }: Walked): Promise<void> {
     const one: OnPage = { ran };
-    if (!this.#isOver && this.#isWhole(row)) await this.#learn(row, one, walked);
+    if (!this.isOver && this.#isWhole(row)) await this.#learn(row, one, walked);
     this.#walked.push(one);
     if (this.#isKnown) for (const old of this.#walked.splice(0)) tidy(old);
   }
 
   async #learn(row: Row, one: OnPage, walked: Omit<Walked, 'ran'>): Promise<void> {
-    const found = await this.#lessonIn(this.#valuesOf(row), walked).catch((error: unknown) => {
+    const found = await this.#lessonIn(row, walked).catch((error: unknown) => {
       if (error instanceof MatchaError) return 'nobody could see what it sent';
       throw error;
     });
     if (found === undefined) {
       this.unsent.push(row);
       this.#silent += 1;
-      this.#isOver ||= !this.#own && this.#silent >= MOST_SILENT;
+      this.isOver ||= !this.#own && this.#silent >= MOST_SILENT;
       return;
     }
     if (typeof found === 'string') {
@@ -358,27 +357,34 @@ class Learned {
     if (before.length < own.length) this.#groups.clear();
     this.#own = own;
     const group = this.#groupOf(row);
-    const [other] = group.lessons;
-    if (other && codeOf(other) !== codeOf(found)) group.isOff = true;
-    group.lessons.push(found);
+    const now = group.lessons.reduce(agreed, found);
+    group.lessons = [...group.lessons.map((one) => agreed(one, now)), now];
+    const isLike = () => new Set(group.lessons.map(codeOf)).size === 1;
+    let why = 'it sends something else each time';
+    const madeUp = isLike() ? undefined : madeUpIn(group.lessons);
+    if (madeUp && this.#job.isNew) {
+      group.lessons = madeUp.lessons;
+      this.same = madeUp.same;
+    } else if (madeUp) why = aNew(madeUp.same.join(' and '));
+    if (!isLike()) group.isOff = true;
     this.#isKnown = [...this.#groups.values()].some(isLearned);
-    this.why = own.length > 0 ? OTHER_WORDS : 'it sends something else each time';
+    this.why = own.length > 0 ? OTHER_WORDS : why;
     if (group.isOff && own.length === 0) this.#stop(this.why);
   }
 
-  /** From now on, each one is done on the page. */
   #stop(why: string): void {
     this.why = why;
-    this.#isOver = true;
+    this.isOver = true;
     this.#isKnown = false;
     this.#groups.clear();
   }
 
   /** Why there is none, in words. And nothing at all when the page sent nothing. */
   async #lessonIn(
-    values: Row,
+    row: Row,
     { tabs: [tab = '', ...others], old }: Omit<Walked, 'ran'>,
   ): Promise<Lesson | string | undefined> {
+    const values = this.#valuesOf(row);
     const texts = [
       ...Object.values(values),
       ...this.#job.steps.map((step) => JSON.stringify(step)),
@@ -393,14 +399,14 @@ class Learned {
     if (found)
       return typeof found === 'string'
         ? found
-        : this.#lessonOf({ tab, values }, one, worked, found);
+        : this.#lessonOf({ tab, values, row }, one, worked, found);
     const { near } = worked;
     if (near?.request !== one) return OTHER_WORDS;
     const isIn = ([name]: [string, string]) => !near.lacks.includes(name);
     const rest = Object.fromEntries(Object.entries(values).filter(isIn));
     const again = this.#wayIn(await this.#runner.workOut(tab, rest, {}), one);
     if (!again || typeof again === 'string') return again ?? OTHER_WORDS;
-    return this.#lessonOf({ tab, values }, one, worked, again, near.lacks);
+    return this.#lessonOf({ tab, values, row }, one, worked, again, near.lacks);
   }
 
   /** The way that this was sent, or why it can't be taken for others. */
@@ -411,18 +417,37 @@ class Learned {
   }
 
   async #lessonOf(
-    { tab, values }: { tab: string; values: Row },
+    { tab, values, row }: { tab: string; values: Row; row: Row },
     request: string,
-    { url }: WorkedOut,
+    { url, kept = {}, began = {} }: WorkedOut,
     way: WayFound,
     own: string[] = [],
-  ): Promise<Lesson> {
+  ): Promise<Lesson | string> {
     const how = { url, name: 'do', about: undefined };
     const { site, shortcut } = await shortcutFrom(this.#shelf, way, how);
     // Once it has gone to another page, a browser no longer knows what came back.
     const { body } = await this.#runner.requestOf(tab, request).catch(() => ({ body: '' }));
     const made = madeOf(body, way.steps.at(-1));
-    return { row: values, recipe: { ...shortcut, site }, url, own, made };
+    const landed = await this.#runner
+      .landed(tab, request, this.#wordsFor(row))
+      .catch(() => undefined);
+    // Code of the page has written it there, and without a page nobody runs that.
+    if (landed && !landed.isSeen) return 'only the page shows if it worked';
+    const recipe = { ...shortcut, site };
+    const its = {
+      ...{ landed: landed?.url, kept: kept[request] ?? {}, began: began[request] ?? [] },
+    };
+    return { row: values, recipe, url, own, made, ...its };
+  }
+
+  /** What a page has to say when it worked: all that the steps look for at the end. */
+  #wordsFor(row: Row): string[] {
+    const { steps } = this.#job;
+    const last = steps.findLastIndex((step) => step.do !== 'see');
+    return steps.slice(last + 1).flatMap((step) => {
+      const done = filled(step, row);
+      return done.do === 'see' ? done.text : [];
+    });
   }
 
   /** Has someone seen what happens when this is another one? If not, only the page knows what goes along with it. */
@@ -446,13 +471,33 @@ class Learned {
     } catch {
       return undefined;
     }
+    const isFirst = !group.isTried;
+    /** No other one is sent at the same time, so what the site says is about this one. */
+    const isOnly = !this.#isTried;
+    let isBlind = false;
     let refused = false;
+    /** Then the page shows what goes along with this one, and that says more about the others too. */
+    let isOther = false;
     const heard: Hears = (error) => {
+      isOther = error instanceof OtherForm;
       // The first one shows if it works like this.
-      refused = !group.isTried && isPlainNo(error);
+      refused = isOther || (!group.isTried && isPlainNo(error));
       if (!refused) hears(error);
     };
-    const how = { isRow: true, hears: heard };
+    const said = Object.fromEntries(this.#job.seen.map((name) => [name, row[name] ?? '']));
+    const words = this.#wordsFor(row);
+    const lands: Landing = {
+      words,
+      same: sameIn(group.lessons),
+      saysOf: ({ url, isSeen, isKept = isSeen }) => {
+        isBlind = !isKept;
+        const isSaid = isKept || (isSeen && isOnly && words.length > 0);
+        if (!isSaid || !landsLike(group.lessons, { url, row: values })) return undefined;
+        // When it leads back to where the form is, that says nothing new.
+        return isBack(lesson, { url, row: values }) ? said : { answer: placeOf(url), ...said };
+      },
+    };
+    const how = { isRow: true, hears: heard, lands };
     try {
       const ran = await runOne(this.#runner, {
         ...{ shortcut: recipe, where: recipe.site, url, values, how },
@@ -460,15 +505,22 @@ class Learned {
       if (!refused) {
         group.isTried = true;
         this.#isTried = true;
+        // On its page one can see if it worked, so that is where the others go.
+        if (isFirst && (isBlind || ran.problems.length > 0))
+          this.#stop('without one, nobody could tell if it worked');
         return ran;
       }
     } catch (error) {
       if (!refused) throw error;
     }
+    if (isOther) return undefined;
     this.#stop('the site does not take it without one');
     return undefined;
   }
 }
+
+const aNew = (names: string) =>
+  `the page makes up another ${names} each time. Did each row make something new, and change nothing that was there? Then --new makes it quick, and all of them get the same ${names}`;
 
 const isLearned = ({ lessons, isOff }: Group) => lessons.length > 1 && !isOff;
 
@@ -481,18 +533,6 @@ function tidy({ ran, said }: OnPage): void {
 const OTHER_WORDS = 'the page sends it in other words than the table has';
 const ALL_OF_IT =
   'it also sends what was there before, and that is not the same for the others. Did each row make something new, and change nothing that was there? Then --new makes it quick';
-
-/** What comes back can have other parts for each one. But not what the steps after it need. */
-const codeOf = ({ recipe: { steps } }: Lesson): string => {
-  const isLast = (at: number) => at === steps.length - 1;
-  const all = steps.map((step, at) => {
-    if (!isAsking(step)) return step;
-    // Each page of a site lends the same, so it can be another one each time.
-    const same = withAlong(step, (one) => (isLent(one) && 'page' in one ? { page: '' } : one));
-    return isLast(at) ? { ...same, fields: {} } : same;
-  });
-  return JSON.stringify(all);
-};
 
 /** Then nothing was done. */
 const isPlainNo = (error: Error): boolean =>
