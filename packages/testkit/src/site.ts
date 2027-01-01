@@ -437,6 +437,8 @@ async function respond(
          ${list('towns', 'role="listbox" hidden', [])}
          <button onclick="location = '/later'">Language</button>
          ${list('kinds', 'role="listbox" hidden', ['Travel', 'Meals', 'Not now'])}
+         <button id="tag" aria-haspopup="listbox" onclick="tags.hidden = !tags.hidden; if (tags.hidden) save()">Labels</button>
+         ${list('tags', 'role="listbox" aria-multiselectable="true" hidden', ['Bug', 'Idea'])}
          <script>
            const pick = (list, name, then) => { list.onclick = ({ target }) => {
              if (target.localName !== 'li') return;
@@ -447,6 +449,9 @@ async function respond(
            pick(towns, 'Town', ({ textContent }) => { towns.hidden = true; town.value = textContent; });
            pick(colours, 'Colour', (one) => { one.ariaSelected = String(one.ariaSelected !== 'true');
              say.textContent = 'Colours: ' + [...colours.querySelectorAll('[aria-selected=true]')].map((one) => one.textContent); });
+           // Only when it closes, it has them all.
+           const save = () => { say.textContent = 'Saved ' + [...tags.querySelectorAll('[aria-selected=true]')].map((one) => one.textContent); };
+           tags.onclick = ({ target }) => { target.ariaSelected = String(target.ariaSelected !== 'true'); };
            kinds.lastChild.ariaDisabled = 'true';
            town.oninput = () => setTimeout(() => { towns.hidden = false;
              towns.innerHTML = ['Oslo, Norway', 'Bergen, Norway'].filter((one) => one.includes(town.value))

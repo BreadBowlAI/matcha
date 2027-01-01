@@ -184,6 +184,11 @@ export function runnerContract(name: string, makeHost: () => Promise<RunnerHost>
         );
         expect((await choose('Size', 'Large')).added.join()).toContain('Size is Large (3 left)');
 
+        // One where you can pick more stays open, and many sites only save when it closes.
+        expect((await choose('Labels', 'Idea')).added.join()).toContain('Saved Idea');
+        expect((await choose('Labels', 'Bug')).added.join()).toContain('Saved Bug,Idea');
+        expect((await see(runner, tab)).page).not.toContain('option "Bug"');
+
         // Always open, and two lists have the same choice.
         expect((await choose('Shape', 'None')).added.join()).toContain('Shape is None');
         expect((await choose('Colour', 'Red')).added.join()).toContain('Colours: Red');

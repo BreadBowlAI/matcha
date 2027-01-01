@@ -313,13 +313,17 @@ export class Acting {
   async #pick(tab: Tab, { ref, option }: Choosing, opens: Opens, ms = ACT_MS): Promise<Change> {
     const start = tab.seen?.lines ?? [];
     const list = await this.#openList(tab, ref, opens, option);
-    const change = await this.#pressChoice(tab, option, list.scope, ms).catch(
+    const close = () => this.#act(tab, { do: 'click', ref }).catch(() => undefined);
+    const picked = await this.#pressChoice(tab, option, list.scope, ms).catch(
       async (error: unknown) => {
         // Left open, it would lie over what comes next.
-        if (list.isOurs) await this.#act(tab, { do: 'click', ref }).catch(() => {});
+        if (list.brought) await close();
         throw error;
       },
     );
+    // Where you can pick more than one, it stays open, and many sites only save when it closes.
+    const isLeft = list.brought && !picked?.lines && (await this.#isOpen(tab, list.brought));
+    const change = (isLeft && (await close())) || picked;
     const what = lineOf(start, ref)?.split(' [')[0];
     const notices = [...list.notices, ...(change?.notices ?? [])];
     if (change?.lines || change?.url === '') return { ...change, what, notices };
@@ -331,16 +335,28 @@ export class Acting {
     };
   }
 
+  /** Is a list still there, a moment after something in it was picked? What was picked can look different now. */
+  async #isOpen(tab: Tab, brought: string[]): Promise<boolean> {
+    const isThere = () => {
+      const here = new Set(refsIn(tab.seen?.lines ?? []));
+      return brought.length > 1 && brought.filter((one) => !here.has(one)).length < 2;
+    };
+    if (!isThere()) return false;
+    await sleep(CLOSING_MS);
+    await tab.look();
+    return isThere();
+  }
+
   /**
    * Pressing it opens the list, or closes it when it was open already. What was on the page before that
-   * is not in the list, also when it has the same name. `isOurs` is a list that we opened.
+   * is not in the list, also when it has the same name. `brought` is what is in a list that we opened.
    */
   async #openList(
     tab: Tab,
     ref: string,
     opens: Opens,
     option: string,
-  ): Promise<{ scope: Scope; isOurs?: boolean; notices: string[] }> {
+  ): Promise<{ scope: Scope; brought?: string[]; notices: string[] }> {
     if (opens === 'open') return { scope: { inside: ref }, notices: [] };
     const others = (lines: string[]) => refsIn(lines).filter((one) => one !== ref);
     const open = async () => {
@@ -362,9 +378,8 @@ export class Acting {
     }
     // When nothing changed, it was open and stays open.
     const isNew = change.added.length + change.gone.length > 0;
-    return isNew
-      ? { scope: { not: change.not }, isOurs: opens === 'press', notices }
-      : { scope: {}, notices };
+    const brought = opens === 'press' && { brought: others(change.added) };
+    return isNew ? { scope: { not: change.not }, ...brought, notices } : { scope: {}, notices };
   }
 
   /** Nothing, when it was picked already. */
