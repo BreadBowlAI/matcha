@@ -150,7 +150,9 @@ export function sendingContract(name: string, makeHost: () => Promise<RunnerHost
         made: { answer: 'note id 7, /sending/notes/7' },
       });
       expect(await plain('/empty')).toEqual({ status: 204 });
-      expect(await plain('/ok')).toEqual({ status: 200, says: 'OK, thanks' });
+      const { landed, ...ok } = await plain('/ok');
+      expect(ok).toEqual({ status: 200, says: 'OK, thanks' });
+      expect(landed?.words).toEqual(['ok', 'thanks']);
       expect(await plain('/broken')).toEqual({ status: 500, instead: '{"error":"Oh no"}' });
       expect(await plain('/robots')).toEqual({ status: 200, instead: 'Just a moment...' });
       expect(await plain('/no')).toEqual({
