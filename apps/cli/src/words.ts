@@ -91,7 +91,9 @@ function fieldsOf(name: OperationName): Record<string, Field> {
   const { properties = {} } = z.toJSONSchema(operations[name].input, { io: 'input' });
   const fields = Object.entries(properties as Record<string, Field>).filter(
     // Nobody types what is in a file. They name one, in the place for that.
-    ([field, { items }]) => items?.type !== 'object' || operations[name].usage.includes(field),
+    ([field, { items }]) =>
+      (items?.type !== 'object' && `${name} ${field}` !== 'run code') ||
+      operations[name].usage.includes(field),
   );
   return { ...Object.fromEntries(fields), ...onDisk[name] };
 }
@@ -171,7 +173,26 @@ export function readWords(
   if (plain.length > 0) {
     throw new UsageError(`Too many words: ${plain.join(' ')}. Put quotes around text.`, help);
   }
-  return input;
+  return name === 'run' ? withCode(input, read) : input;
+}
+
+const IS_CODE = /\.[cm]?[jt]s$/i;
+/** "run orders.ts month=…" is an automation: its code, and what goes in its blanks. It has no other name. */
+function withCode(
+  input: Record<string, unknown>,
+  read: (file?: string) => string,
+): Record<string, unknown> {
+  const { tab: file, name, blanks = [], ...rest } = input as Record<string, string>;
+  const isTyped = file === '-';
+  if (!file || !(isTyped || IS_CODE.test(file))) return input;
+  const code = read(isTyped ? undefined : file);
+  const all = [...(name === undefined ? [] : [name]), ...blanks];
+  return {
+    ...rest,
+    tab: isTyped ? 'automation.ts' : file.replace(/.*[\\/]/s, ''),
+    code,
+    blanks: all,
+  };
 }
 
 const isFile = (field?: Field) => /\bits file\b/i.test(field?.description ?? '');

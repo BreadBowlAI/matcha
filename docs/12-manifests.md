@@ -937,8 +937,9 @@ more than that. Still, read the steps first: they are taken as the person who is
 
 ## What it can't do
 
-- **A shortcut has no "if".** It is one way from start to end. For everything else there is an agent. There is only
-  `maybe(…)`, for something that shows up sometimes, like a box about news.
+- **A shortcut has no "if".** It is one way from start to end. For what has to decide on the way, there are
+  [automations](14-automations.md), and agents. There is only `maybe(…)`, for something that shows up sometimes, like a box
+  about news.
 - **It doesn't pick an account at Google**, or allow anything there. A person does that once, and then the browser knows.
 - **`send` needs all that the page sends.** Some pages have a key that is only in the page. Matcha hides those, and says so.
   Files can't be sent like this either. Then the shortcut takes the steps on the page, with `click` and `fill`.

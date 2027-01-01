@@ -175,6 +175,8 @@ const MY = Symbol('my');
 
 /** Far more than anyone writes by hand. */
 const [MOST_LETTERS, MOST_VALUES] = [50_000, 1_000];
+/** One step can have a whole article in it, with each of its paragraphs as data. */
+const [MOST_IN_STEP, MOST_VALUES_IN_STEP] = [1_000_000, 50_000];
 
 const FILE = /^[\w./~-]+\.[jt]s$/;
 
@@ -200,7 +202,7 @@ export function readManifest(code: string): Manifest {
  * as it is. But nothing has to be imported.
  */
 export function readAsking(code: string): Asking | Sending {
-  if (code.length > MOST_LETTERS) throw mistake('This is too long for one step.');
+  if (code.length > MOST_IN_STEP) throw mistake('This is too long for one step.');
   const hint =
     'Is that what you typed? A terminal takes quotes away, so put "…" around the whole step.';
   return inWords(hint, () => new Reader().step(code));
@@ -281,7 +283,8 @@ class Reader {
   }
 
   #value(node: Expression): Value {
-    if (++this.#count > MOST_VALUES) throw wrong(node, 'This is too much for a manifest.');
+    const most = this.#isStep ? MOST_VALUES_IN_STEP : MOST_VALUES;
+    if (++this.#count > most) throw wrong(node, 'This is too much at once.');
     switch (node.type) {
       case 'Literal':
         if (typeof node.value === 'number' || typeof node.value === 'boolean') return node.value;
@@ -289,7 +292,7 @@ class Reader {
         if (typeof node.value !== 'string') break;
         // From something that Matcha has shown. What it stands for is not in there.
         if (/\[(?:hidden|secret)\b[^\]]*\]/.test(node.value)) {
-          throw wrong(node, `${node.value} stands for a secret, and a manifest can't have one.`);
+          throw wrong(node, `${node.value} stands for a secret, and that can't be in here.`);
         }
         return node.value;
       case 'UnaryExpression': {

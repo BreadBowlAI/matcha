@@ -28,6 +28,7 @@ import {
   type Visit,
   type WorkedOut,
 } from '../src/index.ts';
+import { roomHere } from './room.ts';
 
 export const agent: Principal = {
   tenant: 'local',
@@ -310,6 +311,7 @@ export function setup(readings: Found[] = [], more: Partial<Parts> = {}, map?: S
     },
     runners: { start, copy, lend },
     courier: { admit },
+    room: roomHere,
     vault,
     desk: vault,
     maps: {

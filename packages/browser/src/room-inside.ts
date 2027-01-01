@@ -1,0 +1,73 @@
+/**
+ * What is around an automation in its worker. It is a text, because it goes in there as one, and whatever packs Matcha
+ * must leave it as it is. It makes the words that an automation can use, and each of them is only a message to the
+ * outside. Nothing here has to be safe from the code that comes after it: that could send the same messages itself.
+ */
+export const INSIDE = `(name, program, before) => {
+  const post = postMessage.bind(globalThis);
+  const waiting = new Map();
+  // Which run a problem belongs to, so that one that nobody waits for ends that run and no other.
+  const runOf = new WeakMap();
+  let last = 0;
+  let places = 0;
+  const tell = (what) => post([0, JSON.stringify(what)]);
+  const lineIn = (stack) => {
+    for (const [, at, line] of String(stack).matchAll(/([^\\s(]+):(\\d+):\\d+\\)?$/gm)) {
+      if (at === name && Number(line) > before) return Number(line) - before;
+    }
+    return undefined;
+  };
+  const ask = (run, asked) => new Promise((gives, fails) => {
+    const id = ++last;
+    const failsWith = (problem) => {
+      const error = Object.assign(new Error(problem), { line: asked.line });
+      runOf.set(error, run);
+      fails(error);
+    };
+    waiting.set(id, { run, gives, fails: failsWith });
+    post([id, JSON.stringify({ run, is: 'asked', asked })]);
+  });
+  const stop = (run, error) =>
+    tell({ run, is: 'stopped', problem: textOf(error), line: error?.line ?? lineIn(error?.stack) });
+  /** Until all that it asked for has come back, also where the code has no await. */
+  const allBack = async (run) => {
+    while ([...waiting.values()].some((one) => one.run === run)) await new Promise((next) => setTimeout(next, 5));
+  };
+  const textOf = (one) => typeof one === 'string' ? one : one instanceof Error ? one.message : JSON.stringify(one) ?? String(one);
+  const wordsFor = (run) => {
+    const on = (site) => {
+      const at = places++;
+      return new Proxy({}, {
+        // Whoever waits for this itself gets it back as it is.
+        get: (_, word) => typeof word === 'symbol' || word === 'then' ? undefined : (...given) =>
+          ask(run, { run, at, site: String(site), word, given, line: lineIn(new Error().stack) }),
+      });
+    };
+    const as = (word) => (...of) => ({ matcha: word, of });
+    return { on, form: as('form'), parts: as('parts'), json: as('json'), cookie: as('cookie'), page: as('page') };
+  };
+  const begin = async (run, given) => {
+    try {
+      const matcha = { ...wordsFor(run), automation: (_, work) => work };
+      const say = (...all) => tell({ run, is: 'said', text: all.map(textOf).join(' ') });
+      await program(matcha, { log: say, info: say, warn: say, error: say, debug: say });
+      const gave = await matcha.found(given);
+      await allBack(run);
+      tell({ run, is: 'gave', gave: gave ?? null });
+    } catch (error) {
+      stop(run, error);
+    }
+  };
+  addEventListener('unhandledrejection', (event) => {
+    event.preventDefault();
+    stop(runOf.get(event.reason) ?? -1, event.reason);
+  });
+  addEventListener('message', ({ data: [id, ...rest] }) => {
+    if (id === -1) return void begin(...rest);
+    const { gives, fails } = waiting.get(id) ?? {};
+    waiting.delete(id);
+    const answer = JSON.parse(rest[0]);
+    if ('problem' in answer) fails?.(answer.problem);
+    else gives?.(answer.gives);
+  });
+}`;

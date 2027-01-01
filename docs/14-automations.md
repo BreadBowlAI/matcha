@@ -1,0 +1,98 @@
+# 14. Automations
+
+An automation is a program that uses websites. It can look, and then decide what to do:
+
+```ts
+import { automation, on } from 'matcha';
+
+// month is like 2027-01.
+export default automation(['stripe.com', 'notion.so'], async ({ month }) => {
+  const invoices = await on('stripe.com').invoices({ month });
+  for (const one of invoices.filter((one) => one.paid)) {
+    await on('notion.so').addRow({ title: one.number, amount: one.total });
+  }
+});
+```
+
+```sh
+matcha run invoices.ts month=2027-01
+```
+
+It is ordinary TypeScript: loops, "if", functions and types all work. Agents write this language better than any that we could
+make up, and so do people. What it can use besides is in `matcha docs automations`.
+
+## Two things, and a line between them
+
+| What                        | Where it is                     | What is in there                      | Whose it is                   |
+| --------------------------- | ------------------------------- | ------------------------------------- | ----------------------------- |
+| **What a site can do**      | Its [manifest](12-manifests.md) | Shortcuts: steps, and no "if"         | Everyone's. It can be shared  |
+| **What someone wants done** | An automation, in any file      | A program, for as many sites as it is | Yours. It fits how _you_ work |
+
+The line is not between "asking the site" and "pressing buttons". Both can do both: a shortcut can press or ask, and so can an
+automation. How a site does something changes when that site changes. What you want done changes when you do. So they are in two
+places, and when a site looks different tomorrow, one shortcut is put right, and all automations with it work again.
+
+It is the same few words everywhere: `go`, `click`, `fill`, `press`, `see`, `get` and `send`. What works in a command, works in a
+shortcut, and then in an automation.
+
+| You want                                      | Take                                                                                  |
+| --------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Something done once                           | `matcha do`                                                                           |
+| The same steps for each row of a table        | `matcha do --each`. [That learns by itself](12-manifests.md#for-every-row-of-a-table) |
+| The same steps again next week                | A shortcut. `matcha keep` writes it                                                   |
+| To decide by what a page says, or a few sites | An automation                                                                         |
+
+## It has no way out
+
+An agent writes this code, and runs it without asking anyone. So nobody has checked it, and a page could have talked the agent
+into it. That is why it runs in an empty room:
+
+```
+your code ─║ a worker, in a page that allows nothing ║─║ a browser with no network ║─ "click Save" ─ Matcha ─ the site
+```
+
+- **It is not in the page.** The code runs in a browser of its own, with no logins and no internet. That browser is made for this
+  one run, and is gone after it. The code never touches the site, and sees no cookie.
+- **All that it can do is ask Matcha for something.** Each of those is checked like a command that an agent types: is the site one
+  of those at the top? Does this address belong to it? And what comes back has gone through the same
+  [hiding](05-vault-and-hiding.md) as all that an agent sees.
+- **No files, no packages, no keys.** There is no `fetch`, no `process` and no `import` but the one of Matcha.
+- **No passwords.** It is signed in where you are. `[secret: …]` can't go in.
+- **The sites stand at the top, in quotes.** So whoever reads the first lines knows where it can go. It can take what it sees on
+  one of them to another one of them, so read which ones those are.
+- **It can't run for ever.** After 30 seconds without doing anything it ends, and after 30 minutes in any case.
+
+## When something is not as it should be
+
+There is no AI in an automation. It doesn't guess, and it doesn't try something else. It stops, and says where:
+
+```
+Did: stripe.com invoices, notion.so addRow ×12.
+? invoices.ts, line 7: notion.so said no (400). It says: Title is too long. It has done something before that, and would do
+that again. So finish this by hand, or leave out what is done.
+```
+
+The page where that was stays open, and is shown. So the agent sees at once what the program didn't know, and goes on from there
+by hand. That is the point of having both: the program is fast, and the agent is clever.
+
+- **`try` and `catch` work** for what may go wrong, like one row that the site doesn't take.
+- **Some things end it always,** whatever the code does: it may have been sent and nobody can tell, the login ran out, the site
+  wants to see a person, or it says that this is too much. What comes after would only make it worse.
+- **A site that answers a `send` with a page** has not said if it worked. Then the next thing for that site has to look: `get`, or
+  `see`. Without that, nothing more is sent there.
+
+## For each row of a table
+
+`matcha run invoices.ts --each months.csv` runs it once for each row, and the columns are what it gets. The first one goes alone. If
+it works, the others follow, a few at the same time. The answer says which ones did not work, and `--rows 40-` goes on from there.
+
+## What it can't do
+
+- **No files.** What it needs comes in as text, and what it gives back goes in a file with `--to`. To give a file to a page, use
+  `do` with `file:Resume=cv.pdf`.
+- **It doesn't start by itself.** Your computer has something for that already, like `cron`. It runs the same command.
+- **It doesn't go on where it stopped.** To run it again does all of it again. So for many of the same, give it a table: then
+  each row is by itself, and Matcha knows which ones are done.
+- **Ordinary clicks** are as with an agent: Matcha can't know that a button means "buy".
+
+An editor can help you to write one. `matcha.d.ts`, in the folder `manifests` of Matcha, has all of the words in it.

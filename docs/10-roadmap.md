@@ -23,6 +23,8 @@
 - [x] Changing something on a site in a shortcut, without a page. Sent once, and "nobody can tell" is an answer too
 - [x] `keep`: do it once on the page, and it is a shortcut. Worked out, tried, and only kept when it says the same
 - [x] `keep --want`: one example of what you saw says what to keep
+- [x] `get` and `send` in `do`, also for each row of a table
+- [x] Automations: a program in TypeScript that looks and decides, in a room with no way out
 - [x] Reading what is only written on a page, without opening it
 - [x] Blind mode: read and change things by name, learned by example, repaired by itself
 - [x] Reading from a site's own data, found while learning

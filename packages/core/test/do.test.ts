@@ -97,7 +97,10 @@ describe('asking the site itself in "do"', () => {
       ],
       [["send('PUT https://other.test/x')"], 'https://other.test/x is not on example.com'],
       [["get('https://tea.example.com.evil.test/x', { a: 'a' })"], 'is not on example.com'],
-      [["send('PUT /x', { key: '[secret: github]' })"], "a manifest can't have one"],
+      [
+        ["send('PUT /x', { key: '[secret: github]' })"],
+        "stands for a secret, and that can't be in here",
+      ],
       [['send:PUT /x'], `Write it like: send('PUT /api/teas/{id}'`],
       [['get:/x'], `Write it like: get('/api/teas/{id}'`],
       [["send('PUT /x', { price: 4 )"], 'put "…" around the whole step'],

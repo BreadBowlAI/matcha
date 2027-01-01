@@ -92,6 +92,9 @@ them, and looks if they are still so, before anything is pressed.
 - **A shortcut** (`matcha run`) comes from the same file. `packages/core/src/shortcuts.ts` puts the values in its blanks, and
   from there on it is a `do`: `steps.ts` takes the steps of both. A `get` needs no page: `reader.ts` in `packages/browser` asks
   from an empty one (`blank-pages.ts`), and `fields.ts` in `packages/manifest` picks the fields from the answer.
+- **An automation** (`matcha run orders.ts`) is somebody's own code. `automation.ts` in `packages/manifest` reads its first
+  lines, `room.ts` in `packages/browser` runs it in an empty browser without a network, and `automation.ts` in
+  `packages/core` answers what it asks for, with the same `steps.ts`. See [automations](docs/14-automations.md).
 - **Signing in** (`matcha sign-in`) is `packages/browser/src/signing-in.ts`. It asks `fields.ts` what the page
   wants, fills that in, and looks again. Passkeys are in `passkeys.ts`.
 - **A program with keys** (`matcha exec`) starts in `apps/cli/src/exec.ts`. Its requests come in through
@@ -160,6 +163,7 @@ apps/cli ─► server ─► core ─► blanks, manifest ─► protocol
 | `pictures.ts`, `drawings.ts`, `png.ts`      | Taking a picture, also of one chart, and painting over the secrets in it         |
 | `censored.ts`                               | The door around all of these: what a manifest hides does not leave               |
 | `drawn.ts`, `images.ts`, `places.ts`        | Where images are in the window, also in a page inside the page                   |
+| `room.ts`, `room-inside.ts`                 | The empty browser that automations run in, and what is in there with them        |
 | `loading.ts`                                | Knowing when a page is done                                                      |
 | `session.ts`                                | Tabs, cookies and site data: saving them, and copying them                       |
 

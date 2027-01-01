@@ -1,0 +1,442 @@
+import { describe, expect, it } from 'vitest';
+import type { DataAnswer, Look, SendAnswer, Target } from '../src/index.ts';
+import { agent, setup } from './setup.ts';
+
+const answer = (more: Partial<DataAnswer> = {}): DataAnswer => ({
+  ...{ url: 'https://shop.example.com/x', status: 200, values: {}, rows: [], missing: {} },
+  ...more,
+});
+
+const MANIFEST = `import { get, send, go, fill, click, see, site } from 'matcha';
+export default site('shop.example.com', {
+  shortcuts: {
+    /** month is like 2027-01. */
+    invoices: [get('/api/invoices?month={month}', { number: 'items[].number', paid: 'items[].paid', amount: 'items[].amount' })],
+    'add-row': [send('POST /api/rows', { title: '{title}', amount: '{amount}' })],
+    order: [go('/new'), fill('Title', '{title}'), click('Save'), see('Saved')],
+    begin: [go('/new'), click('Begin')],
+  },
+});`;
+
+const invoices = answer({
+  rows: [
+    { number: 'A1', paid: 'true', amount: '9.5' },
+    { number: 'A2', paid: 'false', amount: '10' },
+    { number: 'A3', paid: 'true', amount: '100' },
+  ],
+  kinds: { paid: 'boolean', amount: 'number' },
+});
+
+async function start() {
+  const { matcha, browsers, log } = setup();
+  await matcha.call(agent, 'status', {});
+  await matcha.call({ ...agent, environments: 'all' }, 'manifest.set', { code: MANIFEST });
+  await matcha.call(agent, 'open', { url: 'example.com' });
+  const [browser] = browsers;
+  if (!browser) throw new Error('There is no browser.');
+  browser.open.mockClear();
+  let tabs = 1;
+  const open = new Set<string>();
+  const lookAt = (tab: string, url: string): Look => ({
+    ...{ tab, url, title: 'Shop', hidden: [], notices: [] },
+    lines: ['heading "Orders"', 'text: Total 12', 'button "Next" [e1]'],
+  });
+  const urls = new Map<string, string>();
+  browser.open.mockImplementation((async (url: string) => {
+    const tab = `t${++tabs}`;
+    open.add(tab);
+    urls.set(tab, url);
+    return lookAt(tab, url);
+  }) as unknown as typeof browser.open);
+  browser.go.mockImplementation((async (tab: string, url: string) => {
+    urls.set(tab, url);
+    return lookAt(tab, url);
+  }) as unknown as typeof browser.go);
+  browser.look.mockImplementation((async (tab: string) =>
+    lookAt(tab, urls.get(tab) ?? '')) as unknown as typeof browser.look);
+  browser.act.mockImplementation((async (tab: string) => ({
+    ...{
+      tab,
+      url: urls.get(tab) ?? '',
+      title: 'Shop',
+      added: [],
+      gone: [],
+      now: ['+ text: Saved'],
+    },
+    ...{ hidden: [], notices: [], what: '' },
+  })) as unknown as typeof browser.act);
+  browser.close.mockImplementation((async (tab: string) => {
+    open.delete(tab);
+  }) as unknown as typeof browser.close);
+  browser.get.mockImplementation(async ({ address }) =>
+    address.includes('/api/invoices') ? { ...invoices, url: address } : answer({ url: address }),
+  );
+  browser.send.mockImplementation(
+    async ({ address }): Promise<SendAnswer> => answer({ url: address }),
+  );
+  const run = (body: string, more: object = {}, sites = "['shop.example.com', 'notes.test']") =>
+    matcha.call(agent, 'run', {
+      ...{ tab: 'orders.ts', seconds: 0, blanks: [] },
+      code: `import { automation, on, form, page } from 'matcha';
+export default automation(${sites}, async ({ month = '2027-01', ...others }: any) => {
+${body}
+});`,
+      ...more,
+    });
+  const sent = () =>
+    browser.send.mock.calls.map(([{ method, address, body }]) => [method, address, body]);
+  return { browser, run, sent, log, open, matcha };
+}
+
+describe('an automation', () => {
+  it('looks, decides, and does something on two sites', async () => {
+    const { run, sent, log, browser } = await start();
+    const done = await run(`
+      const all = await on('shop.example.com').invoices({ month });
+      const paid = all.filter((one) => one.paid && one.amount > 9.6);
+      for (const one of paid) {
+        await on('notes.test').send('POST /rows', { title: one.number, amount: one.amount });
+      }
+      return paid;`);
+    expect(browser.get.mock.calls[0]?.[0].address).toBe(
+      'https://shop.example.com/api/invoices?month=2027-01',
+    );
+    expect(sent()).toEqual([
+      ['POST', 'https://notes.test/rows', { all: { title: 'A3', amount: 100 } }],
+    ]);
+    expect(done).toMatchObject({
+      ...{ tab: '', problems: [], said: [] },
+      did: ['shop.example.com invoices', 'notes.test send'],
+      data: [{ rows: [{ number: 'A3', paid: 'true', amount: '100' }] }],
+    });
+    expect(browser.open).not.toHaveBeenCalled();
+    expect(log.at(-1)).toMatchObject({
+      ...{ call: 'run', result: 'ok' },
+      target: expect.stringMatching(/shop\.example\.com invoices, notes\.test send.*orders\.ts/),
+    });
+  });
+
+  it('has true and false, numbers, and a list that can be empty', async () => {
+    const { browser, run } = await start();
+    browser.get.mockResolvedValueOnce(
+      answer({
+        values: { count: '2', open: 'false', name: '12' },
+        kinds: { count: 'number', open: 'boolean' },
+      }),
+    );
+    browser.get.mockResolvedValueOnce(answer());
+    browser.get.mockResolvedValueOnce(
+      answer({
+        values: { count: '1' },
+        rows: [{ a: 'x' }],
+        lists: { teas: [{ id: '3' }] },
+        kinds: { 'teas.id': 'number' },
+      }),
+    );
+    const done = await run(`
+      const shop = on('shop.example.com');
+      const one = await shop.get('/api/one', { count: 'count', open: 'open', name: 'name' });
+      const none = await shop.get('/api/none', { a: 'items[].a' });
+      const both = await shop.get('/api/both', { count: 'count', a: 'items[].a', teas: { id: 'teas[].id' } });
+      return { one, none, both };`);
+    expect(JSON.parse(JSON.stringify(done.data?.[0]?.values))).toEqual({
+      one: '{"count":2,"open":false,"name":"12"}',
+      none: '[]',
+      both: '{"teas":[{"id":3}],"count":"1","rows":[{"a":"x"}]}',
+    });
+  });
+
+  it('works on a page, with one tab for each on(…)', async () => {
+    const { browser, run, open } = await start();
+    const isOn = () => browser.act.mock.calls.length > 3;
+    browser.find.mockImplementation((async (_tab: string, name: string): Promise<Target> => {
+      if (name.includes('>') || name.includes('=')) return { close: [] };
+      if (name === 'Title') return { ref: 'e2', is: 'field' };
+      if (name === 'Gift') return { ref: 'e3', is: isOn() ? 'on' : 'off' };
+      return { ref: 'e1', is: 'button' };
+    }) as typeof browser.find);
+    browser.wait.mockImplementation((async (_tab: string, text: string) => ({
+      found: text === 'Next' || text === 'Total',
+    })) as unknown as typeof browser.wait);
+    const done = await run(`
+      const shop = on('shop.example.com');
+      await shop.go('/orders');
+      let pages = 1;
+      while (await shop.has('Next') && pages < 3) { await shop.click('Next'); pages++; }
+      await shop.fill('Title', 12);
+      await shop.fill('Gift', true);
+      const total = await shop.see('Total');
+      const text = await shop.look();
+      return { pages, total, text, more: await shop.has('Back') };`);
+    expect(done.problems).toEqual([]);
+    expect(done.data?.[0]?.values).toMatchObject({
+      pages: '3',
+      more: 'false',
+      total: 'text: Total 12',
+    });
+    expect(done.data?.[0]?.values.text).toContain('button "Next"');
+    expect(done.data?.[0]?.values.text).not.toContain('[e1]');
+    expect(browser.open.mock.calls).toEqual([['https://shop.example.com/orders']]);
+    const acts = browser.act.mock.calls.map((call) => (call as unknown[])[1]);
+    expect(acts).toMatchObject([
+      ...[{ do: 'click' }, { do: 'click' }, { do: 'type', text: '12' }, { do: 'click', ref: 'e3' }],
+    ]);
+    expect(done.did).toEqual([
+      ...['shop.example.com go', 'shop.example.com has ×4', 'shop.example.com click ×2'],
+      ...['shop.example.com fill ×2', 'shop.example.com see', 'shop.example.com look'],
+    ]);
+    expect(open.size).toBe(0);
+  });
+
+  it('goes on from the page that a shortcut ends with', async () => {
+    const { browser, run, open } = await start();
+    const done = await run(`
+      const shop = on('shop.example.com');
+      await shop.begin();
+      await shop.click('Next');
+      await shop.order({ title: 'Tea' });`);
+    expect(done.problems).toEqual([]);
+    expect(browser.open).toHaveBeenCalledTimes(1);
+    expect(new Set(browser.act.mock.calls.map((call) => (call as unknown[])[0]))).toEqual(
+      new Set(['t2']),
+    );
+    expect(open.size).toBe(0);
+  });
+
+  it.each([
+    [
+      `await on('evil.test').get('/x', { a: 'a' })`,
+      'is for shop.example.com and notes.test, and not for evil.test',
+    ],
+    [
+      `await on('shop.example.com').get('https://evil.test/x', { a: 'a' })`,
+      'That would go to https://evil.test/x',
+    ],
+    [
+      `await on('shop.example.com').send('POST https://notes.test/x', { a: 'a' })`,
+      'That would go to https://notes.test/x',
+    ],
+    [
+      `await on('shop.example.com').go('https://evil.test/')`,
+      'That would go to https://evil.test/',
+    ],
+    [`await on('shop.example.com').click('Next')`, 'No page of shop.example.com is open here'],
+    [`await on('shop.example.com').nothing()`, 'has no shortcut "nothing". There is:'],
+    [
+      `await on('shop.example.com').nothing()`,
+      "on('shop.example.com')['add-row']({ title: …, amount: … })",
+    ],
+    [`await on('shop.example.com').invoices()`, 'invoices needs month'],
+    [`await on('shop.example.com').invoices({ month, more: 1 })`, 'invoices has no more'],
+    [`await on('shop.example.com').invoices({ month: [1] })`, 'month has to be one value'],
+    [
+      `await on('shop.example.com').send('POST /x', { key: '[secret: github]' })`,
+      "can't use [secret: github]",
+    ],
+    [
+      `await on('shop.example.com').send('POST /x', { key: '[hidden: email]' })`,
+      'Part of that is hidden',
+    ],
+    [`await on('shop.example.com').get('/x')`, 'Say what to read from the answer'],
+    [`await on('shop.example.com').send('PATCH')`, 'does not begin with'],
+    [`await on('shop.example.com').go(12)`, "Write it like: go('/orders')"],
+    [`throw new Error('No tea.')`, 'No tea.'],
+  ])('ends with what is wrong: %s', async (body, problem) => {
+    const { browser, run } = await start();
+    const done = await run(body);
+    expect(done.problems[0]?.problem).toContain(problem);
+    expect(done.problems[0]?.problem).not.toContain('It has done something');
+    expect(browser.send).not.toHaveBeenCalled();
+    expect(browser.open).not.toHaveBeenCalled();
+  });
+
+  it('can go on after a problem, but not after one that says nobody knows', async () => {
+    const { browser, run, sent } = await start();
+    browser.send.mockResolvedValueOnce(answer({ status: 400, instead: 'No such tea.' }));
+    const body = `
+      const shop = on('shop.example.com');
+      const problems = [];
+      for (const title of ['a', 'b', 'c']) {
+        try { await shop.send('POST /rows', { title }); } catch (error) { problems.push(error.message); }
+      }
+      return problems;`;
+    const done = await run(body);
+    expect(done).toMatchObject({
+      problems: [],
+      data: [{ rows: [{ result: 'shop.example.com said no (400). It says: No such tea.' }] }],
+    });
+    expect(sent()).toHaveLength(3);
+
+    browser.send.mockClear();
+    browser.send.mockResolvedValueOnce(answer());
+    browser.send.mockResolvedValueOnce(answer({ status: 502 }));
+    const over = await run(body);
+    expect(sent()).toHaveLength(2);
+    expect(over.problems[0]?.problem).toMatch(
+      /^orders\.ts: shop\.example\.com answered 502.*It may have worked all the same\..*done something before that/,
+    );
+  });
+
+  it('sends nothing more to a site until it has seen if the last one worked', async () => {
+    const { browser, run, sent } = await start();
+    browser.send.mockResolvedValue(answer({ instead: 'Teas' }));
+    const twice = await run(`
+      await on('shop.example.com').send('POST /rows', { title: 'a' });
+      await on('shop.example.com').send('POST /rows', { title: 'b' });`);
+    expect(twice.problems[0]?.problem).toContain('Nobody can tell yet if what was sent to');
+    expect(sent()).toHaveLength(1);
+
+    browser.get.mockResolvedValue(answer({ values: { title: 'a' } }));
+    const looked = await run(`
+      for (const title of ['a', 'b']) {
+        await on('shop.example.com').send('POST /rows', { title });
+        await on('shop.example.com').get('/last', { title: 'title' });
+      }`);
+    expect(looked.problems).toEqual([]);
+
+    const last = await run(`await on('shop.example.com').send('POST /rows', { title: 'a' });`);
+    expect(last.problems[0]?.problem).toContain('that does not say if it worked');
+  });
+
+  it('leaves what still waits for its turn, once nothing more should be sent', async () => {
+    const { run, browser } = await start();
+    browser.send.mockImplementation(async ({ address }): Promise<SendAnswer> => {
+      await new Promise((next) => setTimeout(next, 5));
+      return answer({ url: address, status: 429 });
+    });
+    const all = `await Promise.all(Array.from({ length: 50 }, (_, at) =>
+      on('notes.test').send('POST /rows', { at })));`;
+    const done = await run(all);
+    expect(done.problems[0]?.problem).toContain('notes.test');
+    // Those had begun already.
+    expect(browser.send.mock.calls.length).toBeLessThanOrEqual(6);
+  });
+
+  it('sends nothing more when what was sent beside it has left a doubt', async () => {
+    const { run, browser } = await start();
+    browser.send.mockImplementation(async ({ address }): Promise<SendAnswer> => {
+      await new Promise((next) => setTimeout(next, 5));
+      return answer({ url: address, instead: 'Teas' });
+    });
+    const all = `await Promise.allSettled(Array.from({ length: 50 }, (_, at) =>
+      on('notes.test').send('POST /rows', { at })));`;
+    const done = await run(all);
+    expect(done.problems).toHaveLength(1);
+    expect(browser.send.mock.calls.length).toBeLessThanOrEqual(6);
+  });
+
+  it('only takes a look for one that began after what was sent', async () => {
+    const { run, browser, sent } = await start();
+    browser.send.mockResolvedValue(answer({ instead: 'Teas' }));
+    browser.get.mockImplementation(async ({ address }) => {
+      await new Promise((next) => setTimeout(next, 20));
+      return answer({ url: address, values: { title: 'a' } });
+    });
+    const done = await run(`
+      const notes = on('notes.test');
+      await Promise.all([notes.get('/last', { title: 'title' }), notes.send('POST /rows', { at: 1 })]);
+      await notes.send('POST /rows', { at: 2 });`);
+    expect(sent()).toHaveLength(1);
+    expect(done.problems[0]?.problem).toContain('Nobody can tell yet');
+  });
+
+  it('leaves the tab where it got stuck open, and shows it', async () => {
+    const { browser, run, open } = await start();
+    browser.find.mockImplementation(
+      (async (_tab: string, name: string): Promise<Target> =>
+        name === 'Pay'
+          ? { close: ['Pay now'] }
+          : { ref: 'e1', is: 'button' }) as typeof browser.find,
+    );
+    const done = await run(`
+      await on('notes.test').go('/');
+      const shop = on('shop.example.com');
+      await shop.go('/orders');
+      await shop.click('Next');
+      await shop.click('Pay');`);
+    expect(done).toMatchObject({ tab: 't3', url: 'https://shop.example.com/orders' });
+    expect(done.page).toContain('Orders');
+    expect(done.problems[0]?.problem).toMatch(/"Pay".*"Pay now".*would do that again/);
+    expect([...open]).toEqual(['t3']);
+  });
+
+  it('closes the pages that nobody comes back to, and says when there are too many', async () => {
+    const { run, browser } = await start();
+    let most = 0;
+    const open = new Set<string>();
+    const opens = browser.open.getMockImplementation();
+    browser.open.mockImplementation((async (url: string) => {
+      const look = await (opens as unknown as (url: string) => Promise<Look>)(url);
+      open.add(look.tab);
+      most = Math.max(most, open.size);
+      return look;
+    }) as unknown as typeof browser.open);
+    browser.close.mockImplementation(
+      (async (tab: string) => void open.delete(tab)) as unknown as typeof browser.close,
+    );
+    const many = await run(`for (let at = 0; at < 30; at++) await on('shop.example.com').begin();`);
+    expect(many.problems).toEqual([]);
+    expect(most).toBe(20);
+    expect(open.size).toBe(0);
+    const gone = await run(`for (let at = 0; at < 30; at++) await on('shop.example.com').go('/');`);
+    expect(gone.problems[0]?.problem).toContain('It has 20 tabs open');
+  });
+
+  it('does a few things at the same time, and not more', async () => {
+    const { run, browser } = await start();
+    let [busy, most] = [0, 0];
+    browser.send.mockImplementation(async ({ address }): Promise<SendAnswer> => {
+      busy += 1;
+      most = Math.max(most, busy);
+      await new Promise((next) => setTimeout(next, 2));
+      busy -= 1;
+      return answer({ url: address });
+    });
+    const done = await run(`
+      await Promise.all(Array.from({ length: 40 }, (_, at) => on('shop.example.com')['add-row']({ title: 'x' + at, amount: at })));`);
+    expect(done).toMatchObject({ problems: [], did: ['shop.example.com add-row ×40'] });
+    expect(most).toBe(6);
+  });
+
+  it('does it for each row of a table', async () => {
+    const { run, sent } = await start();
+    const more = { each: 'title,left\nTea,1\nMilk,2\nMugs,3\n' };
+    const done = await run(
+      `if (others.title === 'Milk') throw new Error('No milk.');
+       console.log('It is', others.title);
+       await on('shop.example.com').send('POST /rows', { title: others.title });
+       return { left: others.left - 1 };`,
+      more,
+    );
+    expect(sent()).toHaveLength(2);
+    expect(done).toMatchObject({
+      each: {
+        of: 3,
+        done: 2,
+        rows: [
+          { title: 'Tea', left: '0' },
+          { title: 'Mugs', left: '2' },
+        ],
+      },
+      problems: [{ name: 'row 2 (title=Milk left=2)', problem: 'orders.ts: No milk.' }],
+      said: ['row 1: It is Tea', 'row 3: It is Mugs'],
+    });
+  });
+
+  it('needs its blanks, and takes no others', async () => {
+    const { matcha } = await start();
+    const code = `import { automation } from 'matcha';
+      export default automation(['a.com'], async ({ month, size = 3 }) => month + size);`;
+    const run = (blanks: string[], more = {}) =>
+      matcha.call(agent, 'run', { tab: 'sum.ts', code, blanks, ...more });
+    await expect(run([])).rejects.toThrow('sum.ts needs month: matcha run sum.ts month=… size=…');
+    await expect(run(['month=1', 'day=2'])).rejects.toThrow('sum.ts has no day');
+    await expect(run(['month=[secret: github]'])).rejects.toThrow("can't use [secret: github]");
+    expect(await run(['month=1'])).toMatchObject({ data: [{ values: { result: '13' } }] });
+    expect(await run(['month=1', 'month=2'])).toMatchObject({ each: { of: 2, done: 2 } });
+    const odd = `import { readFile } from 'node:fs/promises';`;
+    await expect(
+      matcha.call(agent, 'run', { tab: 'sum.ts', code: odd, blanks: [] }),
+    ).rejects.toThrow(/Line 1: An automation can only import from 'matcha'/);
+  });
+});

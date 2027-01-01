@@ -126,7 +126,9 @@ export default site('a.com', { everywhere: [
 
   it.each(['docs/12-manifests.md', 'apps/cli/guide.md'])('takes every example in %s', (file) => {
     const text = readFileSync(resolve(import.meta.dirname, '../../..', file), 'utf8');
-    const examples = [...text.matchAll(/^```ts\n(.*?)^```$/gms)].map(([, code = '']) => code);
+    const all = [...text.matchAll(/^```ts\n(.*?)^```$/gms)].map(([, code = '']) => code);
+    // The automations have a test of their own.
+    const examples = all.filter((code) => !code.includes(' automation('));
     expect(examples.length).toBeGreaterThan(0);
     const sites = new Set(examples.map((code) => readManifest(code).site));
     expect([...sites].sort()).toEqual(['crates.io', 'linkedin.com']);
@@ -677,6 +679,20 @@ ${wrong.map((code) => `  site('a.com', { everywhere: [${code}] }),`).join('\n')}
   site('a.com', { shortcuts: { tell: [get('PUT /a', { a: 'a' })] } }),
   site('a.com', { shortcuts: { tell: [send('POST /a', { n: number(3) })] } }),
 ];
+import { automation, on } from 'matcha';
+export default automation(['a.com'], async ({ month }) => {
+  const shop = on('a.com');
+  await shop.go('/a');
+  await shop.fill('Gift', true);
+  const all: { id: number }[] = await shop.get('/a', { id: '[].id' });
+  await shop.send('PUT /a', form({ a: month }), { headers: { a: cookie('b') } });
+  if (await shop.has('Next')) await shop.find({ words: 'tea' });
+  await shop.go('a');
+  await shop.fill('Gift');
+  await shop.click('Pay', 'Now');
+  return all.map((one) => one.id);
+});
+export const other = automation('a.com', async () => {});
 `,
     );
     const tsc = resolve(import.meta.dirname, '../../../node_modules/.bin/tsc');
@@ -694,7 +710,7 @@ ${wrong.map((code) => `  site('a.com', { everywhere: [${code}] }),`).join('\n')}
       new Set(
         [
           ...[3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 19, 20, 21, 22],
-          ...[41, 42, 43, 44, 45],
+          ...[41, 42, 43, 44, 45, 55, 56, 57, 60],
         ].map((line) => `bad,${line}`),
       ),
     );

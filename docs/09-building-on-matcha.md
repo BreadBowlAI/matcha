@@ -19,18 +19,19 @@ Your repo **depends on** Matcha's packages and swaps the parts it needs.
 
 They are all in `packages/core/src/ports.ts`.
 
-| Part                 | Here                     | You might use                           |
-| -------------------- | ------------------------ | --------------------------------------- |
-| `RunnerHost`         | Chromium on this machine | A small virtual machine per environment |
-| `EnvironmentStore`   | Files                    | A database, and file storage            |
-| `Vault`, `VaultDesk` | `SealedVault`            | The same one, with the two parts below  |
-| `VaultStore`         | SQLite, one file         | Postgres                                |
-| `KeyHolder`          | A code in a file         | A cloud key service                     |
-| `SiteMaps`           | The `maps/` folder       | A shared library that is always fresh   |
-| `ManifestStore`      | The `manifests/` folder  | A table, with a page to change them     |
-| `Courier`            | A proxy on this machine  | One next to each customer's agents      |
-| `Access`             | A file of keys           | Your accounts                           |
-| `Timeline`           | A log file               | Your event system, metering             |
+| Part                 | Here                     | You might use                              |
+| -------------------- | ------------------------ | ------------------------------------------ |
+| `RunnerHost`         | Chromium on this machine | A small virtual machine per environment    |
+| `EnvironmentStore`   | Files                    | A database, and file storage               |
+| `Vault`, `VaultDesk` | `SealedVault`            | The same one, with the two parts below     |
+| `VaultStore`         | SQLite, one file         | Postgres                                   |
+| `KeyHolder`          | A code in a file         | A cloud key service                        |
+| `SiteMaps`           | The `maps/` folder       | A shared library that is always fresh      |
+| `ManifestStore`      | The `manifests/` folder  | A table, with a page to change them        |
+| `Courier`            | A proxy on this machine  | One next to each customer's agents         |
+| `Room`               | An empty Chromium        | Your own place for code that nobody trusts |
+| `Access`             | A file of keys           | Your accounts                              |
+| `Timeline`           | A log file               | Your event system, metering                |
 
 The vault parts fit together as in [the vault protocol](11-vault-protocol.md).
 

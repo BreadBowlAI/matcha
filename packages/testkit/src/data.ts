@@ -42,6 +42,8 @@ export function dataContract(name: string, makeHost: () => Promise<RunnerHost>):
       expect(await ask(runner, '/books', fields)).toEqual({
         ...{ url: `${site.origin}/data/books`, status: 200 },
         values: { total: '2', first: 'b1', price: null },
+        // What a site says as a number is one for a program too.
+        kinds: { total: 'number' },
         rows: [
           { title: 'Good Omens', author: 'Pratchett, Gaiman' },
           { title: 'Mort & more', author: 'Pratchett' },

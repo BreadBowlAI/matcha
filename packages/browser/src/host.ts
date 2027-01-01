@@ -219,7 +219,7 @@ async function forgetTabs(profile: string): Promise<void> {
   await Promise.all(those.map((name) => rm(join(folder, name), { recursive: true, force: true })));
 }
 
-const withShortTemp = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
+export const withShortTemp = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
   tmpdir().length > LONGEST_TEMP ? { ...env, TMPDIR: '/tmp' } : env;
 
 /** What this machine calls itself, and others on its network, without asking anyone. */

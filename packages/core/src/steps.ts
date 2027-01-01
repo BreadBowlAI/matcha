@@ -201,7 +201,7 @@ export class Stuck extends Error {
 }
 
 /** It may have been done, and nobody can tell. */
-class Unsure extends Stuck {}
+export class Unsure extends Stuck {}
 
 const TOO_MANY = 429;
 
@@ -400,7 +400,7 @@ export async function seenAs(runner: Runner, tab: string, name: string): Promise
   throw new MatchaError('NOT_FOUND', message, { next: `look ${tab}` });
 }
 
-interface Way {
+export interface Way {
   /** A tab, or an address to open. */
   where: string;
   ms: number;
@@ -446,7 +446,7 @@ export interface Trail {
 }
 
 /** Does steps one after the other, and stops at the first that does not work. */
-class Walk {
+export class Walk {
   readonly seen: string[] = [];
   readonly notices: string[] = [];
   readonly data: DataAnswer[] = [];
@@ -616,10 +616,7 @@ class Walk {
       await this.#start();
     }
     if (step.do === 'via') return this.#via(step.site);
-    if (site && step.do !== 'go' && !isItsOwn(site, this.url)) {
-      const { host } = new URL(this.url);
-      throw new Stuck(`This is ${host || 'an empty page'} now, and the shortcut is for ${site}.`);
-    }
+    if (step.do !== 'go') this.mustBeHere();
     // The next step waits for its own thing. But what is read next could still be the old answer.
     this.#isQuick = next !== undefined && next.do !== 'see' && !isAsking(next);
     if (step.do === 'maybe') return this.#maybe(step.steps, next);
@@ -635,6 +632,14 @@ class Walk {
     else if (step.do === 'drag') return this.#drag(step.along);
     else return this.#see(step.text);
     return undefined;
+  }
+
+  /** What is for one site is not for another one that a page led to. */
+  mustBeHere(): void {
+    const { site } = this.#way;
+    if (!site || isItsOwn(site, this.url)) return;
+    const { host } = new URL(this.url);
+    throw new Stuck(`This is ${host || 'an empty page'} now, and this is only for ${site}.`);
   }
 
   /**
@@ -1091,6 +1096,8 @@ export interface Taking<S extends Step> extends Omit<Way, 'where' | 'ms'> {
   isTidy?: boolean;
   /** Gets what went wrong, and not only the words for it. */
   hears?: (error: Error) => void;
+  /** Gets all that was read, whole and with what it is. */
+  gives?: (data: DataAnswer[]) => void;
 }
 
 export async function take<S extends Step>(
@@ -1110,7 +1117,7 @@ export async function take<S extends Step>(
     ...how
   }: Taking<S>,
 ): Promise<OutputOf<'run'>> {
-  const { fill = same, ready = same, isTidy } = how;
+  const { fill = same, ready = same, isTidy, gives } = how;
   const ms = (seconds ?? STEP_SECONDS) * 1000;
   const givesUp = seconds === undefined;
   const walk = new Walk(runner, {
@@ -1160,6 +1167,7 @@ export async function take<S extends Step>(
   const left = problem?.isUnsure ? later.slice(looked.length) : steps.slice(did.length);
 
   const { before } = walk;
+  gives?.(walk.data);
   const data = dataOf(walk.data, max);
   const ended = {
     ...{ did: [...did, ...looked], ...(data.length > 0 && { data }) },
@@ -1316,7 +1324,10 @@ function togetherFrom<S extends Step>(
 }
 
 /** Whole rows, as many as fit. */
-function dataOf(all: DataAnswer[], max = START_OF_PAGE): NonNullable<OutputOf<'run'>['data']> {
+export function dataOf(
+  all: Pick<DataAnswer, 'url' | 'values' | 'rows' | 'lists'>[],
+  max = START_OF_PAGE,
+): NonNullable<OutputOf<'run'>['data']> {
   let left = max;
   const size = (row: Read) => JSON.stringify(row).length;
   const cut = (rows: Read[]) => {

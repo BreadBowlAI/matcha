@@ -180,9 +180,7 @@ describe('running a shortcut', () => {
     browser.act.mockClear();
     browser.act.mockResolvedValue({ ...change, url: 'https://evil.test/example.com' });
     const { problems, not_done } = await run('example.com', 'message', 'person=a', 'text=Hi');
-    expect(problems[0]?.problem).toBe(
-      'This is evil.test now, and the shortcut is for example.com.',
-    );
+    expect(problems[0]?.problem).toBe('This is evil.test now, and this is only for example.com.');
     expect(not_done[0]).toBe('Your words=Hi');
     expect(acts()).toHaveLength(1);
   });

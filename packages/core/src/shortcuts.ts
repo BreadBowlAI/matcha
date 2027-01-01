@@ -50,7 +50,11 @@ export async function runShortcut(
   if (name === undefined) return { ...nothingDone(where, url), shortcuts: all.map(helpOf) };
   const shortcut = pick(all, name, where);
   const there = { shortcut, where, url };
-  const table = rowsIn(shortcut, blanks, each, only);
+  const table = rowsIn(
+    { name: shortcut.name, blanks: blanksOf(shortcut), words: blanks },
+    each,
+    only,
+  );
   if (!table)
     return runOne(runner, { ...there, values: valuesFor(there, readBlanks(blanks)), how });
   // All of them are looked at before the first one is done.
@@ -127,7 +131,10 @@ interface One {
   url: string;
   values: Record<string, string>;
   how: Partial<
-    Pick<Parameters<typeof take>[1], 'seconds' | 'max' | 'isRow' | 'hears' | 'lands' | 'known'>
+    Pick<
+      Parameters<typeof take>[1],
+      'seconds' | 'max' | 'isRow' | 'hears' | 'gives' | 'lands' | 'known' | 'trail'
+    >
   >;
 }
 
@@ -185,10 +192,17 @@ interface Rows {
   unused: Record<string, string>[];
 }
 
+interface ForRows {
+  name: string;
+  blanks: string[];
+  /** It takes whatever it gets, so all that the table has is for it. */
+  takesAll?: boolean;
+  words: string[];
+}
+
 /** From a table, or from a blank that has several values: number=1 number=2. Undefined when it is only one. */
-function rowsIn(
-  shortcut: ShortcutOf,
-  words: string[],
+export function rowsIn(
+  { name: called, blanks, takesAll = false, words }: ForRows,
   table?: string,
   only?: string,
 ): Rows | undefined {
@@ -217,16 +231,19 @@ function rowsIn(
       `${several[0]} is there more than once. Put it in the table.`,
     );
   }
-  const blanks = blanksOf(shortcut);
   const blankFor = (name: string) =>
     blanks.find((one) => one === name) ??
-    blanks.find((one) => one.toLowerCase() === name.toLowerCase());
+    blanks.find((one) => one.toLowerCase() === name.toLowerCase()) ??
+    (takesAll ? name : undefined);
   const read = readTable(table);
   const names = Object.keys(read[0] ?? {});
   const unused = names.filter((name) => !blankFor(name));
   if (unused.length === names.length) {
-    const needs = `${shortcut.name} needs ${blanks.join(' and ')}`;
-    throw new MatchaError('BAD_INPUT', `${needs}, and the table only has ${names.join(', ')}.`);
+    const needs = blanks.length > 0 ? `needs ${blanks.join(' and ')}` : 'has no blanks';
+    throw new MatchaError(
+      'BAD_INPUT',
+      `${called} ${needs}, and the table only has ${names.join(', ')}.`,
+    );
   }
   const numbers = rowsToDo(only, read.length);
   const rows = numbers.map((number) =>

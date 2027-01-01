@@ -604,6 +604,89 @@ describe('matcha, from end to end', () => {
     await rm(join(home, 'manifests', `${site.host}.ts`));
   });
 
+  it('runs an automation: it looks, decides, and works on a page', async () => {
+    const { teas } = site.book;
+    for (const id of ['70', '71', '72']) {
+      teas.set(id, { name: `Tea ${id}`, kind: '3', note: '', isSold: id === '71' });
+    }
+    const file = join(home, 'notes.ts');
+    await writeFile(
+      file,
+      `import { automation, on } from 'matcha';
+
+type Tea = { name: string; price: number };
+export default automation(['${site.host}'], async ({ note, ids = '70,71,72' }) => {
+  const found: Tea[] = await on('${site.host}').get('/keeping/api/teas?n=20&q=', {
+    name: 'teas[].name', price: 'teas[].price',
+  });
+  console.log('There are', found.length);
+  const page = on('${site.host}');
+  const done = [];
+  for (const id of ids.split(',')) {
+    await page.go(\`/forms/teas/\${id}/edit\`);
+    if ((await page.look('Sold out')).includes('Sold out": on')) continue;
+    await page.fill('Note', note);
+    await page.fill('Sold out', true);
+    await page.click('Save');
+    await page.see('Saved');
+    done.push({ id, left: found.length - 1 });
+  }
+  return done;
+});
+`,
+    );
+    const first = await run(['run', file, 'note=No more', 'ids=70,72']);
+    expect(first).toMatchObject({ code: 0, err: '' });
+    expect(first.out).toMatch(/^> There are \d+$/m);
+    expect(first.out).toMatch(/^1\. id: 70\n {3}left: \d+\n2\. id: 72/m);
+    expect(first.out).toContain(`Did: ${site.host} get, ${site.host} go ×2`);
+    expect(teas.get('70')).toMatchObject({ note: 'No more', isSold: true });
+    expect(teas.get('71')).toMatchObject({ note: '' });
+    expect(teas.get('72')).toMatchObject({ note: 'No more', isSold: true });
+
+    const to = join(home, 'notes.csv');
+    const input = 'ids,note\n70,One\n71,Two\n99,Three\n72,Four\n';
+    const all = await run(['run', file, '--each', '-', '--to', to], { input });
+    expect(all.code).toBe(1);
+    expect(all.out).toContain('Done: 3 of 4.');
+    expect(all.out).toMatch(/\? row 3 \(ids=99 note=Three\): notes\.ts, line 1\d: /);
+    expect(['70', '71', '72'].map((id) => teas.get(id)?.note)).toEqual(['One', 'Two', 'Four']);
+    expect(await matcha('status')).not.toContain('/forms/teas/');
+  });
+
+  it('keeps an automation in its room, and shows the page where it got stuck', async () => {
+    const before = site.seen.length;
+    const code = (body: string, sites = `['${site.host}']`) =>
+      `import { automation, on } from 'matcha';\nexport default automation(${sites}, async () => {\n${body}\n});`;
+    const tell = (body: string, sites?: string) => run(['run', '-'], { input: code(body, sites) });
+    // It knows where the site is, and still can't get there by itself.
+    const out = await tell(
+      `return await fetch('${site.origin}/out').then(() => 'OPEN', (e) => 'shut');`,
+    );
+    expect(out).toMatchObject({ code: 0, out: expect.stringContaining('result: shut') });
+    const other = await tell(`await on('${site.host}').go('/out');`, `['example.com']`);
+    expect(other.code).toBe(1);
+    expect(other.out).toContain(
+      `? automation.ts, line 3: This automation is for example.com, and not for ${site.host.split(':')[0]}`,
+    );
+    expect(site.seen.slice(before)).toEqual([]);
+
+    const stuck = await tell(`
+      const page = on('${site.host}');
+      await page.go('/forms/teas/70/edit');
+      await page.click('Save for ever');`);
+    expect(stuck.code).toBe(1);
+    expect(stuck.out).toMatch(/\? automation\.ts, line 6: .*"Save for ever"/);
+    const [, tab = ''] = /^(t\d+) /m.exec(stuck.out) ?? [];
+    expect(stuck.out).toContain('textbox "Note"');
+    await matcha('close', tab);
+    const circle = `import { automation } from 'matcha';\nexport default automation(['a.com'], async () => 1);\nconst a: = 1;`;
+    expect((await run(['run', '-'], { input: circle })).err).toContain(
+      'no TypeScript that can run',
+    );
+    expect((await run(['run', join(home, 'none.ts')])).err).toContain('Could not read');
+  });
+
   it('shows the person what is theirs', async () => {
     const page = await visit(await matcha('ask', 'show', 'Your login', '--name', 'site'));
     await expect.poll(() => page.getByLabel('User name', { exact: true }).inputValue()).toBe('sam');

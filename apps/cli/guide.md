@@ -71,14 +71,13 @@ send('PUT /api/…', {…})  tells the site itself, without a page: matcha docs 
 
 - **End with `see:`** for each thing you want to know.
 - **Each step waits** up to 5 seconds until its thing is there, also on a new page. `--seconds 20` for slow sites.
-- **It never guesses.** If nothing or more than one thing has that name, it stops, and says what is there and what is not done
-  yet. Carry on from that step.
+- **It never guesses.** If nothing or more than one thing has that name, it stops, and says what is there and what is left.
 
 ## One thing at a time
 
 ```sh
 matcha type t1 e5 "green tea" --enter     # like click, choose, press, scroll, drag, go, back, close
-matcha look t1 --find "price"             # the page as it is now. Some load the main part late
+matcha look t1 --find "price"             # the page now. Some load the main part late
 matcha wait t1 "Order placed" --seconds 60
 matcha download t1 "Invoice May"
 matcha screenshot t1 d1                   # its first chart or map. Without d1, the whole window
@@ -95,7 +94,7 @@ Read one when you get there, not before. `matcha help click` has all that one co
 - `matcha docs secrets`: a page shows a new API key, or code needs one
 - `matcha docs person`: only a person can do it, like a CAPTCHA or a payment
 - `matcha docs files`: you save or give files, or need a picture
-- `matcha docs keep`: you will do the same again on another day
+- `matcha docs keep`: you will do this again another day. `matcha docs automations`: with a loop or an "if"
 - `matcha docs learning`: you set one thing of a page by its name, like `status=Closed`
 - `matcha docs details`: more about steps, `all`, and long answers
 - `matcha docs hiding`: you should not see photos or emails of a site
@@ -302,6 +301,57 @@ export default site('linkedin.com', {
 - A long list is cut. `--max 20000` shows more, and `--json` gives all of it. `-` is what the site doesn't have for this one.
 - No passwords in it. How to sign in has a place of its own in the same file: `matcha docs sign-in`.
 - One that you got from somebody else? Read it before you use it. It presses things as the person who is signed in.
+
+## Automations
+
+A program, for what takes more than steps: go through a list, decide by what it says, work on two sites. It is TypeScript in a
+file, and Matcha runs it:
+
+```ts
+import { automation, on } from 'matcha';
+
+// month is like 2027-01.
+export default automation(['shop.example.com', 'notes.example.com'], async ({ month }) => {
+  const orders = await on('shop.example.com').get(`/api/orders?month=${month}`, {
+    id: 'items[].id',
+    total: 'items[].total',
+    paid: 'items[].paid',
+  });
+  const notes = on('notes.example.com');
+  for (const order of orders.filter((one) => one.paid && one.total > 100)) {
+    await notes.go('/new');
+    await notes.fill('Title', `Order ${order.id}`);
+    await notes.click('Save');
+    await notes.see('Saved');
+  }
+  return orders;
+});
+```
+
+```sh
+matcha run orders.ts month=2027-01
+matcha run orders.ts --each months.csv     # once for each row, a few at the same time
+matcha run - month=2027-01 <<'END'         # the code is on the lines below, and not in a file
+```
+
+- **Take the smallest thing that does it.** The same steps for each row of a table: `do --each`. The same steps again another
+  day: `keep`. One thing that you do once: do it. An automation is for a loop or an "if".
+- **It can go to the sites at the top, and nowhere else.** No files, no packages, no `fetch`. It is signed in where you are.
+  What it needs comes in as `name=value`, and always as text. What it gives back is shown, and `--to out.csv` saves a list.
+- **`on('…')` is one of those sites, with a tab of its own.** So keep it in a name, as above. To use two at once, call it twice.
+- **On a page:** `go`, `click`, `fill` (`true` is for a switch), `press` and `see` are as in `do`. `see` waits for a text, and gives
+  back the lines with it. `has('Next')` says if it is there now: `while (await shop.has('Next')) await shop.click('Next')`.
+  `look()` gives the page as text, and `look('Total')` what is around those words. `close()` closes the tab.
+- **Without a page, which is much faster:** `get` and `send` are as in `matcha docs data`. All fields from one list? Then you get that
+  list. Else an object: `{ count, rows }`. Numbers are numbers. `matcha network t1 --find "words"` finds the request.
+- **The shortcuts of a site are there too:** `await on('crates.io').find({ words: 'http client' })`.
+- **Put `await` before each.** For many at once: `await Promise.all(orders.map((one) => shop.send(…)))`. Only a few go at a time.
+- **Try each step with `do` before you write it down.** And try the whole thing with one, and then with all.
+- **It stops at the first thing that does not work,** and says in which line, and what it did before that. Its tab stays open, so
+  finish it there. To run it again does all of it again. `try` and `catch` are for what may go wrong. What may have been sent
+  ends it always: nobody knows if it is done.
+- `console.log(…)` shows something on the way. Passwords can't go in: sign in first, `matcha docs sign-in`.
+- One that you got from somebody else? Read it first. It acts as the person who is signed in.
 
 ## Data of a site
 

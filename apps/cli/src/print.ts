@@ -624,10 +624,19 @@ function ranEach({ each, problems, not_done, notices, files = [] }: Shown<'run'>
   ];
 }
 
-function ran({ data = [], ...output }: Shown<'run'>, here: Here): Lines {
-  if (output.each) return ranEach(output);
+const MOST_SAID = 30;
+/** What an automation said on the way. It can have that from a site. */
+const saidLines = (said: string[] = []): Lines => [
+  ...said.slice(0, MOST_SAID).map((line) => `> ${line}`),
+  said.length > MOST_SAID && `> (and ${said.length - MOST_SAID} more lines: --json shows all)`,
+];
+
+function ran({ data = [], said: lines, ...output }: Shown<'run'>, here: Here): Lines {
+  if (output.each) return [...ranEach(output), ...saidLines(lines)];
+  const isSaid = data.length + (lines?.length ?? 0) > 0;
   const said = [
-    ...(data.length > 0 ? [pageStarts] : []),
+    isSaid && pageStarts,
+    ...saidLines(lines),
     ...data.flatMap(({ values, rows, lists, left_out }) => [
       ...Object.entries(values).map(([name, value]) => `${name}: ${value ?? '-'}`),
       ...table(rows ?? []),
@@ -642,10 +651,16 @@ function ran({ data = [], ...output }: Shown<'run'>, here: Here): Lines {
   ];
   const isDone = output.tab === '' && output.problems.length + output.seen.length === 0;
   if (isDone) {
-    const sent = output.did.filter((one) => one.startsWith('send:'));
-    return [sent.length > 0 && `Did: ${sent.join(', ')}.`, ...news(output.notices), ...said];
+    const isAutomation = lines !== undefined;
+    const sent = output.did.filter((one) => isAutomation || one.startsWith('send:'));
+    return [
+      sent.length > 0 && `Did: ${sent.join(', ')}.`,
+      isAutomation && !isSaid && 'Done.',
+      ...news(output.notices),
+      ...said,
+    ];
   }
-  return [...said, data.length > 0 && '---', ...walked(output, here)];
+  return [...said, isSaid && '---', ...walked(output, here)];
 }
 
 function walked(

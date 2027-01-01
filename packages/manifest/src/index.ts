@@ -1,4 +1,5 @@
 export { withShortcut } from './adding.ts';
+export { type Automation, readAutomation } from './automation.ts';
 export type { Field } from './copies.ts';
 export {
   dataFrom,
@@ -14,6 +15,7 @@ export {
 } from './data.ts';
 export { nameInPage, type Wanted, wantedOf } from './elements.ts';
 export {
+  groupsIn,
   isCss,
   listsIn,
   type Path,

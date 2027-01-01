@@ -247,6 +247,42 @@ export interface RunnerHost {
   lend?(from: Runner, tab?: string): Promise<Lent>;
 }
 
+/**
+ * A room for an automation to run in. Nobody has checked its code, and agents may start it without asking anyone. So
+ * the room MUST have no way out but `ask`: no files, no internet, no other program, and none of the logins.
+ */
+export interface Room {
+  /** The code without its types. They are only for whoever writes it. */
+  plain(code: string): string;
+  /** `code` is what `readAutomation` makes of it. */
+  open(code: string, ask: (asked: Asked) => Promise<unknown>): Promise<OpenRoom>;
+}
+
+export interface OpenRoom {
+  /** Runs it once, and never throws. More than one can run at the same time. The first one is number 0. */
+  run(given: Record<string, string>): Promise<Ended>;
+  /** Ends all that still runs in there, also what never would by itself. */
+  close(): Promise<void>;
+}
+
+/** Something that the code wants from Matcha. Nobody has looked at it yet, and it can be anything. */
+export interface Asked {
+  /** Which run it is for. */
+  run: number;
+  /** Which `on(…)` it is, and so which tab. */
+  at: number;
+  site: string;
+  word: string;
+  given: unknown[];
+  /** Where in the code that stands. */
+  line?: number | undefined;
+}
+
+export type Ended =
+  /** What it gave back, and what it said on the way. */
+  | { gave: unknown; said: string[] }
+  | { problem: string; line?: number | undefined; said: string[] };
+
 /** A window that a person has for themselves. */
 export interface Lent {
   /** Settles when it is gone, and its logins are saved. */

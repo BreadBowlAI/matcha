@@ -24,7 +24,10 @@ export interface Picked {
   lists?: Record<string, Row[]>;
   /** For what is nowhere in the data: what is there instead. */
   missing: Record<string, string>;
+  /** Those that are more than text in the data. Only a program needs to know: "false" is not false. */
+  kinds?: Record<string, Kind>;
 }
+type Kind = 'number' | 'boolean';
 
 /** With other ones inside of it, like "(li:not(.ad))". */
 const CSS = '\\((?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))+\\)';
@@ -197,6 +200,13 @@ function valueAt(data: unknown, path: Path): string | null | undefined {
   return texts.length > 0 ? texts.join(', ') : null;
 }
 
+/** What all of these are, as far as they say something. A few of them in one place are one text: "4, 12". */
+function kindOfAll(places: unknown[][]): Kind | undefined {
+  const said = places.map((all) => (all.length > 1 ? all : all[0])).filter((one) => one != null);
+  const [kind, ...others] = new Set(said.map((one) => typeof one));
+  return others.length === 0 && (kind === 'number' || kind === 'boolean') ? kind : undefined;
+}
+
 const SIGNS: Record<string, string> = { quot: '"', amp: '&', lt: '<', gt: '>', nbsp: ' ' };
 /** Without the signs that a page writes in place of others. */
 export const unescaped = (text: string) =>
@@ -262,17 +272,23 @@ export function pick(data: unknown, fields: Fields): Picked {
   const picked = pickOwn(data, own);
   if (lists.size === 0) return picked;
   const each = [...lists].map(([list, its]) => {
-    const { values, rows, missing } = pickOwn(data, its);
+    const { values, rows, missing, kinds = {} } = pickOwn(data, its);
     const isThere = Object.values(values).some((value) => value !== null);
     const facts = listsIn(its).size === 0 && isThere ? [values] : [];
     const all = rows.map((row) => ({ ...values, ...row }));
-    const lost = Object.entries(missing).map(([name, why]) => [`${list}.${name}`, why]);
-    return { list, rows: [...facts, ...all], missing: Object.fromEntries(lost) };
+    const named = <T>(all: Record<string, T>) =>
+      Object.fromEntries(Object.entries(all).map(([name, one]) => [`${list}.${name}`, one]));
+    return { list, rows: [...facts, ...all], missing: named(missing), kinds: named(kinds) };
   });
+  const kinds: Record<string, Kind> = Object.assign(
+    { ...picked.kinds },
+    ...each.map((one) => one.kinds),
+  );
   return {
     ...picked,
     lists: Object.fromEntries(each.map(({ list, rows }) => [list, rows])),
     missing: Object.assign(picked.missing, ...each.map(({ missing }) => missing)),
+    ...(Object.keys(kinds).length > 0 && { kinds }),
   };
 }
 
@@ -287,19 +303,24 @@ function pickOwn(data: unknown, fields: Fields): Picked {
   const shared = sharedBy(lists.map(([, path]) => path));
   const columns = lists.map(([name, path]) => {
     const end = shared || path.findIndex(isMany) + 1;
-    const cells = allAt(data, path.slice(0, end)).map((one) => valueAt(one, path.slice(end)));
+    const [these, rest] = [allAt(data, path.slice(0, end)), path.slice(end)];
+    const cells = these.map((one) => valueAt(one, rest));
+    const kind = kindOfAll(these.map((one) => allAt(one, rest)));
     // An empty list is an answer too.
     const isThere = cells.some((one) => one !== undefined) || isEmpty(data, path.slice(0, end));
-    return { name, path, cells, isThere };
+    return { name, path, cells, isThere, kind };
   });
   const single = all
     .filter(([name]) => !inRows.has(name))
-    .map(([name, path]) => ({ name, path, value: valueAt(data, path) }));
+    .map(([name, path]) => ({
+      ...{ name, path, value: valueAt(data, path), kind: kindOfAll([allAt(data, path)]) },
+    }));
   const length = Math.max(0, ...columns.map(({ cells }) => cells.length));
   const lost = [
     ...single.filter(({ value }) => value === undefined),
     ...columns.filter(({ isThere }) => !isThere),
   ];
+  const kinds = [...single, ...columns].flatMap(({ name, kind }) => (kind ? [[name, kind]] : []));
   return {
     values: Object.fromEntries(single.map(({ name, value }) => [name, value ?? null])),
     // Two things can have the same name, and only one of them what we are after.
@@ -307,6 +328,7 @@ function pickOwn(data: unknown, fields: Fields): Picked {
       .filter((at) => columns.some(({ cells }) => cells[at] !== undefined))
       .map((at) => Object.fromEntries(columns.map(({ name, cells }) => [name, cells[at] ?? null]))),
     missing: Object.fromEntries(lost.map(({ name, path }) => [name, whyNot(data, path)])),
+    ...(kinds.length > 0 && { kinds: Object.fromEntries(kinds) }),
   };
 }
 

@@ -177,11 +177,11 @@ upload to a button that asks for nothing is an error, and not silence.
 
 ## What is missing on purpose
 
-| Not there                | Why                                                     |
-| ------------------------ | ------------------------------------------------------- |
-| Run any JavaScript       | It could scramble a secret and sneak it past the hiding |
-| Control and Command keys | Copy and paste could carry a secret to another site     |
-| Dragging text            | The same. `drag` moves things, and only on one site     |
+| Not there                    | Why                                                                                                            |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Run any JavaScript in a page | It could scramble a secret and sneak it past the hiding. An [automation](14-automations.md) is not in the page |
+| Control and Command keys     | Copy and paste could carry a secret to another site                                                            |
+| Dragging text                | The same. `drag` moves things, and only on one site                                                            |
 
 ## Errors
 

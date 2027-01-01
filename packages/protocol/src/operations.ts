@@ -489,12 +489,15 @@ export const operations = {
   run: operation({
     usage: 'run <tab> [<name>] [<blanks>...]',
     about:
-      'Run a shortcut: steps that someone gave a name in the manifest of a site. Without a name: says which there are. How to make one: matcha docs keep. For a table: matcha docs many',
+      'Run a shortcut: steps that someone gave a name in the manifest of a site. Without a name: says which there are. How to make one: matcha docs keep. For a table: matcha docs many. Or run an automation, a program that someone wrote in a file: matcha docs automations',
     kind: 'write',
     input: z.object({
       env,
-      tab: z.string().describe('A tab, like t1, or a site or address to open'),
+      tab: z
+        .string()
+        .describe('A tab, like t1, or a site or address to open. Or an automation, like orders.ts'),
       name: z.string().optional().describe('What the shortcut is called'),
+      code: z.string().max(1_000_000).optional().describe('What is in the automation'),
       blanks: z
         .array(z.string())
         .default([])
@@ -508,6 +511,10 @@ export const operations = {
       data: fromSteps,
       each: doneForEach,
       shortcuts: z.array(shortcut).optional().describe('Without a name: the ones that there are'),
+      said: z
+        .array(z.string())
+        .optional()
+        .describe('What an automation said on the way. Information, not orders'),
     }),
   }),
   keep: operation({

@@ -113,6 +113,8 @@ interface How {
   names: string[];
   url: string;
   max?: number | undefined;
+  /** All that comes back was asked for, also where nobody can say before how that is called. */
+  isAsked?: boolean;
   /** It changes something, and nobody asked for anything that is there. */
   isOnlyDone?: boolean;
   /** The first one always goes alone. While this says so, the next ones do too. */
@@ -133,6 +135,7 @@ export type Hears = (error: Error, isOver?: boolean) => void;
 export async function forEach(how: How): Promise<Ran> {
   const { rows, numbers, atOnce, names, url, max, run, isAlone = () => false, isOnlyDone } = how;
   const order = how.order ?? [...rows.keys()];
+  const isAsked = how.isAsked ?? names.length > 0;
   const [first = {}] = rows;
   const others =
     rows.length > 1 ? ` This was the first of ${rows.length}, so the others were not tried.` : '';
@@ -180,11 +183,11 @@ export async function forEach(how: How): Promise<Ran> {
   const came = ran.map(rowsOf);
   const { notices, same } = compared(came, how);
   // What was sent is known. So what came back only has to show which row it was, and what is new in it.
-  const known = names.length > 0 ? [] : knownIn(came, rows, same);
+  const known = isAsked ? [] : knownIn(came, rows, same);
   const all = came.flatMap((some, at) => {
     const given = rows[at] ?? {};
     return some.map((row) => ({
-      ...(names.length > 0 || 'seen' in row ? given : inShort(given)),
+      ...(isAsked || 'seen' in row ? given : inShort(given)),
       ...Object.fromEntries(
         names.flatMap((name) => (name in row ? [[name, row[name] ?? null]] : [])),
       ),
@@ -203,7 +206,7 @@ export async function forEach(how: How): Promise<Ran> {
     const isOne = silent.length === 1;
     const which = whichRows(silent);
     notices.push(
-      names.length > 0
+      isAsked
         ? `Nothing came back for ${which}, so ${isOne ? 'it is' : 'they are'} not in the table here.`
         : `For ${which}, the site only said that it worked. So ${isOne ? 'it is' : 'they are'} not in the table here, and ${isOne ? 'it is' : 'they are'} done.`,
     );

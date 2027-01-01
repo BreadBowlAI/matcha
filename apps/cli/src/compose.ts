@@ -1,8 +1,8 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { type ChromiumOptions, chromiumHost, OwnChromium } from '@matcha/browser';
-import { Matcha, type RunnerHost } from '@matcha/core';
+import { type ChromiumOptions, ChromiumRoom, chromiumHost, OwnChromium } from '@matcha/browser';
+import { Matcha, type Room, type RunnerHost } from '@matcha/core';
 import { LocalCourier } from '@matcha/courier';
 import {
   FileKeys,
@@ -44,6 +44,7 @@ export async function vaultIn(home: string): Promise<SealedVault> {
 /** The browsers of this machine, the way its settings say. */
 export function browsers(folder: ChromiumOptions['folder']): {
   runners: RunnerHost;
+  room: Room;
   /** What still has to come before the first one can start. */
   chromium: OwnChromium | undefined;
 } {
@@ -55,7 +56,11 @@ export function browsers(folder: ChromiumOptions['folder']): {
     allowPrivateNetwork: MATCHA_ALLOW_PRIVATE_NETWORK === '1',
     unsafeNoSandbox: MATCHA_UNSAFE_NO_SANDBOX === '1',
   });
-  return { runners, chromium: own?.isHere ? undefined : own };
+  const room = new ChromiumRoom({
+    executablePath: async () => MATCHA_CHROMIUM || (await own?.path()) || '',
+    unsafeNoSandbox: MATCHA_UNSAFE_NO_SANDBOX === '1',
+  });
+  return { runners, room, chromium: own?.isHere ? undefined : own };
 }
 
 /**
@@ -86,7 +91,7 @@ export async function compose(
       }),
     allowPrivate,
   });
-  const { runners, chromium } = browsers(({ id }) => environments.folder(id));
+  const { runners, room, chromium } = browsers(({ id }) => environments.folder(id));
   const matcha: Matcha = new Matcha({
     environments,
     vault,
@@ -96,6 +101,7 @@ export async function compose(
     manifests: new FolderManifests(join(home, 'manifests')),
     timeline,
     courier,
+    room,
     linkFor,
   });
   return { matcha, courier, chromium };

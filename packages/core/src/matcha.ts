@@ -22,6 +22,7 @@ import {
   siteCovers,
 } from '@matcha/protocol';
 import { Asks, infoOf, randomId } from './asks.ts';
+import { runAutomation } from './automation.ts';
 import { Blanks } from './blanks.ts';
 import { doSteps } from './do.ts';
 import { downloadAll } from './downloads.ts';
@@ -43,6 +44,7 @@ import {
   type Place,
   type Principal,
   type Program,
+  type Room,
   type Runner,
   type RunnerHost,
   type Secret,
@@ -78,6 +80,8 @@ export interface Parts {
   manifests: ManifestStore;
   timeline: Timeline;
   courier: Courier;
+  /** Where automations run. Nobody has checked their code. */
+  room: Room;
   /** Turns a path, like /vault, into an address that a person can open. */
   linkFor: (path: string) => string;
   /** Browsers nobody used for this long are saved and stopped. */
@@ -290,12 +294,12 @@ export class Matcha {
       const all = { ...done, notices: [...done.notices, ...learned] };
       return isTab(input.tab) || !done.tab ? all : this.#pointing(who, env, all);
     },
-    run: async (who, { env, ...input }) =>
-      runShortcut(
-        await this.#runner(who.tenant, env),
-        (address) => this.#manifests.shortcuts(who.tenant, address),
-        input,
-      ),
+    run: async (who, { env, code, ...input }) => {
+      const known = (address: string) => this.#manifests.shortcuts(who.tenant, address);
+      const runner = await this.#runner(who.tenant, env);
+      if (code === undefined) return runShortcut(runner, known, input);
+      return runAutomation({ runner, known, room: this.#parts.room }, { ...input, code });
+    },
     keep: async (who, { env, ...input }) => {
       needsAll(who, 'change manifests');
       const kept = await keepShortcut(

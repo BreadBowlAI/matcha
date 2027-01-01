@@ -98,6 +98,9 @@ middle ones of 12 tables each, and all of them were right. With 20 to 40 rows th
 - **Shortcuts.** That works for steps too: `matcha run linkedin.com message person=jane-doe text="Hi"`. Many need no page at
   all: they
   [ask the site for its data](docs/12-manifests.md#asking-for-data), or [send it a change](docs/12-manifests.md#sending-a-change).
+- **Automations.** For a job that has to decide on the way, your agent writes a few lines of TypeScript, and
+  `matcha run invoices.ts month=2027-01` does them. That code runs in an empty room, with no files, no internet and no
+  passwords. All it can do is ask Matcha. [How that works](docs/14-automations.md).
 - **Some things are only yours.** Put your bank login in the vault as _only me_. An agent has to ask, and you unlock it
   for that one job.
 
@@ -201,6 +204,7 @@ Then see [contributing](CONTRIBUTING.md).
 | [11. Vault protocol](docs/11-vault-protocol.md)          | The password manager, here and in the cloud |
 | [12. Manifests](docs/12-manifests.md)                    | What agents may see, and shortcuts          |
 | [13. On a server](docs/13-on-a-server.md)                | Only when agents are on another machine     |
+| [14. Automations](docs/14-automations.md)                | Programs that use websites                  |
 | [Decisions](docs/decisions.md)                           | The big choices, and why                    |
 
 ## Licence

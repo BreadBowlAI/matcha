@@ -11,7 +11,11 @@ const paths = (fields: Record<string, string>) =>
       return [name, path];
     }),
   );
-const read = (data: unknown, fields: Record<string, string>) => pick(data, paths(fields));
+/** Without what they are: one test of its own is about that. */
+const read = (data: unknown, fields: Record<string, string>) => {
+  const { kinds: _, ...picked } = pick(data, paths(fields));
+  return picked;
+};
 
 const shop = {
   count: 2,
@@ -109,6 +113,25 @@ describe('reading data', () => {
       ],
       missing: {},
     });
+  });
+
+  it('knows what is a number and what is true or false, for a program', () => {
+    const data = {
+      ...{ count: 2, isOpen: false, name: '12', next: null, long: '12345678901234567890' },
+      teas: [
+        { price: 4.5, stock: 1, tags: [1] },
+        { price: null, stock: 'many', tags: [2, 3] },
+      ],
+    };
+    const fields = {
+      ...{ count: 'count', isOpen: 'isOpen', name: 'name', next: 'next', long: 'long' },
+      ...{ price: 'teas[].price', stock: 'teas[].stock', tags: 'teas[].tags[]', gone: 'gone' },
+      ...{ 'its.price': 'teas[].price', 'its.stock': 'teas[].stock' },
+    };
+    expect(pick(data, paths(fields)).kinds).toEqual({
+      ...{ count: 'number', isOpen: 'boolean', price: 'number', 'its.price': 'number' },
+    });
+    expect(pick(data, paths({ name: 'name' }))).not.toHaveProperty('kinds');
   });
 
   it('has a list of each kind when they have names', () => {

@@ -341,5 +341,45 @@ declare module 'matcha' {
       signUp?: Step[] | Record<string, Step[]>;
     },
   ): Hidden;
+
+  /**
+   * A program for what takes more than steps: it can look, and then decide. It is in a file of its own, and
+   * not in a manifest. It can go to the sites that it names, and nowhere else: no files, no packages, no internet.
+   *
+   * \`\`\`ts
+   * export default automation(['shop.example.com'], async ({ month }) => {
+   *   const shop = on('shop.example.com');
+   *   const orders = await shop.get(\`/api/orders?month=\${month}\`, { id: '[].id', total: '[].total' });
+   *   return orders.filter((one) => one.total > 100);
+   * });
+   * \`\`\`
+   *
+   * matcha run orders.ts month=2027-01
+   */
+  export function automation(
+    sites: string[],
+    work: (blanks: Record<string, string>) => unknown,
+  ): { readonly automation: true };
+  /** One of those sites, with a tab of its own. So keep it in a name: const shop = on('shop.example.com'). */
+  export function on(site: string): Site;
+  interface Site {
+    go(address: \`/\${string}\` | \`https://\${string}\`): Promise<void>;
+    click(name: string): Promise<void>;
+    /** true and false are for a switch. */
+    fill(name: string, value: string | number | boolean): Promise<void>;
+    press(key: string): Promise<void>;
+    /** Waits for this text, and gives back the lines with it. When it does not come, the automation ends. */
+    see(text: string): Promise<string>;
+    /** Is this text on the page now? It does not wait for it. */
+    has(text: string): Promise<boolean>;
+    /** The page as text, or only what is around these words. */
+    look(text?: string): Promise<string>;
+    /** All of it in one list: that list. If not: each thing by its name, and what is in a list as rows. */
+    get(address: string, fields: Fields, more?: Along & { body?: Sent }): Promise<any>;
+    send(to: string, what?: Sent, more?: Along & { read?: Fields }): Promise<any>;
+    close(): Promise<void>;
+    /** The shortcuts of that site: shop.find({ words: 'green tea' }). */
+    [shortcut: string]: (...given: any[]) => Promise<any>;
+  }
 }
 `;
