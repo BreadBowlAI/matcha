@@ -83,6 +83,30 @@ export function pointingContract(name: string, makeHost: () => Promise<RunnerHos
       expect(await pageOf(runner, tab)).toMatch(/^Pressed: like$/m);
     });
 
+    it('knows where people can write, whatever the page calls it', async ({ runner }) => {
+      const { tab, page } = await visit(runner, 'editors');
+      const texts = {
+        'Empty block': 'Sold 12 mugs',
+        'Write a note': 'Ask Ada first',
+        'Tell your story': 'It began in May',
+        'Name of the page': 'Spring sale',
+      };
+      for (const [name, text] of Object.entries(texts)) {
+        expect(page).toMatch(new RegExp(`textbox "${name}" \\[e\\d+\\]`));
+        const found = await runner.find(tab, name, 'set', 0);
+        const ref = 'ref' in found ? found.ref : '';
+        await runner.act(tab, { do: 'type', ref, text, enter: false });
+      }
+      const now = await pageOf(runner, tab);
+      for (const [name, text] of Object.entries(texts)) {
+        expect(now).toMatch(new RegExp(`textbox "${name}".*: ${text}$`, 'm'));
+      }
+      // In a table it stays a cell, or nobody knows any more what it is the price of.
+      expect(now.match(/textbox/g)).toHaveLength(4);
+      await runner.act(tab, { do: 'click', ref: await find(runner, tab, 'Add one') });
+      expect(await pageOf(runner, tab)).toMatch(/^Added$/m);
+    });
+
     it('waits for a button that is grey, and presses it when it stays like that', async ({
       runner,
     }) => {

@@ -730,19 +730,20 @@ class Walk {
     checkSent(answer, step.fields);
     this.#keep(answer, step.fields);
     const { host } = new URL(answer.url);
-    if (answer.says) this.notices.push(`${host} says: ${answer.says}`);
+    const { says, landed } = answer;
+    const wants = Object.keys(step.fields).length > 0;
+    const said = landed && !wants ? lands?.saysOf(landed) : undefined;
+    if (says && !said) this.notices.push(`${host} says: ${says}`);
     if (answer.status === NOT_CHANGED) {
       this.notices.push(`${host} says that nothing changed. It was like that already.`);
     }
     if (answer.made) this.data.push({ ...answer, values: answer.made });
-    if (answer.instead !== undefined && Object.keys(step.fields).length === 0) {
-      const said = answer.landed && lands?.saysOf(answer.landed);
-      if (said) this.data.push({ ...answer, values: said });
-      else {
-        const page = answer.instead ? `a page, ${JSON.stringify(answer.instead)}` : 'an empty page';
-        const why = `${host} answered with ${page}, and that does not say if it worked.`;
-        this.doubt = { name: say(step), problem: `${why} ${LOOK_FIRST}` };
-      }
+    const instead = answer.instead ?? (lands && landed ? (says ?? '') : undefined);
+    if (said) this.data.push({ ...answer, values: said });
+    else if (instead !== undefined && !wants) {
+      const page = instead ? `a page, ${JSON.stringify(instead)}` : 'an empty page';
+      const why = `${host} answered with ${page}, and that does not say if it worked.`;
+      this.doubt = { name: say(step), problem: `${why} ${LOOK_FIRST}` };
     }
     return String(answer.status);
   }

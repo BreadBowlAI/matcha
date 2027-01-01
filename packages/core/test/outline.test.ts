@@ -370,6 +370,21 @@ describe('withLines', () => {
     ]);
   });
 
+  it('puts what someone wrote where it belongs, when the outline left it out', () => {
+    const page = `- textbox "Text" [ref=f1e3]:
+  - strong [ref=f1e4]: green
+  - link "tea" [ref=f1e5] [cursor=pointer]:
+    - /url: /tea
+- textbox "Name" [ref=e2]`;
+    const texts = [
+      { text: 'Buy green tea', isField: true, ref: 'f1e3' },
+      { text: 'Ada', isField: true, ref: 'e2' },
+    ];
+    expect(tidy(withLines(page, texts)).join('\n')).toMatch(
+      /^textbox "Text" \[f1e3\]: Buy green tea.*link "tea" \[f1e5\] -> \/tea\ntextbox "Name" \[e2\]: Ada$/s,
+    );
+  });
+
   it('gives code its lines and its spaces back', () => {
     expect(tidy(withLines(page, [{ text: python, isField: false }]))).toEqual([
       ...['# How to', '```', 'def f(x):', '    if x:', '        return "a: b"', '', '    return 2'],

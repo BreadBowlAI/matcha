@@ -567,6 +567,8 @@ export interface Lines {
   text: string;
   /** What someone wrote in a field. */
   isField: boolean;
+  /** Which thing it belongs to. Without this, it has to say the same there, to the last sign. */
+  ref?: string;
 }
 
 interface Place {
@@ -591,15 +593,16 @@ export function withLines(outline: string, texts: Lines[]): string {
   const all = placesIn(lines);
   const gone = new Set<number>();
   let from = 0;
-  for (const { text, isField } of texts) {
+  for (const { text, isField, ref } of texts) {
     const letters = withoutSpaces(text);
     const fits = ({ role }: Node) => (isField ? role === 'textbox' : !actionable.has(role));
-    const isIt = (one: Place) => one.letters === letters && fits(one.node);
-    let place = letters ? all.find((one, nth) => nth >= from && isIt(one)) : undefined;
+    const isIt = (one: Place) =>
+      ref ? one.node.marks.includes(`[ref=${ref}]`) : one.letters === letters && fits(one.node);
+    let place = letters ? all.find((one, nth) => (ref || nth >= from) && isIt(one)) : undefined;
     if (!place) continue;
     // The smallest box that has all of it.
     for (let next: Place | undefined = place; next; next = next.inside.find(isIt)) place = next;
-    from = all.indexOf(place) + 1;
+    if (!ref) from = all.indexOf(place) + 1;
     const { role, name, marks } = place.node;
     const own = isField ? name : '';
     const start = `${' '.repeat(place.depth)}- ${role}${own}${marks}: `;

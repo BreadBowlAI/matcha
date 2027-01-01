@@ -43,6 +43,7 @@ import {
   textsAlong,
   wantedOf,
   whyMissing,
+  wordsInPiece,
 } from '@matcha/manifest';
 import {
   type Action,
@@ -510,15 +511,22 @@ export class ChromiumRunner implements Runner {
       const data = await this.#dataIn(text, answer.url, fields);
       const wants = Object.keys(fields).length > 0;
       const isSaid = answer.status >= 400 || isBotCheck(titleIn(text) ?? '');
+      const piece =
+        hasLed || isSaid || wants || !(isWritten || data === undefined)
+          ? undefined
+          : await this.#pieceIn(text, answer.url, from);
       if (isSaid || (isWritten && !(wants && data !== undefined))) {
         const landed = hasLed && !isSaid && (await this.#landedOn(text, answer.url, how.words));
         const instead = await this.#wordsIn(text, from);
-        const its = landed && { landed: { ...landed, ...(isKept !== undefined && { isKept }) } };
+        const its = landed
+          ? { landed: { ...landed, ...(isKept !== undefined && { isKept }) } }
+          : piece && { landed: piece };
         return { ...answer, ...NO_DATA, instead, ...its };
       }
       if (data === undefined) {
         const says = await this.#wordsIn(text, from);
-        return { ...answer, ...NO_DATA, ...(says && { says }), ...(wants && { instead: says }) };
+        const its = { ...(says && { says }), ...(piece && { landed: piece }) };
+        return { ...answer, ...NO_DATA, ...its, ...(wants && { instead: says }) };
       }
       const refused = isWritten ? undefined : refusalIn(data);
       const picked = wants ? await this.#pick(data, fields, from) : NO_DATA;
@@ -536,8 +544,19 @@ export class ChromiumRunner implements Runner {
   }
 
   async landed(id: string, request: string, words: string[]): Promise<Landed | undefined> {
-    const page = await (await this.#tab(id)).landed(request);
-    return page && this.#landedOn(page.html, page.url, words);
+    const tab = await this.#tab(id);
+    const page = await tab.landed(request);
+    if (page) return this.#landedOn(page.html, page.url, words);
+    const text = await tab.body(request);
+    const { url } = await tab.info();
+    return isPage(text) || dataFrom(text) === undefined
+      ? this.#pieceIn(text, url, [url])
+      : undefined;
+  }
+
+  async #pieceIn(text: string, url: string, from: string[]): Promise<Landed | undefined> {
+    const words = text.trim() ? wordsInPiece(await this.#safeFrom(from)(text)) : undefined;
+    return words && { url: this.#secrets.quietAddress(url), isSeen: false, words };
   }
 
   #landedOn = async (html: string, url: string, words: string[] = []): Promise<Landed> => ({

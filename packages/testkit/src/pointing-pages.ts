@@ -87,6 +87,18 @@ export async function answerPointing({ url, response, page }: Asked): Promise<vo
            more.onclick = () => { say.textContent += 'more. '; };
          </script>`,
       );
+    // Places to write in, the way that five editors have them. None of them says that it is a field.
+    case '/pointing/editors':
+      return page(
+        'Editors',
+        `<main contenteditable="false"><p role="document" aria-label="Empty block" contenteditable="true"></p>
+           <span style="cursor: pointer" onclick="say.textContent = 'Added'">Add one</span></main>
+         <div contenteditable data-placeholder="Write a note"><p><br></p></div>
+         <div contenteditable="plaintext-only"><p data-placeholder="Tell your story"><br></p></div>
+         <h2 contenteditable="true" title="Name of the page">Old name</h2>
+         <table><tr><th>Price</th></tr><tr><td contenteditable="true">12.50</td></tr></table>
+         <p id="say"></p>`,
+      );
     case '/pointing/picture':
       await sleep(Number(url.searchParams.get('ms') ?? 0));
       response.setHeader('content-type', 'image/svg+xml');

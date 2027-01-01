@@ -76,7 +76,8 @@ export async function outlineOf(page: Page): Promise<string> {
   await sayUnsaid(page);
   const read = await snapshotOf(page);
   // It can get stuck in its own code right after that.
-  const outline = withLines(read, await soon(linesIn(page), USUAL_READ_MS, []));
+  const texts = Promise.all([linesIn(page), writtenIn(page, read).catch(() => [])]);
+  const outline = withLines(read, (await soon(texts, USUAL_READ_MS, [[], []])).flat());
   if (!outline.includes('columnheader')) return outline;
   return withExtras(outline, 'columnheader', await soon(headsIn(page), USUAL_READ_MS, []));
 }
@@ -154,6 +155,41 @@ async function linesIn(page: Page): Promise<Lines[]> {
     )
     .catch(() => []);
 }
+
+/**
+ * What is in the boxes to write in that a page made itself. Playwright only tells what is in the lines and links
+ * inside of one, and leaves out the words that are right in it.
+ */
+async function writtenIn(page: Page, outline: string): Promise<Lines[]> {
+  const areThere = await Promise.all(
+    framesOf(page).map((frame) => frame.evaluate(hasWritten).catch(() => false)),
+  );
+  if (!areThere.includes(true)) return [];
+  const refs = [...outline.matchAll(/^\s*- '?textbox\b.*? \[ref=(\w+)\]/gm)].map(
+    ([, ref = '']) => ref,
+  );
+  const all = await Promise.all(
+    refs.map(async (ref) => {
+      const one = page.locator(`aria-ref=${ref}`);
+      const text = await one.evaluate(wordsWritten, null, { timeout: USUAL_READ_MS });
+      return { text, isField: true, ref };
+    }),
+  );
+  return all.filter(({ text }) => text);
+}
+
+/** Runs inside the page. */
+const hasWritten = () =>
+  [...document.querySelectorAll<HTMLElement>('[contenteditable]')].some(
+    (one) =>
+      one.isContentEditable &&
+      [...one.childNodes].some((part) => part instanceof Text && part.data.trim()),
+  );
+const wordsWritten = (one: Element): string => {
+  const isIn = [...one.childNodes].some((part) => part instanceof Text && part.data.trim());
+  // biome-ignore lint/performance/useDomNodeTextContent: What shows, line by line.
+  return isIn && one instanceof HTMLElement && one.isContentEditable ? one.innerText : '';
+};
 
 /** Which column a table is sorted by. The page as text leaves that out. */
 async function headsIn(page: Page): Promise<Extra[]> {

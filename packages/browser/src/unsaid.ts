@@ -3,7 +3,7 @@ import { FRAME_MS, soon } from './loading.ts';
 
 /**
  * Pages should say what each thing on them is, but many don't: a word that opens a menu is only a word
- * with a color, and a heart to press is only a picture. People see that. So before a page is read, this
+ * with a color, a heart to press is only a picture, and where people write is only a box. People see that. So before a page is read, this
  * finds out what else can be pressed, and tells it to whoever reads the page, in the words that the page
  * should have used: role and aria-label. Only the reader hears it. The page itself stays as it is, and
  * can't notice anything.
@@ -75,9 +75,16 @@ function whoListens(): string {
 function reader() {
   /** What people would call a button, or a part of one. */
   const CONTROLS =
-    'a[href], button, input, select, textarea, label, summary, option, [contenteditable], [role=button], [role=link], [role=checkbox], [role=switch], [role=radio], [role=tab], [role=option], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=combobox], [role=textbox], [role=searchbox], [role=slider], [role=spinbutton], [role=treeitem]';
+    'a[href], button, input, select, textarea, label, summary, option, [contenteditable]:not([contenteditable=false]), [role=button], [role=link], [role=checkbox], [role=switch], [role=radio], [role=tab], [role=option], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=combobox], [role=textbox], [role=searchbox], [role=slider], [role=spinbutton], [role=treeitem]';
   /** What opens something. Pages call it many things, also "menu" while the menu is not there yet. */
   const OPENS = '[aria-expanded="false"], [aria-haspopup]:not([aria-haspopup="false"])';
+  /** Where people write, in an editor that the page made itself. Many call it a document, or nothing. */
+  const WRITES = '[contenteditable]:not([contenteditable=false], td, th)';
+  const VAGUE = new Set(
+    'application article document generic group heading none paragraph presentation region'.split(
+      ' ',
+    ),
+  );
   /** These say nothing about themselves. A cell or a heading does, and a table needs its cells. */
   const PLAIN = new Set('A B DIV EM FONT I IMG LI P S SMALL SPAN STRONG U SVG'.split(' '));
   /** Letters. What says more than this is no button, but a text. */
@@ -93,12 +100,14 @@ function reader() {
 
   const given = Element.prototype.getAttribute;
   let buttons = new WeakSet<Element>();
+  let fields = new WeakSet<Element>();
   /** Those that say that they are something else, which they are not yet. */
   let opening = new WeakSet<Element>();
   let names = new WeakMap<Element, string>();
   /** What Playwright asks each thing about itself. This knows more than the thing says. */
   function answer(this: Element, name: string): string | null {
     if (name === 'role' && opening.has(this)) return 'button';
+    if (name === 'role' && fields.has(this)) return 'textbox';
     const said = given.call(this, name);
     if (said) return said;
     if (name === 'role' && buttons.has(this)) return 'button';
@@ -191,6 +200,16 @@ function reader() {
     const isSeen = width >= SMALLEST && height >= SMALLEST && isSmall;
     return isSeen && one.checkVisibility({ visibilityProperty: true }) && isDrawn(one);
   };
+  /** The words that an empty editor shows: on itself, or on the empty line in it. */
+  const nameByHint = (one: Element) => {
+    if (['aria-label', 'aria-labelledby', 'title'].some((name) => given.call(one, name))) return;
+    const HINTS = ['data-placeholder', 'aria-placeholder', 'placeholder'];
+    const said = [one, ...one.querySelectorAll('[data-placeholder]')].flatMap((part) =>
+      HINTS.map((name) => given.call(part, name)),
+    );
+    const hint = said.find(Boolean);
+    if (hint) names.set(one, hint);
+  };
   const nameByIcon = (one: Element) => {
     const icon = iconIn(one);
     if (icon) names.set(one, icon);
@@ -204,6 +223,7 @@ function reader() {
       Number(count) === all.length && heard ? heard.split(',').map((at) => all[Number(at)]) : [],
     );
     buttons = new WeakSet();
+    fields = new WeakSet();
     opening = new WeakSet();
     names = new WeakMap();
     const found: Element[] = [];
@@ -213,6 +233,12 @@ function reader() {
       const opens = one.matches(OPENS);
       if (one.matches('a[href], button, [role=button], [role=link], [role=tab], [role=menuitem]')) {
         if (isSilent(one, opens)) nameByIcon(one);
+        continue;
+      }
+      if (one.matches(WRITES) && VAGUE.has(given.call(one, 'role') || 'none')) {
+        if (one.parentElement?.isContentEditable) continue;
+        fields.add(one);
+        nameByHint(one);
         continue;
       }
       if (opens && !one.matches(CONTROLS) && isSilent(one, opens) && isIcon(one)) {

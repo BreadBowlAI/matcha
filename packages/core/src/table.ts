@@ -13,7 +13,16 @@ import { type InputOf, MatchaError, type OutputOf } from '@matcha/protocol';
 import { forEach, type Hears, readTable, rowsToDo, whichRows } from './each.ts';
 import { namesIn } from './hide.ts';
 import { type Shelf, shortcutFrom } from './keeping.ts';
-import { agreed, codeOf, isBack, type Lesson, landsLike, madeUpIn, sameIn } from './lessons.ts';
+import {
+  agreed,
+  codeOf,
+  isBack,
+  type Lesson,
+  landsLike,
+  madeUpIn,
+  sameIn,
+  saysNothingNew,
+} from './lessons.ts';
 import { checkNamed, isTab } from './names.ts';
 import type { Runner, WorkedOut } from './ports.ts';
 import { addressOf, checkValues, MANY_PAGES, PAGES, QUESTIONS, runOne } from './shortcuts.ts';
@@ -439,10 +448,11 @@ class Learned {
       .landed(tab, request, this.#wordsFor(row))
       .catch(() => undefined);
     // Code of the page has written it there, and without a page nobody runs that.
-    if (landed && !landed.isSeen) return 'only the page shows if it worked';
+    if (landed && !landed.words && !landed.isSeen) return 'only the page shows if it worked';
     const recipe = { ...shortcut, site };
     const its = {
-      ...{ landed: landed?.url, kept: kept[request] ?? {}, lists: lists[request] ?? {} },
+      ...(landed?.words ? { words: landed.words } : { landed: landed?.url }),
+      ...{ kept: kept[request] ?? {}, lists: lists[request] ?? {} },
       began: began[request] ?? [],
     };
     return { row: values, recipe, url, own, made, ...its };
@@ -497,7 +507,11 @@ class Learned {
     const lands: Landing = {
       words,
       same: sameIn(group.lessons),
-      saysOf: ({ url, isSeen, isKept = isSeen }) => {
+      saysOf: ({ url, isSeen, isKept = isSeen, words: its }) => {
+        if (its) {
+          isBlind = !saysNothingNew(group.lessons, its, this.#job.rows);
+          return isBlind ? undefined : said;
+        }
         isBlind = !isKept;
         const isSaid = isKept || (isSeen && isOnly && words.length > 0);
         if (!isSaid || !landsLike(group.lessons, { url, row: values })) return undefined;

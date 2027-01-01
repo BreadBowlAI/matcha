@@ -29,6 +29,27 @@ function parsed(text: string): unknown {
 
 export const isPage = (text: string): boolean => /^\s*</.test(text);
 
+/** Each word once, and no numbers. */
+export const lettersIn = (text: string): string[] => [
+  ...new Set(text.toLowerCase().match(/\p{L}+/gu) ?? []),
+];
+
+/**
+ * Older sites answer with a piece of a page, or with code that puts one there. These are the words that people
+ * see of it. Undefined for a whole page.
+ */
+export function wordsInPiece(text: string): string[] | undefined {
+  if (/<(?:!doctype|html|body)\b/i.test(text)) return undefined;
+  const plain = text
+    .replaceAll(/<!\[CDATA\[|\]\]>/g, ' ')
+    .replaceAll(/\\u003c/gi, '<')
+    .replaceAll(/\\u003e/gi, '>')
+    .replaceAll(/\\[nrt]/g, ' ')
+    .replaceAll(/\\(["'/])/g, '$1');
+  const seen = plain.replaceAll(/<!--.*?-->|<(script|style)\b.*?<\/\1>|<[^>]*>/gis, ' ');
+  return lettersIn(seen.replaceAll(/&#?\w+;/g, ' '));
+}
+
 /** Reads what a site sent. Undefined when there is no data in it. */
 export const dataFrom = (text: string): unknown =>
   parsed(text) ?? (isPage(text) ? dataInPage(text) : parsed(text.replaceAll(AROUND, '')));

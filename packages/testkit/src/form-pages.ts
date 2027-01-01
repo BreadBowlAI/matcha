@@ -62,12 +62,28 @@ const labelPage = `<label>Title <input id="title"></label> <label>Color <input i
     };
   </script>`;
 
+/** Older pages get a piece of HTML back, and put it where it belongs. It says in there what went wrong, too. */
+const shelfPage = `<label>Title <input id="title"></label> <button id="make">Add it</button>
+  <p id="said"></p><table id="shelf"></table>
+  <script>
+    make.onclick = async () => {
+      const answer = await fetch('/forms/shelf', { method: 'POST', body: new URLSearchParams({ title: title.value }) });
+      const piece = new DOMParser().parseFromString(await answer.text(), 'text/xml');
+      said.textContent = piece.querySelector('said').textContent;
+      shelf.insertAdjacentHTML('beforeend', piece.querySelector('row')?.textContent ?? '');
+    };
+  </script>`;
+
 interface Asked {
   url: URL;
   method: string;
   sent: () => Promise<string>;
 }
-type Answer = { title: string; body: string } | { to: string } | { status: number; json?: object };
+type Answer =
+  | { title: string; body: string }
+  | { to: string }
+  | { status: number; json?: object }
+  | { xml: string };
 
 const escaped = (text: string) =>
   text.replace(/[&<"]/g, (one) => ({ '&': '&amp;', '<': '&lt;', '"': '&quot;' })[one] ?? one);
@@ -118,6 +134,15 @@ export async function answerForms(
     const label = JSON.parse(await sent());
     book.labels.push(label);
     return { status: 201, json: { id: book.labels.length, ...label } };
+  }
+  if (url.pathname === '/forms/shelf/new') return { title: 'Shelf', body: shelfPage };
+  if (url.pathname === '/forms/shelf') {
+    const title = new URLSearchParams(await sent()).get('title') ?? '';
+    const isThere = book.labels.some((one) => one.title === title);
+    if (!isThere) book.labels.push({ title, color: '' });
+    const row = `<row><![CDATA[<tr><td>${escaped(title)}</td><td>${book.labels.length}</td></tr>]]></row>`;
+    const said = isThere ? 'There is one already' : 'Added';
+    return { xml: `<?xml version="1.0"?><x><said>${said}</said>${isThere ? '' : row}</x>` };
   }
   if (url.pathname === '/forms/drafts') return { status: 200, json: { isKept: true } };
   const [, id = '', what = ''] = /^\/forms\/teas\/(\w+)(?:\/(\w+))?$/.exec(url.pathname) ?? [];

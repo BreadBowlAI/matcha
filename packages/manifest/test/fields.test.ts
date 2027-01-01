@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dataFrom, whereIs } from '../src/data.ts';
+import { dataFrom, whereIs, wordsInPiece } from '../src/data.ts';
 import { type Path, partsOf, pathOf, pick, textOf, whyMissing } from '../src/fields.ts';
 
 /** Reads the paths the way that a manifest does. */
@@ -337,6 +337,28 @@ describe('data from what a site sends', () => {
       'data-page': { user: 'A &amp; B' },
       'data-x': { y: 2 },
     });
+  });
+});
+
+describe('the words in a piece of a page', () => {
+  it.each([
+    ['<tr id="t-61"><td class="error">Tea &amp; <b>Mugs</b>, 12</td></tr>', ['tea', 'mugs']],
+    [
+      '<?xml version="1.0"?><x><![CDATA[Tag added.]]><y><![CDATA[<i title="No">Tea</i>]]></y></x>',
+      [...['tag', 'added', 'tea']],
+    ],
+    [
+      String.raw`$('#list').html("<p class=\"new\">Tea<\/p>\nAdded")`,
+      ['list', 'html', 'tea', 'added'],
+    ],
+    [String.raw`put("\u003cp class='new'\u003eTea tea\u003c/p\u003e")`, ['put', 'tea']],
+  ])('finds them in %s', (text, words) => {
+    expect(wordsInPiece(text)).toEqual(words);
+  });
+
+  it('leaves a whole page alone', () => {
+    expect(wordsInPiece('<!DOCTYPE html><p>Tea')).toBeUndefined();
+    expect(wordsInPiece('<html lang="en"><p>Tea')).toBeUndefined();
   });
 });
 

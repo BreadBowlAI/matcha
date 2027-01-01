@@ -182,6 +182,27 @@ export function formsContract(name: string, makeHost: () => Promise<RunnerHost>)
       expect(site.book.teas.get(id)).toEqual({ ...made, isSold: false });
     });
 
+    it('reads what came back when that is only a piece of a page', async ({ runner }) => {
+      const { tab, lines } = await runner.open(`${site.origin}/forms/shelf/new`);
+      const ref = (name: string) =>
+        /\[(e\d+)\]/.exec(lines.find((one) => one.includes(`"${name}"`)) ?? '')?.[1] ?? name;
+      await runner.act(tab, { do: 'type', ref: ref('Title'), text: 'Cups & pots', enter: false });
+      await runner.act(tab, { do: 'click', ref: ref('Add it') });
+      const { ways, sent } = await runner.workOut(tab, { title: 'Cups & pots' }, {});
+      expect(await runner.landed(tab, sent[0] ?? '', [])).toMatchObject({
+        words: ['added', 'cups', 'pots'],
+      });
+      const step = ways[0]?.steps.at(-1) as Sending;
+      const address = `${site.origin}${step.address}`;
+      const body = { written: 'form', of: { all: { title: 'Jars' } } } as const;
+      expect(await runner.send({ ...step, address, body })).toMatchObject({
+        landed: { words: ['added', 'jars'] },
+      });
+      const { landed, instead } = await runner.send({ ...step, address, body });
+      expect(landed?.words).toContain('already');
+      expect(instead).toContain('There is one already');
+    });
+
     it('looks if it is in the form now, whatever the page says', async ({ runner }) => {
       await runner.open(site.origin);
       const to = '/forms/teas/15/edit';

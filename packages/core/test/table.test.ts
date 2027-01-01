@@ -406,6 +406,40 @@ describe('doing the same for a table', () => {
     });
   });
 
+  describe('when a piece of a page comes back', () => {
+    const origin = 'https://todo.example.com';
+    const piece = (words: string) => ({ url: origin, isSeen: false, words: words.split(' ') });
+    async function pieces(first: string | undefined, then: (id: string) => string) {
+      const made = await start(undefined, (id) => ({
+        ...{ made: undefined, instead: then(id), landed: piece(then(id)) },
+      }));
+      made.browser.landed.mockImplementation(async () => (first ? piece(first) : undefined));
+      return made;
+    }
+
+    it('knows that it worked when it says nothing new', async () => {
+      const { table, opened } = await pieces('tea is saved now', () => 'mugs is saved');
+      const done = await table('id,words\n1,Tea\n2,Mugs\n3,A lamp\n4,Mugs', {
+        steps: ['Words={words}'],
+      });
+      expect(opened()).toEqual(['1', '4']);
+      expect(done).toMatchObject({ problems: [], each: { of: 4, done: 4 } });
+      expect(done.notices.join()).not.toContain('says');
+    });
+
+    it.each([
+      ['it has other words in it', 'this is saved', 'this is not saved'],
+      ['nobody saw what came back before', undefined, 'this is saved'],
+    ])('looks at the page when %s', async (_, first, then) => {
+      const { table, opened, browser } = await pieces(first, () => then);
+      const done = await table(ids(1, 2, 3, 4, 5));
+      expect(browser.send).toHaveBeenCalledTimes(1);
+      expect(opened()).toEqual(['1', '5', '3', '4']);
+      expect(done.problems).toMatchObject([{ name: 'row 2 (id=2)' }]);
+      expect(done.problems[0]?.problem).toContain('does not say if it worked');
+    });
+  });
+
   it('goes back to the page when the site does not take it without one', async () => {
     const { table, opened, sent, browser } = await start(undefined, () => ({ status: 403 }));
     const done = await table(ids(1, 2, 3, 4, 5));

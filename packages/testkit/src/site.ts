@@ -185,6 +185,11 @@ async function respond(
   if (form) {
     if ('to' in form) return redirect(form.to);
     if ('status' in form) return json(form.status, form.json ?? {});
+    if ('xml' in form) {
+      response.setHeader('content-type', 'text/xml');
+      response.end(form.xml);
+      return;
+    }
     return page(form.title, form.body);
   }
   if (/^\/(club|ids)\//.test(url.pathname)) {

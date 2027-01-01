@@ -4,11 +4,13 @@ export {
   dataFrom,
   inShort,
   isPage,
+  lettersIn,
   madeIn,
   type Place,
   refusalIn,
   waysIn,
   whereIs,
+  wordsInPiece,
 } from './data.ts';
 export { nameInPage, type Wanted, wantedOf } from './elements.ts';
 export {

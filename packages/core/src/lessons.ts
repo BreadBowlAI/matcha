@@ -6,6 +6,7 @@ import {
   isLent,
   isRest,
   type Leaf,
+  lettersIn,
   pairsOf,
   restOf,
   type Sending,
@@ -30,6 +31,8 @@ export interface Lesson {
   own: string[];
   /** Where the site led on to, when it took the form. */
   landed?: string | undefined;
+  /** What it said, when it led nowhere and sent no data. */
+  words?: string[] | undefined;
   /** What was in the form of its page already, and could be what a step has set. */
   kept: Record<string, string>;
   /** What was there of a list that a step has changed. What was sent depends on that. */
@@ -114,6 +117,19 @@ export function landsLike(lessons: Lesson[], { url, row }: { url: string; row: R
   const wasBack = lessons.every((one) => isBack(one, { url: one.landed ?? '', row: one.row }));
   const isWrong = !wasBack && lessons.some((one) => isBack(one, { url, row }));
   return isLike && before.every((one) => one.length === now.length) && !isWrong;
+}
+
+/**
+ * A piece of a page does not say if it worked. But for those on the page it did, and when there is no new word in
+ * this one, other than what is in the table, it worked here too. What went wrong always has words of its own.
+ */
+export function saysNothingNew(lessons: Lesson[], words: string[], rows: Row[]): boolean {
+  if (!lessons.every((one) => one.words)) return false;
+  const known = new Set([
+    ...lessons.flatMap((one) => one.words ?? []),
+    ...rows.flatMap((row) => lettersIn(Object.values(row).join(' '))),
+  ]);
+  return words.every((word) => known.has(word));
 }
 
 /** Is this the page that the form of that row is on? */

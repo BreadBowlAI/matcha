@@ -385,6 +385,8 @@ export interface Landed {
    * are sent at the same time: a site says "Saved" on the next page that anyone asks for.
    */
   isKept?: boolean | undefined;
+  /** It led nowhere. This is what came back in place of data: the words in a piece for the page that has sent it. */
+  words?: string[] | undefined;
 }
 
 /** A page to read blanks from. */
