@@ -142,8 +142,9 @@ export async function run(words: string[], around: Around): Promise<Said | undef
     const input = readWords(command.name, command.rest, read);
     const takesEnv = 'env' in operations[command.name].input.shape;
     if (env && takesEnv && !['env.new', 'env.delete'].includes(command.name)) input.env ??= env;
-    // A program reads what a shortcut gives, so it gets all of it.
-    if (wantsJson && command.name === 'run') input.max ??= most ?? EVERYTHING;
+    // A program reads what came back, so it gets all of it.
+    const isTable = command.name === 'do' && input.each !== undefined;
+    if (wantsJson && (command.name === 'run' || isTable)) input.max ??= most ?? EVERYTHING;
     const usual = most && usualOf(command.name, 'max');
     if (typeof usual === 'number') input.max ??= Math.min(usual, most ?? usual);
     const ask = (wanted: object) => call(command.name, wanted as never);

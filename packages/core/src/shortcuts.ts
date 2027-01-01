@@ -70,6 +70,7 @@ export async function runShortcut(
       url,
       max: how.max,
     },
+    isOnlyDone: asksFor(shortcut.steps).length === 0,
     // One tab can only do one thing after the other.
     atOnce: () => (!usesPage ? QUESTIONS : isTab(where) ? 1 : PAGES),
     run: async (row, hears) => {

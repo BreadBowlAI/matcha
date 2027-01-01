@@ -92,6 +92,7 @@ export async function doForEach(
 
   const done = await forEach({
     ...{ rows, numbers, unused, names: [], url: startOf(first), max, order: orderOf(job) },
+    isOnlyDone: steps.some((step) => step.do !== 'see' && step.do !== 'go'),
     isAlone: () => learned.isAlone(onPage.length),
     atOnce: () => (quick > 0 ? QUESTIONS : PAGES),
     run: async (row, hears) => {

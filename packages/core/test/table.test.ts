@@ -100,6 +100,19 @@ describe('doing the same for a table', () => {
     expect(browser.close.mock.calls.map(([tab]: unknown[]) => tab)).toEqual(['t2', 't3']);
   });
 
+  it('shows only a few when nobody asked for more than to do it', async () => {
+    const { table } = await start();
+    const many = ids(...Array.from({ length: 200 }, (_, at) => at + 1));
+    const { each } = await table(many);
+    expect(each).toMatchObject({ of: 200, done: 200, is_only_done: true });
+    expect(each?.rows.length).toBeLessThan(100);
+    expect((each?.rows.length ?? 0) + (each?.left_out ?? 0)).toBe(200);
+    expect((await table(many, { max: 20_000 })).each).toMatchObject({ left_out: 0 });
+    const read = await table(many, { steps: ['see:Done'] });
+    expect(read.each?.left_out).toBe(0);
+    expect(read.each?.is_only_done).toBeUndefined();
+  });
+
   it('does all of them on the page when each one sends something else', async () => {
     let count = 0;
     const {

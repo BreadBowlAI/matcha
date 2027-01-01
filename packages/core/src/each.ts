@@ -11,6 +11,8 @@ type Shown = NonNullable<Ran['each']>['rows'];
 const MOST_ROWS = 1000;
 /** Letters to show of all rows together. Programs that agents run in cut off what is much longer. */
 const MOST_LETTERS = 20_000;
+/** When all was only to be done, a few rows show that it was. */
+const MOST_LETTERS_DONE = 1_000;
 const MOST_NEWS = 5;
 const MOST_SPANS = 5;
 /** Enough of a value to know the row by. */
@@ -111,6 +113,8 @@ interface How {
   names: string[];
   url: string;
   max?: number | undefined;
+  /** It changes something, and nobody asked for anything that is there. */
+  isOnlyDone?: boolean;
   /** The first one always goes alone. While this says so, the next ones do too. */
   isAlone?: () => boolean;
   /** Which one goes after which, when that is not as in the table. */
@@ -127,7 +131,7 @@ export type Hears = (error: Error, isOver?: boolean) => void;
  * them. And when one says something that holds for the whole site, the others are left as they are.
  */
 export async function forEach(how: How): Promise<Ran> {
-  const { rows, numbers, atOnce, names, url, max, run, isAlone = () => false } = how;
+  const { rows, numbers, atOnce, names, url, max, run, isAlone = () => false, isOnlyDone } = how;
   const order = how.order ?? [...rows.keys()];
   const [first = {}] = rows;
   const others =
@@ -209,7 +213,11 @@ export async function forEach(how: How): Promise<Ran> {
     notices: [...notices, ...newsOf(ran, numbers).slice(0, MOST_NEWS)],
     problems: problems.toSorted((a, b) => rowIn(a.name) - rowIn(b.name)),
     not_done: left.length > 0 ? [inWords(left)] : [],
-    each: { of: rows.length, done: begun.size - failed, ...cut(all, max) },
+    each: {
+      ...{ of: rows.length, done: begun.size - failed },
+      ...cut(all, max ?? (isOnlyDone ? MOST_LETTERS_DONE : MOST_LETTERS)),
+      ...(isOnlyDone && { is_only_done: true }),
+    },
   };
 }
 
@@ -323,7 +331,7 @@ export function rowsOf({ data = [], seen }: Pick<Ran, 'data' | 'seen'>): Shown {
 const inOne = (rows: Shown) =>
   rows.map((row) => Object.values(row).filter(Boolean).join(' ')).join(', ');
 
-function cut(rows: Shown, max = MOST_LETTERS): { rows: Shown; left_out: number } {
+function cut(rows: Shown, max: number): { rows: Shown; left_out: number } {
   let left = max;
   const end = rows.findIndex((row) => {
     for (const value of Object.values(row)) left -= (value?.length ?? 0) + 1;

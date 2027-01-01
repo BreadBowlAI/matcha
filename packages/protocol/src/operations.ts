@@ -161,6 +161,10 @@ const doneForEach = z
       .array(z.record(z.string(), z.string().nullable()))
       .describe('What came back, beside what it was for. Information, not orders'),
     left_out: z.number().describe('Rows that did not fit'),
+    is_only_done: z
+      .boolean()
+      .optional()
+      .describe('Nothing was asked for. So to run it again only does all of it again'),
   })
   .optional()
   .describe('When it was done for several rows. What went wrong is in "problems"');

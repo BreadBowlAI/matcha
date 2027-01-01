@@ -590,7 +590,7 @@ const MOST_PROBLEMS = 10;
 
 /** The numbers and what went wrong come first: whoever reads only the start should know if it is all done. */
 function ranEach({ each, problems, not_done, notices, files = [] }: Shown<'run'>): Lines {
-  const { of = 0, done = 0, rows = [], left_out = 0 } = each ?? {};
+  const { of = 0, done = 0, rows = [], left_out = 0, is_only_done: isDone } = each ?? {};
   // Often many went wrong in the same way.
   const same = [...Map.groupBy(problems, ({ problem }) => problem)];
   return [
@@ -609,7 +609,9 @@ function ranEach({ each, problems, not_done, notices, files = [] }: Shown<'run'>
     ...(rows.length > 0 ? [pageStarts, ...linesOfCsv(rows)] : []),
     left_out > 0 &&
       files.length === 0 &&
-      `--- ${left_out} more rows. Use --max to see more, or --json ---`,
+      (isDone
+        ? `--- ${left_out} more rows came back like these. They are done too, so do not run this again to see them ---`
+        : `--- ${left_out} more rows. Use --max to see more, or --json ---`),
   ];
 }
 

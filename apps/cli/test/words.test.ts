@@ -335,6 +335,12 @@ describe('an answer', () => {
     ]);
     const send = { ...all, notices: [], each: { of: 100, done: 100, rows: [], left_out: 0 } };
     expect(print('run', send, 'main')).toBe('Done: all 100.');
+    // Whoever runs it again to see the others would do all of it twice.
+    const few = { of: 100, done: 100, rows, left_out: 98 };
+    const done = print('do', { ...all, each: { ...few, is_only_done: true } }, 'main');
+    expect(done).toContain('98 more rows came back like these. They are done too, so do not run');
+    expect(done).not.toContain('--max');
+    expect(print('run', { ...all, each: few }, 'main')).toContain('Use --max to see more');
   });
 
   it('says what was kept, and what became of trying it', () => {
