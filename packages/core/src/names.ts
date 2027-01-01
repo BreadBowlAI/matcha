@@ -151,10 +151,20 @@ function fit({ node, name, label, hint, column }: Thing, called: string, use: Us
   if (isField) {
     if (likeness(column, called) > 0) return IN_COLUMN;
     if (likeness(label, called) === 2 || likeness(hint, called) === 2) return 2;
+    if (isNameless(node) && plain(called) === node.role) return 1;
     if (isBeforeHint(name, called) || isBeforeHint(hint, called)) return 1;
   }
   return isOneOf(name, called) ? 1 : 0;
 }
+
+const hasCursor = ({ marks, children }: Node): boolean =>
+  marks.includes('[active]') || children.some(hasCursor);
+/** A menu that is open has the cursor in it. One that is always there, like at the top of a page, does not. */
+const isInOpenMenu = ({ around }: Thing) =>
+  around.some((one) => one.role === 'menu' && hasCursor(one));
+
+/** The page says nothing about it, so all that anybody sees is "textbox". Then that is what it is called. */
+const isNameless = ({ name, children }: Node) => !unquoted(name) && !children.some(isHint);
 
 /** "Subject" for "Subjects", and the other way round. */
 function isOneOf(name: string, called: string): boolean {
@@ -348,6 +358,9 @@ function findThing(
       ),
   );
   const places = words.slice(0, -1).toReversed();
+  // Whoever has just opened a menu means what is in it.
+  const inMenu = places.length === 0 ? found.filter(isInOpenMenu) : [];
+  if (inMenu.length > 0) found = inMenu;
   for (const one of places) found = near(found, one, roots);
   const [alone, ...more] = found;
   if (alone && more.length === 0 && !places.every((one) => belongs(alone, one, roots))) {
@@ -373,7 +386,11 @@ function findThing(
       const pressed = things.filter((one) => isHere(one) && isReady(one) && suits(one, 'click'));
       const buttons = closeTo(target, pressed);
       if (buttons.length > 0) return { close, buttons };
-      const names = useful.filter(isReady).map(({ name }) => name);
+      const names = useful
+        .filter(isReady)
+        .map(
+          ({ name, node }) => name || (isNameless(node) && fields.has(node.role) ? node.role : ''),
+        );
       const all = [...new Set(names)].filter((one) => one !== '' && isShort(one));
       return { close, ...((all.length > 0 || names.length === 0) && { fields: all }) };
     }

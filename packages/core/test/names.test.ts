@@ -121,7 +121,7 @@ describe('finding things by name', () => {
     const find = (name: string, use: 'set' | 'click') => findNamed(page, name, use);
     expect(find('Search', 'set')).toEqual({ close: [], buttons: ['Search all teas'] });
     expect(find('Town', 'click')).toEqual({ close: ['Your town'] });
-    expect(find('Shop', 'set')).toEqual({ close: [], fields: ['Your town'] });
+    expect(find('Shop', 'set')).toEqual({ close: [], fields: ['Your town', 'textbox'] });
     expect(find('Shop', 'click')).toEqual({ close: [] });
     expect(findNamed('- button "Send" [ref=e4]', 'Shop', 'set')).toEqual({ close: [], fields: [] });
   });
@@ -263,6 +263,45 @@ describe('finding things by name', () => {
     expect(findNamed(outline, 'Address', 'set')).not.toHaveProperty('ref');
     expect(findNamed(outline, 'Add your', 'set')).not.toHaveProperty('ref');
     expect(findNamed(outline, 'Delete', 'click')).not.toHaveProperty('ref');
+  });
+
+  it('calls a field that has no name at all what it is', () => {
+    const issue = `
+- textbox "Leave a comment" [ref=e1]
+- textbox [ref=e2]:
+  - /placeholder: yyyy-mm-dd
+- button "Edit" [ref=e3]
+- textbox [active] [ref=e4]: Seen in week 46.
+- button "Save" [ref=e5]
+- combobox [ref=e6]`;
+    expect(findNamed(issue, 'textbox', 'set')).toEqual({ ref: 'e4' });
+    expect(findNamed(issue, 'combobox', 'set')).toEqual({ ref: 'e6' });
+    expect(findNamed(issue, 'Text', 'set')).toMatchObject({
+      fields: ['Leave a comment', 'textbox', 'combobox'],
+    });
+    // Two of them are never guessed.
+    const two = `${issue}\n- textbox [ref=e7]`;
+    expect(findNamed(two, 'textbox', 'set')).toMatchObject({ refs: ['e4', 'e7'] });
+    // And one that is really called that comes first.
+    const named = `${issue}\n- textbox "Textbox" [ref=e8]`;
+    expect(findNamed(named, 'textbox', 'set')).toEqual({ ref: 'e8' });
+  });
+
+  it('means what is in a menu that was just opened', () => {
+    const page = (menu: string) => `
+- button "Edit" [ref=e1]
+- menu${menu} [ref=e2]:
+  - menuitem "Copy link" [ref=e3]
+  - menuitem "Edit" [ref=e4]
+  - menuitem "Delete" [ref=e5]
+- button "Delete" [ref=e6]`;
+    const find = (name: string, menu = ' [active]') => findNamed(page(menu), name, 'click');
+    expect(find('Edit')).toEqual({ ref: 'e4' });
+    // Some sites put the cursor on the first thing in it.
+    const inside = page('').replace('"Copy link"', '"Copy link" [active]');
+    expect(findNamed(inside, 'Delete', 'click')).toEqual({ ref: 'e5' });
+    // Nobody is in this one, so it could be either.
+    expect(find('Edit', '')).toMatchObject({ refs: ['e1', 'e4'] });
   });
 
   it('does not take what is typed in a field for its name', () => {
