@@ -220,6 +220,7 @@ export class Acting {
     };
     tab.opened = undefined;
     tab.wantsFile = false;
+    tab.stir();
     tab.keepFresh();
     await loading.watch(await tab.frameOf(ref));
     return (how) => this.#changed(tab, seen, done, how);
@@ -233,6 +234,7 @@ export class Acting {
     { isQuick = false, isPatient = false }: How,
   ): Promise<Change> {
     const { page, loading } = tab;
+    tab.stir();
     await (isQuick ? loading.wake() : tab.settle(isPatient));
     if (page.isClosed() || loading.isAway || !seen || !(await tab.isSame())) {
       return this.#another(tab, done);
@@ -481,6 +483,7 @@ export class Acting {
 
   async #do(tab: Tab, action: Action): Promise<void> {
     const { page } = tab;
+    tab.stir();
     if (action.do !== 'scroll') await tab.touch('ref' in action ? action.ref : undefined);
     switch (action.do) {
       case 'click':

@@ -126,6 +126,9 @@ type ToHide = Awaited<ReturnType<Secrets['toHide']>>;
 /** Chromium says that a page is given up a moment before it says what for. */
 const ELSEWHERE_MS = 100;
 
+/** Nothing was done since then, so whoever looks for the next thing looks at the same page. */
+const SAME_MS = 50;
+
 /** Not what nobody sees: that can be the number of the thing itself. */
 const filledIn = () =>
   [...document.querySelectorAll('input, textarea')].flatMap((one) => {
@@ -234,6 +237,8 @@ export class Tab {
   #began: Asked['began'];
   /** What was in its forms before anyone did something there. */
   #first: Promise<[string, string][]> = Promise.resolve([]);
+  /** Its page as text, a moment ago. To read a big one takes longer than all else that a step does. */
+  #drawn: { text: string; at: number } | undefined;
   /** The names of the fields that someone filled in or picked on this page, also when it was like that already. */
   readonly #set = new Set<string>();
   /** For each thing that was done here: could it have set something that nobody can name? */
@@ -259,6 +264,7 @@ export class Tab {
     // It is only missed when a passkey is needed, and then the error comes up again.
     this.device.catch(() => {});
 
+    page.on('framenavigated', () => this.stir());
     page.on('crash', () => notices.push('The page crashed. Go to an address to start again.'));
     // Chromium would open a box to pick one from, that nobody sees here.
     page.on('filechooser', () => {
@@ -381,11 +387,19 @@ export class Tab {
   }
 
   /** The page as text, without what the manifests hide. */
-  async #outline(files: Extra[] = []): Promise<string> {
+  async #outline(files: Extra[] = [], { isSoon = false } = {}): Promise<string> {
     const before = this.addresses;
-    const outline = withExtras(await outlineOf(this.page), 'button', files, { isWhole: true });
+    const known = isSoon && this.#drawn && Date.now() - this.#drawn.at < SAME_MS;
+    const text = (known && this.#drawn?.text) || (await outlineOf(this.page));
+    if (!known) this.#drawn = { text, at: Date.now() };
+    const outline = withExtras(text, 'button', files, { isWhole: true });
     // Another page could have taken its place meanwhile, also inside this one.
     return this.#secrets.censored(outline, [...before, ...this.addresses]);
+  }
+
+  /** Something was done there, or will be right now. So the page has to be read again. */
+  stir(): void {
+    this.#drawn = undefined;
   }
 
   /** Waits until its page can be asked something. */
@@ -582,9 +596,11 @@ export class Tab {
     { not = [], inside }: Scope = {},
   ): Promise<Target> {
     await this.ready();
-    for (const end = Date.now() + ms; ; await sleep(100)) {
+    const end = Date.now() + ms;
+    for (let nth = 0; ; nth += 1) {
+      if (nth > 1) await sleep(100);
       // Hide first. Otherwise a name that is found would tell what a secret is.
-      const outline = await this.#outline().catch(() => '');
+      const outline = await this.#outline([], { isSoon: nth === 0 }).catch(() => '');
       const { value } = hide(outline, await this.#secrets.toHide());
       const page = this.#secrets.quiet(value);
       let found = findNamed(page, name, use, { not, inside });
