@@ -1,6 +1,7 @@
-"""Gets the three web apps, the pages of MiniWoB++ and the other tools, and fills the copies that every job starts from.
+"""Gets the web apps, the pages of MiniWoB++ and the other tools, and fills the copies that every job starts from.
 
-    setup.py [big: only make the bigger copies, from the ones that are there | pretalx: only the third app]
+    setup.py [big: only make the bigger copies, from the ones that are there | pretalx: only the third app
+              | redmine, ghost: only that one. These two need a Ruby and a Node of their own, see below]
 
 Only for Linux on x64.
 
@@ -17,7 +18,25 @@ import sys
 import urllib.request
 import zipfile
 
-from sites import GITEA, HERE, HOME, PASSWORD, PRETALX, USER, VIKUNJA, Gitea, Pretalx, Vikunja, ask
+from sites import (
+    GHOST,
+    GITEA,
+    HERE,
+    HOME,
+    NODE,
+    PASSWORD,
+    PRETALX,
+    REDMINE,
+    RUBY,
+    USER,
+    VIKUNJA,
+    Ghost,
+    Gitea,
+    Pretalx,
+    Redmine,
+    Vikunja,
+    ask,
+)
 
 TEMPLATES = f"{HOME}/templates"
 DOWNLOADS = {
@@ -37,6 +56,14 @@ DOWNLOADS = {
 }
 TOOLS = ["@playwright/cli@0.1.27", "@playwright/mcp@0.0.88", "agent-browser@0.45.1", "chrome-devtools-mcp@1.17.0"]
 BROWSER_USE = "browser-use==1.0.12"
+REDMINE_PACK = (
+    "https://www.redmine.org/releases/redmine-7.0.4.tar.gz",
+    "0dbe5ecee80f68df2719e4c46f8cc956000c158ef609e56cde408eddeee533a5",
+)
+GHOST_PACK = (
+    "https://registry.npmjs.org/ghost/-/ghost-6.85.2.tgz",
+    "0189df05f554a97343bcf8f5076facd5dd289d428772c7b0ca9eb56a2eb76b9d",
+)
 
 APP_INI = """APP_NAME = Gitea
 RUN_MODE = prod
@@ -220,9 +247,72 @@ def fill_pretalx():
     print("pretalx:", len(site.state()["talks"]), "talks")
 
 
+def unpack(url, wanted, folder):
+    """Gets it, looks if it is what it was, and puts what is in it in that folder."""
+    pack = f"{HOME}/apps/{url.split('/')[-1]}"
+    if not os.path.exists(pack):
+        urllib.request.urlretrieve(url, pack)
+    found = hashlib.sha256(open(pack, "rb").read()).hexdigest()
+    if found != wanted:
+        raise SystemExit(f"{url} is not what it was: {found}")
+    os.makedirs(folder)
+    subprocess.run(["tar", "xzf", pack, "-C", folder, "--strip-components=1"], check=True)
+
+
+def fill_redmine():
+    """
+    It needs a Ruby of its own:
+
+        conda create -p $MATCHA_BENCH/apps/ruby -c conda-forge ruby=3.4 gcc_linux-64 gxx_linux-64 yaml make
+    """
+    if not os.path.exists(REDMINE):
+        unpack(*REDMINE_PACK, REDMINE)
+        open(f"{REDMINE}/config/database.yml", "w").write(
+            "production:\n  adapter: sqlite3\n  database: <%= ENV['REDMINE_DB'] %>\n  timeout: 20000\n"
+        )
+        open(f"{REDMINE}/Gemfile.local", "w").write('gem "puma", group: :server\n')
+        open(f"{REDMINE}/config/additional_environment.rb", "w").write("config.cache_store = :memory_store\n")
+    folder = f"{TEMPLATES}/redmine"
+    shutil.rmtree(folder, ignore_errors=True)
+    os.makedirs(folder)
+    env, bundle = Redmine.env_for(folder), f"{RUBY}/bin/bundle"
+    rake = ["exec", "rake"]
+    for words in (
+        ["install"],
+        [*rake, "generate_secret_token"],
+        [*rake, "db:migrate"],
+        [*rake, "assets:precompile"],
+        ["exec", "rails", "runner", f"{HERE}/fill-redmine.rb"],
+    ):
+        subprocess.run([bundle, *words], check=True, env=env, cwd=REDMINE)
+
+
+def fill_ghost():
+    """
+    It needs a Node of its own, at least 24.24:
+
+        conda create -p $MATCHA_BENCH/apps/node -c conda-forge "nodejs>=24.24,<25"
+    """
+    env = {"PATH": f"{NODE}/bin:/usr/bin:/bin", "HOME": f"{HOME}/apps"}
+    if not os.path.exists(GHOST):
+        unpack(*GHOST_PACK, GHOST)
+        pnpm = f"{HOME}/apps/pnpm"
+        subprocess.run(["npm", "install", "--prefix", pnpm, "--ignore-scripts", "pnpm@12.30.1"], check=True, env=env)
+        how = ["install", "--prod", "--frozen-lockfile", "--ignore-scripts"]
+        subprocess.run(["node", f"{pnpm}/node_modules/pnpm/bin/pnpm.mjs", *how], check=True, env=env, cwd=GHOST)
+    folder = f"{TEMPLATES}/ghost"
+    shutil.rmtree(folder, ignore_errors=True)
+    os.makedirs(folder)
+    shutil.copytree(f"{GHOST}/content", f"{folder}/content")
+    site = Ghost(folder, 4824)
+    subprocess.run(["node", f"{HERE}/fill-ghost.mjs", site.url], check=True)
+    site.stop()
+
+
 if __name__ == "__main__":
-    if sys.argv[1:] == ["pretalx"]:
-        raise SystemExit(fill_pretalx())
+    only = {"pretalx": fill_pretalx, "redmine": fill_redmine, "ghost": fill_ghost}
+    if sys.argv[1:] and sys.argv[1] in only:
+        raise SystemExit(only[sys.argv[1]]())
     if sys.argv[1:] != ["big"]:
         get()
         fill_gitea()

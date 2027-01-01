@@ -82,6 +82,57 @@ SIXTH = [
     *("big-tasks-look", "big-marks-make", "big-tasks-note"),
     *("big-talks-look", "big-talks-make", "big-talks-note"),
 ]
+# The seventh test: two apps that Matcha has never seen. Which of these jobs are in it is drawn by lot, and nobody knew
+# that when this list was written. See PLAN.md. The ones that were not drawn are only here.
+LOT = {
+    "redmine": {
+        "look": [
+            "the subject, priority and assignee of each issue",
+            "the subject and description of each issue",
+            "the text of each page of the wiki",
+            "the name, due date and description of each version",
+        ],
+        "make": [
+            "a version with a name and a description",
+            "a piece of news with a title and a text",
+            "a page of the wiki with a title and a text",
+            "a comment on each issue",
+        ],
+        "change": [
+            "the priority of each issue",
+            "the description of each issue",
+            "the due date of each issue",
+            "the assignee of each issue",
+        ],
+    },
+    "ghost": {
+        "look": [
+            "the name and note of each member",
+            "the name and description of each tag",
+            "the title and excerpt of each post",
+            "the title and first tag of each post",
+        ],
+        "make": [
+            "a tag with a name and a description",
+            "a draft of a post with a title and a text",
+            "a draft of a page with a title and a text",
+        ],
+        "change": [
+            "the description of each tag",
+            "the name of each tag",
+            "the title of each post",
+            "the excerpt of each post",
+        ],
+    },
+}
+
+
+def drawn(commit):
+    """Two of each kind, for each app. `commit` is the whole name of the one that brought this list."""
+    draw = random.Random(commit)
+    return {(app, kind): draw.sample(jobs, 2) for app, kinds in LOT.items() for kind, jobs in kinds.items()}
+
+
 SCALE = {1: "Low", 2: "Medium", 3: "High", 4: "Urgent", 5: "DO NOW"}
 # The third test: the same kind of job with a big table, on a copy of the site that has more in it.
 BIG, BIG_ROWS = "big-", 1000

@@ -1,4 +1,4 @@
-"""Copies of three real web apps, each with a port of its own, and what is in them."""
+"""Copies of five real web apps, each with a port of its own, and what is in them."""
 
 import datetime
 import html
@@ -19,6 +19,8 @@ HOME = os.path.realpath(os.environ.get("MATCHA_BENCH", os.path.expanduser("~/.ca
 GITEA = f"{HOME}/apps/gitea"
 VIKUNJA = f"{HOME}/apps/vikunja"
 PRETALX = f"{HOME}/apps/pretalx"
+REDMINE, RUBY, GEMS = (f"{HOME}/apps/{name}" for name in ("redmine", "ruby", "gems"))
+GHOST, NODE = f"{HOME}/apps/ghost", f"{HOME}/apps/node"
 # A test account on this computer, and nowhere else.
 USER, PASSWORD = "ada", "tea-and-toast-42"
 
@@ -55,10 +57,10 @@ class Site:
             shutil.copytree(template, folder)
         self.start()
 
-    def run(self, command, env):
+    def run(self, command, env, at=None):
         log = open(f"{self.dir}/out.log", "a")
         self.process = subprocess.Popen(
-            command, env=env, stdout=log, stderr=log, stdin=subprocess.DEVNULL, start_new_session=True
+            command, env=env, cwd=at, stdout=log, stderr=log, stdin=subprocess.DEVNULL, start_new_session=True
         )
         for _ in range(200):
             try:
@@ -254,3 +256,172 @@ class Pretalx(Site):
         others = [(name, db.execute(f'select count(*) from "{name}"').fetchone()[0]) for name in tables]
         db.close()
         return dict(talks=talks, others=others)
+
+
+def lines(text):
+    return (text or "").replace("\r\n", "\n").strip()
+
+
+def counts(db, kept):
+    """How many there are of everything else. What people look at is written down too, and that is fine."""
+    tables = [name for (name,) in db.execute("select name from sqlite_master where type = 'table' order by name")]
+    return [(name, db.execute(f'select count(*) from "{name}"').fetchone()[0]) for name in tables if name not in kept]
+
+
+class Redmine(Site):
+    NAME, PING, LOGIN = "Redmine", "/login", "/login"
+
+    def start(self):
+        self.env = self.env_for(self.dir)
+        how = ["-e", "production", "-b", f"tcp://127.0.0.1:{self.port}", "-w", "4", "-t", "3:3", "--dir", REDMINE]
+        self.run([f"{RUBY}/bin/bundle", "exec", "puma", *how], self.env)
+
+    @staticmethod
+    def env_for(folder):
+        return {
+            "PATH": f"{RUBY}/bin:/usr/bin:/bin",
+            "HOME": folder,
+            "RAILS_ENV": "production",
+            "RAILS_LOG_TO_STDOUT": "1",
+            "REDMINE_DB": f"{folder}/redmine.sqlite3",
+            "BUNDLE_GEMFILE": f"{REDMINE}/Gemfile",
+            "BUNDLE_PATH": GEMS,
+            "BUNDLE_WITHOUT": "development:test:minimagick",
+        }
+
+    def state(self):
+        db = self.database("redmine.sqlite3")
+        names = {
+            table: dict(db.execute(f"select id, {name} from {table}"))
+            for table, name in [
+                ("projects", "identifier"),
+                ("trackers", "name"),
+                ("issue_statuses", "name"),
+                ("enumerations", "name"),
+                ("users", "firstname || ' ' || lastname"),
+            ]
+        }
+        rows = db.execute(
+            "select id, project_id, tracker_id, status_id, priority_id, assigned_to_id, subject, description, due_date,"
+            " start_date, done_ratio, estimated_hours, category_id, fixed_version_id, parent_id, is_private from issues"
+        )
+        issues = [
+            dict(
+                number=key,
+                project=names["projects"][project],
+                tracker=names["trackers"][tracker],
+                state=names["issue_statuses"][state],
+                priority=names["enumerations"][priority],
+                assignee=names["users"].get(whose, ""),
+                subject=subject,
+                text=lines(text),
+                due=due or "",
+                rest=str(rest),
+            )
+            for key, project, tracker, state, priority, whose, subject, text, due, *rest in rows
+        ]
+        said = [
+            (number, lines(text))
+            for number, text in db.execute(
+                "select journalized_id, notes from journals where journalized_type = 'Issue' and trim(coalesce(notes, '')) != ''"
+            )
+        ]
+        versions = [
+            dict(id=key, project=names["projects"][project], name=name, about=lines(about), due=due or "", state=state)
+            for key, project, name, about, due, state in db.execute(
+                "select id, project_id, name, description, effective_date, status from versions"
+            )
+        ]
+        news = [
+            (names["projects"][project], title, lines(text))
+            for project, title, text in db.execute("select project_id, title, description from news")
+        ]
+        pages = [
+            (names["projects"][project], title, lines(text))
+            for project, title, text in db.execute(
+                "select w.project_id, p.title, c.text from wiki_pages p join wikis w on w.id = p.wiki_id"
+                " join wiki_contents c on c.page_id = p.id"
+            )
+        ]
+        kept = ["issues", "journals", "journal_details", "versions", "news", "wiki_pages", "wiki_contents"]
+        kept += ["wiki_content_versions", "watchers", "tokens", "user_preferences", "sqlite_sequence"]
+        others = counts(db, kept)
+        db.close()
+        return dict(issues=issues, said=said, versions=versions, news=news, pages=pages, others=others)
+
+
+class Ghost(Site):
+    NAME, PING, LOGIN = "Ghost", "/ghost/api/admin/site/", "/ghost/#/signin"
+
+    def start(self):
+        settings = {
+            "url": self.url,
+            "server__host": "127.0.0.1",
+            "server__port": self.port,
+            "paths__contentPath": f"{self.dir}/content",
+            "database__client": "better-sqlite3",
+            "database__connection__filename": f"{self.dir}/ghost.db",
+            "useMinFiles": "true",
+            "logging__level": "error",
+            # Nothing leaves this computer, and there is no mail here to get a code with.
+            "updateCheck__enabled": "false",
+            "privacy__useTinfoil": "true",
+            "security__staffDeviceVerification": "false",
+            "sendWelcomeEmail": "false",
+        }
+        env = {name: str(value) for name, value in settings.items()}
+        env.update(NODE_ENV="development", PATH=f"{NODE}/bin:/usr/bin:/bin", HOME=self.dir)
+        self.run([f"{NODE}/bin/node", "index.js"], env, GHOST)
+        # Until it is ready it says that it will be right back.
+        for _ in range(600):
+            try:
+                with urllib.request.urlopen(self.url + self.PING, timeout=5):
+                    return
+            except Exception:
+                time.sleep(0.1)
+        raise RuntimeError(f"It did not start. See {self.dir}/out.log")
+
+    def state(self):
+        db = self.database("ghost.db")
+        members = [
+            dict(id=key, name=name or "", email=email, note=lines(note), state=state)
+            for key, name, email, note, state in db.execute("select id, name, email, note, status from members")
+        ]
+        tags = [
+            dict(slug=slug, name=name, about=lines(about), seen=seen)
+            for slug, name, about, seen in db.execute("select slug, name, description, visibility from tags")
+        ]
+        has = {}
+        for post, name in db.execute(
+            "select pt.post_id, t.name from posts_tags pt join tags t on t.id = pt.tag_id order by pt.sort_order"
+        ):
+            has.setdefault(post, []).append(name)
+        posts = [
+            dict(
+                id=key,
+                kind=kind,
+                title=title,
+                text=lines(text),
+                excerpt=lines(excerpt),
+                state=state,
+                seen=seen,
+                featured=featured,
+                tags=", ".join(has.get(key, [])),
+            )
+            for key, kind, title, text, excerpt, state, seen, featured in db.execute(
+                "select id, type, title, plaintext, custom_excerpt, status, visibility, featured from posts"
+            )
+        ]
+        kept = ["members", "tags", "posts", "posts_tags", "posts_authors", "posts_meta", "actions", "sessions", "brute"]
+        kept += [
+            "post_revisions",
+            "milestones",
+            "mobiledoc_revisions",
+            "jobs",
+            "outbox",
+            "migrations_lock",
+            "sqlite_sequence",
+        ]
+        others = [(name, count) for name, count in counts(db, kept) if not name.startswith("members_")]
+        db.close()
+        return dict(members=members, tags=tags, posts=posts, others=others)

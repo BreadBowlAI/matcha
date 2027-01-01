@@ -333,3 +333,35 @@ small change. So it may well be a bad place for Matcha, and it is shown by itsel
 
 **After it.** All 72 ran. Matcha was the slowest, with one run that is wrong: [the results](RESULTS.md#the-sixth-test-1000-rows-and-one-command). It is changed now because of what
 they showed, so these nine jobs and pretalx can't be a test against the others any more.
+
+## The seventh test: two apps that Matcha has never seen
+
+Written on 2027-01-01 at 20:57 UTC, before any of these ran with any tool, and before anybody knew which jobs they are.
+
+Matcha lost the sixth test, and was changed because of it. So everything that it did badly there says nothing any more about how it does on other sites. Here are two
+apps that it was never opened with, other than to sign in:
+
+| App           | What it is                                  | How it is built                                       |
+| ------------- | ------------------------------------------- | ----------------------------------------------------- |
+| Redmine 7.0.4 | issues and projects, like Jira              | pages made by the server, in Ruby                     |
+| Ghost 6.85.2  | blogs and letters to readers, like Substack | an app in the browser, which loads its data by itself |
+
+**How they were chosen.** Both are old, well known and used by many, and they run on one computer without a server for mail or a big database. One is made in each of the two ways that
+web apps are made. They were chosen before Matcha was ever opened on them, and no other app was tried and left out.
+
+**The jobs are drawn by lot.** For each app there is a list of things that people could have to do 1,000 times: to read, to add and to change something (`LOT` in `jobs.py`).
+Two of each are drawn, so 12 jobs. What draws them is the name of the commit that brings this list, and nobody can know that name before:
+
+`python3 -c "import sys; sys.path.insert(0, 'bench/office'); import jobs; print(jobs.drawn('<that commit>'))"`
+
+The list leaves out what the app itself can take from a CSV file, like new issues in Redmine, or members in Ghost. There the app does all the work, and no browser tool can be better at it.
+
+- One table of 1,000 rows for each job, and the same four tools, versions, model and rules as in the sixth test: 48 runs. More kinds of jobs say more than the same ones twice.
+- Matcha is commit f6fda54, and it is not changed until this is over.
+- A run is right only when all 1,000 rows are right, and nothing else in the app is different. The checks are tried without any of the tools first.
+- **What we tell people,** for each tool: how many of the 12 are right, the median time, and the average AI use at list price. All 12 count. A run that is wrong or too late is slower than
+  every right one in the median, and what its AI used is in the average. The numbers of only the right runs stand next to it, and so does each app and each job.
+- We say "twice as fast" only when the median of the next best tool is at least 2.0 times that of Matcha, and "three times" only from 3.0. The same goes for the AI use.
+- **Known before:** whoever wrote this has seen pictures of four pages of these apps, to see if the data is in there. Since the sixth test, Matcha was practised on WordPress with
+  WooCommerce, and on the nine jobs of that test.
+- Whatever comes out is written down, also where Matcha is slower or wrong. We ran it ourselves, and that is said with it.

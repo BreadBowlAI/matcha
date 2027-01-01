@@ -1,5 +1,5 @@
 // Signs in once, the way a person does, for the tools that take a saved sign-in.
-// sign-in.mjs <site url> <gitea|vikunja|pretalx> <file to save it in> [port of a Chrome that gets it too]
+// sign-in.mjs <site url> <gitea|vikunja|pretalx|redmine|ghost> <file to save it in> [port of a Chrome that gets it too]
 import { chromium } from './playwright.mjs';
 
 const [, , url, kind, file, port] = process.argv;
@@ -7,6 +7,8 @@ const ways = {
   gitea: ['/user/login', '#user_name', '#password', 'ada'],
   vikunja: ['/login', '#username', '#password', 'ada'],
   pretalx: ['/orga/login/', '#id_login_email', '[name=login_password]', 'ada@example.org'],
+  redmine: ['/login', '#username', '#password', 'ada'],
+  ghost: ['/ghost/#/signin', '[name=identification]', '[name=password]', 'ada@example.org'],
 };
 const [login, name, word, user] = ways[kind];
 
@@ -20,7 +22,7 @@ await page.goto(url + login);
 await page.fill(name, user);
 await page.fill(word, 'tea-and-toast-42');
 await page.press(word, 'Enter');
-await page.waitForURL((now) => !now.pathname.includes('login'), { timeout: 20_000 });
+await page.waitForURL((now) => !/login|signin/.test(now.pathname + now.hash), { timeout: 20_000 });
 await page.waitForTimeout(500);
 const state = await context.storageState({ path: file });
 await browser.close();
