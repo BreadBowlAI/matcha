@@ -3,6 +3,8 @@ import type { ElementHandle, Locator, Page } from 'playwright-core';
 
 /** How long it may take until something can be clicked. */
 export const ACT_MS = 5_000;
+/** How long a button that only looks as if nobody can press it may take to change its mind. */
+const GREY_MS = 3_000;
 
 /**
  * Clicks something, and fails only when it could not be clicked. Chromium says that a page got a
@@ -15,9 +17,12 @@ export async function click(
   position?: { x: number; y: number },
 ): Promise<void> {
   const how = { timeout, noWaitAfter: true, ...(position && { position }) };
-  const { isIcon, isOneOfMany } = await (thing as ElementHandle).evaluate(whatItIs).catch(() => ({
-    ...{ isIcon: false, isOneOfMany: false },
-  }));
+  const look = () => (thing as ElementHandle).evaluate(whatItIs).catch(() => undefined);
+  const { isIcon = false, isOneOfMany = false, isGrey = false } = (await look()) ?? {};
+  // Like while a page saves a draft. A press would do nothing then, and people wait. But it can be grey for good.
+  for (const end = Date.now() + GREY_MS; isGrey && Date.now() < end; await sleep(50)) {
+    if (!(await look())?.isGrey) break;
+  }
   if (isIcon) await restOn(thing, how);
   // In a list where several can be picked, a press without this key lets go of all others.
   const modifiers: 'ControlOrMeta'[] = isOneOfMany ? ['ControlOrMeta'] : [];
@@ -37,6 +42,7 @@ function whatItIs(one: Node) {
       !/[\p{L}\p{N}]/u.test(element.textContent ?? '') &&
       !element.matches('input, select, textarea'),
     isOneOfMany: element.matches('select[multiple] option'),
+    isGrey: element.closest('button, a, input, [role=button]')?.matches('.disabled') ?? false,
   };
 }
 

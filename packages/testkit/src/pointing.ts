@@ -83,6 +83,20 @@ export function pointingContract(name: string, makeHost: () => Promise<RunnerHos
       expect(await pageOf(runner, tab)).toMatch(/^Pressed: like$/m);
     });
 
+    it('waits for a button that is grey, and presses it when it stays like that', async ({
+      runner,
+    }) => {
+      const { tab } = await visit(runner, 'grey');
+      const press = async (name: string) =>
+        runner.act(tab, { do: 'click', ref: await find(runner, tab, name) });
+      const title = await find(runner, tab, 'Title');
+      await runner.act(tab, { do: 'type', ref: title, text: 'Tea', enter: false }, { quick: true });
+      await press('Save');
+      expect(await pageOf(runner, tab)).toMatch(/^Pressed: save\.$/m);
+      await press('More');
+      expect(await pageOf(runner, tab)).toMatch(/^Pressed: save\. more\.$/m);
+    });
+
     it('says what is picked, and if anything changed at all', async ({ runner }) => {
       const { tab, page } = await visit(runner, 'sizes');
       expect(page).toMatch(/button "Small" \[pressed\] \[e\d+\]/);

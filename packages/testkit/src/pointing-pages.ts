@@ -75,6 +75,18 @@ export async function answerPointing({ url, response, page }: Asked): Promise<vo
          <div onclick="say.textContent += event.target.id || 'beside. '"><span id="like" title="Like" style="cursor: pointer"></span></div>
          <p id="say">Pressed: </p>`,
       );
+    // Buttons that only look as if nobody can press them: one for a moment, and the other one always.
+    case '/pointing/grey':
+      return page(
+        'Grey',
+        `<input id="title" aria-label="Title"> <button class="disabled" id="save">Save</button> <button class="disabled" id="more">More</button>
+         <p id="say">Pressed: </p>
+         <script>
+           title.oninput = () => setTimeout(() => save.classList.remove('disabled'), 400);
+           save.onclick = () => { if (save.className !== 'disabled') say.textContent += 'save. '; };
+           more.onclick = () => { say.textContent += 'more. '; };
+         </script>`,
+      );
     case '/pointing/picture':
       await sleep(Number(url.searchParams.get('ms') ?? 0));
       response.setHeader('content-type', 'image/svg+xml');
