@@ -31,6 +31,18 @@ describe('where some data says what someone saw', () => {
     });
   });
 
+  it('takes what the page says, and not how its address writes that', () => {
+    const data = { tea_name: 'flat-tea-pot-4', title: 'Flat tea pot 4' };
+    expect(see(data, { name: 'Flat tea pot 4' })?.fields).toEqual({
+      name: 'title',
+    });
+    // When nothing else says it, that is still what was meant.
+    const only = { state: 'in_progress' };
+    expect(see(only, { state: 'In progress' })?.fields).toEqual({
+      state: 'state',
+    });
+  });
+
   it('takes all of a list when it is one of many', () => {
     const shown = see(
       { found: { teas }, took: 9 },

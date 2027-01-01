@@ -70,7 +70,9 @@ export function sayer(
     if (wanted === '' || said.length === 0) return undefined;
     const [first = ''] = said;
     const isCut = wanted.length > LONG && first.startsWith(wanted);
-    if (isCut || said.includes(wanted)) return 'all';
+    // "flat-tea-pot" is how an address says "Flat tea pot".
+    const isOfAddress = /\s/.test(text.trim()) && /^[^\s]+[-_][^\s]+$/.test(value);
+    if (isCut || said.includes(wanted)) return isOfAddress ? 'part' : 'all';
     const isIn = ` ${first} `.includes(` ${wanted} `);
     return isIn && first.length <= wanted.length * AROUND ? 'part' : undefined;
   };
