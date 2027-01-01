@@ -5,6 +5,53 @@ checked, is in [the plan](PLAN.md). Every run is in [`results.jsonl`](results.js
 price. Where nothing else is said, a time is the average of the runs that are right. So a run that took 15 minutes and failed makes no
 tool slower here.
 
+## The seventh test: two apps that Matcha had never seen
+
+48 runs on 2027-01-01, with Matcha as it is in commit f6fda54, and twelve jobs that were drawn by lot, with 1,000 rows each. **Matcha lost this one too.**
+
+| Tool           | Right    | Time, the middle one | AI use for a job |
+| -------------- | -------- | -------------------- | ---------------- |
+| Playwright MCP | 12 of 12 | **45 s**             | **$0.075**       |
+| Playwright CLI | 12 of 12 | 60 s                 | $0.107           |
+| agent-browser  | 12 of 12 | 88 s                 | $0.120           |
+| Matcha         | 12 of 12 | 151 s                | $0.125           |
+
+All 48 runs are right. Matcha took 3.3 times as long as the fastest tool, and used the most AI. On Redmine the middle one is 141 s (the others: 57, 74 and 137 s), on Ghost 186 s (42, 46 and 71 s).
+
+**Each job:** seconds and AI use, one run each. So a small difference in one line can be luck.
+
+| Job                    | App     | Matcha             | Playwright MCP     | Playwright CLI  | agent-browser  |
+| ---------------------- | ------- | ------------------ | ------------------ | --------------- | -------------- |
+| `big-tickets-text`     | Redmine | **85**, **$0.083** | 96, $0.102         | 231, $0.135     | 313, $0.120    |
+| `big-tags-look`        | Ghost   | **17**, **$0.038** | 18, $0.045         | 19, $0.104      | 20, $0.073     |
+| `big-wiki-look`        | Redmine | 28, **$0.049**     | 28, $0.055         | **26**, $0.085  | 37, $0.117     |
+| `big-posts-look`       | Ghost   | 25, **$0.039**     | **19**, $0.046     | 34, $0.100      | 36, $0.119     |
+| `big-tickets-comment`  | Redmine | 198, $0.112        | 165, **$0.083**    | **141**, $0.100 | 294, $0.144    |
+| `big-pages-make`       | Ghost   | 104, $0.215        | **46**, $0.125     | 58, **$0.105**  | 83, $0.125     |
+| `big-tickets-look`     | Redmine | 43, $0.063         | **18**, **$0.042** | 21, $0.075      | 27, $0.086     |
+| `big-tickets-priority` | Redmine | 232, $0.090        | **69**, **$0.087** | 86, $0.106      | 168, $0.153    |
+| `big-posts-make`       | Ghost   | 511, $0.177        | **64**, **$0.080** | 71, $0.131      | 98, $0.127     |
+| `big-tags-rename`      | Ghost   | 268, **$0.033**    | 39, $0.066         | **33**, $0.078  | 94, $0.114     |
+| `big-versions-make`    | Redmine | 397, **$0.080**    | **44**, $0.082     | 62, $0.161      | 105, $0.135    |
+| `big-posts-rename`     | Ghost   | 1212, $0.514       | 66, **$0.088**     | 95, $0.100      | **58**, $0.124 |
+
+**What it says.** Reading is close: Matcha needed 17 to 43 seconds for 1,000 rows, and the fastest other tool 18 to 26. Adding and changing is not. Where Matcha could send the rows without a
+page, it kept up (`big-tickets-text`). Where it opened a page for each row, it took about four to twenty minutes.
+
+**Why the others are so fast.** They let the agent run code of its own in the page. In nearly all of their 36 runs, the agent found out how the page talks to its site, and wrote a small program that
+does that 1,000 times, in some runs several at once. The browser was hardly used. Matcha has no command for code, on purpose: code can read every cookie, and carry secrets past the hiding
+(decision 4 in [the decisions](../../docs/decisions.md)). So it has to find that way by itself, and here it often did not:
+
+- **Posts and pages in Ghost:** the editor sends several things for one row, and then Matcha stays on the pages.
+- **The title of posts** was the worst, with 20 minutes and 44 calls. Matcha often did not find the button "Update", or did not take the title for a field. So a part of the rows failed each time, and the agent did them again.
+- **Versions in Redmine:** the site answers with a page that does not say if it worked, so Matcha looked at each one.
+- **Names of tags, and priorities:** what the page sends has more in it than the table, or has it in other words. Matcha did not dare to send that by itself.
+
+In `big-pages-make`, the agent wrote down the way to the site in a manifest after a few tries, and then Matcha did 995 rows with it. That is the same idea as the small programs of the others, but
+without code that runs. It is hard to find today.
+
+**What else to know:** nothing else of ours ran on this computer, other than a few seconds of reading the notes of finished runs near the end. Other people's programs did. All four tools ran side by side.
+
 ## The sixth test: 1,000 rows, and one command
 
 72 runs on 2027-01-01, with Matcha as it is in commit 54d9d37, and nine jobs with 1,000 rows each that nobody had tried with any tool. **Matcha lost this one.**
