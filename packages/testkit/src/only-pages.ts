@@ -117,6 +117,22 @@ export function answerOnly({ url, response, page }: Asked) {
            document.onkeydown = ({ key }) => { if (key === 'Enter') said.textContent = 'Entered'; };
          </script>`,
       );
+    // Has the other page in the place of its own one, on a press. Both are made the same way.
+    case '/only/swaps':
+      return page(
+        'Swaps',
+        `<iframe src="/only/account"></iframe>
+         <button onclick='document.querySelector("iframe").src = ${to}'>Swap</button>`,
+      );
+    case '/only/account': {
+      const sent = `fetch('/only/picked', { method: 'POST' })`;
+      return page(
+        'Account',
+        `<select aria-label="From" onchange="${sent}"><option>Main</option><option>Savings 91,000</option></select>
+         <input type="date" aria-label="Day" oninput="${sent}"><input aria-label="Note" oninput="${sent}">
+         <button onclick="${sent}">Pay</button>`,
+      );
+    }
     case '/only/own':
       return page('Own', `<button onclick="this.textContent = 'Heard'">Own button</button>`);
     // What a page has in a form, and what it sends by itself. Both can be lent.

@@ -58,7 +58,7 @@ export class Learning {
     );
     const marks = await Promise.all(
       refs.map(async (ref) => {
-        const handle = await tab.hold(ref);
+        const handle = await tab.thing(ref);
         if ((await handle.ownerFrame()) === page.mainFrame()) return handle;
         throw new MatchaError(
           'NOT_SUPPORTED',
@@ -291,8 +291,8 @@ export class Learning {
     if (!role) return undefined;
     try {
       const name = quoted ? (JSON.parse(quoted) as string) : '';
-      const target = await (await tab.thing(action.ref)).elementHandle({ timeout: AGAIN_MS });
-      if (!target || (await target.ownerFrame()) !== page.mainFrame()) return undefined;
+      const target = await tab.thing(action.ref);
+      if ((await target.ownerFrame()) !== page.mainFrame()) return undefined;
       const isIt = async (on: Control) => {
         const found = await this.#findControl(page, on);
         return found?.evaluate((element, other) => element === other, target, {

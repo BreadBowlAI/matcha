@@ -47,15 +47,7 @@ import {
   writeAsking,
 } from '@matcha/manifest';
 import { commandIn, MatchaError, type RequestInfo, sameSite, type TabInfo } from '@matcha/protocol';
-import type {
-  ElementHandle,
-  Frame,
-  JSHandle,
-  Locator,
-  Page,
-  Request,
-  Response,
-} from 'playwright-core';
+import type { ElementHandle, Frame, JSHandle, Page, Request, Response } from 'playwright-core';
 import { behindBox, openBox } from './cover.ts';
 import { countDrawings } from './drawings.ts';
 import type { Rest } from './form.ts';
@@ -212,6 +204,9 @@ interface Asked {
   /** What someone had done on that page before. */
   touched?: Omit<Touched, 'first'> | undefined;
 }
+
+/** Something on a page that can be pressed, filled in or looked at. */
+export type Thing = ElementHandle<HTMLElement | SVGElement>;
 
 /** One tab: its page, what the agent saw of it, and what was done there. */
 export class Tab {
@@ -460,7 +455,7 @@ export class Tab {
 
   /** Where this thing is. One without an address of its own belongs to the page that made it. */
   async #addressOf(ref = ''): Promise<string | undefined> {
-    const thing = await this.hold(ref);
+    const thing = await this.#hold(ref);
     try {
       const from = await addressesOf(thing);
       // It is still there, so its page did not go anywhere meanwhile.
@@ -824,7 +819,7 @@ export class Tab {
     // Another page could have taken its place while we were reading, also inside this one.
     const here = (await this.#isStill(page)) ? [url] : [];
     const inside = async (ref: string) => {
-      const thing = await this.hold(ref);
+      const thing = await this.thing(ref);
       const from = await addressesOf(thing);
       await thing.evaluate(() => {});
       return from;
@@ -865,43 +860,59 @@ export class Tab {
     return this.page.evaluate((window) => window === globalThis, page).catch(() => false);
   }
 
-  /** What a ref points at. */
-  async thing(ref: string): Promise<Locator> {
+  /**
+   * What a ref points at. It stays that one thing, on that one page. A moment later the same ref can be something on
+   * the next page there, and that can be one of another site.
+   */
+  async thing(ref: string): Promise<Thing> {
     if (!/^(f\d+)?e\d+$/.test(ref)) throw new MatchaError('BAD_INPUT', 'A ref looks like e3.');
     await this.mustBeIts();
-    const found = this.page.locator(`aria-ref=${ref}`);
-    if ((await found.count().catch(() => 0)) !== 1) throw stale(ref);
-    return found;
+    const thing = await this.#hold(ref);
+    const only = this.#limits;
+    const frame = only?.isStrict
+      ? await thing.ownerFrame().catch(() => null)
+      : this.page.mainFrame();
+    if (only && !(frame && this.isIts(addressOf(frame)))) {
+      await thing.dispose().catch(() => {});
+      throw stale(ref);
+    }
+    return thing;
   }
 
-  /** Asks the page about a thing. Playwright would wait for one that has just gone away. */
+  /** The same, whoever has this tab. */
+  async #hold(ref: string): Promise<Thing> {
+    const all = await this.page
+      .locator(`aria-ref=${ref}`)
+      .elementHandles()
+      .catch(() => []);
+    const [thing] = all as Thing[];
+    if (!thing || all.length > 1) throw stale(ref);
+    return thing;
+  }
+
+  /** Asks the page about a thing. */
   async ask<T>(ref: string, question: (element: Element) => T): Promise<T> {
     const thing = await this.thing(ref);
-    let element: ElementHandle | undefined;
     try {
-      [element] = await thing.elementHandles();
-      if (!element) throw stale(ref);
-      return (await element.evaluate(question)) as T;
+      return (await thing.evaluate(question)) as T;
     } catch (error) {
       // The whole page can go away at any moment in here. Then this one did too, and says so.
-      await this.thing(ref);
+      await this.isThere(ref);
       throw error;
     } finally {
-      await element?.dispose().catch(() => {});
+      await thing.dispose().catch(() => {});
     }
   }
 
-  /** The same, and it stays that one thing when the page changes. */
-  async hold(ref: string): Promise<ElementHandle> {
-    const handle = await (await this.thing(ref)).elementHandle({ timeout: ACT_MS });
-    if (!handle) throw stale(ref);
-    return handle;
+  /** Fails when it is not there any more. */
+  async isThere(ref: string): Promise<void> {
+    await (await this.thing(ref)).dispose().catch(() => {});
   }
 
   /** The page itself, or the one inside it that a ref like f1e3 is in. */
   async frameOf(ref: string | undefined): Promise<Frame> {
     if (!ref?.startsWith('f')) return this.page.mainFrame();
-    return (await (await this.hold(ref)).ownerFrame()) ?? this.page.mainFrame();
+    return (await (await this.thing(ref)).ownerFrame()) ?? this.page.mainFrame();
   }
 
   /** Gives the page time to finish. When that is not enough, the agent hears it. */
@@ -944,7 +955,7 @@ export class Tab {
   async html(ref: string): Promise<{ inside: string[]; html: string }> {
     await this.ready();
     await this.#secrets.rememberPasswords(this.page);
-    const thing = await this.hold(ref);
+    const thing = await this.thing(ref);
     const from = await addressesOf(thing);
     const found = await thing.evaluate((thing) => {
       const element = thing as Element;
@@ -1372,7 +1383,7 @@ const isPicture = (request: Request) => /^(?:image|media)$/.test(request.resourc
 export const isStale = (error: unknown): boolean =>
   error instanceof MatchaError && error.code === 'REF_STALE';
 
-const stale = (ref: string) =>
+export const stale = (ref: string) =>
   new MatchaError('REF_STALE', `${ref} is not on the page any more. Look at the tab again.`);
 
 /** Going to the address of a file does not lead anywhere, and that is how Playwright says so. */

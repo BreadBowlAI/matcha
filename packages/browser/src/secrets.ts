@@ -638,7 +638,7 @@ async function shownAt(tab: Tab | undefined, ref: string): Promise<Pick<Shown, '
     );
   }
   await tab.ready();
-  const field = await tab.hold(ref);
+  const field = await tab.thing(ref);
   const from = await addressesOf(field);
   const link = await field.getAttribute('href');
   const shown = await field.inputValue().catch(() => field.textContent());

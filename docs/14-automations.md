@@ -60,12 +60,13 @@ your code ─║ a worker, in a page that allows nothing ║─║ a browser wit
 - **No passwords.** It is signed in where you are. `[secret: …]` can't go in.
 - **The sites stand at the top, in quotes.** So whoever reads the first lines knows where it can go. It can take what it sees on
   one of them to another one of them, so read which ones those are.
-- **And a page doesn't lead it anywhere else.** A page can go on to another site by itself, open one in a new tab, or have one
-  inside of it. Nothing of that is there for the program, unless that site stands at the top too: it can't read it, and can't
-  press anything in it. While a program has a tab, pages of other sites in there are deaf: wherever a press or a text lands,
-  they don't hear it. Nor does it get there by [lending](12-manifests.md): a page only lends what it has to the sites at the top,
-  and only a page of the site itself can lend. And when a site sends a `get` or a `send` on, it only goes along to a site at the
-  top. With `blog.acme.com` there, `bank.acme.com` is another site.
+- **And a page doesn't lead it anywhere else.** A page can go on to another site by itself, open one in a new tab, or have
+  one inside of it. Nothing of that is there for the program, unless that site stands at the top too: it can't read it, and
+  can't press anything in it. While a program has a tab, pages of other sites in there are deaf: wherever a press or a text
+  lands, they don't hear it. And when such a page comes in the place of one of its own, what it found there is gone. Nor does
+  it get there by [lending](12-manifests.md): a page only lends what it has to the sites at the top, and only a page of the
+  site itself can lend. And when a site sends a `get` or a `send` on, it only goes along to a site at the top. With
+  `blog.acme.com` there, `bank.acme.com` is another site.
 - **It can't run for ever.** After 30 seconds without doing anything it ends, and after 30 minutes in any case.
 - **It can't try out what is hidden.** What an agent wrote by itself is not hidden from it, as it has that already. But a program
   can write all phone numbers there are. So only what stands in its code counts, and what it was given.

@@ -1,4 +1,5 @@
 import type { ElementHandle, Frame, Locator, Page } from 'playwright-core';
+import { FRAME_MS, soon } from './loading.ts';
 
 /** Something that lies over the thing to press, so a click would not reach it. */
 export interface Cover {
@@ -31,13 +32,13 @@ const SMALL = 0.3;
  * may be read for that.
  */
 export async function coverOf(
-  thing: Locator,
+  thing: ElementHandle<Element>,
   isIts: (frame: Frame) => boolean,
 ): Promise<Cover | undefined> {
-  const found = await thing.evaluateHandle(boxOver, undefined, { timeout: 1000 });
-  const box = found.asElement() as ElementHandle<Element> | null;
+  const found = await soon(thing.evaluateHandle(boxOver), FRAME_MS, undefined);
+  const box = found?.asElement() as ElementHandle<Element> | null;
   if (!box) {
-    await found.dispose();
+    await found?.dispose();
     return undefined;
   }
   const inside = [...(await box.$$('iframe')), box].map((one) => one.contentFrame());
@@ -142,18 +143,18 @@ function isBehind(element: Element, modal: string): boolean {
  * Presses next to everything, without a click. That is how people close a calendar or a list that
  * is still open under the field before.
  */
-export const pressBeside = (thing: Locator) =>
-  thing.evaluate(
-    () => {
+export const pressBeside = (thing: ElementHandle) =>
+  soon(
+    thing.evaluate(() => {
       (document.activeElement as HTMLElement | null)?.blur();
       const how = { bubbles: true, composed: true, view: window };
       for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) {
         const Kind = type.startsWith('pointer') ? PointerEvent : MouseEvent;
         document.body.dispatchEvent(new Kind(type, how));
       }
-    },
+    }),
+    FRAME_MS,
     undefined,
-    { timeout: 1000 },
   );
 
 /** Everything that does something of its own when it is pressed. */
@@ -165,8 +166,12 @@ const CONTROLS =
  * to mean the card: a place in it, or nothing when any will do. Or the names of what is in there, when
  * nobody can tell which one is meant.
  */
-export const spotOn = (thing: Locator) =>
-  thing.evaluate(spotIn, CONTROLS, { timeout: 1000 }).catch(() => undefined);
+export const spotOn = (thing: ElementHandle<Element>) =>
+  soon(
+    thing.evaluate(spotIn, CONTROLS).catch(() => undefined),
+    FRAME_MS,
+    undefined,
+  );
 
 /** Runs inside the page. */
 function spotIn(

@@ -155,7 +155,7 @@ const bringHere = (one: Node, isTall: boolean) =>
 
 /** Brings something into the window. */
 async function partOf(tab: Tab, ref: string, window: Box) {
-  const thing = isDrawing(ref) ? await drawingAt(tab.page, ref) : await tab.hold(ref);
+  const thing = isDrawing(ref) ? await drawingAt(tab.page, ref) : await tab.thing(ref);
   const where = () => thing.boundingBox().catch(() => null);
   let box = await where();
   if (!box || !isWhole(box, window)) {

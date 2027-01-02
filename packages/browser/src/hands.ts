@@ -56,12 +56,12 @@ const restOn = (
 ): Promise<void> => icon.hover({ ...how, noWaitAfter: true }).catch(() => {});
 
 /** Picks from a list of the browser itself. Where several can be picked, the others stay as they are. */
-export async function pickIn(list: Locator, label: string): Promise<void> {
+export async function pickIn(list: Locator | ElementHandle, label: string): Promise<void> {
   const picked = (one: Node) =>
     one instanceof HTMLSelectElement && one.multiple
       ? [...one.selectedOptions].map(({ index }) => ({ index }))
       : [];
-  const others = await list.evaluate(picked, undefined, { timeout: ACT_MS });
+  const others = await (list as ElementHandle).evaluate(picked);
   await list.selectOption([...others, { label }], { timeout: ACT_MS });
 }
 

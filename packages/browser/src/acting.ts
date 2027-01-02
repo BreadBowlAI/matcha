@@ -18,14 +18,14 @@ import {
   type Point,
   type TabInfo,
 } from '@matcha/protocol';
-import type { Locator, Page } from 'playwright-core';
+import type { Page } from 'playwright-core';
 import { type Cover, coverOf, pressBeside, spotOn } from './cover.ts';
 import { ACT_MS, click, hearKey, pickIn, press, pressEnter, wasGone } from './hands.ts';
 import type { Learning } from './learning.ts';
 import { FRAME_MS, framesOf, soon } from './loading.ts';
 import { dragAlong, pressAt } from './pointing.ts';
 import type { Secrets } from './secrets.ts';
-import { firstLine, isStale, LOAD_MS, opens, placeOf, type Tab } from './tab.ts';
+import { firstLine, isStale, LOAD_MS, opens, placeOf, stale, type Tab, type Thing } from './tab.ts';
 
 /** How long a page may take to show what it asked its site for. */
 const LATE_MS = 2_500;
@@ -170,7 +170,7 @@ export class Acting {
     const { page } = tab;
     await tab.ready();
     const secret = await this.#options.secrets.get(name);
-    const field = await tab.hold(ref);
+    const field = await tab.thing(ref);
     const put = await this.#options.secrets.preparePut(
       page,
       field,
@@ -408,7 +408,7 @@ export class Acting {
    * Moves a cookie banner out of the way, the way that agrees to nothing. Everything else that
    * covers the thing is for the agent to decide about.
    */
-  async #uncover(tab: Tab, thing: Locator, ref: string): Promise<void> {
+  async #uncover(tab: Tab, thing: Thing, ref: string): Promise<void> {
     const look = () => coverOf(thing, tab.isItsFrame).catch(() => undefined);
     const cover = await look();
     if (!cover) return;
@@ -462,11 +462,11 @@ export class Acting {
     const found = new Map<string, Point>();
     // The last one first. If all of them fit in the window, then the first is what stays in sight.
     for (const [ref, thing] of things.toReversed()) {
-      await use(ref, () => thing.scrollIntoViewIfNeeded({ timeout: ACT_MS }));
+      await naming(ref, () => thing.scrollIntoViewIfNeeded({ timeout: ACT_MS }));
     }
     const { width, height } = tab.page.viewportSize() ?? { width: Infinity, height: Infinity };
     for (const [ref, thing] of things) {
-      const box = await thing.boundingBox({ timeout: ACT_MS });
+      const box = await thing.boundingBox();
       const spot = await spotOn(thing);
       const [x, y] = [box?.width ?? 0, box?.height ?? 0].map((size) => size / 2);
       const { x: right = 0, y: down = 0 } = spot && 'x' in spot ? spot : { x, y };
@@ -488,13 +488,11 @@ export class Acting {
     if (action.do !== 'scroll') await tab.touch('ref' in action ? action.ref : undefined);
     switch (action.do) {
       case 'click':
-        await use(action.ref, async () => {
-          const thing = await tab.thing(action.ref);
+        await use(tab, action.ref, async (thing) => {
           await this.#uncover(tab, thing, action.ref);
           const spot = await spotOn(thing);
           if (spot && 'names' in spot) throw await this.#holds(action.ref, spot.names);
-          const held = await tab.hold(action.ref);
-          await click(held, ACT_MS, spot).catch(async (error: unknown) => {
+          await click(thing, ACT_MS, spot).catch(async (error: unknown) => {
             // It was not clicked. Is it gone? Then this says so, and whoever knows its name can find the new one.
             const still = await tab.thing(action.ref);
             if (wasGone(error)) return click(still, ACT_MS, spot);
@@ -506,8 +504,7 @@ export class Acting {
         });
         break;
       case 'type':
-        await use(action.ref, async () => {
-          const field = await tab.thing(action.ref);
+        await use(tab, action.ref, async (field) => {
           this.#options.secrets.knows(action.text);
           await field.fill(action.text, { timeout: ACT_MS });
           if (action.enter) await pressEnter(page, field);
@@ -515,7 +512,7 @@ export class Acting {
         });
         break;
       case 'choose':
-        await use(action.ref, async () => pickIn(await tab.thing(action.ref), action.option));
+        await use(tab, action.ref, (list) => pickIn(list, action.option));
         break;
       case 'press':
         await tab.mustBeIts('focus');
@@ -554,7 +551,7 @@ async function whileThere(tab: Tab, ref: string, work: Promise<void>): Promise<v
     for (;;) {
       await sleep(GONE_MS);
       if (isOver) return;
-      await tab.thing(ref);
+      await tab.isThere(ref);
     }
   };
   try {
@@ -612,12 +609,12 @@ function noChoice(wanted: string, found: Exclude<Target, { ref: string }>, { not
 /** Which way the column is sorted that this is the head of. Nothing else on a page shows it. */
 async function orderOf(tab: Tab, ref: string): Promise<string | undefined> {
   if (tab.page.isClosed()) return undefined;
-  const thing = await tab.thing(ref).catch(() => undefined);
-  const said = await thing
-    ?.evaluate((one) => one.closest('[aria-sort]')?.getAttribute('aria-sort'), undefined, {
-      timeout: FRAME_MS,
-    })
-    .catch(() => undefined);
+  const sorted = (one: Element) => one.closest('[aria-sort]')?.getAttribute('aria-sort');
+  const said = await soon(
+    tab.ask(ref, sorted).catch(() => undefined),
+    FRAME_MS,
+    undefined,
+  );
   if (said === 'ascending') return 'lowest or A first';
   return said === 'descending' ? 'highest or Z first' : undefined;
 }
@@ -646,12 +643,23 @@ async function hears(page: Page): Promise<boolean> {
   return soon(first, WIGGLE_MS, false);
 }
 
+async function use(tab: Tab, ref: string, work: (thing: Thing) => Promise<unknown>) {
+  const thing = await tab.thing(ref);
+  try {
+    await naming(ref, () => work(thing));
+  } finally {
+    // Otherwise the page keeps it for ever, also when it is not there any more.
+    void thing.dispose().catch(() => {});
+  }
+}
+
 /** Explains why an action could not happen, without Playwright's long logs. */
-async function use(ref: string, work: () => Promise<unknown>): Promise<void> {
+async function naming(ref: string, work: () => Promise<unknown>): Promise<void> {
   try {
     await work();
   } catch (error) {
     if (error instanceof MatchaError) throw error;
+    if (wasGone(error)) throw stale(ref);
     const message = error instanceof Error ? error.message : String(error);
     const covered = /<([^>]{1,80})>.* intercepts pointer events/.exec(message)?.[1];
     if (covered) throw new MatchaError('BAD_INPUT', `${ref} is covered by something: <${covered}>`);

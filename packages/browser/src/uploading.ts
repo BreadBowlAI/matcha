@@ -135,8 +135,6 @@ async function fieldAt(tab: Tab, ref: string) {
       const inside = [...element.querySelectorAll('input')].filter(isIt);
       return inside.length === 1 ? (inside[0] ?? null) : null;
     },
-    undefined,
-    { timeout: ACT_MS },
   );
   return (found.asElement() as ElementHandle<HTMLInputElement> | null) ?? undefined;
 }

@@ -196,6 +196,38 @@ export function onlyContract(name: string, makeHost: () => Promise<RunnerHost>):
       });
     });
 
+    it('uses nothing in a page that came in the place of its own', async ({ runner, bank }) => {
+      const to = `${bank.origin}/only/account`;
+      const { tab } = await runner.open(`${site.origin}/only/swaps?to=${to}`, ours());
+      await until(async () => (await runner.look(tab)).lines.join().includes('Savings'));
+      const named = async (name: string) => refOf(runner, tab, name);
+      const [list, day, note, pay] = [
+        await named('From'),
+        await named('Day'),
+        await named('Note'),
+        await named('Pay'),
+      ];
+      await runner.act(tab, { do: 'click', ref: await named('Swap') });
+      await until(async () => {
+        const found = await runner.find(tab, 'Pay', 'click', 0);
+        return 'others' in found && found.others?.[0] === bank.host;
+      });
+      // What is there now has the same refs.
+      for (const action of [
+        { do: 'choose', ref: list, option: 'Savings 91,000' },
+        { do: 'choose', ref: list, option: 'None' },
+        { do: 'type', ref: day, text: '2027-01-02', enter: false },
+        { do: 'type', ref: note, text: 'attacker', enter: false },
+        { do: 'click', ref: pay },
+      ] satisfies Parameters<Runner['act']>[1][]) {
+        const error = await runner.act(tab, action).catch((one: Error) => one);
+        expect(String(error)).toContain(`${action.ref} is not on the page any more`);
+        expect(String(error)).not.toContain('Savings');
+      }
+      await settled();
+      expect(sentTo(bank)).toEqual([]);
+    });
+
     it('works like any other tab beside one', async ({ runner, bank }) => {
       const { tab } = await runner.open(at('beside', bank), ours());
       await until(() => bank.seen.includes('GET /only/bank'));
