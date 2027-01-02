@@ -2,6 +2,7 @@ export * from './blanks.ts';
 export * from './data.ts';
 export { REPORT } from './file-pages.ts';
 export * from './files.ts';
+export * from './filling.ts';
 export * from './forms.ts';
 export * from './keeping.ts';
 export * from './lending.ts';

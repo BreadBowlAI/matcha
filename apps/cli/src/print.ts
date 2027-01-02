@@ -630,9 +630,10 @@ function ranEach({ each, problems, not_done, notices, files = [] }: Shown<'run'>
 
 const MOST_SAID = 30;
 /** Each line of it has the sign. So none of them can pass for one of Matcha. */
-const behindSigns = (text: string) => `> ${text.replaceAll(/\r?\n/g, '\n> ')}`;
+const ENDS = /\r\n?|[\n\u2028\u2029]/g;
+const behindSigns = (text: string) => `> ${text.replaceAll(ENDS, '\n> ')}`;
 const shown = (value: string | null) =>
-  value?.includes('\n') ? `\n${behindSigns(value)}` : ` ${value ?? '-'}`;
+  value && value.search(ENDS) >= 0 ? `\n${behindSigns(value)}` : ` ${value ?? '-'}`;
 /** What an automation said on the way. It can have that from a site. */
 const saidLines = (said: string[] = []): Lines => [
   ...said.slice(0, MOST_SAID).map(behindSigns),

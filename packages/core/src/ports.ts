@@ -368,7 +368,7 @@ export interface DataAnswer extends Picked {
   whole?: unknown;
   /** What came in place of data: how it begins, or the title of a page. */
   instead?: string | undefined;
-  /** When nothing of what was asked for is on a page: what is, in lines that say how to ask for it. */
+  /** When nothing was asked, or nothing of it is on a page: what is, in lines that say how to ask for it. */
   there?: string[] | undefined;
 }
 
@@ -409,6 +409,8 @@ export interface SendAnswer extends DataAnswer {
   isTaken?: boolean | undefined;
   /** Otherwise: what the page says that went wrong. */
   complaints?: string[] | undefined;
+  /** The form says now what was sent, but it did that before too. So that does not show anything. */
+  isSame?: boolean | undefined;
 }
 
 /** For whoever sends many that are alike. */

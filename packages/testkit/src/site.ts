@@ -7,6 +7,7 @@ import { answerDesk, type Desk, newDesk } from './blank-pages.ts';
 import { answerClub, type Club, newClub } from './club-pages.ts';
 import { answerData } from './data-pages.ts';
 import { answerFiles } from './file-pages.ts';
+import { answerFilling } from './filling-pages.ts';
 import { answerForms, newTeaBook, type TeaBook } from './form-pages.ts';
 import { answerKeeping } from './keeping-pages.ts';
 import { answerLending } from './lending-pages.ts';
@@ -204,6 +205,9 @@ async function respond(
     return answerData({ url, request, response, page, redirect, json });
   }
   if (url.pathname.startsWith('/only/')) return answerOnly({ url, response, page });
+  if (url.pathname.startsWith('/filling/')) {
+    return answerFilling({ url, method, sent, page, redirect });
+  }
   if (url.pathname.startsWith('/pointing/')) return answerPointing({ url, response, page });
   if (url.pathname.startsWith('/keeping')) {
     return answerKeeping({ url, request, response, page, json });

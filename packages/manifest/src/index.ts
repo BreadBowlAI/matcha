@@ -34,6 +34,8 @@ export {
   type FormButton,
   type FormField,
   filledForm,
+  formWith,
+  isAsSent,
   type PageForm,
 } from './filling.ts';
 export { type Once, type WayFound, type WaysFound, waysFrom } from './keeping.ts';

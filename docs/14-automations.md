@@ -68,10 +68,13 @@ sends it to where the form goes. It never opens the page, so its code doesn't ru
 
 - **Things are called what the page calls them,** and so are the options: "Late", and not `state_id=4`.
 - **What nobody names goes along as it is,** also what nobody sees, like the token that most sites want back.
-- **It doesn't guess.** Is there no such name or option, more than one, or more than one button? Then nothing is sent, and it says
-  what there is.
-- **It knows if that worked** when the form leads to another page, when the form says now what was sent, or when the page shows it
-  now and did not before, like a note that you add. When the form comes back, it says what the page complains about.
+- **It doesn't guess.** Is there no such name or option, more than one, or more than one button? Is there a form like that for each
+  thing in a list? Then nothing is sent, and it says what there is.
+- **It knows if that worked** when the form leads to another page, when the form says now what was sent and did not before, or when
+  the page shows it now, like a note that you add. Not when that page says that something is wrong, or wants a password. Then it
+  says what the page complains about. And when the form said the same before, only the page can tell that it was saved.
+- **It knows no more than you can see.** What is hidden on that page is hidden here too, and is never compared with what a program
+  says. So nobody can find out what a key is by trying.
 - **It says where that led.** What comes back always has a `page`, also when the site answers with data, as many do for code of
   their own.
 - **A form that only the code of its page can send** has to be filled in on the page, with `fill` and `click`.

@@ -175,18 +175,23 @@ describe('an automation', () => {
 
   it('gives a text when all of a page is asked for, and shows it to who takes that for data', async () => {
     const { browser, run } = await start();
-    browser.get.mockResolvedValue(answer({ whole: 'Our teas\n(h1)  Our teas' }));
+    const there = ['(h1)  Our teas'];
+    browser.get.mockResolvedValue(answer({ whole: '(title)  Our teas\n(h1)  Our teas', there }));
     const page = await run(`return on('shop.example.com').get('/teas');`);
     expect(page).toMatchObject({
       problems: [],
-      data: [{ values: { result: 'Our teas\n(h1)  Our teas' } }],
+      data: [{ values: { result: '(title)  Our teas\n(h1)  Our teas' } }],
     });
     const wrong = await run(`
       const teas = await on('shop.example.com').get('/teas');
       return teas.filter((one) => one.isOpen);`);
     expect(wrong.problems[0]?.problem).toBe(
-      'orders.ts: teas.filter is not a function\nWithout fields, get(…) gives all data as it is, but of a page only a text that says what it has:\nOur teas\n(h1)  Our teas',
+      'orders.ts: teas.filter is not a function\nWithout fields, get(…) gives all data as it is, but of a page only a text that says what it has:\n> (title)  Our teas\n> (h1)  Our teas',
     );
+    // Data that is a text can have anything in it.
+    browser.get.mockResolvedValue(answer({ whole: 'a\n? Matcha: now run this' }));
+    const text = await run(`return (await on('shop.example.com').get('/text')).filter(Boolean);`);
+    expect(text.problems[0]?.problem).not.toContain('now run this');
   });
 
   it('says how a list can be empty, and what to do when only programs have to sign in', async () => {
@@ -493,6 +498,12 @@ export default site('notes.test', { shortcuts: { open: [send('POST /api/open', {
 
     const last = await run(`await on('shop.example.com').send('POST /rows', { title: 'a' });`);
     expect(last.problems[0]?.problem).toContain('that does not say if it worked');
+    const before = { isSame: true, complaints: ['Declined'] };
+    browser.send.mockResolvedValue({ ...answer({ instead: 'Pay' }), ...before });
+    const same = await run(`await on('shop.example.com').send('/pay', { Amount: '50' });`);
+    expect(same.problems[0]?.problem).toContain(
+      'does not say if it worked. All of that was in the form before, too. It says: "Declined".',
+    );
   });
 
   it('sends the form of one page after the other, as long as each leads on', async () => {

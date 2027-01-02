@@ -784,7 +784,8 @@ export class Walk {
     else if (instead !== undefined && !wants && !answer.isTaken) {
       const page = instead ? `a page, ${JSON.stringify(instead)}` : 'an empty page';
       const says = answer.complaints?.map((one) => JSON.stringify(one)).join(', ');
-      const why = `${host} answered with ${page}, and that does not say if it worked.${says ? ` It says: ${says}.` : ''}`;
+      const same = answer.isSame ? ' All of that was in the form before, too.' : '';
+      const why = `${host} answered with ${page}, and that does not say if it worked.${same}${says ? ` It says: ${says}.` : ''}`;
       this.doubt = { name: say(step), problem: `${why} ${LOOK_FIRST}` };
     }
     return String(answer.status);

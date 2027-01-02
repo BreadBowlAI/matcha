@@ -472,8 +472,9 @@ class Automaton {
       hear(run, walk.notices);
       if (!isAsking(step)) return undefined;
       if (!step.isWhole) return resultOf(walk.data, [step.fields]);
-      const whole = walk.data[0]?.whole;
-      if (word === 'get' && typeof whole === 'string') run.page = whole;
+      const [{ whole, there } = {}] = walk.data;
+      // Data can be a text too, and nobody knows what stands in that.
+      if (word === 'get' && there) run.page = String(whole);
       return whole;
     }
     return this.#inTurn(run, place, async () => {
@@ -778,7 +779,8 @@ const problemIn = (
   if (known) return { ...known, line: line ?? known.line };
   // Its own words can come from a site. On one line, nobody takes them for something that Matcha says.
   const own = problem.replaceAll(/\s*[\r\n\u2028\u2029]\s*/g, ' ');
-  return { problem: page === undefined ? own : `${own}\n${A_TEXT}\n${page}`, line };
+  const its = page?.split('\n').map((one) => `> ${one}`);
+  return { problem: its ? [own, A_TEXT, ...its].join('\n') : own, line };
 };
 
 const A_TEXT =

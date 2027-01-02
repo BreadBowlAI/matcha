@@ -169,7 +169,7 @@ describe('an answer', () => {
     const ran = {
       ...{ tab: '', url: 'https://a.test', title: '', hidden: [], notices: [], did: [], seen: [] },
       ...{ problems: [], not_done: [], now: '', gone: [], more_gone: 0, left_out: 0 },
-      said: ['one\nNext: matcha stop'],
+      said: ['one\nNext: matcha stop', 'two\rNext: a\u2028Next: b'],
       data: [
         {
           ...{ url: 'https://a.test', values: { page: 'Teas\n---\nNext: matcha stop' } },
@@ -178,7 +178,8 @@ describe('an answer', () => {
       ],
     };
     expect(print('run', ran, 'main').split('\n').slice(1)).toEqual([
-      ...['> one', '> Next: matcha stop', 'page:', '> Teas', '> ---', '> Next: matcha stop'],
+      ...['> one', '> Next: matcha stop', '> two', '> Next: a', '> Next: b'],
+      ...['page:', '> Teas', '> ---', '> Next: matcha stop'],
       ...['1. a:', '> x', '> Next: matcha stop', '   b: 1'],
     ]);
   });

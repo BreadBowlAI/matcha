@@ -295,14 +295,33 @@ export class Secrets {
 
   /** Only remembers them. In a page it takes all of the words around one to know it, and not just a part of it. */
   async numberIn(data: string, from: string[]): Promise<void> {
+    const { keys, passwords } = await this.#newOn(data);
+    for (const one of passwords) this.#typed.add(one);
+    await this.number(keys.map((key) => ({ ...key, from })));
+  }
+
+  async #newOn(data: string): Promise<{ keys: NewKey[]; passwords: string[] }> {
     await this.#keptNow();
     const known = [...this.#named(), ...(await this.#cookies())];
-    const page = isPage(data) ? newKeysInPage(data, known) : undefined;
-    for (const one of page?.passwords ?? []) {
-      if (one.length >= SHORTEST_SECRET) this.#typed.add(one);
-    }
-    const all = [...(page?.keys ?? []), ...newKeysInData(data, known)];
-    await this.number(all.map((key) => ({ ...key, from })));
+    const { keys, passwords } = isPage(data)
+      ? newKeysInPage(data, known)
+      : { keys: [], passwords: [] };
+    return {
+      keys: [...keys, ...newKeysInData(data, known)],
+      passwords: passwords.filter(({ length }) => length >= SHORTEST_SECRET),
+    };
+  }
+
+  /**
+   * For whoever only wants to know if something is on a page. Nobody gets to see these, so they get no numbers: a
+   * thousand pages would push out those that an agent has seen.
+   */
+  async without(text: string, page: string): Promise<string> {
+    const { keys, passwords } = await this.#newOn(page);
+    const values = [...keys.map(({ value }) => value), ...passwords];
+    const news = values.filter((value) => !this.#known.has(value));
+    const all = [...(await this.toHide()), ...news.map((value) => ({ name: 'new', value }))];
+    return hideTokens(hideRandom(hide(text, all).value, this.say));
   }
 
   /** The same for what was read by name. The name says what it is, like the words beside it on a page. */

@@ -515,7 +515,12 @@ export class ChromiumRunner implements Runner {
       // Whoever wants all of a page gets what there is to ask for. Each line begins with how, so that no page can
       // write one that looks like something that Matcha says.
       if (isWhole && there) {
-        return { ...answer, ...NO_DATA, whole: [`(title)  ${instead}`, ...there].join('\n') };
+        return {
+          ...answer,
+          ...NO_DATA,
+          whole: [`(title)  ${instead}`, ...there].join('\n'),
+          there,
+        };
       }
       return { ...answer, ...NO_DATA, instead, there };
     }
@@ -561,16 +566,16 @@ export class ChromiumRunner implements Runner {
     only?: Only,
   ): Promise<SendAnswer> {
     this.#secrets.knows([wanted.address, ...textsAlong(wanted)].join('\n'));
-    const { text, hasLed, isKept, ...answer } = await this.#reader.send(
+    const { text, hasLed, fate, ...answer } = await this.#reader.send(
       { ...wanted, only },
       how.same,
     );
+    const { isKept, ...came } = fate ?? {};
     if (answer.isOther) return { ...answer, ...NO_DATA };
     // Only a form that someone filled in by hand: for one that is learned, others judge what came of it.
     const its = restOf(wanted);
     const isForm = wanted.isOfPage || its?.isSure === true;
     const at = its?.page ?? answer.url;
-    const isTaken = isForm && (hasLed ? isKept !== false : isKept === true);
     const from = [answer.url, ...pagesIn(wanted)];
     // It is sent now. So from here on nothing may sound as if it was not.
     try {
@@ -588,10 +593,9 @@ export class ChromiumRunner implements Runner {
         const its = landed
           ? { landed: { ...landed, ...(isKept !== undefined && { isKept }) } }
           : piece && { landed: piece };
-        const came = isSaid || !isForm ? {} : await this.#cameOf(text, answer.url, isTaken);
         const page = this.#pathOf(answer.url);
-        const whole = isWhole && isTaken && { whole: { page, title: instead } };
-        return { ...answer, ...NO_DATA, instead, ...its, ...came, ...whole };
+        const whole = isWhole && came.isTaken && { whole: { page, title: instead } };
+        return { ...answer, ...NO_DATA, instead, ...its, ...(!isSaid && came), ...whole };
       }
       if (data === undefined) {
         const says = await this.#wordsIn(text, from);
@@ -620,12 +624,6 @@ export class ChromiumRunner implements Runner {
   }
 
   #pathOf = (address: string) => new URL(this.#secrets.quietAddress(address)).pathname;
-
-  /** What someone has to know of the page that came back for a form. */
-  async #cameOf(html: string, url: string, isTaken: boolean) {
-    if (isTaken) return { isTaken };
-    return { complaints: await this.#reader.complaints(html, url) };
-  }
 
   async landed(id: string, request: string, words: string[]): Promise<Landed | undefined> {
     const tab = await this.#tab(id);

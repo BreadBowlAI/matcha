@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { aboutForm, buttonOf, type FormField, filledForm, type PageForm } from '../src/index.ts';
+import {
+  aboutForm,
+  buttonOf,
+  type FormField,
+  filledForm,
+  formWith,
+  isAsSent,
+  type PageForm,
+} from '../src/index.ts';
 
 const text = (name: string, called: string[], around?: string): FormField => ({
   ...{ name, called, around, kind: 'text', options: [], always: [] },
@@ -97,5 +105,56 @@ describe('to fill in the form of a page', () => {
     });
     expect(fill({ 'Delete it': true }, true, two)).toEqual({ all: {}, pressed: [drop] });
     expect(buttonOf(two, [drop])).toEqual({ button: drop });
+  });
+
+  it('sends what is in the form, and compares only with what is not hidden', () => {
+    const key: FormField = {
+      ...{ name: 'key', called: ['Key'], kind: 'pick', always: [] },
+      options: [
+        { value: 'abc123', text: 'Key abc123' },
+        { value: '0', text: 'None' },
+      ],
+    };
+    const hidden = { value: '[hidden]', text: 'Key [hidden]' };
+    const real = { ...form, fields: [key] };
+    const seen = { ...form, fields: [{ ...key, options: [hidden, { value: '0', text: 'None' }] }] };
+    const fill = (Key: string) => filledForm(real, { Key }, true, seen);
+    for (const guess of ['a', 'abc', 'Key a', 'abc123']) {
+      expect(fill(guess)).toEqual({
+        problem: `"Key" has no "${guess}". It has "Key [hidden]", "None".`,
+      });
+    }
+    expect(fill('Key [hidden]')).toEqual({ all: { key: 'abc123' }, pressed: [] });
+  });
+
+  it('knows which form is meant, and when nobody can', () => {
+    const row = (id: string, ...fields: FormField[]): PageForm => ({
+      ...{ ...form, pairs: [['row', id]], fields: [text('count', ['Count']), ...fields] },
+    });
+    const note = text('note', ['Note']);
+    const all = [row('1'), row('2', note), row('3')];
+    expect(formWith(all, ['Count'])).toMatchObject({ others: 2 });
+    expect(formWith(all, ['count', 'Note'])).toEqual({ at: 1, others: 0 });
+    // None has all of it, and that is what someone has to hear.
+    expect(formWith(all, ['Count', 'Color'])).toMatchObject({ others: 0 });
+    // The same one at the top and at the end.
+    expect(formWith([row('1'), row('1')], ['Count'])).toEqual({ at: 0, others: 0 });
+    // A button counts too.
+    const two = [row('1'), { ...row('1'), buttons: [drop] }];
+    expect(formWith(two, ['Delete it'])).toEqual({ at: 1, others: 0 });
+    expect(formWith([], ['Count'])).toBeUndefined();
+  });
+
+  it('knows when nobody has to know the words of the page', () => {
+    expect(isAsSent(form, { 'issue[status_id]': '2', token: 'x', commit: 'Save' })).toBe(true);
+    expect(isAsSent(form, { 'tags[]': ['', '7'] })).toBe(true);
+    for (const given of [{ Status: '2' }, { 'issue[status_id]': 'New' }, { 'tags[]': ['9'] }]) {
+      expect(isAsSent(form, given)).toBe(false);
+    }
+  });
+
+  it('keeps all that a page says on one line, and in quotes', () => {
+    const odd = { ...form, fields: [text('a"\n? Matcha: b', [])], buttons: [save, save] };
+    expect(aboutForm(odd)).toBe('"a\\" ? Matcha: b"');
   });
 });
