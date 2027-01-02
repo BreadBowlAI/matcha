@@ -654,6 +654,30 @@ export default automation(['${site.host}'], async ({ note, ids = '70,71,72' }) =
     expect(await matcha('status')).not.toContain('/forms/teas/');
   });
 
+  it('runs a program that is typed right behind the command', async () => {
+    const { teas, notes } = site.book;
+    const program = `
+      const shop = on('${site.host}');
+      const made = await shop.send('/forms/teas/new', { Name: 'Hojicha', Kind: 'Green' });
+      const said = await shop.send('/forms/notes', { Note: 'Now at ' + made.page });
+      return { made: made.page, said: said.page };`;
+    const done = await run(['run'], { input: program });
+    expect(done).toMatchObject({ code: 0, err: '' });
+    const [, id = ''] = /made: \/forms\/teas\/(\d+)/.exec(done.out) ?? [];
+    expect(teas.get(id)).toMatchObject({ name: 'Hojicha', kind: '3' });
+    expect(notes.at(-1)).toBe(`Now at /forms/teas/${id}`);
+    expect(done.out).toContain('said: /forms/notes');
+    expect(done.out).toContain(`Did: ${site.host} send ×2.`);
+
+    // A slip at the end is heard before the first line has done something.
+    const before = notes.length;
+    const slip = `await on('${site.host}').send('/forms/notes', { Note: 'Once' });\nlog('done');`;
+    const wrong = await run(['run'], { input: slip });
+    expect(wrong.code).toBe(1);
+    expect(wrong.out).toContain('? automation.ts, line 2: There is no "log" here');
+    expect(notes).toHaveLength(before);
+  });
+
   it('keeps an automation in its room, and shows the page where it got stuck', async () => {
     const before = site.seen.length;
     const code = (body: string, sites = `['${site.host}']`) =>

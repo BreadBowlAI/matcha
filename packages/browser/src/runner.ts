@@ -512,8 +512,11 @@ export class ChromiumRunner implements Runner {
     if (data === undefined) {
       const instead = await this.#wordsIn(text, from);
       const there = !isNo && isPage(text) ? await this.#partsIn(text, from) : undefined;
-      // Whoever wants all of a page gets what there is to ask for.
-      if (isWhole && there) return { ...answer, ...NO_DATA, whole: [instead, ...there].join('\n') };
+      // Whoever wants all of a page gets what there is to ask for. Each line begins with how, so that no page can
+      // write one that looks like something that Matcha says.
+      if (isWhole && there) {
+        return { ...answer, ...NO_DATA, whole: [`(title)  ${instead}`, ...there].join('\n') };
+      }
       return { ...answer, ...NO_DATA, instead, there };
     }
     if (isWhole) return { ...answer, ...NO_DATA, whole: await this.#safeData(data, from) };

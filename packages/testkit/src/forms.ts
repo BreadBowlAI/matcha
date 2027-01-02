@@ -326,7 +326,7 @@ export function formsContract(name: string, makeHost: () => Promise<RunnerHost>)
       const address = `${other.origin}/forms/teas/11/edit`;
       const { whole } = await runner.get({ address, isWhole: true, fields: {}, headers: {} });
       const all = String(whole).split('\n');
-      expect(all[0]).toBe('Gyokuro');
+      expect(all[0]).toBe('(title)  Gyokuro');
       const step = 'send("/forms/teas/11/edit", { … })';
       expect(all.at(-1)).toBe(
         `To fill in a form there and send it: ${step}, with ${has.slice('It has '.length, -1)}`,

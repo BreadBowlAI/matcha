@@ -208,8 +208,11 @@ export function dataContract(name: string, makeHost: () => Promise<RunnerHost>):
       expect(JSON.stringify(books)).not.toContain('tok-87654321');
       // There is some data with this page, but that is not what someone means who asks for all of it.
       const page = await whole('');
-      expect(page).toMatchObject({ values: {}, whole: 'Books\n(h1)  Books' });
+      expect(page).toMatchObject({ values: {}, whole: '(title)  Books\n(h1)  Books' });
       expect(page).not.toHaveProperty('instead');
+      expect((await ask(runner, '', { it: ['(title)', 0, '@text'] })).values).toEqual({
+        it: 'Books',
+      });
       expect(await whole('/broken')).not.toHaveProperty('whole');
     });
 
