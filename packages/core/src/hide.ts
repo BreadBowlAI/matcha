@@ -254,7 +254,9 @@ function packed(value: string): string[] {
   const inside = (before: number) =>
     pack(before).slice(Math.ceil((before * 8) / 6), Math.floor(((before + bytes.length) * 8) / 6));
   const all = [pack(0), ...[0, 1, 2].map(inside)];
-  return [...new Set(all.flatMap((one) => [one, one.replaceAll('+', '-').replaceAll('/', '_')]))];
+  const ways = all.flatMap((one) => [one, one.replaceAll('+', '-').replaceAll('/', '_')]);
+  // Of a single letter nothing is left in some of them, and nothing is everywhere.
+  return [...new Set(ways)].filter((one) => one !== '');
 }
 
 /** How a key may come back from an API, for where only fixed texts can be looked for. */

@@ -46,6 +46,14 @@ describe('new keys in a text', () => {
     expect(hideRandom(value)).toBe(value);
   });
 
+  it('comes to an end when someone has typed only one letter of a password', () => {
+    for (const value of ['c', 'X', '\u00e9', 'ab', '>']) {
+      const typed = [{ name: 'typed password', value }];
+      expect(newKeysIn(`Code: ${key}`, '', typed).map((one) => one.value)).toEqual([key]);
+      expect(hide(`Code: ${key}`, typed).value).toContain('Code: ');
+    }
+  });
+
   it('never takes a part of a known secret for a new one', () => {
     const password = `${key}"K^cb,_39v`;
     const known = [
