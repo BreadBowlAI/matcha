@@ -46,10 +46,11 @@ export function readElements({
   hidden = [],
 }: Asked): { data: Written } | { problem: string } {
   const root = new DOMParser().parseFromString(html, 'text/html');
-  for (const element of hidden.length > 0 ? root.querySelectorAll('*') : []) {
+  const swaps = new Map(hidden.map(({ name, value, shown }) => [`${name}=${value}`, shown]));
+  for (const element of swaps.size > 0 ? root.querySelectorAll('*') : []) {
     for (const one of element.attributes) {
-      const swap = hidden.find(({ name, value }) => name === one.name && value === one.value);
-      if (swap) one.value = swap.shown;
+      const shown = swaps.get(`${one.name}=${one.value}`);
+      if (shown !== undefined) one.value = shown;
     }
   }
   const base = root.querySelector('base')?.getAttribute('href') ?? '';

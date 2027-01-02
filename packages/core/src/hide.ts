@@ -314,7 +314,10 @@ const lettersHidden = (value: string) => `[hidden: ${lettersIn(value)}]`;
 
 /** Long, unbroken, and nothing that people would call something. */
 export const isRandom = (word: string) =>
-  (word.match(/[\w+/=.~-]{16,}/g) ?? []).some((part) => UUID.test(part) || isRolled(part));
+  // A pattern that counts to 16 itself gives up on a word of millions of letters.
+  (word.match(/[\w+/=.~-]+/g) ?? []).some(
+    (part) => part.length >= 16 && (UUID.test(part) || isRolled(part)),
+  );
 const UUID = /[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}/i;
 /** The way sites show the setup key for one-time codes: in groups of four. */
 const GROUPS = /\b(?:(?:[A-Z2-7]{4} ){3,20}[A-Z2-7]{1,4}|(?:[a-z2-7]{4} ){3,20}[a-z2-7]{1,4})\b/g;

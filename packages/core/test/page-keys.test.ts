@@ -63,4 +63,14 @@ describe('new keys in a page that nobody opened', () => {
     newKeysInPage(`<img src="data:${'a'.repeat(20 * long)}"><p>Token: ${key}`);
     expect(Date.now() - from).toBeLessThan(20_000);
   });
+
+  it.each([
+    ['a tag', (long: string) => `<i data-x=${long}>`],
+    ['many attributes', (long: string) => `<i ${long.replaceAll('xx', 'x ')}>`],
+    ['a tag without an end', (long: string) => `<p>Token: ${key}</p><i ${long}`],
+    ['a word', (long: string) => `<p>${long}</p>`],
+  ])('reads %s of millions of letters', (_, pageWith) => {
+    const page = pageWith('x'.repeat(10_000_000));
+    expect(keysIn(`<p>Token: ${key}</p>${page}`)).toContain(key);
+  });
 });

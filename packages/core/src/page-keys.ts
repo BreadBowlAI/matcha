@@ -10,7 +10,7 @@ const CODE = /^(?:script|style)$/;
 /** Words in these belong to the sentence around them. */
 const INLINE =
   /^(?:abbr|b|bdi|bdo|cite|code|data|del|dfn|em|font|i|ins|kbd|label|mark|q|s|samp|small|span|strong|sub|sup|time|u|var|wbr)$/;
-const TAG = /<(\/?)([a-z][\w-]*)((?:"[^"]*"|'[^']*'|[^'">])*)>/iy;
+const TAG = /<(\/?)([a-z][\w-]*)/iy;
 const ATTRIBUTE = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
 /** Attributes that say how it looks, or where it leads. */
 const NO_VALUE = /^(?:class|style|d|href|src|srcset|action|on.*)$/;
@@ -108,6 +108,19 @@ const attributesIn = (more: string) =>
     ]),
   );
 
+/** Where the ">" of a tag is. One in quotes is only a letter. */
+function endOfTag(html: string, from: number): number {
+  const sign = /["'>]/g;
+  sign.lastIndex = from;
+  for (let found = sign.exec(html); found; found = sign.exec(html)) {
+    if (found[0] === '>') return found.index;
+    const end = html.indexOf(found[0], sign.lastIndex);
+    if (end < 0) return -1;
+    sign.lastIndex = end + 1;
+  }
+  return -1;
+}
+
 type Piece = { text: string } | { tag: string; more: string; isEnd: boolean };
 
 /** Goes through it once. A page can be made so that a pattern for all of it would never come to an end. */
@@ -129,12 +142,13 @@ function* piecesIn(html: string): Generator<Piece> {
       at += 1;
     } else {
       TAG.lastIndex = at;
-      const [all, slash, name = '', more = ''] = TAG.exec(html) ?? [];
+      const [all = '', slash, name = ''] = TAG.exec(html) ?? [];
+      const last = endOfTag(html, at + all.length);
       // It never ends, so all of the rest is in it.
-      if (all === undefined) return;
-      at += all.length;
+      if (last < 0) return;
       const tag = name.toLowerCase();
-      yield { tag, more, isEnd: slash === '/' };
+      yield { tag, more: html.slice(at + all.length, last), isEnd: slash === '/' };
+      at = last + 1;
       if (slash || !CODE.test(tag)) continue;
       const end = html.slice(at).search(tag === 'script' ? /<\/script\s*>/i : /<\/style\s*>/i);
       if (end < 0) return;
