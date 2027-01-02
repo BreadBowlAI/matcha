@@ -119,20 +119,16 @@ describe('a room for an automation', () => {
     `await on('a.com').say('x'.repeat(2_000_000));`,
     `for (;;) on('a.com').say('x'.repeat(900_000));`,
     `return 'x'.repeat(30_000_000);`,
-  ])(
-    'ends what says too much: %s',
-    async (body) => {
-      expect(await run(body)).toMatchObject({ problem: 'It said far too much at once.' });
-    },
-    60_000,
-  );
+  ])('ends what says too much: %s', async (body) => {
+    expect(await run(body)).toMatchObject({ problem: 'It said far too much at once.' });
+  });
 
   it('ends when it takes too much memory', async () => {
     const ended = await run(
       'const all = []; for (;;) all.push(new Array(100000).fill(all.length));',
     );
     expect(ended).toMatchObject({ problem: 'It needed too much memory.' });
-  }, 60_000);
+  });
 
   it('ends at once with a problem of any length', async () => {
     const from = Date.now();
@@ -143,7 +139,7 @@ describe('a room for an automation', () => {
     expect(ended.problem).toMatch(/^x{2000}$/);
     expect(line).toBe(5);
     expect(Date.now() - from).toBeLessThan(20_000);
-  }, 60_000);
+  });
 
   it('takes the types away, and leaves each line where it was', async () => {
     const plain = await room.plain('type A = string;\nconst a: A = "b";');
@@ -161,7 +157,7 @@ describe('a room for an automation', () => {
     expect(deep).toMatch(/can run as it is: /);
     expect(slow).toMatch(/can run as it is: It takes too long to read/);
     expect(await plain('const a: number = 1;')).toMatch(/^const a\s+= 1;$/);
-  }, 60_000);
+  });
 });
 
 /** Everything that arrives at this computer is counted, however it comes. */
@@ -232,7 +228,7 @@ describe('the way out of it', () => {
     expect(Object.keys(gave)).toEqual(Object.keys(WAYS));
     for (const [way, came] of Object.entries(gave)) expect(`${way} → ${came}`).toMatch(/→ shut: /);
     expect(came).toBe(0);
-  }, 60_000);
+  });
 
   it('is shut for the page around it too, if the code ever got there', async () => {
     // The same browser without the first wall: a page that allows everything.
@@ -260,7 +256,7 @@ describe('the way out of it', () => {
     };
     expect(await tryIn([])).toBeGreaterThan(1);
     expect(await tryIn(NO_WAY_OUT)).toBe(0);
-  }, 60_000);
+  });
 
   it('does not open for a message that the code makes up', async () => {
     const asked: unknown[] = [];
