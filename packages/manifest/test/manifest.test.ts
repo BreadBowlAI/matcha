@@ -668,12 +668,12 @@ ${wrong.map((code) => `  site('a.com', { everywhere: [${code}] }),`).join('\n')}
     shortcuts: {
       tell: [
         send('POST /a', { n: number('{n}'), all: [true, null, { b: cookie('c') }] }, { read: { id: 'id' } }),
-        send('DELETE https://a.com/{id}'),
+        send('DELETE https://a.com/{id}'), send('/a/{id}/edit', { Name: '{name}', Tags: ['a', 'b'] }),
         send('PUT {next}', form({ a: json({ b: 1 }) }), { headers: { a: page('/b') } }),
       ],
     },
   }),
-  site('a.com', { shortcuts: { tell: [send('/a', {})] } }),
+  site('a.com', { shortcuts: { tell: [send('/a')] } }),
   site('a.com', { shortcuts: { tell: [send('GET /a')] } }),
   site('a.com', { shortcuts: { tell: [send('POST /a', { a: get })] } }),
   site('a.com', { shortcuts: { tell: [get('PUT /a', { a: 'a' })] } }),
@@ -685,7 +685,7 @@ export default automation(['a.com'], async ({ month }) => {
   await shop.go('/a');
   await shop.fill('Gift', true);
   const all: { id: number }[] = await shop.get('/a', { id: '[].id' });
-  await shop.send('PUT /a', form({ a: month }), { headers: { a: cookie('b') } });
+  await shop.send('PUT /a', form({ a: month }), { headers: { a: cookie('b') } }); await shop.send('/a/edit', { Gift: true });
   if (await shop.has('Next')) await shop.find({ words: 'tea' });
   await shop.go('a');
   await shop.fill('Gift');

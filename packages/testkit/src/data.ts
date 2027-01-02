@@ -65,6 +65,26 @@ export function dataContract(name: string, makeHost: () => Promise<RunnerHost>):
       expect((await runner.open(site.origin)).tab).toBe('t1');
     });
 
+    it('reads a table too', async ({ runner }) => {
+      const whole = (path: string) =>
+        runner.get({
+          address: `${site.origin}/data${path}`,
+          fields: {},
+          isWhole: true,
+          headers: {},
+        });
+      expect((await whole('/books.csv')).whole).toEqual([
+        { id: 'b1', 'Full title': 'Good, Omens', note: 'Two\nlines' },
+        { id: 'b2', 'Full title': 'Mort', note: '' },
+      ]);
+      const fields: Wanted['fields'] = { title: [true, 'Full title'] };
+      expect((await ask(runner, '/books.csv', fields)).rows).toEqual([
+        { title: 'Good, Omens' },
+        { title: 'Mort' },
+      ]);
+      expect(await whole('/odd.csv')).toMatchObject({ instead: 'a,b 1,2,3' });
+    });
+
     it('asks as whoever is signed in, the way that a page of the site does', async ({ runner }) => {
       const mine = (): ReturnType<Runner['get']> =>
         runner.get({
@@ -189,6 +209,27 @@ export function dataContract(name: string, makeHost: () => Promise<RunnerHost>):
       expect(page).toMatchObject({ values: {}, instead: expect.any(String) });
       expect(page).not.toHaveProperty('whole');
       expect(await whole('/broken')).not.toHaveProperty('whole');
+    });
+
+    it('says what a page has when nothing of it was asked for, but no key', async ({ runner }) => {
+      const wrong = await ask(runner, '/many-keys', { it: ['(h3)', 0, '@text'] });
+      expect(wrong.missing).toEqual({ it: 'Nothing on the page is (h3).' });
+      const whole = await runner.get({
+        address: `${site.origin}/data/many-keys`,
+        ...{ fields: {}, headers: {}, isWhole: true },
+      });
+      const rows = [
+        '(table > tbody > tr)[]  40 or more of them, and in each:',
+        expect.stringMatching(/^ {2}\(> td\) {2}\[hidden h\d+: 30 letters\]$/),
+      ];
+      expect([wrong.there, whole.there]).toEqual([rows, rows]);
+      const single = await ask(runner, '/keys', { it: ['(h3)', 0, '@text'] });
+      expect(JSON.stringify([wrong, whole, single])).not.toMatch(/\b[A-Za-z\d]{20,}\b/);
+      // Some of it was there. And this is no page.
+      const some = { it: ['(h3)', 0, '@text'], title: ['(h1)', 0, '@text'] } as Wanted['fields'];
+      expect(await ask(runner, '/keys', some)).not.toHaveProperty('there', expect.anything());
+      const data = await ask(runner, '/books', { it: ['nothing'] });
+      expect(data).not.toHaveProperty('there', expect.anything());
     });
 
     it('hides all keys of a page, also when those are too many for a number each', async ({

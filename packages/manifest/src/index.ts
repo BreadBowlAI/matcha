@@ -1,5 +1,5 @@
 export { withShortcut } from './adding.ts';
-export { type Automation, readAutomation } from './automation.ts';
+export { type Automation, framed, readAutomation } from './automation.ts';
 export type { Field } from './copies.ts';
 export {
   dataFrom,
@@ -26,6 +26,14 @@ export {
   unescaped,
   whyMissing,
 } from './fields.ts';
+export {
+  aboutForm,
+  buttonOf,
+  type FormButton,
+  type FormField,
+  filledForm,
+  type PageForm,
+} from './filling.ts';
 export { type Once, type WayFound, type WaysFound, waysFrom } from './keeping.ts';
 export {
   fits,
@@ -40,12 +48,14 @@ export {
   type RuleOf,
   rulesAt,
 } from './manifest.ts';
+export { partsIn } from './parts.ts';
 export { isLentThere, mayBeSent, readAsking, readManifest, siteCalled } from './read.ts';
 export {
   type Along,
   type Asking,
   addressOf,
   along,
+  type FormOf,
   groupFrom,
   groupOf,
   type Header,

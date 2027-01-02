@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { readAutomation } from '../src/index.ts';
+import { framed, readAutomation } from '../src/index.ts';
 
 const inside = (work: string, sites = "['shop.example.com']") =>
   `import { automation, on } from 'matcha';\nexport default automation(${sites}, ${work});`;
@@ -77,6 +77,41 @@ export default automation(['a.com'], async () => {
     expect(() => readAutomation(code)).toThrow(problem);
   });
 
+  it('takes only the lines of one, and finds out where it goes', () => {
+    const read = (code: string) => {
+      const whole = framed(code);
+      return readAutomation(stripTypeScriptTypes(whole.code), whole.isBare);
+    };
+    const code = `import { on } from 'matcha';
+const SHOP = 'http://127.0.0.1:80';
+const shop = on('shop.example.com'), page = on(SHOP);
+type Tea = { id: number };
+const all: Tea[] = await shop.get('/teas');
+for (const one of all) await on(\`notes.test\`).send('POST /a', form({ id: one.id }));
+return all; // the end`;
+    const { sites, blanks, code: ready } = read(code);
+    expect(sites).toEqual(['shop.example.com', '127.0.0.1', 'notes.test']);
+    expect(blanks).toEqual([]);
+    expect(ready.split('\n')[4]).toBe(`const all${' '.repeat(7)} = await shop.get('/teas');`);
+    expect(ready).not.toMatch(/\bimport\b/);
+    // One that says itself what it is stays as it is.
+    expect(framed(inside('async () => {}'))).toEqual({
+      ...{ code: inside('async () => {}'), isBare: false },
+    });
+    expect(() => read('return 1;')).toThrow("It says no site. Begin with one: const shop = on('");
+    const unknown = "const a = await on('a.com').get('/');\nawait on(a.link).go('/');";
+    expect(() => read(unknown)).toThrow("Line 2: Say the site in quotes, like on('");
+    expect(() => read("let a = 'a.com';\na = b;\non(a);")).toThrow('Line 3: Say the site');
+    expect(() => read('on();')).toThrow('Line 1: Say the site in quotes');
+    expect(() => read("on(...['a.com']);")).toThrow('Line 1: Say the site in quotes');
+    const other = "on('a.com');\nimport fs from 'fs';";
+    expect(() => read(other)).toThrow(`Line 2: An automation can only import from 'matcha'`);
+    const renamed = "import { on as at, form } from 'matcha';\nat('a.com');";
+    expect(() => read("import * as all from 'matcha';")).toThrow('Line 1: Leave out the import.');
+    expect(() => read(renamed)).toThrow('It says no site.');
+    expect(() => read("on('a.com').go('/';")).toThrow();
+  });
+
   it.each(['docs/14-automations.md', 'apps/cli/guide.md'])('takes every example in %s', (file) => {
     const text = readFileSync(resolve(import.meta.dirname, '../../..', file), 'utf8');
     const all = [...text.matchAll(/^```ts\n(.*?)^```$/gms)].map(([, code = '']) => code);
@@ -84,5 +119,19 @@ export default automation(['a.com'], async () => {
     expect(examples.length).toBeGreaterThan(0);
     for (const code of examples)
       expect(readAutomation(stripTypeScriptTypes(code)).sites).not.toEqual([]);
+  });
+
+  it.each([
+    ['apps/cli/guide.md', /^matcha run <<'END'\n(.*?)^END$/gms],
+    ['apps/cli/src/mcp.ts', /^export const program = `(.*?)`;$/gms],
+  ])('takes every program in %s that stands there as it is typed', (file, where) => {
+    const text = readFileSync(resolve(import.meta.dirname, '../../..', file), 'utf8');
+    const all = [...text.matchAll(where)].map(([, code = '']) => code);
+    expect(all.length).toBeGreaterThan(0);
+    for (const code of all) {
+      const whole = framed(code.replaceAll(/\\(?=[`$])/g, ''));
+      const { sites } = readAutomation(stripTypeScriptTypes(whole.code), whole.isBare);
+      expect(sites).toEqual(['shop.example.com']);
+    }
   });
 });

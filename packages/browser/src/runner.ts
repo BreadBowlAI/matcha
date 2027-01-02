@@ -27,7 +27,7 @@ import type {
   WebRequest,
   WorkedOut,
 } from '@matcha/core';
-import { Censor, hideTokens, isBotCheck, isTab, noTab } from '@matcha/core';
+import { Censor, hideTokens, isBotCheck, isTab, noTab, tableIn } from '@matcha/core';
 import { askApi, checkAddress } from '@matcha/courier';
 import {
   type Asking,
@@ -37,9 +37,11 @@ import {
   madeIn,
   type Picked,
   pagesIn,
+  partsIn,
   partsOf,
   pick,
   refusalIn,
+  restOf,
   type Sending,
   textsAlong,
   wantedOf,
@@ -495,16 +497,43 @@ export class ChromiumRunner implements Runner {
 
   async get({ fields, isWhole, ...wanted }: Omit<Asking, 'do'>, only?: Only): Promise<DataAnswer> {
     this.#secrets.knows([wanted.address, ...textsAlong(wanted)].join('\n'));
-    const { text, ...answer } = await this.#reader.ask({ ...wanted, only });
+    const { text, type, ...answer } = await this.#reader.ask({ ...wanted, only });
     const from = [answer.url, ...pagesIn(wanted)];
     const isNo = answer.status >= 400 || isBotCheck(titleIn(text) ?? '');
     const isNone = isNo || (isWhole && isPage(text));
-    const data = isNone ? undefined : await this.#dataIn(text, fields, from);
+    const isTable = /\bcsv\b/.test(type);
+    const data = isNone
+      ? undefined
+      : isTable
+        ? tableIn(text)
+        : await this.#dataIn(text, fields, from);
     if (data === undefined) {
-      return { ...answer, ...NO_DATA, instead: await this.#wordsIn(text, from) };
+      const instead = await this.#wordsIn(text, from);
+      const there = !isNo && isPage(text) ? await this.#partsIn(text, from) : undefined;
+      return { ...answer, ...NO_DATA, instead, there };
     }
     if (isWhole) return { ...answer, ...NO_DATA, whole: await this.#safeData(data, from) };
-    return { ...answer, ...(await this.#pick(data, fields, from)) };
+    const picked = await this.#pick(data, fields, from);
+    const isLost = Object.keys(picked.missing).length === Object.keys(fields).length;
+    const there = isLost && isPage(text) ? await this.#partsIn(text, from) : undefined;
+    return { ...answer, ...picked, there };
+  }
+
+  /** What is on a page, for someone who asked for what is not. That it can't be said is no problem of its own. */
+  async #partsIn(text: string, from: string[]): Promise<string[] | undefined> {
+    const [url = ''] = from;
+    try {
+      await this.#secrets.numberIn(text, from.slice(0, 1));
+      const [all, forms] = await Promise.all([
+        this.#reader.elements(text, url),
+        this.#reader.formsOn(text, url),
+      ]);
+      const parts = partsIn((await this.#safeData(all, from)) as Record<string, unknown>, url);
+      return forms ? [...parts, forms] : parts;
+    } catch (error) {
+      if (error instanceof MatchaError) return undefined;
+      throw error;
+    }
   }
 
   /** The data in an answer, and what a page says in words, when someone wants that. `from` is as in `#safeFrom`. */
@@ -530,6 +559,9 @@ export class ChromiumRunner implements Runner {
       how.same,
     );
     if (answer.isOther) return { ...answer, ...NO_DATA };
+    // Only a form that someone filled in by hand: for one that is learned, others judge what came of it.
+    const isForm = wanted.isOfPage || restOf(wanted)?.isSure === true;
+    const isTaken = isForm && (hasLed ? isKept !== false : isKept === true);
     const from = [answer.url, ...pagesIn(wanted)];
     // It is sent now. So from here on nothing may sound as if it was not.
     try {
@@ -547,7 +579,15 @@ export class ChromiumRunner implements Runner {
         const its = landed
           ? { landed: { ...landed, ...(isKept !== undefined && { isKept }) } }
           : piece && { landed: piece };
-        return { ...answer, ...NO_DATA, instead, ...its };
+        const came = isSaid || !isForm ? {} : await this.#cameOf(text, answer.url, isTaken);
+        const whole = isWhole &&
+          isTaken && {
+            whole: {
+              page: new URL(this.#secrets.quietAddress(answer.url)).pathname,
+              title: instead,
+            },
+          };
+        return { ...answer, ...NO_DATA, instead, ...its, ...came, ...whole };
       }
       if (data === undefined) {
         const says = await this.#wordsIn(text, from);
@@ -569,6 +609,12 @@ export class ChromiumRunner implements Runner {
       if (!(error instanceof MatchaError)) throw error;
       return { ...answer, ...NO_DATA, unsure: error.message };
     }
+  }
+
+  /** What someone has to know of the page that came back for a form. */
+  async #cameOf(html: string, url: string, isTaken: boolean) {
+    if (isTaken) return { isTaken };
+    return { complaints: await this.#reader.complaints(html, url) };
   }
 
   async landed(id: string, request: string, words: string[]): Promise<Landed | undefined> {

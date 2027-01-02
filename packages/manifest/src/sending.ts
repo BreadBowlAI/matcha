@@ -25,6 +25,8 @@ interface Written {
   written: Way;
   of: Sent;
   rest?: FromPage;
+  /** Someone wrote the names, and did not take them from what a page has sent. So each has to be in that form. */
+  isSure?: true;
 }
 type FromPage = Extract<Lent, { page: string }>;
 export type Leaf = string | number | boolean | null | Lent | { number: string };
@@ -65,6 +67,8 @@ export interface Asking extends Wanted {
 export interface Sending extends Wanted {
   do: 'send';
   method: Method;
+  /** It is a form of the page at `address`, and goes to where that form goes. */
+  isOfPage?: true;
 }
 
 /** Where something is in what goes along, like ['headers', 'x-key'] or ['body', 'tags', 0]. */
@@ -123,16 +127,26 @@ export function withAlong<T extends Along>(step: T, put: (leaf: Leaf, spot: Spot
 /** The page that all the rest of a form is from stands where the form itself is. */
 export const isRest = (spot: Spot): boolean => spot.length === 1 && spot[0] === 'body';
 /** What is said about a form of some page. Undefined when there is no such page. */
-export function restOf({
-  body,
-}: Pick<Along, 'body'>): { page: string; fields: Record<string, Sent> } | undefined {
+export function restOf({ body }: Pick<Along, 'body'>): FormOf | undefined {
   if (body === undefined || !isWritten(body) || !body.rest || !isAll(body.of)) return undefined;
-  return { page: body.rest.page, fields: body.of.all };
+  const { rest, of, isSure } = body;
+  return { page: rest.page, fields: of.all, ...(isSure && { isSure }) };
 }
-/** The whole form, when this is what the page has in it. */
-export function withForm(body: Sent | undefined, form: Record<string, Sent>): Sent | undefined {
-  if (body === undefined || !isWritten(body) || !isAll(body.of)) return body;
-  return { written: body.written, of: { all: { ...form, ...body.of.all } } };
+export interface FormOf {
+  page: string;
+  fields: Record<string, Sent>;
+  /** Each of these has to be in that form. */
+  isSure?: true;
+}
+/** The whole form, when this is what the page has in it, and that is what someone fills in there. */
+export function withForm(
+  body: Sent | undefined,
+  form: Record<string, Sent>,
+  fields: Record<string, Sent>,
+  isInParts = false,
+): Sent | undefined {
+  if (body === undefined || !isWritten(body)) return body;
+  return { written: isInParts ? 'parts' : body.written, of: { all: { ...form, ...fields } } };
 }
 /** The same form of that page, with these in it. */
 export function withFields<T extends Along>(step: T, fields: Record<string, Sent>): T {

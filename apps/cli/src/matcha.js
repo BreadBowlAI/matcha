@@ -10,6 +10,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { join } from 'node:path';
+import { isatty } from 'node:tty';
 import { hereFile, home, PROOF_MS, version } from './places.js';
 
 /** @import { Said } from './run.ts' */
@@ -79,12 +80,16 @@ process.stdout.on('error', (error) => {
 });
 
 const words = process.argv.slice(2);
-const input = words[0] === 'all' || words.includes('-') ? piped() : undefined;
+const [first] = words;
+/** What these take comes in on the lines below. */
+const isBelow = first === 'all' || words.join(' ') === 'run' || words.includes('-');
+const input = isBelow ? piped() : undefined;
 
 /** What comes in from another command, or from the lines below this one. */
 function piped() {
   try {
-    return readFileSync(0, 'utf8');
+    // Someone who types only "matcha run" wants to know how that goes.
+    return words.length === 1 && first === 'run' && isatty(0) ? '' : readFileSync(0, 'utf8');
   } catch {
     return undefined;
   }
@@ -99,7 +104,6 @@ async function doItHere() {
   return main(words, input);
 }
 
-const [first] = words;
 const here = running();
 if (here?.notice && first !== '--version') process.stderr.write(`! ${here.notice}\n`);
 /** What the Matcha that runs here says to it. "check" is about this one, and that can be another. */

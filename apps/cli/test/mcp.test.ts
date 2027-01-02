@@ -3,10 +3,16 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { describe, expect, it, vi } from 'vitest';
 import { linesOf } from '../src/all.ts';
-import { about, mcpServer, type Plug } from '../src/mcp.ts';
+import { about, mcpServer, type Plug, program } from '../src/mcp.ts';
 import { findCommand, readWords } from '../src/words.ts';
 
 const PNG = 'iVBORw0KGgoAAAANSUhEUg==';
+
+const RAN = {
+  ...{ tab: '', url: 'https://shop.example.com/', title: '', hidden: [], notices: [] },
+  ...{ did: ['shop.example.com get'], seen: [], problems: [], not_done: [], said: [] },
+  ...{ added: [], gone: [], now: [], page: [], left_out: 0 },
+};
 
 async function plugged(call: (name: string, input: object) => Promise<object>) {
   const server = mcpServer({ version: '1', call: call as Plug['call'], known: ' More.' });
@@ -34,7 +40,7 @@ describe('what an agent reads before its first call', () => {
   it('names only parts of the guide that are there', async () => {
     const { say } = await plugged(() => Promise.reject(new Error('not asked')));
     const parts = [...about.matchAll(/docs ([\w-]+)/g)].map(([line]) => line);
-    expect(parts).toHaveLength(4);
+    expect(parts).toHaveLength(5);
     for (const commands of parts) {
       expect(await say({ commands })).toMatchObject({
         ...{ isError: false, content: [{ text: expect.stringMatching(/^## /) }] },
@@ -45,7 +51,7 @@ describe('what an agent reads before its first call', () => {
   it('is short enough that no program cuts it, and says the most important things first', () => {
     // Claude Code shows this much of it. An older one shows half.
     expect(about.length).toBeLessThan(4096);
-    for (const word of ['open', 'do t1', 'see:Total', '[e12]', '+ is new']) {
+    for (const word of ['open', 'do t1', '"run"', "on('shop.example.com')", 'see:Total']) {
       expect(about.slice(0, 2048)).toContain(word);
     }
   });
@@ -72,6 +78,30 @@ describe('the tool that takes commands', () => {
     expect(text?.text).not.toContain(PNG);
     expect(picture).toEqual({ type: 'image', data: PNG, mimeType: 'image/png' });
     expect(others).toEqual([]);
+  });
+
+  it.each([
+    ['in "input"', { commands: 'run', input: program }],
+    ['in "input", as with a text', { commands: 'run -', input: program }],
+    ['the way it is in a terminal', { commands: `matcha run <<'END'\n${program}\nEND\n` }],
+    ['right below', { commands: `run\n${program}` }],
+  ])('takes a program: %s', async (_, given) => {
+    const call = vi.fn(async () => RAN);
+    const { say } = await plugged(call);
+    expect(await say(given)).toMatchObject({
+      ...{ isError: false, content: [{ text: 'Did: shop.example.com get.\nDone.' }] },
+    });
+    expect(call.mock.calls).toEqual([['run', expect.objectContaining({ code: program })]]);
+  });
+
+  it('still takes a shortcut with other lines below it', async () => {
+    const call = vi.fn(async () => RAN);
+    const { say } = await plugged(call);
+    await say({ commands: 'run crates.io find words=tea\nrun crates.io find words=milk' });
+    expect(call.mock.calls.map((one) => (one as unknown[])[1])).toMatchObject([
+      { tab: 'crates.io', name: 'find' },
+      { tab: 'crates.io', name: 'find' },
+    ]);
   });
 
   it('never asks for what it may not say', async () => {

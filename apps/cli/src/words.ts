@@ -148,6 +148,9 @@ export function readWords(
           : convert(flag, value, field, help);
   }
 
+  // A program can come right after it, on the lines below.
+  if (name === 'run' && plain.length === 0 && input.tab === undefined) plain.push('-');
+
   for (const [at, field] of places.entries()) {
     if (input[field] !== undefined) continue; // Given as a flag.
     const isNeeded = (one: string) => !optional.includes(one) && input[one] === undefined;
@@ -186,6 +189,12 @@ function withCode(
   const isTyped = file === '-';
   if (!file || !(isTyped || IS_CODE.test(file))) return input;
   const code = read(isTyped ? undefined : file);
+  if (isTyped && code.trim() === '') {
+    throw new UsageError(
+      `<tab> is missing, and no program came in. Usage: matcha ${operations.run.usage}`,
+      'help run',
+    );
+  }
   const all = [...(name === undefined ? [] : [name]), ...blanks];
   return {
     ...rest,

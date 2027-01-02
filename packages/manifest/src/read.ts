@@ -140,6 +140,7 @@ class Verb {
 }
 const GET = "get('/search.json?q={words}', { title: 'items[].title' })";
 const SEND = "send('POST /api/comments', { post: 12, text: '{text}' })";
+const SEND_FORM = "send('/orders/12/edit', { Status: 'Sent' })";
 
 /** What the code can hold. Nothing else exists in there: no internet, no files, no clock. */
 type Value =
@@ -628,12 +629,32 @@ function sendingFrom(
   [to, what, more, ...others]: Value[],
   isProgram: boolean,
 ): Sending {
+  // Without a method it is a page: its form is sent, and that knows itself where it goes.
+  if (
+    typeof to === 'string' &&
+    /^(?:\/|https?:\/\/|\{)/.test(to) &&
+    what instanceof Group &&
+    what.all.size > 0
+  ) {
+    const isRight = [...what.all.values()].flat().every(isFlat) && others.length === 0;
+    if (!isRight) throw wrong(node, `To send the form of a page, write it like: ${SEND_FORM}`);
+    checkAddress(node, to, SEND_FORM);
+    const { read, body: _, ...rest } = moreFrom(node, more, ['read', 'headers', 'query']);
+    const example = `${SEND_FORM.slice(0, -1)}, { ${MORE.read} })`;
+    return {
+      ...{ do: 'send', method: 'POST', address: to, isOfPage: true },
+      fields: read === undefined ? {} : fieldsFrom(node, read, example),
+      ...(isProgram && read === undefined && { isWhole: true }),
+      ...rest,
+      body: { written: 'form', of: sentFrom(node, what), rest: { page: to }, isSure: true },
+    };
+  }
   if (typeof to !== 'string' || others.length > 0) throw wrong(node, `Write it like: ${SEND}`);
   const [, method, address = ''] = TO.exec(to) ?? [];
   if (!method) {
     const why = /^get\b/i.test(to)
       ? `send(…) is not for asking. Write it like: ${GET}`
-      : `"${to}" does not begin with ${methods.join(', ')} and then the address. Write it like: ${SEND}`;
+      : `"${to}" does not begin with ${methods.join(', ')} and then the address. Write it like: ${SEND}. Or send the form of a page: ${SEND_FORM}`;
     throw wrong(node, why);
   }
   checkAddress(node, address, SEND);
@@ -645,17 +666,23 @@ function sendingFrom(
     ...(isProgram && read === undefined && { isWhole: true }),
     ...rest,
     // Nothing at all, like most sites want it when something is taken away.
-    ...(what !== undefined && what !== null && bodyFrom(node, what, rest.headers)),
+    ...(what !== undefined && what !== null && bodyFrom(node, what, rest.headers, isProgram)),
   };
 }
 
-function bodyFrom(node: AnyNode, what: Value, headers: Record<string, Header>): { body: Sent } {
+function bodyFrom(
+  node: AnyNode,
+  what: Value,
+  headers: Record<string, Header>,
+  isSure = false,
+): { body: Sent } {
   const way = what instanceof Written && what.way !== 'json' ? what.way : undefined;
   checkType(node, headers, way);
   // Only all of it can be in parts, or be the form of a page.
   if (what instanceof Written && way) {
     const { rest } = what;
-    return { body: { written: way, of: sentFrom(node, what.of), ...(rest && { rest }) } };
+    const its = rest && { rest, ...(isSure && { isSure }) };
+    return { body: { written: way, of: sentFrom(node, what.of), ...its } };
   }
   return { body: sentFrom(node, what) };
 }
@@ -699,6 +726,8 @@ function sentFrom(node: AnyNode, value: Value, name = 'This'): Sent {
   return { all: Object.fromEntries(all) };
 }
 
+/** In a form, a list is there a few times. Nothing can be inside of a value. */
+const isFlat = (one: Value) => !Array.isArray(one) && !(one instanceof Group);
 const formLike = (way: Way) => `Write it like: ${way}({ text: '{text}', tags: ['a', 'b'] })`;
 const JSON_TEXT = "Write it like: json({ id: '{id}' }), for data that a site wants as a text";
 
@@ -712,8 +741,7 @@ function writtenFrom(node: AnyNode, way: Way, [of, from, ...others]: Value[]): W
   if (from !== undefined && !rest) {
     throw wrong(node, `Say which page has that form: ${way}({ text: '{text}' }, page('/edit'))`);
   }
-  // A list is there a few times. What is more than that has to be written as a text too.
-  const isFlat = (one: Value) => !Array.isArray(one) && !(one instanceof Group);
+  // What is more than that has to be written as a text too.
   const isRight = [...of.all.values()].flat().every(isFlat);
   if (isRight) return new Written(way, of, rest);
   throw wrong(node, 'A form has names with texts. Data goes in one like: json({ … })');

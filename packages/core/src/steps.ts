@@ -180,7 +180,9 @@ function wordOf(step: Exclude<Step, { do: 'maybe' }>, login?: Login): string {
     return `${name}=${isPassword ? `[secret: ${login?.name}]` : `<${what}>`}`;
   }
   if (step.do === 'go' || step.do === 'get') return `${step.do}:${step.address}`;
-  if (step.do === 'send') return `send:${step.method} ${step.address}`;
+  if (step.do === 'send') {
+    return `send:${step.isOfPage ? 'the form of' : step.method} ${step.address}`;
+  }
   if (step.do === 'key') return `key:${step.key}`;
   if (step.do === 'give') return `file:${step.name}=${step.file.name}`;
   return step.do === 'set' ? `${step.name}=${step.value}` : say(step);
@@ -249,8 +251,14 @@ function notFound(name: string, use: Use, found: Exclude<Target, { ref: string }
     );
   }
   const what = use === 'set' ? 'No field here is' : 'Nothing to press here is';
-  return new Stuck(`${what} called "${name}".${insteadOf(found)}`);
+  const why = SELECTOR.test(name) ? ` ${NO_SELECTOR}` : '';
+  return new Stuck(`${what} called "${name}".${why}${insteadOf(found)}`);
 }
+
+/** The way to write CSS in a "get", like "(#status)" or "(input[name=q])". */
+const SELECTOR = /^\([a-z]*[#.[]/i;
+/** It could try out what is hidden, like a key in a field. To read, that is taken out first. */
+const NO_SELECTOR = 'It is the name that the page shows, and CSS is only to read, with get.';
 
 const listed = (all: string[]) =>
   all
@@ -773,9 +781,10 @@ export class Walk {
     if (answer.made) this.data.push({ ...answer, values: answer.made });
     const instead = answer.instead ?? (lands && landed ? (says ?? '') : undefined);
     if (said) this.data.push({ ...answer, values: said });
-    else if (instead !== undefined && !wants) {
+    else if (instead !== undefined && !wants && !answer.isTaken) {
       const page = instead ? `a page, ${JSON.stringify(instead)}` : 'an empty page';
-      const why = `${host} answered with ${page}, and that does not say if it worked.`;
+      const says = answer.complaints?.map((one) => JSON.stringify(one)).join(', ');
+      const why = `${host} answered with ${page}, and that does not say if it worked.${says ? ` It says: ${says}.` : ''}`;
       this.doubt = { name: say(step), problem: `${why} ${LOOK_FIRST}` };
     }
     return String(answer.status);
@@ -1040,10 +1049,11 @@ const atCheck = (url: string) =>
 
 /** Why this is not what was asked for. */
 function checkAnswer(
-  { url, status, instead, missing, whole }: DataAnswer,
+  { url, status, instead, missing, whole, there = [] }: DataAnswer,
   fields: Asking['fields'],
 ): void {
   const { host } = new URL(url);
+  const has = there.length > 0 ? `\nWhat the page has:\n${there.join('\n')}` : '';
   const said = instead ? ` It says: ${instead}` : '';
   if (isBotCheck(instead ?? '', url)) throw atCheck(url);
   if (status === 401) {
@@ -1056,13 +1066,13 @@ function checkAnswer(
       : status >= 400
         ? `${host} answered ${status}.${said}`
         : instead !== undefined
-          ? `${host} did not answer with data.${said}${Object.keys(fields).length > 0 ? '' : OF_A_PAGE}`
+          ? `${host} did not answer with data.${said}${Object.keys(fields).length > 0 ? '' : OF_A_PAGE}${has}`
           : undefined;
   if (problem) throw new MatchaError('SITE_CHANGED', problem, { cause: status });
   if (whole !== undefined || Object.keys(missing).length < Object.keys(fields).length) return;
   // One of a list that is not in there. The site is as it should be.
   if (wantedIn(fields).length > 0) throw new MatchaError('NOT_FOUND', whyNothing(missing));
-  const why = `Nothing was where it should be. ${whyNothing(missing)}`;
+  const why = `Nothing was where it should be. ${whyNothing(missing)}${has}`;
   throw new MatchaError('SITE_CHANGED', why);
 }
 

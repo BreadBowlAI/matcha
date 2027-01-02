@@ -511,6 +511,9 @@ function toldIn(data: Record<string, unknown>, { asked = [], isOne, other }: Bes
   });
 }
 
+/** The ways to what a page says by a name. */
+export const namesIn = (data: Record<string, unknown>) => namedIn(data, '@ways');
+
 function namedIn(data: Record<string, unknown>, kind: string): { path: Path; label: string }[] {
   const [told] = Array.isArray(data['@told']) ? data['@told'] : [];
   const ways: unknown = isGroup(told) ? told[kind] : [];

@@ -17,6 +17,8 @@ export interface TeaBook {
   labels: { title: string; color: string }[];
   /** How many times the site has sent its form back, because it did not take it. */
   refused: number;
+  /** What came for each order, just as it was sent. */
+  orders: string[];
   /** For some, it only says that it has saved them. Or it does, and tells somebody else. */
   ways: Map<string, 'only says so' | 'tells another one' | 'says a key'>;
 }
@@ -46,6 +48,7 @@ export const newTeaBook = (): TeaBook => ({
   ]),
   labels: [],
   refused: 0,
+  orders: [],
   ways: new Map(),
 });
 
@@ -99,6 +102,23 @@ const boxesOf = (has: string[]) =>
       `<label><input type="checkbox" name="with[]" value="${one}"${has.includes(one) ? ' checked' : ''}>${one}</label>`,
   ).join(' ');
 
+const REFUSED = 'Fill in all of it.';
+
+/** One with two buttons, a box that says "0" when it is off, and a field that only the site has a name for. */
+const orderPage = (
+  to: string,
+) => `<form method="post" action="/logout"><button>Sign out</button></form>
+  <form method="post" enctype="multipart/form-data" action="${to}">
+    <p><label for="state">State *</label> <select id="state" name="order[state]">
+      <option value="1" selected>New</option><option value="2">Sent today</option><option value="3">Sent back</option></select></p>
+    <textarea name="order[notes]"></textarea>
+    <input type="hidden" name="order[gift]" value="0"><label><input type="checkbox" name="order[gift]" value="1" checked> It is a gift</label>
+    <fieldset><legend>Speed</legend><label><input type="radio" name="speed" value="s" checked> Slow</label>
+      <label><input type="radio" name="speed" value="f"> Fast</label></fieldset>
+    <label>Name <input name="first"></label> <label>Name <input name="last"></label>
+    <input type="file" name="bill"><button name="status" value="close">Close it</button>
+    <button name="status" value="keep">Save</button></form>`;
+
 const DRAFTS = `<label>Starred <input type="checkbox" name="star"></label>
   <script>for (const [name, on] of [['note', 'input'], ['star', 'change']]) {
     const field = document.querySelector(\`[name=\${name}]\`);
@@ -110,7 +130,7 @@ const DRAFTS = `<label>Starred <input type="checkbox" name="star"></label>
 
 const formOf = ({ name, kind, note, isSold, goesWith, hasDrafts, owner }: Tea, problem = '') => `
   <form action="/search"><input name="q" aria-label="Search"></form>
-  <p>${problem}</p>
+  <p${problem === REFUSED ? ' class="form-error"' : ''}>${problem}</p>
   <form method="post"><input type="hidden" name="form_key" value="${newCode()}">
     <label>Name <input name="name" value="${escaped(name)}"></label>
     <label>Kind <select name="kind">${Object.entries(KINDS).map(
@@ -158,6 +178,15 @@ export async function answerForms(
   }
   if (url.pathname === '/forms/cups') return { title: 'Cups', body: 'Saved' };
   if (url.pathname === '/forms/drafts') return { status: 200, json: { isKept: true } };
+  if (url.pathname === '/forms/orders/7' && method === 'POST') {
+    book.orders.push(await sent());
+    return { to: '/forms/orders/7' };
+  }
+  if (url.pathname === '/forms/orders/7') return { title: 'Order 7', body: 'Thank you' };
+  if (url.pathname === '/forms/orders/7/edit')
+    return { title: 'Order', body: orderPage('/forms/orders/7') };
+  if (url.pathname === '/forms/orders/8/edit')
+    return { title: 'Order', body: orderPage('https://other.test/orders') };
   const [, id = '', what = ''] = /^\/forms\/teas\/(\w+)(?:\/(\w+))?$/.exec(url.pathname) ?? [];
   if (!id) return undefined;
   const tea = id === 'new' ? { name: '', kind: '', note: '', isSold: false } : book.teas.get(id);
@@ -184,7 +213,7 @@ export async function answerForms(
   };
   if (!next.name || !next.kind) {
     book.refused += 1;
-    return { title, body: formOf(next, 'Fill in all of it.') };
+    return { title, body: formOf(next, REFUSED) };
   }
   const to = id === 'new' ? String(book.teas.size + 11) : id;
   if (book.ways.get(to) !== 'only says so') book.teas.set(to, next);

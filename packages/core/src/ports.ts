@@ -368,6 +368,8 @@ export interface DataAnswer extends Picked {
   whole?: unknown;
   /** What came in place of data: how it begins, or the title of a page. */
   instead?: string | undefined;
+  /** When nothing of what was asked for is on a page: what is, in lines that say how to ask for it. */
+  there?: string[] | undefined;
 }
 
 export interface WorkedOut extends WaysFound {
@@ -403,6 +405,10 @@ export interface SendAnswer extends DataAnswer {
   landed?: Landed | undefined;
   /** Nothing was sent, because the form of its page does not have what it should have. */
   isOther?: boolean | undefined;
+  /** The form of a page led on to another page, or that page has in it now what was sent. */
+  isTaken?: boolean | undefined;
+  /** Otherwise: what the page says that went wrong. */
+  complaints?: string[] | undefined;
 }
 
 /** For whoever sends many that are alike. */

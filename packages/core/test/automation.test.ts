@@ -235,6 +235,29 @@ describe('an automation', () => {
     expect(open.size).toBe(0);
   });
 
+  it('takes the words of the commands too, unless the site has a shortcut with that name', async () => {
+    const { browser, run, sent, matcha } = await start();
+    const code = `import { send, site } from 'matcha';
+export default site('notes.test', { shortcuts: { open: [send('POST /api/open', { all: true })] } });`;
+    await matcha.call({ ...agent, environments: 'all' }, 'manifest.set', { code });
+    const done = await run(`
+      const shop = on('shop.example.com');
+      await shop.open('/new');
+      await shop.type('Title', 'Green tea');
+      await shop.choose('Size', 'Large');
+      await shop.click('Save');
+      await on('notes.test').open();
+      return shop.wait('Saved');`);
+    expect(done.problems).toEqual([]);
+    expect(browser.open.mock.calls.map(([url]) => url)).toEqual(['https://shop.example.com/new']);
+    expect(done.did).toEqual(
+      ['go', 'fill ×2', 'click']
+        .map((one) => `shop.example.com ${one}`)
+        .concat(['notes.test open', 'shop.example.com see']),
+    );
+    expect(sent()).toEqual([['POST', 'https://notes.test/api/open', { all: { all: true } }]]);
+  });
+
   it.each([
     [
       `await on('evil.test').get('/x', { a: 'a' })`,
@@ -431,6 +454,49 @@ describe('an automation', () => {
 
     const last = await run(`await on('shop.example.com').send('POST /rows', { title: 'a' });`);
     expect(last.problems[0]?.problem).toContain('that does not say if it worked');
+  });
+
+  it('sends the form of one page after the other, as long as each leads on', async () => {
+    const { browser, run } = await start();
+    const taken = ({ address }: { address: string }) => ({
+      ...answer({ url: address, instead: 'Order' }),
+      ...{ isTaken: true, whole: { page: address.replace('/edit', ''), title: 'Order' } },
+    });
+    browser.send.mockImplementation(async (wanted) => taken(wanted));
+    const body = `
+      const shop = on('shop.example.com');
+      const all = [];
+      for (const id of [7, 8]) all.push(await shop.send(\`/orders/\${id}/edit\`, { State: 'Late' }));
+      return all;`;
+    const done = await run(body);
+    expect(done).toMatchObject({
+      ...{ problems: [], did: ['shop.example.com send ×2'] },
+      data: [
+        {
+          rows: [
+            { page: 'https://shop.example.com/orders/7', title: 'Order' },
+            { page: 'https://shop.example.com/orders/8', title: 'Order' },
+          ],
+        },
+      ],
+    });
+    expect(browser.send.mock.calls[0]?.[0]).toMatchObject({
+      ...{ address: 'https://shop.example.com/orders/7/edit', isOfPage: true },
+      body: {
+        of: { all: { State: 'Late' } },
+        rest: { page: 'https://shop.example.com/orders/7/edit' },
+      },
+    });
+
+    // The same form again means that something was wrong with it.
+    browser.send.mockReset();
+    browser.send.mockImplementation(async ({ address }) => ({
+      ...answer({ url: address, instead: 'Order' }),
+      complaints: ['State is not free.'],
+    }));
+    const not = await run(body);
+    expect(browser.send).toHaveBeenCalledTimes(1);
+    expect(not.problems[0]?.problem).toContain('State is not free.');
   });
 
   it('leaves what still waits for its turn, once nothing more should be sent', async () => {

@@ -349,6 +349,7 @@ describe('doing steps', () => {
       Cup: { close: [], fields: [] },
       'Find, to set': { close: ['Find a shop'] },
       'Find, to click': button('e9'),
+      '(#town)': { close: [], fields: ['Your town'] },
     });
     for (const [step, problem] of [
       ['Search=tea', 'To press there is "Search all teas", and that may open one.'],
@@ -356,6 +357,7 @@ describe('doing steps', () => {
       ['Shop=Oslo', 'No field here is called "Shop". The fields here: "Your town", "Note".'],
       ['Cup=small', 'There is no field here.'],
       ['Find=tea', '"Find" is something to press, not a field. These fields come close: "Find a'],
+      ['(#town)=Oslo', 'CSS is only to read, with get. The fields here: "Your town".'],
     ] as const) {
       expect((await run(step)).problems[0]?.problem, step).toContain(problem);
     }

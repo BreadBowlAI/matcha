@@ -2,6 +2,7 @@ import {
   type Asking,
   type Automation,
   blanksOf,
+  framed,
   groupsIn,
   isAsking,
   isItsOwn,
@@ -75,6 +76,8 @@ const WORDS = {
 } as const;
 type Word = keyof typeof WORDS;
 const isWord = (word: string): word is Word => Object.hasOwn(WORDS, word);
+/** The commands that do the same. Whoever has used those writes them here too. */
+const SAME: Record<string, Word> = { open: 'go', type: 'fill', choose: 'fill', wait: 'see' };
 /** What changes nothing, so that it can be done again. */
 const READS: string[] = ['go', 'see', 'has', 'look', 'get', 'close'];
 
@@ -96,7 +99,8 @@ export async function runAutomation(
     ...how
   }: Omit<InputOf<'run'>, 'env' | 'why' | 'code'> & { code: string },
 ): Promise<Ran & { what: string }> {
-  const automation = readAutomation(await parts.room.plain(code));
+  const whole = framed(code);
+  const automation = readAutomation(await parts.room.plain(whole.code), whole.isBare);
   const given = automation.blanks.map((one) => one.name);
   const table = rowsIn(
     { name, blanks: given, takesAll: automation.takesAll, words: blanks },
@@ -111,19 +115,19 @@ export async function runAutomation(
   });
   // What is too much is only known with all of them.
   const max = table ? ALL : how.max;
-  const whole = new Automaton(parts, automation, { name, code, seconds: how.seconds, max });
+  const automaton = new Automaton(parts, automation, { name, code, seconds: how.seconds, max });
   try {
-    await whole.start();
-    if (!table) return whole.about(await whole.run(all[0] ?? {}));
+    await automaton.start();
+    if (!table) return automaton.about(await automaton.run(all[0] ?? {}));
     const { numbers } = table;
     const values = new Map(table.rows.map((row, at) => [row, all[at] ?? {}]));
     const said: string[] = [];
     const done = await forEach({
       ...{ rows: table.rows, numbers, unused: table.unused, names: [], isAsked: true },
       ...{ url: finishAddress(automation.sites[0] ?? ''), max: how.max },
-      atOnce: () => (whole.usesPages ? PAGES : QUESTIONS),
+      atOnce: () => (automaton.usesPages ? PAGES : QUESTIONS),
       run: async (row, hears) => {
-        const ran = await whole.run(values.get(row) ?? {}, hears);
+        const ran = await automaton.run(values.get(row) ?? {}, hears);
         const which = whichRows([numbers[table.rows.indexOf(row)] ?? 0]);
         said.push(...(ran.said ?? []).map((line) => `${which}: ${line}`));
         // Only where the first one got stuck, someone wants to look.
@@ -131,9 +135,9 @@ export async function runAutomation(
         return ran;
       },
     });
-    return whole.about({ ...done, said: said.slice(0, MOST_SAID) });
+    return automaton.about({ ...done, said: said.slice(0, MOST_SAID) });
   } finally {
-    await whole.close();
+    await automaton.close();
   }
 }
 
@@ -392,8 +396,9 @@ class Automaton {
       const word = asked.word.slice(0, MOST_IN_NAME);
       place = placeOf(run, asked.at, this.#siteOf(asked.site));
       place.lastAt = Date.now();
-      return isWord(word)
-        ? await this.#word(run, place, { word, given, line })
+      const known = isWord(word) ? word : await this.#sameAs(word, place.site);
+      return known
+        ? await this.#word(run, place, { word: known, given, line })
         : await this.#shortcut(run, place, { name: word, given });
     })();
     run.busy.add(work);
@@ -413,6 +418,14 @@ class Automaton {
       run.busy.delete(work);
       run.lastAt = Date.now();
     }
+  }
+
+  /** A shortcut can have such a name too, and then it is that one. */
+  async #sameAs(word: string, site: string): Promise<Word | undefined> {
+    const same = Object.hasOwn(SAME, word) ? SAME[word] : undefined;
+    if (!same) return undefined;
+    const all = await this.#parts.known(finishAddress(site));
+    return all.some(({ name }) => name === word) ? undefined : same;
   }
 
   /** Only those at the top. So whoever reads that line knows where it can go. */

@@ -59,6 +59,13 @@ export function answerData({ url, request, response, page, redirect, json }: Ask
       );
     case '/data/books':
       return json(200, shop);
+    // The same for a spreadsheet. The second one only says that it is one.
+    case '/data/books.csv':
+    case '/data/odd.csv': {
+      const rows = '\uFEFFid,Full title,note\nb1,"Good, Omens","Two\nlines"\nb2,Mort,\n';
+      response.writeHead(200, { 'content-type': 'text/csv; header=present' });
+      return void response.end(url.pathname === '/data/odd.csv' ? 'a,b\n1,2,3\n' : rows);
+    }
     // Loses the connection twice, like a computer that changes to another network.
     case '/data/shaky': {
       const lost = (lostFor.get(query) ?? 0) + 1;

@@ -159,7 +159,8 @@ Put this in your agent's instructions, or copy [`skills/matcha`](skills/matcha/S
 
 That is all. The [guide](apps/cli/guide.md) is built in, so it always matches the version you have.
 
-Does your agent take tools (MCP)? Then it can have Matcha as one, with the same commands, and it needs no instructions:
+Does your agent take tools (MCP)? Then give it Matcha as one. It has the same commands, needs no instructions, and is the best way
+when your agent writes [programs](docs/14-automations.md):
 
 ```sh
 claude mcp add --scope user matcha -- matcha mcp      # in Claude Code

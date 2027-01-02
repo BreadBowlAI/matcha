@@ -30,16 +30,21 @@ import { checkAddress } from '@matcha/courier';
 import {
   type Along,
   type Asking,
+  aboutForm,
   addressOf,
   along,
+  buttonOf,
   type Field,
+  type FormOf,
+  filledForm,
   groupOf,
   isItsOwn,
   isLent,
-  pairsOf,
+  isPage,
   restOf,
   type Sending,
   type Wanted,
+  withFields,
   withForm,
   writtenOut,
 } from '@matcha/manifest';
@@ -47,7 +52,7 @@ import { MatchaError, sameSite } from '@matcha/protocol';
 import type { BrowserContext, ElementHandle, Page, Request, Response } from 'playwright-core';
 import { BlankPages } from './blank-pages.ts';
 import { readAttributes, readElements, type Written } from './elements.ts';
-import { hasKept, hasSame, type Rest, readForm, readRest, textOn } from './form.ts';
+import { hasKept, hasSame, type Rest, readComplaints, readForm, readRest, textOn } from './form.ts';
 import { Lending } from './lending.ts';
 import { fileIn, Loading, outlineOf } from './loading.ts';
 import { type Taken, takePieces } from './pieces.ts';
@@ -73,6 +78,9 @@ const DOUBT_MS = 600;
 /** What a page has lent can be too old. For what is sent only once, that would be a pity. */
 const LENT_MS = 5 * 60_000;
 const BIGGEST_BODY = 10_000_000;
+/** Forms to name, and letters about them, for someone who did not ask for it. */
+const MOST_FORMS = 3;
+const MOST_OF_FORM = 1_500;
 /** How much of the words before something is enough to find it by. */
 const BEFORE = 60;
 /** Enough for long lists, without hammering a site. */
@@ -342,12 +350,17 @@ export class Reader {
   }
 
   /** All that a browser would send for the form of this page that goes there, when nobody has touched it. */
-  untouched({ html, url }: Fresh, to: string, names: string[]) {
+  async untouched(fresh: Fresh, to: string | undefined, names: string[]) {
+    const [best] = await this.#formsOf(fresh, to, names);
+    return best;
+  }
+
+  #formsOf({ html, url }: Fresh, to?: string, names: string[] = []): Promise<Rest[]> {
     return this.#blank.on(url, (page) => page.evaluate(readRest, { html, url, to, names }));
   }
 
   /** The same for the page at this address, the way it is now. */
-  async #formAt(page: string, to: string, names: string[], only?: Only): Promise<Rest> {
+  async #formAt(page: string, to: string | undefined, names: string[], only?: Only) {
     // Like someone who has its address, and comes from nowhere. Many forms remember where that was, and lead back.
     const asked = { address: page, headers: { accept: A_PAGE }, only };
     const { status, text, url } = await this.ask(asked, NOWHERE);
@@ -360,18 +373,69 @@ export class Reader {
     if (form) return form;
     const at = new URL(url).pathname;
     const moved = at === pathname ? '' : ` It leads to ${at}, so maybe someone has to sign in.`;
-    const problem = `${pathname} has no form for ${new URL(to).pathname}, so nothing was sent.${moved}`;
+    const which =
+      to === undefined ? 'that can be sent without its code' : `for ${new URL(to).pathname}`;
+    const problem = `${pathname} has no form ${which}, so nothing was sent.${moved}`;
     throw new MatchaError('NOT_FOUND', problem, { next: `open ${host}${pathname}` });
   }
 
+  /** What someone says about a form, in what the site calls it. */
+  async #filledIn(form: Rest, { page, fields, isSure }: FormOf) {
+    const put = filledForm(form, fields, isSure === true);
+    if (!('problem' in put)) return put;
+    return this.#notThat(page, put.problem);
+  }
+
+  async #notThat(page: string, problem: string): Promise<never> {
+    const { host, pathname } = new URL(page);
+    const why = await this.#hideText(`Nothing was sent. The form on ${pathname}: ${problem}`, page);
+    throw new MatchaError('NOT_FOUND', why, { next: `open ${host}${pathname}` });
+  }
+
+  /** The form of a page, filled in, and where its button sends it. */
+  async #formOf(rest: FormOf, only: Only | undefined) {
+    const { page, fields } = rest;
+    const form = await this.#formAt(page, undefined, Object.keys(fields), only);
+    const { all, pressed } = await this.#filledIn(form, rest);
+    const its = buttonOf(form, pressed);
+    if ('problem' in its) return this.#notThat(page, its.problem);
+    const { button } = its;
+    const to = this.#check(button?.to ?? form.to);
+    const why = whyNot(to, new URL(page).host, only);
+    if (why !== undefined) {
+      return this.#notThat(
+        page,
+        `it goes to ${new URL(to).host}, and Matcha does not go there.${why}`,
+      );
+    }
+    const pairs: Rest['pairs'] = [
+      ...form.pairs,
+      ...(button?.name ? [[button.name, button.value] as [string, string]] : []),
+    ];
+    return { form: { ...form, pairs }, fields: all, to };
+  }
+
+  /** The forms of a page, with the step that sends them. Undefined when there is nothing to fill in. */
+  async formsOn(html: string, url: string): Promise<string | undefined> {
+    const all = (await this.#formsOf({ html, url })).filter(({ fields }) => fields.length > 0);
+    if (all.length === 0) return undefined;
+    const { pathname, search } = new URL(url);
+    const step = `send(${JSON.stringify(pathname + search)}, { … })`;
+    const names = all.slice(0, MOST_FORMS).map(aboutForm);
+    const text = `To fill in a form there and send it: ${step}, with ${names.join('. Or with ')}`;
+    return (await this.#hideText(text, url)).slice(0, MOST_OF_FORM);
+  }
+
+  /** What a page says went wrong. Nothing of that page runs. */
+  async complaints(html: string, url: string): Promise<string[]> {
+    const texts = await this.#blank.on(url, (page) => page.evaluate(readComplaints, html));
+    return Promise.all(texts.map((text) => this.#hideText(text, url)));
+  }
+
   /** Was it saved? The page with the form says what is there now, whoever asks. */
-  async #keeps(
-    { page, fields }: NonNullable<ReturnType<typeof restOf>>,
-    to: string,
-    only: Only | undefined,
-  ) {
+  async #keeps({ page, fields }: FormOf, to: string, only: Only | undefined) {
     const form = await this.#formAt(page, to, Object.keys(fields), only).catch(() => undefined);
-    return form !== undefined && hasKept(form, pairsOf(fields));
+    return form !== undefined && hasKept(form, fields);
   }
 
   /** What a page says that came back, for whoever looks for some words there. Nothing of that page runs. */
@@ -388,7 +452,18 @@ export class Reader {
    */
   async #ready(
     { headers, query, body }: Along,
-    { only, ...where }: { method: string; address: string; ms?: number; only: Only | undefined },
+    {
+      only,
+      form: given,
+      ...where
+    }: {
+      method: string;
+      address: string;
+      ms?: number;
+      only: Only | undefined;
+      /** The form that is meant, when someone has looked at it already, and has put in there what it gets. */
+      form?: Rest | undefined;
+    },
   ) {
     const { method, address } = where;
     const what = { headers, ...(query && { query }), ...(body !== undefined && { body }) };
@@ -401,16 +476,28 @@ export class Reader {
         `The page that should lend something is on ${host} now.`,
       );
     }
-    const rest = restOf(filled);
-    const form = rest && (await this.#formAt(rest.page, address, Object.keys(rest.fields), only));
-    const written = writtenOut(form ? withForm(filled.body, groupOf(form.pairs)) : filled.body);
-    const said = Object.entries(filled.headers).map(([name, value]) => [name.toLowerCase(), value]);
+    const said = restOf(filled);
+    const form =
+      said && (given ?? (await this.#formAt(said.page, address, Object.keys(said.fields), only)));
+    const rest = form && {
+      ...said,
+      ...(!given && { fields: (await this.#filledIn(form, said)).all }),
+    };
+    const written = writtenOut(
+      rest
+        ? withForm(filled.body, groupOf(form.pairs), rest.fields, given?.isInParts)
+        : filled.body,
+    );
+    const named = Object.entries(filled.headers).map(([name, value]) => [
+      name.toLowerCase(),
+      value,
+    ]);
     const how: How = {
       method,
       headers: {
         ...(written && { 'content-type': written.type }),
         ...(form && { accept: A_PAGE }),
-        ...(Object.fromEntries(said) as Record<string, string>),
+        ...(Object.fromEntries(named) as Record<string, string>),
       },
       ...(written && { body: written.text }),
       credentials: isOther ? 'omit' : 'include',
@@ -432,15 +519,18 @@ export class Reader {
    * With `same`, that has to be in the form of the page. If it has something else there, nothing is sent.
    */
   async send(
-    { address, method, only, ...what }: For<Sending>,
+    { address, method, only, isOfPage, ...wanted }: For<Sending>,
     same: Record<string, string> = {},
   ): Promise<Answered> {
-    const first = this.#check(address);
-    const { host } = new URL(first);
+    const { host } = new URL(this.#check(address));
+    const its = restOf(wanted);
+    const ready = isOfPage && its ? await this.#formOf(its, only) : undefined;
+    const what = ready ? withFields(wanted, ready.fields) : wanted;
+    const first = ready?.to ?? this.#check(address);
     let at = first;
     for (let hops = 0; hops < MOST_HOPS; hops++) {
       const { from, how, to, rest, form, forget } = await this.#ready(what, {
-        ...{ method, address: at, ms: LENT_MS, only },
+        ...{ method, address: at, ms: LENT_MS, only, form: ready?.form },
       });
       if (form && !hasSame(form.pairs, same))
         return { url: at, status: 0, text: '', isOther: true };
@@ -449,7 +539,12 @@ export class Reader {
       const { to: on, ...answer } = await this.#blank.on(from.page, send, from.host);
       const { status } = answer;
       if (REFUSED.includes(status)) forget?.();
-      if (on === undefined) return { ...answer, url: withoutLent(answer.url, what) };
+      if (on === undefined) {
+        const url = withoutLent(answer.url, what);
+        // No other page came, so only the form itself can tell.
+        const isShown = ready && rest && status < 400 && isPage(answer.text);
+        return { ...answer, url, ...(isShown && { isKept: await this.#keeps(rest, first, only) }) };
+      }
       const next = new URL(on, to);
       const why = whyNot(next.href, host, only);
       if (why !== undefined) {
@@ -464,7 +559,7 @@ export class Reader {
         if (seen && seen.status < 400) {
           // Many sites lead back to the form when it was taken, and also when it was not.
           const isBack = rest && new URL(rest.page).pathname === new URL(seen.url).pathname;
-          const isKept = isBack ? await this.#keeps(rest, address, only) : undefined;
+          const isKept = isBack ? await this.#keeps(rest, first, only) : undefined;
           return { ...seen, hasLed: true, ...(isKept !== undefined && { isKept }) };
         }
         const why = seen ? `answered ${seen.status}` : 'did not open';
@@ -707,7 +802,8 @@ export class Reader {
         const said = { accept, ...headers };
         try {
           const response = await fetch(address, { ...from, ...rest, headers: said, signal });
-          return { url: response.url, status: response.status, text: await response.text() };
+          const type = response.headers.get('content-type') ?? '';
+          return { url: response.url, status: response.status, type, text: await response.text() };
         } catch {
           return undefined;
         }

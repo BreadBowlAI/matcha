@@ -100,6 +100,25 @@ describe('sending something to a site', () => {
     expect(readManifest(again)).toEqual(readManifest(code(odd)));
   });
 
+  it('can be the form of a page, which knows by itself where it goes', () => {
+    const step = `send('/orders/{id}/edit', { Status: '{status}', Tags: ['a', 'b'], Gift: true }, { read: { saved: '(.notice)' } })`;
+    expect(only(step)).toEqual({
+      ...{ do: 'send', method: 'POST', address: '/orders/{id}/edit', isOfPage: true, headers: {} },
+      fields: { saved: ['(.notice)', 0, '@text'] },
+      body: {
+        ...{ written: 'form', rest: { page: '/orders/{id}/edit' }, isSure: true },
+        of: { all: { Status: '{status}', Tags: ['a', 'b'], Gift: true } },
+      },
+    });
+    expect(blanksOf(tell(`[${step}]`))).toEqual(['id', 'status']);
+    expect(writeAsking(only(step))).toBe(step);
+    const values = { id: '7', status: 'Sent' };
+    expect(filled(only(step), values)).toMatchObject({
+      ...{ address: '/orders/7/edit', isOfPage: true },
+      body: { of: { all: { Status: 'Sent' } }, rest: { page: '/orders/7/edit' } },
+    });
+  });
+
   it('needs a value for each blank, except for what an earlier step reads', () => {
     expect(blanksOf(tell(all))).toEqual(['post', 'name', 'text', 'tag']);
   });
@@ -139,6 +158,9 @@ describe('sending something to a site', () => {
       `send('/api', {})`,
       '"/api" does not begin with POST, PUT, PATCH, DELETE and then the address',
     ],
+    [`send('/api')`, "Or send the form of a page: send('/orders/12/edit', { Status: 'Sent' })"],
+    [`send('/api', { a: { b: 'c' } })`, 'To send the form of a page, write it like: send('],
+    [`send('https://evil.example/a', { a: 'b' })`, 'is no page of shop.example'],
     [`send('post /api', {})`, '"post /api" does not begin with'],
     [`send('GET /api')`, 'send(…) is not for asking. Write it like: get('],
     [`send('POST api', {})`, '"api" is not an address of this site'],
@@ -259,11 +281,15 @@ describe('what a page has sent', () => {
       ['tag', '1'],
       ['tag', '2'],
     ]);
-    expect(writtenOut(withForm(put.body, form))?.text).toBe('key=a%2Bb&price=9&tag=1&tag=2');
+    expect(writtenOut(withForm(put.body, form, restOf(put)?.fields ?? {}))?.text).toBe(
+      'key=a%2Bb&price=9&tag=1&tag=2',
+    );
     // Nothing for a name takes away what the page has there, like a box that is not ticked any more.
     const none = `send('POST /tea/{id}', form({ tag: [] }, page('/tea/{id}/edit')))`;
     expect(writeAsking(only(none))).toBe(none);
-    expect(writtenOut(withForm(only(none).body, form))?.text).toBe('key=a%2Bb&price=5');
+    expect(
+      writtenOut(withForm(only(none).body, form, restOf(only(none))?.fields ?? {}))?.text,
+    ).toBe('key=a%2Bb&price=5');
     const inParts = `send('POST /tea', parts({ price: '{price}' }, page('/tea/new')))`;
     expect(writeAsking(only(inParts))).toBe(inParts);
   });

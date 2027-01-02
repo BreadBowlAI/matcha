@@ -7,13 +7,15 @@ import { startTestSite, type TestSite } from './site.ts';
 export function formsContract(name: string, makeHost: () => Promise<RunnerHost>): void {
   describe.concurrent(`${name} sends the form of a page`, () => {
     let site: TestSite;
+    /** Only for what someone fills in by hand. All of these run at the same time. */
+    let other: TestSite;
     let host: RunnerHost;
     let count = 0;
 
     beforeAll(async () => {
-      [site, host] = await Promise.all([startTestSite(), makeHost()]);
+      [site, other, host] = await Promise.all([startTestSite(), startTestSite(), makeHost()]);
     });
-    afterAll(() => site?.close());
+    afterAll(() => Promise.all([site?.close(), other?.close()]));
 
     const it = test
       // biome-ignore lint/correctness/noEmptyPattern: Vitest wants to see the braces.
@@ -266,6 +268,108 @@ export function formsContract(name: string, makeHost: () => Promise<RunnerHost>)
       const right = { same: { kind: '5' } };
       expect(await send(runner, { note: 'x' }, { to }, right)).not.toHaveProperty('isOther');
       expect(posts()).toBe(1);
+    });
+
+    /** The way that someone writes it, who has only seen the page. */
+    const fillIn = (
+      runner: Runner,
+      page: string,
+      all: Record<string, string | boolean | string[]>,
+    ) => {
+      const address = `${other.origin}/forms${page}`;
+      const body = { written: 'form', of: { all }, rest: { page: address }, isSure: true } as const;
+      const how = {
+        method: 'POST',
+        isOfPage: true,
+        isWhole: true,
+        fields: {},
+        headers: {},
+      } as const;
+      return runner.send({ ...how, address, body });
+    };
+
+    it('fills in a form by the names that the page shows', async ({ runner }) => {
+      await runner.open(other.origin);
+      const changed = { 'kind:': 'white', Note: 'Say "hi" & wait', 'Sold out': true };
+      expect(await fillIn(runner, '/teas/14/edit', changed)).toMatchObject({
+        ...{ status: 200, isTaken: true },
+        whole: { page: '/forms/teas/14/edit', title: 'Sencha' },
+      });
+      const tea = { name: 'Sencha', kind: '8', note: 'Say "hi" & wait' };
+      expect(other.book.teas.get('14')).toEqual({ ...tea, isSold: true });
+      // What the site calls it is right too. And something can be taken away.
+      const off = { kind: '3', 'Sold out': false };
+      expect(await fillIn(runner, '/teas/14/edit', off)).toMatchObject({ isTaken: true });
+      expect(other.book.teas.get('14')).toEqual({ ...tea, kind: '3', isSold: false });
+      const made = await fillIn(runner, '/teas/new', { Name: 'Hojicha', Kind: 'Green' });
+      expect(made).toMatchObject({ isTaken: true, whole: { title: 'Your tea' } });
+    });
+
+    it('says what a form has, and sends nothing, when something is not in there', async ({
+      runner,
+    }) => {
+      await runner.open(other.origin);
+      const posts = () => other.seen.filter((one) => one.startsWith('POST /forms/teas/11')).length;
+      const wrong = async (all: Record<string, string>) =>
+        fillIn(runner, '/teas/11/edit', all).then(
+          () => 'sent',
+          (error: Error) => error.message,
+        );
+      const has =
+        'It has "Name", "Kind" ("Green", "Black", "White", "---------"), "Note", "Sold out".';
+      expect(await wrong({ Note: 'x', Comment: 'y' })).toBe(
+        `Nothing was sent. The form on /forms/teas/11/edit: It has no "Comment". ${has}`,
+      );
+      expect(await wrong({ Kind: 'Red' })).toContain(
+        '"Kind" has no "Red". It has "Green", "Black"',
+      );
+      const address = `${other.origin}/forms/teas/11/edit`;
+      const { there } = await runner.get({ address, isWhole: true, fields: {}, headers: {} });
+      const step = 'send("/forms/teas/11/edit", { … })';
+      expect(there?.at(-1)).toBe(
+        `To fill in a form there and send it: ${step}, with ${has.slice('It has '.length, -1)}`,
+      );
+      await expect(fillIn(runner, '/labels/new', { Title: 'x' })).rejects.toThrow(
+        'has no form that can be sent without its code, so nothing was sent.',
+      );
+      expect(posts()).toBe(0);
+    });
+
+    it('does not say that it worked when the form comes back', async ({ runner }) => {
+      await runner.open(other.origin);
+      const answer = await fillIn(runner, '/teas/16/edit', { Name: '' });
+      expect(answer).toMatchObject({ status: 200, complaints: ['Fill in all of it.'] });
+      expect(answer).not.toHaveProperty('isTaken');
+      expect(answer).not.toHaveProperty('whole');
+      other.book.ways.set('16', 'only says so');
+      expect(await fillIn(runner, '/teas/16/edit', { Note: 'x' })).not.toHaveProperty('isTaken');
+    });
+
+    it('presses the button that someone says, and goes to no other site', async ({ runner }) => {
+      await runner.open(other.origin);
+      const notes = { State: 'today', notes: 'Call them', 'It is a gift': false, Speed: 'Fast' };
+      await expect(fillIn(runner, '/orders/7/edit', notes)).rejects.toThrow(
+        'It has more than one button: "Close it", "Save". Say which one',
+      );
+      await expect(
+        fillIn(runner, '/orders/7/edit', { ...notes, Name: 'Ada', Save: true }),
+      ).rejects.toThrow('It calls more than one thing "Name". Say which one: "first", "last".');
+      await expect(fillIn(runner, '/orders/7/edit', { State: 'sent', Save: true })).rejects.toThrow(
+        '"State *" has no "sent". It has "New", "Sent today", "Sent back".',
+      );
+      await expect(fillIn(runner, '/orders/8/edit', { ...notes, Save: true })).rejects.toThrow(
+        'it goes to other.test, and Matcha does not go there.',
+      );
+      expect(other.book.orders).toEqual([]);
+      const done = await fillIn(runner, '/orders/7/edit', { ...notes, Save: true });
+      expect(done).toMatchObject({ isTaken: true, whole: { page: '/forms/orders/7' } });
+      const [sent = ''] = other.book.orders;
+      const parts = [...sent.matchAll(/name="([^"]+)"\r\n\r\n(.*)\r\n/g)];
+      expect(parts.map(([, name, value]) => `${name}=${value}`)).toEqual([
+        ...['order[state]=2', 'order[notes]=Call them', 'order[gift]=0', 'speed=f'],
+        ...['first=', 'last=', 'status=keep'],
+      ]);
+      expect(other.book.orders).toHaveLength(1);
     });
 
     it('does not take it for done when the site shows the form again', async ({ runner }) => {

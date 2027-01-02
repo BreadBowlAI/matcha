@@ -26,6 +26,15 @@ export function readTable(text: string): Row[] {
   return rows;
 }
 
+/** A table that a site gives. Undefined when it is none after all. */
+export function tableIn(text: string): Row[] | undefined {
+  try {
+    return readTable(text);
+  } catch {
+    return undefined;
+  }
+}
+
 const wrong = (problem: string) => new MatchaError('BAD_INPUT', problem, { next: 'docs many' });
 
 function fromCsv(text: string): Row[] {

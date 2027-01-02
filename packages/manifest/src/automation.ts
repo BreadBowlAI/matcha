@@ -23,18 +23,42 @@ export default automation(['shop.example.com'], async ({ month }) => {
   …
 });`;
 
-const mistake = (problem: string, node?: AnyNode) => {
-  const line = node?.loc?.start.line;
-  return new MatchaError('BAD_INPUT', line ? `Line ${line}: ${problem}` : problem, {
+const mistake = (problem: string, node?: AnyNode, line = node?.loc?.start.line) =>
+  new MatchaError('BAD_INPUT', line ? `Line ${line}: ${problem}` : problem, {
     next: 'docs automations',
   });
-};
+const notThere = (from: string) =>
+  `An automation can only import from 'matcha', and not from ${JSON.stringify(from)}. It runs by itself, with no files and no packages.`;
+
+/** What is meant to be kept says what it is. */
+const isFramed = (code: string) => /^\s*export\b/m.test(code);
+const OWN_IMPORT = /^[ \t]*import\s*\{[\w\s,]*\}\s*from\s*(['"])matcha\1;?/gm;
+const OTHER_IMPORT = /^[ \t]*import\b[^'"]*(['"])(.*?)\1/m;
+const linesOf = (text: string) => text.replaceAll(/[^\n]/g, '');
+
+/**
+ * What someone only needs now is just its lines. So this puts around them what a file has, and each line stays where
+ * it is. `isBare` is for `readAutomation`: such a program has no list of sites at its top.
+ */
+export function framed(code: string): { code: string; isBare: boolean } {
+  if (isFramed(code)) return { code, isBare: false };
+  const lines = code.replaceAll(OWN_IMPORT, linesOf);
+  const other = OTHER_IMPORT.exec(lines);
+  if (other) {
+    const [, , from = ''] = other;
+    const why =
+      from === 'matcha' ? 'Leave out the import. All words are there already.' : notThere(from);
+    throw mistake(why, undefined, linesOf(lines.slice(0, other.index)).length + 1);
+  }
+  const before = `import { ${WORDS.join(', ')} } from 'matcha'; export default automation([], async () => {`;
+  return { code: `${before} ${lines}\n});`, isBare: true };
+}
 
 /**
  * Reads what an automation says about itself, without running it: which sites it is for, and what it has to be
  * told. What it does in there is its own affair, because it runs where it can reach nothing else.
  */
-export function readAutomation(code: string): Automation {
+export function readAutomation(code: string, isBare = false): Automation {
   const { body } = parsed(code);
   const changes: { from: number; to: number; text: string }[] = [];
   let found: Omit<Automation, 'code'> | undefined;
@@ -43,7 +67,7 @@ export function readAutomation(code: string): Automation {
       changes.push({ from: node.start, to: node.end, text: importOf(node) });
     } else if (node.type === 'ExportDefaultDeclaration') {
       const made = node.declaration;
-      found = aboutIt(made as Expression);
+      found = aboutIt(made as Expression, isBare);
       changes.push({ from: node.start, to: made.start, text: 'matcha.found = ' });
     } else if (/^Export/.test(node.type)) {
       throw mistake('An automation has only one export: export default automation(…)', node);
@@ -71,19 +95,14 @@ function parsed(code: string) {
 function changed(code: string, changes: { from: number; to: number; text: string }[]): string {
   let text = code;
   for (const { from, to, text: next } of changes.toReversed()) {
-    const lines = text.slice(from, to).replaceAll(/[^\n]/g, '');
-    text = text.slice(0, from) + next + lines + text.slice(to);
+    text = text.slice(0, from) + next + linesOf(text.slice(from, to)) + text.slice(to);
   }
   return text;
 }
 
 function importOf(node: Extract<AnyNode, { type: 'ImportDeclaration' }>): string {
   if (node.source.value !== 'matcha') {
-    const from = JSON.stringify(node.source.value);
-    throw mistake(
-      `An automation can only import from 'matcha', and not from ${from}. It runs by itself, with no files and no packages.`,
-      node,
-    );
+    throw mistake(notThere(String(node.source.value)), node);
   }
   const names = node.specifiers.map((one) => {
     const name = one.type === 'ImportSpecifier' ? nameOf(one.imported) : '*';
@@ -101,13 +120,14 @@ const nameOf = (node: Expression | Pattern | AnyNode): string =>
   node.type === 'Identifier' ? node.name : node.type === 'Literal' ? String(node.value) : '';
 
 /** automation(['stripe.com', 'notion.so'], async ({ month }) => { … }) */
-function aboutIt(node: Expression): Omit<Automation, 'code'> {
+function aboutIt(node: Expression, isBare: boolean): Omit<Automation, 'code'> {
   const isCall = node.type === 'CallExpression' && nameOf(node.callee) === 'automation';
   const [sites, work, ...others] = isCall ? node.arguments : [];
   const isWork = work?.type === 'ArrowFunctionExpression' || work?.type === 'FunctionExpression';
   if (sites?.type !== 'ArrayExpression' || !isWork || others.length > 0) {
     throw mistake(`Write it like this:\n${LIKE}`, node);
   }
+  if (isBare) return { sites: sitesUsed(work as AnyNode), ...givenTo(work) };
   const named = sites.elements.map((one) => {
     // Plain words, so that nobody has to work out where it goes.
     if (one?.type === 'Literal' && typeof one.value === 'string') return siteCalled(one.value);
@@ -115,6 +135,50 @@ function aboutIt(node: Expression): Omit<Automation, 'code'> {
   });
   if (named.length === 0) throw mistake('Name the sites that it is for.', sites);
   return { sites: [...new Set(named)], ...givenTo(work) };
+}
+
+/**
+ * Each `on('shop.example.com')` in there. What a page says must never decide where a program goes, so a name that is
+ * only known while it runs is none.
+ */
+function sitesUsed(work: AnyNode): string[] {
+  const named = new Map<string, Expression>();
+  const used: Expression[] = [];
+  for (const node of nodesIn(work)) {
+    if (node.type === 'VariableDeclaration' && node.kind === 'const') {
+      for (const { id, init } of node.declarations) if (init) named.set(nameOf(id), init);
+    }
+    if (node.type !== 'CallExpression' || nameOf(node.callee) !== 'on') continue;
+    const [site] = node.arguments;
+    used.push(site && site.type !== 'SpreadElement' ? site : node);
+  }
+  if (used.length === 0) {
+    throw mistake(`It says no site. Begin with one: const shop = on('shop.example.com');`);
+  }
+  const sites = used.map((one) => {
+    const text = textIn(one.type === 'Identifier' ? named.get(one.name) : one);
+    if (text !== undefined) return siteCalled(text);
+    throw mistake(`Say the site in quotes, like on('shop.example.com').`, one);
+  });
+  return [...new Set(sites)];
+}
+
+const textIn = (node: Expression | undefined): string | undefined => {
+  if (node?.type === 'Literal') return String(node.value);
+  const isPlain = node?.type === 'TemplateLiteral' && node.expressions.length === 0;
+  return isPlain ? (node.quasis[0]?.value.cooked ?? undefined) : undefined;
+};
+
+/** All that it is made of. Not one inside the other, because code can go very deep. */
+function nodesIn(start: AnyNode): AnyNode[] {
+  const all: AnyNode[] = [start];
+  for (const node of all) {
+    for (const part of Object.values(node).flat()) {
+      if (typeof part === 'object' && part !== null && typeof part.type === 'string')
+        all.push(part);
+    }
+  }
+  return all;
 }
 
 function givenTo({ params: [first] }: Func): Pick<Automation, 'blanks' | 'takesAll'> {

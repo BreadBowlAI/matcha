@@ -21,6 +21,18 @@ matcha run invoices.ts month=2027-01
 It is ordinary TypeScript: loops, "if", functions and types all work. Agents write this language better than any that we could
 make up, and so do people. What it can use besides is in `matcha docs automations`.
 
+For something that is done once, nobody needs a file. Then the program is typed right behind the command, and has no list of sites
+at the top. Each site stands in quotes where it is used, and those are the only ones that it can go to:
+
+```sh
+matcha run <<'END'
+const shop = on('shop.example.com');
+const late = (await shop.get('/api/orders?state=open')).filter((one) => one.days > 30);
+for (const { id } of late) await shop.send(`/orders/${id}/edit`, { State: 'Late' });
+return late.length;
+END
+```
+
 ## Two things, and a line between them
 
 | What                        | Where it is                     | What is in there                      | Whose it is                   |
@@ -33,7 +45,7 @@ automation. How a site does something changes when that site changes. What you w
 places, and when a site looks different tomorrow, one shortcut is put right, and all automations with it work again.
 
 It is the same few words everywhere: `go`, `click`, `fill`, `press`, `see`, `get` and `send`. What works in a command, works in a
-shortcut, and then in an automation.
+shortcut, and then in an automation. The names of the commands work too: `open`, `type`, `choose` and `wait`.
 
 | You want                                      | Take                                                                                  |
 | --------------------------------------------- | ------------------------------------------------------------------------------------- |
@@ -41,6 +53,26 @@ shortcut, and then in an automation.
 | The same steps for each row of a table        | `matcha do --each`. [That learns by itself](12-manifests.md#for-every-row-of-a-table) |
 | The same steps again next week                | A shortcut. `matcha keep` writes it                                                   |
 | To decide by what a page says, or a few sites | An automation                                                                         |
+
+## Through the plug-in, or in a terminal
+
+Both take the same program, and do the same. But many agents check each command before their terminal gets it, and some of those
+checks refuse code that has quotes and brackets in it. Each time that happens, an agent thinks again, and that takes longer than
+the whole program. [The plug-in](04-commands.md#http-and-mcp) gets the program as a text, so nothing is in its way. That makes it the
+better way for agents that write programs. In a terminal, a file always works: `matcha run late.ts`.
+
+## It fills in forms by what they say
+
+`send('/orders/7/edit', { State: 'Late' })` is for the form that is on that page. Matcha gets the page, fills in the form, and
+sends it to where the form goes. It never opens the page, so its code doesn't run, and that is why it is so fast.
+
+- **Things are called what the page calls them,** and so are the options: "Late", and not `state_id=4`.
+- **What nobody names goes along as it is,** also what nobody sees, like the token that most sites want back.
+- **It doesn't guess.** Is there no such name or option, more than one, or more than one button? Then nothing is sent, and it says
+  what there is.
+- **It knows if that worked** when the form leads to another page, or when the form says now what was sent. When the form comes
+  back, it says what the page complains about.
+- **A form that only the code of its page can send** has to be filled in on the page, with `fill` and `click`.
 
 ## It has no way out
 
@@ -60,6 +92,10 @@ your code ─║ a worker, in a page that allows nothing ║─║ a browser wit
 - **No passwords.** It is signed in where you are. `[secret: …]` can't go in.
 - **The sites stand at the top, in quotes.** So whoever reads the first lines knows where it can go. It can take what it sees on
   one of them to another one of them, so read which ones those are.
+- **Typed without a list at the top, the same holds.** The sites are read from the code before it runs. Each has to stand there
+  in quotes, like `on('shop.example.com')`. So nothing that a page says can be a site.
+- **CSS is only for reading.** In what `get` reads, each secret has been replaced before. On an open page it has not, and a program
+  could try out a key letter by letter: "is there a field that begins with an a?" So `fill` and `click` only take names that show.
 - **And a page doesn't lead it anywhere else.** A page can go on to another site by itself, open one in a new tab, or have
   one inside of it. Nothing of that is there for the program, unless that site stands at the top too: it can't read it, and
   can't press anything in it. While a program has a tab, pages of other sites in there are deaf: wherever a press or a text
@@ -77,7 +113,8 @@ your code ─║ a worker, in a page that allows nothing ║─║ a browser wit
 an agent reads every word of what comes back, and pays for it. A program reads for nothing. So let it look at everything, and give
 back only what someone has to know.
 
-What is secret is hidden in there too. And from a page it is always fields, like `{ title: '(h1)' }`: a page is made for eyes.
+What is secret is hidden in there too. And from a page it is always fields, like `{ title: '(h1)' }`: a page is made for eyes. Which ones
+there are, `get('/orders')` says by itself, and which forms.
 
 ## When something is not as it should be
 

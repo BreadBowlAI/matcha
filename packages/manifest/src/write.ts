@@ -76,9 +76,11 @@ export function writeAsking(step: Asking | Sending): string {
     ...(!isSending && body !== undefined ? [`body: ${sentOf(body)}`] : []),
   ];
   const to = quoted(method ? `${method} ${address}` : address);
-  const given = isSending
-    ? [to, ...(body !== undefined || more.length > 0 ? [sentOf(body ?? null)] : [])]
-    : [to, read];
+  const given = !isSending
+    ? [to, read]
+    : step.isOfPage
+      ? [quoted(address), sentOf(typeof body === 'object' && body && 'of' in body ? body.of : null)]
+      : [to, ...(body !== undefined || more.length > 0 ? [sentOf(body ?? null)] : [])];
   return `${step.do}(${[...given, ...(more.length > 0 ? [`{ ${more.join(', ')} }`] : [])].join(', ')})`;
 }
 
@@ -270,6 +272,15 @@ declare module 'matcha' {
       /** What to read from the answer. The steps after it can use it. */
       read?: Fields;
     },
+  ): Step;
+  /**
+   * Sends the form that is on a page, without opening that page: send('/orders/12/edit', { Status: 'Sent' }). Call
+   * things by the name that the page shows. What is not said stays as the page has it.
+   */
+  export function send(
+    page: \`/\${string}\` | \`https://\${string}\` | \`{\${string}\`,
+    fill: Record<string, Sent>,
+    more?: Along & { read?: Fields },
   ): Step;
   type Fields = Record<string, string | Record<string, string>>;
   interface Along {

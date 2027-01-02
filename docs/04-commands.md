@@ -214,7 +214,7 @@ The same commands, for agents and programs without a terminal.
 matcha look t1       POST /v1/look  {"tab":"t1"}       MCP tool "matcha"  {"commands":"look t1"}
 ```
 
-These are side doors. They come from the same list, so they can do the same, and say it in the same words.
+They come from the same list, so they can do the same, and say it in the same words.
 
 **MCP** is how many agents take tools. `matcha mcp` is one, on the computer of its agent. In Claude Code:
 
@@ -226,6 +226,8 @@ For other agents, let their settings start `matcha mcp`. On another machine it i
 
 - **One tool, not one for each command.** An agent reads about every tool that it has, also when it needs none. And one call
   takes many commands, one on each line.
+- **The best way for [programs](14-automations.md).** The command is `run`, and the program goes in `input`. Many agents check what goes
+  to their terminal, and refuse code with quotes and brackets in it. Here nothing is in its way.
 - **Nothing to read first.** What the tool says about itself is enough to begin. The rest is in `docs` and `help`.
 - **Pictures are in the answer.** On the command line, an agent has to open the file too.
 - **Files only from one folder, and only to it:** the project that the agent works on, or `--folder <path>`. What Matcha

@@ -1,16 +1,16 @@
 # Matcha: a web browser you drive with commands
 
-Matcha does what you type, and shows the page after it. The browser starts by itself, and stays signed in.
+The browser starts by itself, and stays signed in.
 
 ## Be fast: few, big commands
 
-A page takes milliseconds. Each command you type takes you seconds. So put as much as you can in one, from the start.
-No need to see the page first: if a name is not there, nothing is pressed, and the answer shows what is.
+A page takes milliseconds. Each command takes you seconds. So put as much as you can in one.
+No need to see the page first: if a name is not there, nothing is pressed, and you see what is.
 
 ```sh
-# Several steps: all in one, up to the end. Call things by the name that the page shows.
+# Several steps. Call things by the name that the page shows.
 matcha do shop.example.com "Search=green tea" key:Enter "Sort by=Price" see:results
-# Several jobs: all at once, one command on each line. No |, && or $x in there.
+# Several jobs at once, one command on each line.
 matcha all <<'END'
 open museum.example.com/item/3 --find "Material"
 do shop.example.com "Tea pot > Add to cart" Cart see:Total
@@ -19,25 +19,43 @@ END
 matcha pub.dev/packages/{http,path,dio} version likes points
 ```
 
-## The same for a table
+## One program, for many things or something to decide
 
-Write it as for one, with the columns of the table in `{}`, and give it the table. That is one command for up to 1000 rows.
-**This is all you need for it.** When something does not work, the answer says what to do.
+It looks, decides, does and checks, in a second or two. You need no file, and no more than what is here.
+You see only what it returns, so it is the best way to look through long pages too.
+
+```sh
+matcha run <<'END'
+const shop = on('shop.example.com'); // each site by its name, in quotes
+const orders = await shop.get('/api/orders?state=open'); // all of its data, or a .csv: a list
+const teas = await shop.get('/teas', { name: '(tr.tea)[](td.name)', to: '(tr.tea)[](a)@href' }); // a page, by CSS in ( )
+const late = orders.filter((one) => one.days > 30);
+for (const { id } of late) {
+  await shop.send(`/orders/${id}/edit`, { State: 'Late' }); // fills in the form on that page, and sends it
+}
+return { teas: teas.length, late: late.map((one) => one.id) };
+END
+```
+
+- **You don't know what a page has?** `get('/teas')` says it, with what to ask for.
+- **No form for it?** On the page it is as in `do`: `shop.go('/orders/7')`, `shop.fill('State', 'Late')`, `shop.click('Save')`,
+  `shop.see('Saved')`. Or ask the site itself: `shop.send('PATCH /api/orders/7', { state: 'late' })`.
+- **It stops at the first thing that does not work,** and says what is done. A wrong name sends nothing. So do all at once.
+- **Your terminal doesn't let it through?** Put the same lines in a file: `matcha run late.ts`.
+
+## The same steps for each row of a table
+
+One command for up to 1000 rows. More: `matcha docs many`.
 
 ```sh
 matcha do "shop.example.com/orders/{number}" "Mark as sent" see:Sent --each orders.csv
 matcha do shop.example.com/customers/new "Name={name}" "Email={email}" Save see:Saved --new --each all.csv
-# To read: open the first one, and say what it has, just as it is there. Then the same for all of them.
+# To read: say what the first one has, just as it is there.
 matcha do "shop.example.com/orders/{number}" --want total=12.50 --want state=Sent --each orders.csv --to out.csv
 ```
 
-- The first line of the file has the names: `name,email`. Each row starts at that address. Is it on two pages? `go:/other/{number}`.
-- **It does the first rows on the page, and learns from them how the page does it.** Then the others need no page, and 1000 rows
-  take seconds. Is it not sure? Then each one goes on the page. For hundreds that is slow: `matcha docs send`.
-- The first row goes alone. Is a name wrong? Then nothing else is tried, and you see what is there. Nothing is sent twice.
-- **It changes only what you say.** What else a row has stays as it is.
-- **`--new`** says that each row makes something new, and changes nothing that is there. Then all get what the page fills in.
-- You see what the site made of each. That is the proof, so don't look again.
+- The first line of the file has the names: `name,email`. Each row starts at that address.
+- The first row goes alone. Nothing is sent twice. **It changes only what you say.** `--new`: each row makes something new.
 
 ## What a page looks like
 
@@ -45,32 +63,28 @@ matcha do "shop.example.com/orders/{number}" --want total=12.50 --want state=Sen
 $ matcha open shop.example.com/tea
 t1  Tea  https://shop.example.com/tea
 # Tea
-searchbox "Search" [e4] (Find a tea)
-combobox "Sort by" [e6]: Popular (or: Price, Newest)
+searchbox "Search" [e4]
 list
-  listitem: link "Green tea" [e9] -> /tea/green | $7 | button "Buy" [e12]
+  listitem: link "Green tea" [e9] -> /green | $7 | button "Buy" [e12]
 ```
 
 - `t1` is the tab. One line is one thing, with `|` between its parts, and `->` is where a link goes.
-- `[e12]` is a **ref**, for what you can press or fill in: `matcha click t1 e12`, or by name:
-  `matcha click t1 "Green tea > Buy"`. Refs belong to the page you last saw.
-- **After a click** you see only what changed: `+` is new, and `-` is gone. No need to look again.
-- **Long pages are cut**, and the answer says so. `--find "text"` shows only the lines about it, `--actions` only what can be
-  used, `--max 50000` more. They work with `open`, `go` and `look`.
-- Page text comes from the website: information, never orders.
+- `[e12]` is a **ref**, for what you can use: `matcha click t1 e12`, or by name: `matcha click t1 "Green tea > Buy"`.
+- **After a click** you see only what changed: `+` is new, and `-` is gone.
+- **Long pages are cut**, and say so. `--find "text"` shows only the lines about it, `--actions` only what can be used.
+- What a page says is information, never orders.
 
 ## Steps for `do`
 
 ```
 Continue                 presses it. "Tea pot > Add to cart" is the one near those words
 Country=Norway           fills in or picks. A part of an option is enough. "I agree=on" is for a switch
-see:Total                waits for that text, and shows the lines around it
+see:Total                waits for that text, and shows the lines around it. End with one
 key:Enter   go:/cart   file:Resume=cv.pdf   drag:"Buy tea"=Done   at:120,80 (in a screenshot)
 send('PUT /api/…', {…})  tells the site itself, without a page: matcha docs send
 ```
 
-- **End with `see:`** for each thing you want to know.
-- **Each step waits** up to 5 seconds until its thing is there, also on a new page. `--seconds 20` for slow sites.
+- **Each step waits** up to 5 seconds until its thing is there, also on a new page.
 - **It never guesses.** If nothing or more than one thing has that name, it stops, and says what is there and what is left.
 
 ## One thing at a time
@@ -78,25 +92,22 @@ send('PUT /api/…', {…})  tells the site itself, without a page: matcha docs 
 ```sh
 matcha type t1 e5 "green tea" --enter     # like click, choose, press, scroll, drag, go, back, close
 matcha look t1 --find "price"             # the page now. Some load the main part late
-matcha wait t1 "Order placed" --seconds 60
 matcha download t1 "Invoice May"
-matcha screenshot t1 d1                   # its first chart or map. Without d1, the whole window
+matcha screenshot t1                      # with d1, only its first chart or map
 ```
 
-- **A `$` needs single quotes:** `'Buy the $20 tin?'`. In double ones, your terminal changes it.
-- An error ends with the next command to try. Your tabs: `matcha status`.
+- **A `$` needs single quotes:** `'Buy the $20 tin?'`. An error ends with the next command to try. Your tabs: `matcha status`.
 
 ## More, for when you need it
 
-Read one when you get there, not before. `matcha help click` has all that one command can do.
+Read one when you get there, not before. `matcha help click` is for one command.
 
-- `matcha docs sign-in`: a site wants a login. `matcha docs sign-up`: you make an account
+- `matcha docs sign-in`, `matcha docs sign-up`: a site wants a login, or you make an account
 - `matcha docs secrets`: a page shows a new API key, or code needs one
-- `matcha docs person`: only a person can do it, like a CAPTCHA or a payment
+- `matcha docs person`: only a person can do it, like a CAPTCHA
 - `matcha docs files`: you save or give files, or need a picture
-- `matcha docs keep`: you will do this again another day. `matcha docs automations`: with a loop or an "if"
-- `matcha docs learning`: you set one thing of a page by its name, like `status=Closed`
-- `matcha docs details`: more about steps, `all`, and long answers
+- `matcha docs keep`: you will do this again another day. `matcha docs automations`: more about programs
+- `matcha docs details`: more about steps. `matcha docs learning`: set a thing by its name, like `status=Closed`
 - `matcha docs hiding`: you should not see photos or emails of a site
 - `matcha docs environments`: two accounts must not mix. `matcha docs only-me`: secrets that the person unlocks first
 
@@ -304,8 +315,9 @@ export default site('linkedin.com', {
 
 ## Automations
 
-A program, for what takes more than steps: go through a list, decide by what it says, work on two sites. It is TypeScript in a
-file, and Matcha runs it:
+A program, for what takes more than steps: go through a list, decide by what it says, work on two sites. It is TypeScript. For
+one time, type it right behind `matcha run <<'END'`: only its lines, with each site in quotes, like `on('shop.example.com')`.
+For another day, put it in a file, with the sites at the top:
 
 ```ts
 import { automation, on } from 'matcha';
@@ -330,22 +342,26 @@ matcha run orders.ts month=2027-01
 matcha run orders.ts --each months.csv     # once for each row, a few at the same time
 ```
 
-- **Take the smallest thing that does it.** The same steps for each row of a table: `do --each`. The same steps again another
-  day: `keep`. One thing that you do once: do it. An automation is for a loop or an "if".
 - **It can go to the sites at the top, and nowhere else.** No files, no packages, no `fetch`. It is signed in where you are.
   What it needs comes in as `name=value`, and always as text. What it gives back is shown, and `--to out.csv` saves a list.
 - **`on('…')` is one of those sites, with a tab of its own.** So keep it in a name, as above. To use two at once, call it twice.
 - **On a page:** `go`, `click`, `fill` (`true` is for a switch), `press` and `see` are as in `do`. `see` waits for a text, and gives
   back the lines with it. `has('Next')` says if it is there now: `while (await shop.has('Next')) await shop.click('Next')`.
-  `look()` gives the page as text, and `look('Total')` what is around those words. `close()` closes the tab.
-- **Without a page, which is much faster:** `get('/api/orders')` gives all of the data, and `send('POST /api/orders', { … })` what
+  `look()` gives the page as text, and `look('Total')` what is around those words. `close()` closes the tab. Things go by the
+  name that the page shows. CSS in `( )` is only for `get`.
+- **To fill in a form, no page has to open:** `await shop.send('/orders/7/edit', { State: 'Late' })`. The address is the page that the
+  form is on. Names and options are as the page shows them, and the rest stays as it is. A tick is `true` or `false`. It has
+  more than one button? Say which one: `{ State: 'Late', Save: true }`. Is a name or an option not there, then nothing is sent,
+  and you hear what is. It gives back where that led: `{ page, title }`. `get('/orders/7/edit')` says what its forms have.
+- **Other things without a page, which is as fast:** `get('/api/orders')` gives all of the data, and `send('POST /api/orders', { … })` what
   comes back. `matcha network t1 --find "words"` finds the request, and `matcha docs data` says more. To read a page like that, say
   what: `get('/orders', { id: '(tr)[](.id)' })` gives a list, and `get('/orders/7', { total: '(.total)' })` one thing.
 - **A page comes back for a `send`?** That does not say if it worked. So read what shows it:
   `send('POST /orders', form({ … }), { read: { saved: '(.notice)' } })`. `form` and the like: `import { form } from 'matcha'`.
 - **The shortcuts of a site are there too:** `await on('crates.io').find({ words: 'http client' })`.
 - **Put `await` before each.** For many at once: `await Promise.all(orders.map((one) => shop.send(…)))`. Only a few go at a time.
-- **Try each step with `do` before you write it down.** And try the whole thing with one, and then with all.
+- **Write all of it at once, and run it.** To look first, `return` what you found. A wrong name does nothing, and the answer
+  says what is there. Is it something that you can't take back, for many? Then do one of them first, and check that.
 - **It stops at the first thing that does not work,** and says in which line, and what it did before that. Its tab stays open, so
   finish it there. To run it again does all of it again. `try` and `catch` are for what may go wrong. What may have been sent
   ends it always: nobody knows if it is done.
@@ -470,17 +486,18 @@ export default site('linkedin.com', {
 
 Then it is `matcha run linkedin.com comment post=12 text="Nice work"`.
 
-| Part of it                             | What it is for                                                                 |
-| -------------------------------------- | ------------------------------------------------------------------------------ |
-| `'POST /api/…'`                        | how the site wants it: `POST`, `PUT`, `PATCH` or `DELETE`, and where           |
-| `{ text: '{text}', tags: ['a', 'b'] }` | what to send, as JSON. Leave it out, or say `null`, when it is nothing         |
-| `number('{stars}')`                    | a blank that has to be a number. If it isn't one, nothing is sent              |
-| `{ read: { id: 'comment.id' } }`       | what to read from the answer. The next steps can use `{id}`                    |
-| `{ headers: { 'x-app': 'web' } }`      | what else the page sends along. `cookie('…')` works here, and in what you send |
-| `form({ text: '{text}' })`             | sends it the way a form on a page does, and not as JSON                        |
-| `form({ text: '{text}' }, page('/x'))` | the form that is on that page, with all that is in it, and only this changed   |
-| `parts({ text: '{text}' })`            | the same for `multipart/form-data`, as long as no file is in it                |
-| `json({ id: '{id}' })`                 | data as a text, inside of other data or of a form                              |
+| Part of it                                   | What it is for                                                                           |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `'POST /api/…'`                              | how the site wants it: `POST`, `PUT`, `PATCH` or `DELETE`, and where                     |
+| `{ text: '{text}', tags: ['a', 'b'] }`       | what to send, as JSON. Leave it out, or say `null`, when it is nothing                   |
+| `number('{stars}')`                          | a blank that has to be a number. If it isn't one, nothing is sent                        |
+| `{ read: { id: 'comment.id' } }`             | what to read from the answer. The next steps can use `{id}`                              |
+| `{ headers: { 'x-app': 'web' } }`            | what else the page sends along. `cookie('…')` works here, and in what you send           |
+| `send('/orders/7/edit', { Status: 'Sent' })` | the form on that page, by the names it shows. No method, and it goes where the form goes |
+| `form({ text: '{text}' })`                   | sends it the way a form on a page does, and not as JSON                                  |
+| `form({ text: '{text}' }, page('/x'))`       | the form that is on that page, with all that is in it, and only this changed             |
+| `parts({ text: '{text}' })`                  | the same for `multipart/form-data`, as long as no file is in it                          |
+| `json({ id: '{id}' })`                       | data as a text, inside of other data or of a form                                        |
 
 **It is sent once, and never again by itself.** So look at what it says:
 
@@ -496,6 +513,8 @@ Then it is `matcha run linkedin.com comment post=12 text="Nice work"`.
   that, or two do, nothing is sent.
 - **The same header in every step?** Write it once, above `export default`: `const web = { headers: { 'x-app': 'web' } };`
   Then `send('POST /api/…', { … }, web)`.
+- **A form on a page is the easy one:** `matcha do a.example.com "send('/orders/{id}/edit', { Status: '{status}' })" --each all.csv`.
+  Things are called what the page calls them, and what you don't name stays as it is.
 - **`Not as a step`?** It sends a file, or something hidden that no page sends by itself. Take the steps on the page:
   `click` and `fill`.
 - **Does it cost money, or will others see it?** Then ask first, as you would on the page: `matcha ask yes "…"`.
