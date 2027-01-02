@@ -207,6 +207,7 @@ describe('reading data', () => {
     );
     expect(missing('books[].name')).toBe('books[] has no name. It has title, author[], price.');
     expect(missing('books[7].title')).toBe('books has only 2 in it.');
+    expect(read({ tags: [] }, { it: 'tags[0].name' }).missing.it).toBe('tags has nothing in it.');
     expect(missing('count[]')).toBe('count is only a number.');
     expect(missing('books[].title.en')).toBe('books[].title is only a text.');
     expect(missing('next.page')).toBe('next is only null.');

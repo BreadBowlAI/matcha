@@ -76,6 +76,17 @@ describe('finding things by name', () => {
     expect(findNamed(sum, '=', 'click')).toEqual({ ref: 'e3' });
   });
 
+  it('knows a field without a name by the group that it is alone in', () => {
+    const notes = (more = '') => `- group "Notes" [ref=e1]:
+  - button "Bold" [ref=e2]
+  - textbox [ref=e3]
+  - checkbox "Private notes" [ref=e4]${more}
+`;
+    expect(findNamed(notes(), 'Notes', 'set')).toEqual({ ref: 'e3' });
+    expect(findNamed(notes('\n  - textbox [ref=e7]'), 'Notes', 'set')).not.toHaveProperty('ref');
+    expect(findNamed(notes(), 'Notes', 'click')).not.toHaveProperty('ref');
+  });
+
   it('knows the choices of a group that lacks the one that is wanted', () => {
     const size = `- group "Size" [ref=e1]:
   - radio "Small" [ref=e2]

@@ -342,6 +342,8 @@ function findChoice(all: Thing[], called: string): Named {
   return { ref: first.ref, ...(plain(first.name) !== plain(called) && { as: first.name }) };
 }
 
+/** Someone types in there, and nothing says what. */
+const isBare = ({ node, name }: Thing) => fields.has(node.role) && !picks.has(node.role) && !name;
 const isShown = ({ node, around }: Thing) =>
   ![node, ...around].some(({ marks }) => marks.includes('[aria-hidden]'));
 const isOn = ({ node }: Thing) => !node.marks.includes('[disabled]');
@@ -400,6 +402,9 @@ function findThing(
     if (use === 'set') {
       const isIn = ({ around }: Thing) =>
         around.some(({ role, name }) => groups.has(role) && likeness(name, target) === 2);
+      // The only field there that has no name is what the name of the group is for.
+      const [field, ...more] = useful.filter((one) => isIn(one) && isBare(one));
+      if (field && more.length === 0 && isReady(field)) return { ref: field.ref };
       const inside = things.filter((one) => picks.has(one.node.role) && isIn(one));
       if (inside.length > 0) return { close, choices: inside.map(({ name }) => name) };
       if (close.length > 0) return { close };

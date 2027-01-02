@@ -389,7 +389,11 @@ function whyNot(data: unknown, path: Path): string {
       // Take one that has something in it, so that the reason is about what is missing in all of them.
       const one =
         typeof part === 'number' ? here.at(part) : (here.find((one) => !isPlain(one)) ?? here[0]);
-      if (one === undefined) return `${called} has only ${here.length} in it.`;
+      if (one === undefined) {
+        return here.length > 0
+          ? `${called} has only ${here.length} in it.`
+          : `${called} has nothing in it.`;
+      }
       here = one;
     } else if (isGroup(here)) {
       if (typeof part !== 'string') return `${called} is not a list. It has ${namesOf(here)}.`;
