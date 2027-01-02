@@ -405,7 +405,7 @@ export interface SendAnswer extends DataAnswer {
   landed?: Landed | undefined;
   /** Nothing was sent, because the form of its page does not have what it should have. */
   isOther?: boolean | undefined;
-  /** For a form that was filled in by hand: something shows now what was sent. So it was taken. */
+  /** For a form that was filled in by hand: its page has now what was sent. So it was taken. */
   isTaken?: boolean | undefined;
   /** Nothing shows that, and nothing says no either. So whoever sent it goes on, and hears where it led. */
   leadsOn?: boolean | undefined;
@@ -413,6 +413,8 @@ export interface SendAnswer extends DataAnswer {
   remarks?: string[] | undefined;
   /** The form says now what was sent, but it did that before too. So that does not show anything. */
   isSame?: boolean | undefined;
+  /** What was sent stands on the page that came. That can be good, or it says what was not taken. */
+  isShown?: boolean | undefined;
   /** It asks for a password, and the page with the form did not. */
   asksPassword?: boolean | undefined;
 }

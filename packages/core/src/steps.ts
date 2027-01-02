@@ -785,8 +785,9 @@ export class Walk {
     if (answer.made) this.data.push({ ...answer, values: answer.made });
     const instead = answer.instead ?? (lands && landed ? (says ?? '') : undefined);
     if (said) this.data.push({ ...answer, values: said });
-    else if (answer.leadsOn) this.led.push(ledTo(answer, textsAlong(wanted)));
-    else if (instead !== undefined && !wants && !answer.isTaken) {
+    else if (answer.leadsOn || (answer.isTaken && answer.remarks?.length)) {
+      this.led.push(ledTo(answer, textsAlong(wanted)));
+    } else if (instead !== undefined && !wants && !answer.isTaken) {
       const page = instead ? `a page, ${JSON.stringify(instead)}` : 'an empty page';
       const says = answer.remarks?.map((one) => JSON.stringify(one)).join(', ');
       const why = `${host} answered with ${page}, and that does not say if it worked.${says ? ` It says: ${says}.` : ''}`;

@@ -302,7 +302,8 @@ export function formsContract(name: string, makeHost: () => Promise<RunnerHost>)
       expect(await fillIn(runner, '/teas/14/edit', off)).toMatchObject({ isTaken: true });
       expect(other.book.teas.get('14')).toEqual({ ...tea, kind: '3', isSold: false });
       const made = await fillIn(runner, '/teas/new', { Name: 'Hojicha', Kind: 'Green' });
-      expect(made).toMatchObject({ isTaken: true, whole: { title: 'Your tea' } });
+      // That page is another one, and a site can say there what it did not take.
+      expect(made).toMatchObject({ leadsOn: true, isShown: true, whole: { title: 'Your tea' } });
     });
 
     it('says what a form has, and sends nothing, when something is not in there', async ({

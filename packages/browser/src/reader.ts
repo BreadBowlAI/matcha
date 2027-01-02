@@ -60,7 +60,6 @@ import {
   hasChanged,
   hasKept,
   hasSame,
-  holdsUnseen,
   type Remark,
   type Rest,
   readForm,
@@ -100,6 +99,8 @@ const MOST_FORMS = 3;
 const MOST_OF_FORM = 1_500;
 /** What a page says went wrong, and letters of each. */
 const MOST_REMARKS = 3;
+/** What a site says about what was sent comes first. */
+const LOUDEST: Remark['is'][] = ['error', 'alert', 'note', 'color'];
 const MOST_OF_REMARK = 300;
 /** How much of the words before something is enough to find it by. */
 const BEFORE = 60;
@@ -481,58 +482,76 @@ export class Reader {
   }
 
   /**
-   * What became of a form. Only what shows now what was sent is proof of it. A site can say no in any words, and in
-   * any color, so without proof this says what came instead, and never that it worked.
+   * What became of a form. Only its own page is proof, when that has now what was sent. Where a site led on to is
+   * none: many repeat what they did not take. So this says what is there, and what the site says, in any case.
    *
    * For one that is learned, others look at what came too, so this only says if it is in the form now.
    */
   async #fateOf(rest: FormOf, sent: Form & { came: Fresh; hasLed: boolean }): Promise<Fate> {
-    const { before, came, hasLed } = sent;
+    const { before, came, hasLed, only } = sent;
+    const { page, fields, isSure } = rest;
     const pathOf = (address: string) => new URL(address).pathname;
-    const isAtForm = !hasLed || [rest.page, before.url].map(pathOf).includes(pathOf(came.url));
-    if (!rest.isSure && !isAtForm) return {};
-    const [was, is] = await this.#blank.on(came.url, async (page) => [
-      await page.evaluate(readRemarks, before.html),
-      await page.evaluate(readRemarks, came.html),
+    const isAtForm = !hasLed || [page, before.url].map(pathOf).includes(pathOf(came.url));
+    if (!isSure && !isAtForm) return {};
+    const now = await this.#pageNow(page, only).catch(() => undefined);
+    const [was, is, later] = await this.#blank.on(came.url, async (blank) => [
+      await blank.evaluate(readRemarks, before.html),
+      await blank.evaluate(readRemarks, came.html),
+      await blank.evaluate(readRemarks, now?.html ?? ''),
     ]);
     const old = new Set(was.remarks.map(({ as }) => as));
-    const news = is.remarks.filter(({ as }) => !old.has(as));
+    const isNew = ({ as }: Remark) => !old.has(as) && old.add(as);
+    const news = [
+      ...is.remarks.filter(isNew).map((one) => ({ ...one, on: came })),
+      ...later.remarks.filter(isNew).map((one) => ({ ...one, on: now ?? came })),
+    ];
     const isSaid = (what: Remark['is']) => news.some((one) => one.is === what);
     const isNo = isSaid('error');
     const asksPassword = is.asksPassword && !was.asksPassword;
-    const isLoud = isNo || isSaid('alert') || asksPassword;
-    if (!rest.isSure) return { isKept: (await this.#keeps(rest, sent, isLoud)) !== 'not' };
-
+    if (!isSure) {
+      const isLoud = isNo || isSaid('alert') || asksPassword;
+      return {
+        isKept: now !== undefined && (await this.#keeps(rest, sent, now, isLoud)) !== 'not',
+      };
+    }
+    // What is hidden in there is never compared. Otherwise whoever guesses it would hear that.
+    const safe = { ...sent, before: await this.#seenIn(before, fields, before) };
+    const kept = now ? await this.#keeps(rest, safe, now, isNo) : 'not';
     // Its address can be another one now, like "?error=1", and without its form it is another page, like "Thank you".
     const there = isAtForm ? await this.#formsOf(came) : [];
-    const best = formWith(there, Object.keys(rest.fields));
-    const again = best?.isWhole ? there[best.at] : undefined;
-    const isBack = again !== undefined;
-    if (!isBack && !isLoud && (await this.#showsSent(rest, sent))) return { isTaken: true };
-    const kept = await this.#keeps(rest, sent, isNo);
-    if (kept === 'changed' && !(isBack && isNo)) return { isTaken: true };
+    const best = formWith(there, Object.keys(fields));
+    const back = best?.isWhole ? there[best.at] : undefined;
+    const isTaken = kept === 'changed' && !(back && isNo);
 
-    const said = news.toSorted((a, b) => Number(b.is === 'error') - Number(a.is === 'error'));
-    const texts = [...new Set(said.map(({ text }) => text))].slice(0, MOST_REMARKS);
-    const remarks = (await this.#shown(texts, came)).map((text) =>
-      text.length > MOST_OF_REMARK ? `${text.slice(0, MOST_OF_REMARK)}…` : text,
-    );
+    // A word in some color can be about anything, and when it was taken that is not worth a line.
+    const said = LOUDEST.flatMap((what) => news.filter((one) => one.is === what))
+      .filter((one) => !isTaken || one.is !== 'color')
+      .slice(0, MOST_REMARKS);
+    const remarks: string[] = [];
+    for (const on of new Set(said.map((one) => one.on))) {
+      const texts = said.filter((one) => one.on === on).map(({ text }) => text);
+      remarks.push(...(await this.#shown(texts, on)).map(short));
+    }
+    if (isTaken) return { isTaken, ...(remarks.length > 0 && { remarks }) };
     // Back at the form without a word, or with something in it that nobody else gets to see there: it was not taken.
-    const isLost = again && kept === 'not' && (news.length === 0 || hasKept(again, rest.fields));
+    const isLost = async () =>
+      kept === 'not' &&
+      back !== undefined &&
+      (news.length === 0 || hasKept(await this.#seenIn(back, fields, came), fields));
+    const isShown = !back && (await this.#showsNow(clearTexts(safe.before, fields), before, came));
     return {
       remarks,
       ...(kept === 'same' && { isSame: true }),
+      ...(isShown && { isShown }),
       ...(asksPassword && { asksPassword }),
-      ...(!isNo && !isLost && { leadsOn: true }),
+      ...(!isNo && !(await isLost()) && { leadsOn: true }),
     };
   }
 
-  /** Does the page that it led to show what was sent? "Are you sure?" does, and has it ready to be sent once more. */
-  async #showsSent({ fields }: FormOf, { before, came }: Form & { came: Fresh }): Promise<boolean> {
-    const texts = clearTexts(before, fields);
-    const asksAgain = async () =>
-      (await this.#formsOf(came)).some((form) => holdsUnseen(form, texts));
-    return (await this.#showsNow(texts, before, came)) && !(await asksAgain());
+  /** A form without what nobody may see in these fields. */
+  async #seenIn<T extends Rest>(form: T, fields: FormOf['fields'], fresh: Fresh): Promise<T> {
+    const its = form.pairs.filter(([name]) => Object.hasOwn(fields, name));
+    return { ...form, pairs: await this.#seen(its, fresh) };
   }
 
   /** Does a page show all of these now, and not as often before? */
@@ -548,24 +567,17 @@ export class Reader {
     return texts.every((_, at) => (shown[at] ?? 0) > (old[at] ?? 0));
   }
 
-  /**
-   * Was it saved? The page with the form says what is there now, whoever asks. Or it shows what it did not show
-   * `before`, and the page that came has nothing to say against it.
-   */
+  /** Was it saved? The form says what is there `now`, whoever asks. Or its page shows what it did not show `before`. */
   async #keeps(
-    { page, fields, isSure }: FormOf,
-    { to, only, before }: Form,
+    { fields, isSure }: FormOf,
+    { to, before }: Form,
+    now: Fresh,
     isNo: boolean,
   ): Promise<'changed' | 'same' | 'not'> {
-    const now = await this.#pageNow(page, only).catch(() => undefined);
-    const form = now && (await this.untouched(now, to, Object.keys(fields)));
-    if (!form) return 'not';
-    // What is hidden in it is never what someone said. Otherwise they would know what it is.
-    const its = form.pairs.filter(([name]) => Object.hasOwn(fields, name));
-    const pairs = isSure ? await this.#seen(its, now) : its;
-    if (hasKept({ ...form, pairs }, fields)) {
-      return hasChanged(before, form, fields) ? 'changed' : 'same';
-    }
+    const found = await this.untouched(now, to, Object.keys(fields));
+    if (!found) return 'not';
+    const form = isSure ? await this.#seenIn(found, fields, now) : found;
+    if (hasKept(form, fields)) return hasChanged(before, form, fields) ? 'changed' : 'same';
     const texts = textsToShow(form, fields);
     return texts && !isNo && (await this.#showsNow(texts, before, now)) ? 'changed' : 'not';
   }
@@ -1002,6 +1014,9 @@ interface How {
   credentials: 'include' | 'omit';
 }
 
+const short = (text: string) =>
+  text.length > MOST_OF_REMARK ? `${text.slice(0, MOST_OF_REMARK)}…` : text;
+
 /** What someone can say about a form. Not what is in there, because nobody compares that with anything. */
 const withoutValues = ({ pairs, fields, buttons, to, isInParts }: Rest): PageForm => ({
   pairs: pairs.map(([name]) => [name, '']),
@@ -1022,7 +1037,7 @@ interface Form {
 interface Fate {
   /** For one that is learned: it leads back to the page with the form, and that says now what was sent. */
   isKept?: boolean;
-  /** For one that was filled in by hand: something shows now what was sent. So it was taken. */
+  /** For one that was filled in by hand: the page with the form has now what was sent. So it was taken. */
   isTaken?: true;
   /** Nothing shows that, and nothing says no either. */
   leadsOn?: true;
@@ -1030,6 +1045,8 @@ interface Fate {
   remarks?: string[];
   /** The form says what was sent, and it did that before too. */
   isSame?: true;
+  /** What was sent stands on the page that came. That can be good, or it says what was not taken. */
+  isShown?: true;
   /** It asks for a password, and the page with the form did not. */
   asksPassword?: true;
 }

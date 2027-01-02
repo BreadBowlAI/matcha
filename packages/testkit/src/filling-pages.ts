@@ -34,6 +34,19 @@ export const noes: Record<string, string> = {
     <form method="post" action="/filling/end"><input type="hidden" name="note" value="For Ada"><button>Yes</button></form>`,
   old: '<p class="error">This is a test shop.</p>',
   badge: '<div role="alert">That is too much.</div>',
+  // These repeat what they did not take, and so does a list with an older one that is the same.
+  list: '<p class="flash">No order was made.</p><ul><li>For Ada</li><li>For Bo</li></ul>',
+  used: '<p>You can not take this name:</p><b>For Ada</b>',
+  status: '<div role="status">These were not saved:</div><p>For Ada</p>',
+  red: '<p>No.</p><button class="btn btn-danger">Delete</button><a class="alert-link">Home</a>',
+};
+/** What those say about it. The others only have it somewhere in their words. */
+export const remarksOf: Record<string, string[]> = {
+  denied: ['You can not do that.'],
+  notice: ['Your card was declined.'],
+  badge: ['That is too much.'],
+  list: ['No order was made.'],
+  status: ['These were not saved:'],
 };
 /** These say so in a word that is for nothing else, so nothing goes on after them. */
 export const errors: Record<string, string> = {
@@ -44,7 +57,7 @@ export const errors: Record<string, string> = {
   error: '<p class="error" role="alert">No money left.</p>',
   long: box('errors', 'No money left. '.repeat(90)),
 };
-/** And what they say when they did. What the form says then is worth more than any color. */
+/** And what they say when they did. What the form says then is worth more than any color, and is said along with it. */
 export const yeses: Record<string, string> = {
   plain: '',
   green: box('bg-green-100" role="alert', 'Saved!'),
@@ -57,6 +70,11 @@ export const yeses: Record<string, string> = {
   count: box('alert-count', '4'),
   flash: box('flash', 'Saved.'),
   password: '<form method="post"><input type="password" name="new"></form>',
+};
+/** Some of those say something, and some only have a word in a color. */
+export const saysYes: Record<string, string> = {
+  ...{ green: 'Saved!', toast: 'Saved.', mui: 'Saved.', primary: 'Saved.', flash: 'Saved.' },
+  ...{ warning: 'Three orders are late.', count: '4' },
 };
 const ends = { ...noes, ...errors };
 /** Two with the same name, told apart only by what a manifest can hide. */
@@ -115,12 +133,44 @@ export async function answerFilling({ url, method, sent, page, redirect }: Asked
         `<li>${mail} ${form(`<input type="hidden" name="mail" value="${mail}"><button>Remove</button>`)}</li>`;
       return page('People', isSent ? '<p>Gone</p>' : people.map(one).join(''));
     }
-    // What is in there is hidden, and nobody can change it.
-    case 'number':
+    // What is in there is hidden, and nobody can change it. It takes only the note, and shows that in some place.
+    case 'number': {
+      const at = url.pathname;
+      const note = `<p>${got.get('note') ?? ''}</p>`;
+      const its = form(`<label>Phone <input name="phone" value="${phone}"></label>
+        <label>Note <input name="note"></label>${save}`);
+      if (isSent && how === 'back') return page('Number', `<p class="toast">Thank you.</p>${its}`);
+      if (isSent) says.set(at, note);
+      if (isSent) return redirect(how === 'away' ? '/filling/number/away/end' : at);
+      if (at.endsWith('/end')) return page('Notes', says.get('/filling/number/away') ?? '');
+      return page('Number', `${how === 'away' ? '' : (says.get(at) ?? '')}${its}`);
+    }
+    // What it is called has a key in it, and so has its address.
+    case 'named': {
+      const key = url.searchParams.get('key') ?? how;
+      if (isSent) return redirect(`/filling/named/${keysOfForm.made}`);
+      return how
+        ? page(`Your API key: ${key}`, `<label>API key <input readonly value="${key}"></label>`)
+        : page('New key', form(`<label>Note <input name="note"></label>${save}`));
+    }
+    // It shows the note next to a button, and makes another number of what it is.
+    case 'rows': {
+      const at = url.pathname;
+      if (isSent) kept.set(at, got.get('note') ?? '');
+      if (isSent) return redirect(at);
+      const row = kept.has(at) ? `<li>${kept.get(at)} <button>Remove</button></li>` : '';
       return page(
-        'Number',
-        form(`<label>Phone <input name="phone" value="${phone}"></label>${save}`),
+        'Rows',
+        `<ul>${row}</ul>${form(`<label>Note <input name="note"></label>${save}`)}`,
       );
+    }
+    case 'price': {
+      const at = url.pathname;
+      if (isSent) kept.set(at, got.get('amount') ?? '');
+      if (isSent) return redirect(at);
+      const now = kept.get(at) ?? '4';
+      return page('Price', amount(/^0\d/.test(now) ? String(Number(now)) : Number(now).toFixed(2)));
+    }
     // A new key each time, and a form that has a token of its own each time.
     case 'fresh':
       return page(

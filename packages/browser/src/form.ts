@@ -184,10 +184,16 @@ export const hasChanged = (before: Rest, now: Rest, fields: Record<string, Sent>
     (name) => textIn(before.pairs, name) !== textIn(now.pairs, name),
   );
 
+/** Many sites write "5" as "5.00". But "007" is not 7. */
+const isNumber = (text: string) => /^-?(?:0|[1-9]\d{0,14})(?:\.\d+)?$/.test(text);
+
 /** What the form does not say any more, by its name. */
 function lostIn(form: Rest, fields: Record<string, Sent>): string[] {
   const sent = pairsOf(fields);
-  const isSame = (name: string) => textIn(form.pairs, name).trim() === textIn(sent, name).trim();
+  const isSame = (name: string) => {
+    const [now, was] = [textIn(form.pairs, name).trim(), textIn(sent, name).trim()];
+    return now === was || (isNumber(now) && isNumber(was) && Number(now) === Number(was));
+  };
   return withoutButtons(form, fields).filter((name) => !isSame(name));
 }
 
@@ -216,14 +222,6 @@ export function clearTexts(form: Rest, fields: Record<string, Sent>): string[] {
     .filter(isClear);
 }
 
-/** Does it have one of these in it where nobody sees it? */
-export const holdsUnseen = ({ pairs, fields }: Rest, texts: string[]): boolean =>
-  pairs.some(
-    ([name, text]) =>
-      texts.some((one) => squeezed(one) === squeezed(text)) &&
-      !fields.some((one) => one.name === name),
-  );
-
 /** Runs in the page. How many times a page shows each of these as all that is in one place, and not in a field. */
 export function timesShown({ html, texts }: { html: string; texts: string[] }): number[] {
   const root = new DOMParser().parseFromString(html, 'text/html');
@@ -231,6 +229,9 @@ export function timesShown({ html, texts }: { html: string; texts: string[] }): 
   for (const one of root.querySelectorAll(unseen)) one.remove();
   const squeezed = (text: string | null) => (text ?? '').replace(/\s+/g, '');
   const all = [...root.body.querySelectorAll('*')].map((one) => squeezed(one.textContent));
+  // And what stands next to something else, like a button for that row.
+  const loose = root.createTreeWalker(root.body, NodeFilter.SHOW_TEXT);
+  while (loose.nextNode()) all.push(squeezed(loose.currentNode.textContent));
   return texts.map((text) => all.filter((one) => one === squeezed(text)).length);
 }
 
@@ -247,8 +248,8 @@ export function textOn(html: string): string {
 /** Something that a page says in a place of its own, like a box at the top. */
 export interface Remark {
   text: string;
-  /** Only "error" says what it is. Something that calls out, or is red or green, can be about anything. */
-  is: 'error' | 'alert' | 'other';
+  /** Only "error" says what it is. A note is made to say something, and a word in some color can be about anything. */
+  is: 'error' | 'alert' | 'note' | 'color';
   /** What it is known by. One with very much in it is a part of the page, and that says something else each time. */
   as: string;
 }
@@ -267,13 +268,15 @@ export function readRemarks(html: string): { remarks: Remark[]; asksPassword: bo
   const isGood = word('success|successful|positive|saved');
   const isColored = word('warning|invalid|status');
   const kindOf = (one: Element): Remark['is'] | undefined => {
+    // "Delete" is red too, and says nothing.
+    if (one.matches('a, button, [role=button]')) return undefined;
     const names = [one.id, ...one.classList];
     const has = (what: RegExp) => names.some((name) => what.test(name));
     const role = one.getAttribute('role');
     if (has(isError) || (has(isBox) && has(isBad))) return 'error';
     if (!has(isGood) && (role === 'alert' || has(word('alert')))) return 'alert';
-    const isOther = [isBox, isBad, isGood, isColored].some(has);
-    return isOther || role === 'alert' || role === 'status' ? 'other' : undefined;
+    if (has(isBox) || role === 'alert' || role === 'status') return 'note';
+    return [isBad, isGood, isColored].some(has) ? 'color' : undefined;
   };
   const textOf = (one: Element | null | undefined) =>
     (one?.textContent ?? '').replace(/\s+/g, ' ').trim();

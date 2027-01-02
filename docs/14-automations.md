@@ -70,12 +70,15 @@ sends it to where the form goes. It never opens the page, so its code doesn't ru
 - **What nobody names goes along as it is,** also what nobody sees, like the token that most sites want back.
 - **It doesn't guess.** Is there no such name or option, more than one, or more than one button? Is there a form like that for each
   thing in a list? Then nothing is sent, and it says what there is.
-- **It says that it worked only when it sees that.** The form says now what was sent and did not before, or a page shows it now: the
-  one that it led to, or the one with the form, like a note that you add. Every site says no in words and colors of its own, so
-  Matcha never guesses from those. It looks at the form once more instead.
+- **It says that it worked only when it sees that.** The page with the form has now what was sent, and did not before: in the form,
+  or next to it, like a note that you add. Matcha looks there once more for that. It never guesses from words and colors, because
+  every site has its own for "no".
 - **Without that, it goes on and says where it led,** in one line for all that are alike: `12 times, shop.example.com led on to pages
-like "Order 7" (/orders/7), and nothing there shows that it was taken`. Had the site said no, `"Access denied" (/error)` would
-  stand there, and what that page says. It stops when the page has an error on it, or when the form comes back without a word.
+like "Order 7" (/orders/7), and what was sent stands there`. Another page is no proof: "You can not take the name Ada" has in it
+  what was sent, too. Had the site said no, `"Access denied" (/error)` would stand there. It stops when the page has an error on
+  it, or when the form comes back without a word.
+- **What a site says, you hear in any case,** like `It says: "No order was made"`. Those lines come first, so that the one that went
+  wrong does not get lost among a hundred others.
 - **It knows no more than you can see.** What is hidden on that page is hidden here too, and is never compared with what a program
   says. So nobody can find out what a key is by trying. Is something hidden all that tells two forms apart? Then nothing is sent.
 - **It says where that led.** What comes back always has a `page`, also when the site answers with data, as many do for code of

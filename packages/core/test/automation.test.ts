@@ -573,9 +573,9 @@ export default site('notes.test', { shortcuts: { open: [send('POST /api/open', {
     expect(done).toMatchObject({ problems: [], did: ['shop.example.com send ×6'] });
     const none = 'and nothing there shows that it was taken.';
     expect(done.notices).toEqual([
-      `3 times, shop.example.com led on to pages like "Ada – Shop" (/orders/1), ${none}`,
       `shop.example.com led on to "Access denied" (/error), ${none} It says: "Sorry, Cy".`,
       `shop.example.com led on to "Sign in" (/login), ${none} It asks for a password.`,
+      `3 times, shop.example.com led on to pages like "Ada – Shop" (/orders/1), ${none}`,
       'shop.example.com led on to "Ed – Shop" (/orders/5), and the form had all of that in it before, too.',
     ]);
 
@@ -586,8 +586,39 @@ export default site('notes.test', { shortcuts: { open: [send('POST /api/open', {
     );
     expect(each.each).toMatchObject({ of: 4, done: 4 });
     expect(each.notices).toEqual([
-      `For rows 1-2,4, shop.example.com led on to pages like "Ada – Shop" (/orders/1), ${none}`,
       `For row 3, shop.example.com led on to "Access denied" (/error), ${none} It says: "Sorry, Cy".`,
+      `For rows 1-2,4, shop.example.com led on to pages like "Ada – Shop" (/orders/1), ${none}`,
+    ]);
+  });
+
+  it('lets no page where it led get lost among many others', async () => {
+    const { browser, run } = await start();
+    const names = 'Ada Bo Cy Di Ed Flo Gus Hal Ida Jo Kim Lea'.split(' ');
+    const other: Record<string, Partial<SendAnswer>> = {
+      Gus: { url: 'https://shop.example.com/error', instead: 'Oh' },
+      Jo: { url: 'https://shop.example.com/people/jo', remarks: ['Nothing was saved'] },
+      Kim: { isTaken: true, leadsOn: undefined, remarks: ['Saved.'] },
+      Lea: { isTaken: true, leadsOn: undefined },
+    };
+    browser.send.mockImplementation(async ({ address }) => {
+      const name = address.split('/').at(-2) ?? '';
+      const url = `https://shop.example.com/people/${name.toLowerCase()}`;
+      return {
+        ...answer({ url, instead: `${name} B.` }),
+        leadsOn: true,
+        isShown: true,
+        ...other[name],
+      };
+    });
+    const done = await run(`
+      const shop = on('shop.example.com');
+      for (const name of ${JSON.stringify(names)}) await shop.send(\`/people/\${name}/edit\`, { Color: 'red' });`);
+    const few = names.slice(1, 9).filter((name) => name !== 'Gus');
+    const pages = few.map((name) => `"${name} B." (/people/${name.toLowerCase()})`);
+    expect(done.notices).toEqual([
+      'shop.example.com led on to "Jo B." (/people/jo), and what was sent stands there. It says: "Nothing was saved".',
+      'shop.example.com led on to "Kim B." (/people/kim), and the page with the form has that now. It says: "Saved.".',
+      `9 times, shop.example.com led on to "Oh" (/error), "Ada B." (/people/ada), ${pages.slice(0, -1).join(', ')} and ${pages.at(-1)}, and what was sent stands there.`,
     ]);
   });
 

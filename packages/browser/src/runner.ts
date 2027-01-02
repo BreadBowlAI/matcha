@@ -581,6 +581,11 @@ export class ChromiumRunner implements Runner {
     // It is sent now. So from here on nothing may sound as if it was not.
     try {
       const isWritten = isPage(text);
+      // A key can stand in the title or in the address, and what it is says only all of the page.
+      if (isWritten) {
+        const names = [titleIn(text) ?? '', answer.url];
+        await this.#secrets.numberIn(text, from.slice(0, 1), names);
+      }
       const data = await this.#dataIn(text, fields, from);
       const wants = Object.keys(fields).length > 0;
       const isSaid = answer.status >= 400 || isBotCheck(titleIn(text) ?? '');
