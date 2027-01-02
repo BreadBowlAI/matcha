@@ -257,21 +257,17 @@ describe('a shortcut that asks for data', () => {
       .mockResolvedValueOnce(first)
       .mockResolvedValueOnce(answer({ values: { about: null }, rows }));
     const done = await run('example.com', 'books', 'words=dune & co');
-    expect(browser.get.mock.calls).toEqual([
-      [
-        {
-          address: 'https://example.com/search.json?q=dune%20%26%20co',
-          fields: { key: ['docs', 0, 'key'], title: ['docs', 0, 'title'] },
-          headers: {},
-        },
-      ],
-      [
-        {
-          address: 'https://example.com/books/a%2F1',
-          fields: { about: ['about'], tag: ['tags', true] },
-          headers: { 'x-csrf': { cookie: 'csrf' } },
-        },
-      ],
+    expect(browser.get.mock.calls.map(([wanted]) => wanted)).toEqual([
+      {
+        address: 'https://example.com/search.json?q=dune%20%26%20co',
+        fields: { key: ['docs', 0, 'key'], title: ['docs', 0, 'title'] },
+        headers: {},
+      },
+      {
+        address: 'https://example.com/books/a%2F1',
+        fields: { about: ['about'], tag: ['tags', true] },
+        headers: { 'x-csrf': { cookie: 'csrf' } },
+      },
     ]);
     expect(done).toMatchObject({
       ...{ tab: '', problems: [], not_done: [], notices: [] },

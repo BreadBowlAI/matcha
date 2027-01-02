@@ -22,6 +22,7 @@ import {
   hideTokens,
   inPlaceOf,
   mentions,
+  type Only,
   tidy,
   type Visit,
 } from '@matcha/core';
@@ -33,6 +34,7 @@ import {
   along,
   type Field,
   groupOf,
+  isItsOwn,
   isLent,
   pairsOf,
   restOf,
@@ -84,6 +86,19 @@ interface Options {
   secrets: Secrets;
   censor: Censor;
   allowPrivate: boolean;
+}
+
+/** What is asked, and by which program, if it is one. */
+type For<T extends Asking | Sending> = Omit<T, 'do' | 'fields'> & { only?: Only | undefined };
+
+/** A program has only the sites that it names. Another part of the same one, like blog.example.com, is not among them. */
+const isAmong = (only: Only | undefined, address: string): boolean =>
+  !only?.isStrict || only.sites.some((site) => isItsOwn(site, address));
+
+/** What to say about a place that a site sends a question on to, when it doesn't go there. */
+function whyNot(next: string, host: string, only: Only | undefined): string | undefined {
+  if (!sameSite(new URL(next).host, host)) return '';
+  return isAmong(only, next) ? undefined : ' Is it meant to go there? Then name it at the top too.';
 }
 
 /** Reads blanks, in pages of its own that the agent never sees. */
@@ -248,7 +263,7 @@ export class Reader {
    * Asks for data the way the site's own pages do, with its cookies. It comes from an empty page on the
    * same host, so no other site has to allow it, and no code of the site is there to see it.
    */
-  async ask({ address, method: how, ...what }: Omit<Asking, 'do' | 'fields'>, comesFrom = '/') {
+  async ask({ address, method: how, only, ...what }: For<Asking>, comesFrom = '/') {
     const method = how ?? 'GET';
     const place = this.#check(address);
     const { host } = new URL(place);
@@ -257,7 +272,9 @@ export class Reader {
     for (let hops = 0; next && hops < MOST_HOPS; hops++) {
       const at: string = next;
       next = undefined;
-      const { from, how, to, isOld, forget } = await this.#ready(what, { method, address: at });
+      const { from, how, to, isOld, forget } = await this.#ready(what, {
+        ...{ method, address: at, only },
+      });
       const ask = async (page: Page) => {
         // Nothing else is asked from there, so another place is where the site sends the question.
         const { origin } = new URL(at);
@@ -277,8 +294,10 @@ export class Reader {
         }
       }
       if (answer) return { ...answer, url: withoutLent(answer.url, what) };
-      if (next && !sameSite(new URL(next).host, host)) {
-        throw new MatchaError('SITE_CHANGED', `${host} sends this on to ${new URL(next).host}.`);
+      const why = next && whyNot(next, host, only);
+      if (next && why !== undefined) {
+        const problem = `${host} sends this on to ${new URL(next).host}.${why}`;
+        throw new MatchaError('SITE_CHANGED', problem);
       }
       next = next && this.#check(sentOn(next, to, at));
     }
@@ -328,9 +347,9 @@ export class Reader {
   }
 
   /** The same for the page at this address, the way it is now. */
-  async #formAt(page: string, to: string, names: string[]): Promise<Rest> {
+  async #formAt(page: string, to: string, names: string[], only?: Only): Promise<Rest> {
     // Like someone who has its address, and comes from nowhere. Many forms remember where that was, and lead back.
-    const asked = { address: page, headers: { accept: A_PAGE } };
+    const asked = { address: page, headers: { accept: A_PAGE }, only };
     const { status, text, url } = await this.ask(asked, NOWHERE);
     const { host, pathname } = new URL(page);
     if (status >= 400) {
@@ -346,8 +365,12 @@ export class Reader {
   }
 
   /** Was it saved? The page with the form says what is there now, whoever asks. */
-  async #keeps({ page, fields }: NonNullable<ReturnType<typeof restOf>>, to: string) {
-    const form = await this.#formAt(page, to, Object.keys(fields)).catch(() => undefined);
+  async #keeps(
+    { page, fields }: NonNullable<ReturnType<typeof restOf>>,
+    to: string,
+    only: Only | undefined,
+  ) {
+    const form = await this.#formAt(page, to, Object.keys(fields), only).catch(() => undefined);
     return form !== undefined && hasKept(form, pairsOf(fields));
   }
 
@@ -365,14 +388,21 @@ export class Reader {
    */
   async #ready(
     { headers, query, body }: Along,
-    where: { method: string; address: string; ms?: number },
+    { only, ...where }: { method: string; address: string; ms?: number; only: Only | undefined },
   ) {
     const { method, address } = where;
     const what = { headers, ...(query && { query }), ...(body !== undefined && { body }) };
     const { filled, origin, ...lent } = await this.#lending.fill(what, where);
     const isOther = origin !== undefined && !sameSite(new URL(origin).host, new URL(address).host);
+    if (origin && !isAmong(only, origin)) {
+      const { host } = new URL(origin);
+      throw new MatchaError(
+        'SITE_CHANGED',
+        `The page that should lend something is on ${host} now.`,
+      );
+    }
     const rest = restOf(filled);
-    const form = rest && (await this.#formAt(rest.page, address, Object.keys(rest.fields)));
+    const form = rest && (await this.#formAt(rest.page, address, Object.keys(rest.fields), only));
     const written = writtenOut(form ? withForm(filled.body, groupOf(form.pairs)) : filled.body);
     const said = Object.entries(filled.headers).map(([name, value]) => [name.toLowerCase(), value]);
     const how: How = {
@@ -402,7 +432,7 @@ export class Reader {
    * With `same`, that has to be in the form of the page. If it has something else there, nothing is sent.
    */
   async send(
-    { address, method, ...what }: Omit<Sending, 'do' | 'fields'>,
+    { address, method, only, ...what }: For<Sending>,
     same: Record<string, string> = {},
   ): Promise<Answered> {
     const first = this.#check(address);
@@ -410,7 +440,7 @@ export class Reader {
     let at = first;
     for (let hops = 0; hops < MOST_HOPS; hops++) {
       const { from, how, to, rest, form, forget } = await this.#ready(what, {
-        ...{ method, address: at, ms: LENT_MS },
+        ...{ method, address: at, ms: LENT_MS, only },
       });
       if (form && !hasSame(form.pairs, same))
         return { url: at, status: 0, text: '', isOther: true };
@@ -421,19 +451,20 @@ export class Reader {
       if (REFUSED.includes(status)) forget?.();
       if (on === undefined) return { ...answer, url: withoutLent(answer.url, what) };
       const next = new URL(on, to);
-      if (!sameSite(next.host, host)) {
-        const unsure = `${new URL(at).host} sends this on to ${next.host}, and Matcha does not go there.`;
+      const why = whyNot(next.href, host, only);
+      if (why !== undefined) {
+        const unsure = `${new URL(at).host} sends this on to ${next.host}, and Matcha does not go there.${why}`;
         return { url: at, status, text: '', unsure };
       }
       // These two mean that it was not taken here. Others mean it when only the host is another one.
       if (status !== 307 && status !== 308 && !isTwin(next, new URL(to))) {
         // It was taken, and what came of it is there. The browser would go and look too.
         const { 'content-type': _, ...headers } = how.headers;
-        const seen = await this.ask({ address: next.href, headers }).catch(() => undefined);
+        const seen = await this.ask({ address: next.href, headers, only }).catch(() => undefined);
         if (seen && seen.status < 400) {
           // Many sites lead back to the form when it was taken, and also when it was not.
           const isBack = rest && new URL(rest.page).pathname === new URL(seen.url).pathname;
-          const isKept = isBack ? await this.#keeps(rest, address) : undefined;
+          const isKept = isBack ? await this.#keeps(rest, address, only) : undefined;
           return { ...seen, hasLed: true, ...(isKept !== undefined && { isKept }) };
         }
         const why = seen ? `answered ${seen.status}` : 'did not open';

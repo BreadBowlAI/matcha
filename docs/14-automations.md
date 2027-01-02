@@ -64,8 +64,11 @@ your code ─║ a worker, in a page that allows nothing ║─║ a browser wit
   inside of it. Nothing of that is there for the program, unless that site stands at the top too: it can't read it, and can't
   press anything in it. While a program has a tab, pages of other sites in there are deaf: wherever a press or a text lands,
   they don't hear it. Nor does it get there by [lending](12-manifests.md): a page only lends what it has to the sites at the top,
-  and only a page of the site itself can lend.
+  and only a page of the site itself can lend. And when a site sends a `get` or a `send` on, it only goes along to a site at the
+  top. With `blog.acme.com` there, `bank.acme.com` is another site.
 - **It can't run for ever.** After 30 seconds without doing anything it ends, and after 30 minutes in any case.
+- **It can't try out what is hidden.** What an agent wrote by itself is not hidden from it, as it has that already. But a program
+  can write all phone numbers there are. So only what stands in its code counts, and what it was given.
 
 ## A program gets all of the data
 

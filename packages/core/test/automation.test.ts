@@ -354,10 +354,22 @@ describe('an automation', () => {
       during.push({ ...only });
       return (real ?? open)(url);
     });
-    const done = await run(`await on('shop.example.com').go('/new');`, {}, `['shop.example.com']`);
+    const sites = ['shop.example.com'];
+    const code = `const shop = on('shop.example.com'); await shop.go('/new');
+      await shop.get('/api/orders', { id: 'id' }); await shop.send('POST /api/orders', { a: month });`;
+    const done = await run(code, { blanks: ['month=2026-11'] }, JSON.stringify(sites));
     expect(done.problems).toEqual([]);
-    expect(during).toEqual([{ sites: ['shop.example.com'], isStrict: true }]);
+    // What someone wrote for it is not hidden from it. What it makes up by itself can be.
+    const its = {
+      sites,
+      isStrict: true,
+      wrote: expect.stringMatching(/go\('\/new'\).*2026-11$/s),
+    };
+    expect(during).toEqual([its]);
     expect(open.mock.calls[0]?.[1]).toMatchObject({ isOver: true });
+    for (const { mock } of [browser.get, browser.send]) {
+      expect((mock.calls[0] as unknown[] | undefined)?.at(-1)).toMatchObject(its);
+    }
   });
 
   it('gives back no more than fits', async () => {

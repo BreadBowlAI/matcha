@@ -111,7 +111,7 @@ export async function runAutomation(
   });
   // What is too much is only known with all of them.
   const max = table ? ALL : how.max;
-  const whole = new Automaton(parts, automation, { name, seconds: how.seconds, max });
+  const whole = new Automaton(parts, automation, { name, code, seconds: how.seconds, max });
   try {
     await whole.start();
     if (!table) return whole.about(await whole.run(all[0] ?? {}));
@@ -214,8 +214,8 @@ class Run {
   readonly #stopped = Promise.withResolvers<void>();
   readonly stopped = this.#stopped.promise;
 
-  constructor(sites: string[]) {
-    this.only = { sites, isStrict: true };
+  constructor(sites: string[], wrote: string) {
+    this.only = { sites, isStrict: true, wrote };
   }
 
   end(stop: Stop): void {
@@ -267,6 +267,7 @@ function atOnce(count: number) {
 
 interface How {
   name: string;
+  code: string;
   seconds?: number | undefined;
   max?: number | undefined;
 }
@@ -303,7 +304,8 @@ class Automaton {
 
   /** Does all of it once. */
   async run(values: Values, hears?: (error: Error, isOver?: boolean) => void): Promise<Ran> {
-    const run = new Run(this.#automation.sites);
+    const wrote = [this.#how.code, ...Object.values(values)].join('\n');
+    const run = new Run(this.#automation.sites, wrote);
     this.#runs.push(run);
     const watching = setInterval(() => watch(run), LOOK_MS);
     const ended = this.#room?.run(values);

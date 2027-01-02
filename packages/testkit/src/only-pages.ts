@@ -119,6 +119,14 @@ export function answerOnly({ url, response, page }: Asked) {
       );
     case '/only/own':
       return page('Own', `<button onclick="this.textContent = 'Heard'">Own button</button>`);
+    // What a page has in a form, and what it sends by itself. Both can be lent.
+    case '/only/form':
+      return page(
+        'Form',
+        `<form method="post" action=${to}><input type="hidden" name="who" value="Ada Jones"><input name="text"></form>`,
+      );
+    case '/only/asks':
+      return page('Asks', `<script>fetch(${to} + '?key=of-the-bank')</script>`);
     case '/only/opens':
       return page('Opens', `<button onclick='window.open(${to})'>Open the bank</button>`);
   }

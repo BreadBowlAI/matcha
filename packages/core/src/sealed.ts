@@ -84,7 +84,7 @@ export function sealed(runner: Runner, toHide: () => Promise<ToHide[]>): Runner 
       return { ...value, picture: data, hidden };
     },
     request: (wanted) => door(() => runner.request(wanted)),
-    get: (wanted) => door(() => runner.get(wanted)),
+    get: (...args) => door(() => runner.get(...args)),
     send: (...args) => door(() => runner.send(...args)),
     sites: () => door(() => runner.sites()),
     html: (tab, ref) => door(() => runner.html(tab, ref)),

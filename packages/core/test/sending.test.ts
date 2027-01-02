@@ -53,14 +53,12 @@ describe('a shortcut that sends something', () => {
     });
     const done = await run('example.com', 'add', 'list=12', 'text=Hi "you" {list}');
     expect(turns).toEqual(['sends', 'has sent', 'asks']);
-    expect(browser.send.mock.calls).toEqual([
-      [
-        {
-          ...{ method: 'POST', address: 'https://example.com/api/notes', fields: {} },
-          body: { all: { list: { number: '12' }, text: 'Hi "you" {list}' } },
-          headers: { 'x-csrf': { cookie: 'csrf' } },
-        },
-      ],
+    expect(browser.send.mock.calls.map(([wanted]) => wanted)).toEqual([
+      {
+        ...{ method: 'POST', address: 'https://example.com/api/notes', fields: {} },
+        body: { all: { list: { number: '12' }, text: 'Hi "you" {list}' } },
+        headers: { 'x-csrf': { cookie: 'csrf' } },
+      },
     ]);
     expect(done).toMatchObject({
       ...{ tab: '', problems: [], not_done: [], notices: [], url: 'https://example.com/x' },
@@ -231,8 +229,8 @@ describe('a shortcut that sends something', () => {
       { id: ['dishes', only, 'id'] },
       { likes: ['dishes', only, 'likes'] },
     ]);
-    expect(browser.send.mock.calls).toMatchObject([
-      [{ method: 'PUT', address: 'https://example.com/dishes/44/like' }],
+    expect(browser.send.mock.calls.map(([wanted]) => wanted)).toMatchObject([
+      { method: 'PUT', address: 'https://example.com/dishes/44/like' },
     ]);
 
     browser.send.mockClear();

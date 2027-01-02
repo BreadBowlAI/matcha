@@ -197,6 +197,12 @@ export class ChromiumRunner implements Runner {
     return this.#tabs.get(id)?.addresses ?? (asleep ? [asleep.url] : []);
   }
 
+  /** Who has this tab, as long as it is for some sites only. */
+  onlyIn(id: string): Only | undefined {
+    const only = this.#tabs.get(id)?.only;
+    return only?.isOver ? undefined : only;
+  }
+
   async tabs(): Promise<TabInfo[]> {
     const asleep = [...this.#asleep.values()].filter(({ id }) => !this.#tabs.has(id));
     const all = await Promise.all([
@@ -487,9 +493,9 @@ export class ChromiumRunner implements Runner {
     return { ...answer, body: await this.#secrets.hideIn(answer.body, [url]) };
   }
 
-  async get({ fields, isWhole, ...wanted }: Omit<Asking, 'do'>): Promise<DataAnswer> {
+  async get({ fields, isWhole, ...wanted }: Omit<Asking, 'do'>, only?: Only): Promise<DataAnswer> {
     this.#secrets.knows([wanted.address, ...textsAlong(wanted)].join('\n'));
-    const { text, ...answer } = await this.#reader.ask(wanted);
+    const { text, ...answer } = await this.#reader.ask({ ...wanted, only });
     const from = [answer.url, ...pagesIn(wanted)];
     const isNo = answer.status >= 400 || isBotCheck(titleIn(text) ?? '');
     const isNone = isNo || (isWhole && isPage(text));
@@ -516,9 +522,13 @@ export class ChromiumRunner implements Runner {
   async send(
     { fields, isWhole, ...wanted }: Omit<Sending, 'do'>,
     how: Judging = {},
+    only?: Only,
   ): Promise<SendAnswer> {
     this.#secrets.knows([wanted.address, ...textsAlong(wanted)].join('\n'));
-    const { text, hasLed, isKept, ...answer } = await this.#reader.send(wanted, how.same);
+    const { text, hasLed, isKept, ...answer } = await this.#reader.send(
+      { ...wanted, only },
+      how.same,
+    );
     if (answer.isOther) return { ...answer, ...NO_DATA };
     const from = [answer.url, ...pagesIn(wanted)];
     // It is sent now. So from here on nothing may sound as if it was not.

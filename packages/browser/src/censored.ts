@@ -1,5 +1,5 @@
 import type { PageKind } from '@matcha/blanks';
-import { type Censor, censorFile, isTab, type Ruling, type Runner } from '@matcha/core';
+import { type Censor, censorFile, isTab, type Only, type Ruling, type Runner } from '@matcha/core';
 import { pagesIn, textsAlong } from '@matcha/manifest';
 import { type FromPage, finishAddress, MatchaError } from '@matcha/protocol';
 import type { ChromiumRunner } from './runner.ts';
@@ -45,9 +45,19 @@ export function censored(
       throw new MatchaError(code, message, { next, cause: error });
     }
   };
+  const known = new WeakSet<Only>();
+  /** What was written for this. A program can write all there is, so there it is what someone wrote for that one. */
+  const wroteFor = (only: Only | undefined, text: string): string => {
+    if (!only?.isStrict) return text;
+    if (known.has(only)) return '';
+    known.add(only);
+    return only.wrote ?? '';
+  };
   /** For what happens in a tab, and can lead to another one. */
-  const inTab = <T>(tab: string | undefined, work: () => Promise<T>, said?: string) =>
-    door<T>((done) => [tab, (done as { tab?: string } | undefined)?.tab], work, said);
+  const inTab = <T>(tab: string | undefined, work: () => Promise<T>, text = '') => {
+    const said = wroteFor(tab === undefined ? undefined : runner.onlyIn(tab), text);
+    return door<T>((done) => [tab, (done as { tab?: string } | undefined)?.tab], work, said);
+  };
   /** What was learned is kept, and not shown. */
   const besides = async <T extends { kind: PageKind } | undefined>(
     tab: string,
@@ -68,14 +78,14 @@ export function censored(
       door(
         (done) => (done ? [done.tab] : [finishAddress(url)]),
         () => runner.open(url, only),
-        url,
+        wroteFor(only, url),
       ),
     go: (tab, url) =>
       door(
         (done) =>
           done || !url || !/^\w+:/.test(finishAddress(url)) ? [tab] : [finishAddress(url)],
         () => runner.go(tab, url),
-        url,
+        wroteFor(runner.onlyIn(tab), url ?? ''),
       ),
     // Leaving a site is always allowed.
     back: (tab) =>
@@ -152,17 +162,17 @@ export function censored(
         [wanted.url, ...wanted.headers, wanted.body].join('\n'),
       ),
     // What a page asks another host for would show on that page.
-    get: (wanted) =>
+    get: (wanted, only) =>
       door(
         (done) => [wanted.address, ...pagesIn(wanted), done?.url],
-        () => runner.get(wanted),
-        [wanted.address, ...textsAlong(wanted)].join('\n'),
+        () => runner.get(wanted, only),
+        wroteFor(only, [wanted.address, ...textsAlong(wanted)].join('\n')),
       ),
-    send: (wanted, how) =>
+    send: (wanted, how, only) =>
       door(
         (done) => [wanted.address, ...pagesIn(wanted), done?.url],
-        () => runner.send(wanted, how),
-        [wanted.address, ...textsAlong(wanted)].join('\n'),
+        () => runner.send(wanted, how, only),
+        wroteFor(only, [wanted.address, ...textsAlong(wanted)].join('\n')),
       ),
     sites: () => runner.sites(),
     html: (tab, ref) => inTab(tab, () => runner.html(tab, ref)),

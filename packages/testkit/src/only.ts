@@ -243,4 +243,80 @@ export function onlyContract(name: string, makeHost: () => Promise<RunnerHost>):
       expect(await shown(runner, next)).toBe(2);
     });
   });
+
+  // Like a blog and a bank of the same company. A browser takes them for one site, and sends its cookies to both.
+  describe(`${name} asks only the sites that a program names`, () => {
+    let [blog, bank]: TestSite[] = [];
+    let runner: Runner;
+    const home = (site: TestSite | undefined, as: string) =>
+      `http://${as}.milk.localhost:${new URL(site?.origin ?? '').port}`;
+
+    beforeAll(async () => {
+      const [host, ...sites] = await Promise.all([makeHost(), startTestSite(), startTestSite()]);
+      [blog, bank] = sites;
+      runner = await host.start({
+        environment: { tenant: 'local', id: 'only-asks', settings: {} },
+        secrets: async () => [],
+        toHide: async () => [],
+        keep: async () => {},
+        manifests: async () => [],
+      });
+    });
+    afterAll(() => Promise.all([runner?.stop(), blog?.close(), bank?.close()]));
+
+    const on = (path: string, code = 302) =>
+      `${home(blog, 'blog')}/sending/on?with=${code}&to=${encodeURIComponent(home(bank, 'bank') + path)}`;
+    const echo = () => `${home(blog, 'blog')}/sending/echo`;
+    const ask = (wanted: Partial<Parameters<Runner['get']>[0]>, only?: Only) =>
+      runner.get({ address: echo(), headers: {}, fields: { asked: ['asked'] }, ...wanted }, only);
+    const send = (wanted: Partial<Parameters<Runner['send']>[0]>, only?: Only) =>
+      runner.send(
+        {
+          ...{ method: 'POST', address: echo(), headers: {} },
+          ...{ fields: { asked: ['asked'], text: ['text'] }, body: { all: { to: 'Bob' } } },
+          ...wanted,
+        },
+        {},
+        only,
+      );
+    const form = () => ({
+      written: 'form' as const,
+      of: { all: { text: 'Hi' } },
+      rest: { page: on(`/only/form?to=${echo()}`) },
+    });
+
+    test.for([
+      ['a question', (only?: Only) => ask({ address: on('/data/echo') }, only)],
+      ['what is sent', (only?: Only) => send({ address: on('/sending/echo', 307) }, only)],
+      ['what came of it', (only?: Only) => send({ address: on('/data/echo', 303) }, only)],
+      ['the form of a page', (only?: Only) => send({ body: form() }, only)],
+      [
+        'what a page lends',
+        (only?: Only) => ask({ query: { key: { page: on(`/only/asks?to=${echo()}`) } } }, only),
+      ],
+    ] as const)('also when the site sends on %s', async ([what, go], { expect }) => {
+      const heard = () => bank?.seen.splice(0) ?? [];
+      const outcome = async (only?: Only) => {
+        const answer = await go(only).catch((error: Error) => ({ unsure: error.message }));
+        return JSON.stringify(answer);
+      };
+      const sites = ['blog.milk.localhost'];
+      const refused = await outcome({ sites, isStrict: true });
+      expect(refused).toMatch(/on to bank\.milk|on bank\.milk/);
+      expect(refused).not.toMatch(/asked|Ada|of-the-bank/);
+      // To see what it lends, the page has to be opened. All else doesn't even get there.
+      const isOpened = (one: string) =>
+        what === 'what a page lends' && /^GET \/(?:only\/asks|favicon)/.test(one);
+      expect(heard().filter((one) => !isOpened(one))).toEqual([]);
+      // Then it is meant to, and without a program it is another part of the same site.
+      for (const only of [
+        { sites: [...sites, 'bank.milk.localhost'], isStrict: true },
+        undefined,
+      ]) {
+        expect(await outcome(only)).toMatch(/"asked":"(?:GET|POST)/);
+        // What a page has lent is remembered.
+        if (what !== 'what a page lends') expect(heard()).not.toEqual([]);
+      }
+    });
+  });
 }

@@ -557,6 +557,11 @@ export interface Only {
    * it is a part of the page around it.
    */
   isStrict?: boolean;
+  /**
+   * What someone wrote for that program: its code, and what it was given. Nobody hides from them what is in there.
+   * What it puts together by itself can be a guess, and it can try them all.
+   */
+  wrote?: string;
   /** From then on it is a tab like all others. */
   isOver?: boolean;
 }
@@ -673,15 +678,15 @@ export interface Runner {
   request(wanted: WebRequest): Promise<WebAnswer>;
   /**
    * Asks a site for its data from inside the browser, as whoever is signed in there. Never goes along to
-   * another site. Only the fields come back.
+   * another site, and for a program to none that is not its own. Only the fields come back.
    */
-  get(wanted: Omit<Asking, 'do'>): Promise<DataAnswer>;
+  get(wanted: Omit<Asking, 'do'>, only?: Only): Promise<DataAnswer>;
   /**
    * Sends something to a site from inside the browser, as whoever is signed in there. MUST send it only
-   * once, whatever happens, and never to another site. It throws only when nothing was sent. In an
+   * once, whatever happens, and never to another site, like `get`. It throws only when nothing was sent. In an
    * answer that is a page, `instead` is there.
    */
-  send(wanted: Omit<Sending, 'do'>, how?: Judging): Promise<SendAnswer>;
+  send(wanted: Omit<Sending, 'do'>, how?: Judging, only?: Only): Promise<SendAnswer>;
   /** What websites keep in this environment. Never the values. */
   sites(): Promise<EnvInfo['sites']>;
   html(tab: string, ref: string): Promise<{ inside: string[]; html: string }>;

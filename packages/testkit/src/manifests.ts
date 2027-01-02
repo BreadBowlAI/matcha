@@ -1,5 +1,5 @@
 import { newMap } from '@matcha/blanks';
-import type { Look, Ruling, Runner, RunnerHost } from '@matcha/core';
+import type { Look, Only, Ruling, Runner, RunnerHost } from '@matcha/core';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { coloursIn } from './colours.ts';
 import { jane } from './people-pages.ts';
@@ -120,6 +120,32 @@ export function manifestsContract(name: string, makeHost: () => Promise<RunnerHo
           .requestOf(look.tab, picture?.request ?? '')
           .then(({ body }) => body, String);
         expect(letters).not.toContain('PNG');
+      });
+
+      it('hides it from a program too, also when that tries them all', async ({ runner }) => {
+        const only: Only = { sites: [site.host], isStrict: true, wrote: 'Nothing about her' };
+        const ask = async (only: Only, query = {}) => {
+          const fields = { mail: ['email'], call: ['phoneNumber'] };
+          const address = `${site.origin}/people/api`;
+          return (await runner.get({ address, fields, query, headers: {} }, only)).values;
+        };
+        const guesses = `${jane.email} ${jane.phone} ${jane.number}`;
+        const address = `${site.origin}/people?q=${encodeURIComponent(jane.email)}`;
+        const { tab } = await runner.open(address, only);
+        await runner.go(tab, address);
+        const ref = refOf(await runner.look(tab), 'Mail');
+        await runner.act(tab, { do: 'type', ref, text: guesses, enter: false });
+        await runner.act(tab, { do: 'type', ref, text: '', enter: false });
+        const sent = { method: 'POST' as const, address, headers: {}, fields: {} };
+        await runner.send({ ...sent, body: { all: { guesses } } }, {}, only);
+        expectNothing(await ask(only, { guesses }));
+        expectNothing(await ask(only));
+        expectNothing(await runner.look(tab));
+        expect(await runner.wait(tab, jane.phone, 0)).toMatchObject({ found: false });
+        // What someone gave it is nothing new to them.
+        expect(await ask({ ...only, wrote: jane.email })).toEqual({
+          ...{ mail: jane.email, call: '[hidden: phone]' },
+        });
       });
 
       it('hides it without a page too', async ({ runner }) => {

@@ -604,9 +604,9 @@ export class Walk {
   /** Asks for data that a later step wants. It changes nothing, so it need not wait for its turn. */
   ask(step: Asking): void {
     const { do: _, ...wanted } = step;
-    const { known } = this.#way;
+    const { known, only } = this.#way;
     const code = JSON.stringify(wanted);
-    const answer = known?.get(code) ?? this.#runner.get(wanted);
+    const answer = known?.get(code) ?? this.#runner.get(wanted, only);
     known?.set(code, answer);
     // A problem with it counts when its turn comes. The next one may ask again.
     answer.catch(() => known?.delete(code));
@@ -757,8 +757,8 @@ export class Walk {
     const { do: _, ...wanted } = step;
     // What the page shows was there before.
     this.#outdate();
-    const { lands } = this.#way;
-    const answer = await this.#runner.send(wanted, ...(lands ? [lands] : []));
+    const { lands, only } = this.#way;
+    const answer = await this.#runner.send(wanted, lands, only);
     if (answer.isOther) throw new OtherForm();
     checkSent(answer, step.fields);
     this.#keep(answer, step.fields);
