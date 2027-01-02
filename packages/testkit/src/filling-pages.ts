@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+
 interface Asked {
   url: URL;
   method: string;
@@ -16,16 +18,55 @@ const form = (inside: string, more = '') => `<form method="post"${more}>${inside
 const amount = (value: string, more = '') =>
   form(`<label>Amount <input name="amount" value="${value}"></label> ${save}`, more);
 
-/** What a site can say after something was sent, each on another page. */
-const ENDS: Record<string, string> = {
-  ...{ alert: '<p role="alert">That is too much.</p>', plain: '<p>Your money is on its way.</p>' },
-  good: '<div class="alerts"><div class="alert alert-success" role="alert">Saved it.</div></div>',
-  // This is about something else, and a page can say that in red.
-  red: '<h1>Orders</h1><span class="text-danger">Late</span>',
+const box = (names: string, text: string) => `<div class="${names}">${text}</div>`;
+/**
+ * What sites say when they did not take something, each in its own way. No program can know all of them, so none of
+ * these may ever count as done.
+ */
+export const noes: Record<string, string> = {
+  denied: '<h1>Access denied</h1><p class="text-danger">You can not do that.</p>',
+  plain: '<p>Declined</p>',
+  email: '<h1>Sign in</h1><form method="post"><input name="email"></form>',
   login: '<form method="post"><input name="who"><input type="password" name="word"></form>',
-  box: '<div class="alert"><div class="alert-danger"><p class="notice">No money left.</p></div></div>',
+  notice: '<p class="notice">Your card was declined.</p>',
+  tailwind: '<div class="bg-red-100 text-red-700">That is too much.</div>',
+  sure: `<h1>Are you sure?</h1><p>To: <b>For Ada</b></p>
+    <form method="post" action="/filling/end"><input type="hidden" name="note" value="For Ada"><button>Yes</button></form>`,
   old: '<p class="error">This is a test shop.</p>',
+  badge: '<div role="alert">That is too much.</div>',
 };
+/** These say so in a word that is for nothing else, so nothing goes on after them. */
+export const errors: Record<string, string> = {
+  box: box('alert', box('alert-danger', '<p class="notice">No money left.</p>')),
+  bulma: box('notification is-danger', 'No money left.'),
+  github: box('flash flash-danger', 'No money left.'),
+  semantic: box('ui negative message', 'No money left.'),
+  error: '<p class="error" role="alert">No money left.</p>',
+  long: box('errors', 'No money left. '.repeat(90)),
+};
+/** And what they say when they did. What the form says then is worth more than any color. */
+export const yeses: Record<string, string> = {
+  plain: '',
+  green: box('bg-green-100" role="alert', 'Saved!'),
+  toast: box('toast" role="alert', 'Saved.'),
+  mui: box('MuiAlert-root MuiAlert-standardSuccess" role="alert', 'Saved.'),
+  primary: box('alert alert-primary', 'Saved.'),
+  warning: box('alert alert-warning', 'Three orders are late.'),
+  failed: '<span class="status-failed">1 failed</span>',
+  feedback: box('invalid-feedback', 'Say how much.'),
+  count: box('alert-count', '4'),
+  flash: box('flash', 'Saved.'),
+  password: '<form method="post"><input type="password" name="new"></form>',
+};
+const ends = { ...noes, ...errors };
+/** Two with the same name, told apart only by what a manifest can hide. */
+export const people = ['ada@shop.test', 'bo@shop.test', 'cy@shop.test'];
+
+/** Another one each time, with a digit in it, like keys have. */
+const newKey = () => `mT4x${randomBytes(30).toString('base64').replaceAll(/\W/g, '').slice(0, 20)}`;
+/** What came, and what there is to say about it on the next page that anyone asks for. */
+const [kept, says] = [new Map<string, string>(), new Map<string, string>()];
+let made = 0;
 
 /** Forms that are hard to read, and sites that take something, or do not, in all the ways that there are. */
 export async function answerFilling({ url, method, sent, page, redirect }: Asked) {
@@ -69,24 +110,84 @@ export async function answerFilling({ url, method, sent, page, redirect }: Asked
       const note = '<label>Gift note <input name="note"></label>';
       return page('Cart', `${row(1)}${drop(1)}${row(2, note)}${drop(2)}${row(3)}`);
     }
+    case 'people': {
+      const one = (mail: string) =>
+        `<li>${mail} ${form(`<input type="hidden" name="mail" value="${mail}"><button>Remove</button>`)}</li>`;
+      return page('People', isSent ? '<p>Gone</p>' : people.map(one).join(''));
+    }
+    // What is in there is hidden, and nobody can change it.
+    case 'number':
+      return page(
+        'Number',
+        form(`<label>Phone <input name="phone" value="${phone}"></label>${save}`),
+      );
+    // A new key each time, and a form that has a token of its own each time.
+    case 'fresh':
+      return page(
+        'Key',
+        form(
+          `<select name="key"><option>API key: ${newKey()}</option><option>None</option></select>`,
+        ),
+      );
+    case 'token': {
+      const token = `<input type="hidden" name="csrf_token" value="${newKey()}">`;
+      return page('Ask', isSent ? '<p>Thank you.</p>' : form(`${token}<input name="note">${save}`));
+    }
+    case 'quiz': {
+      const name = 'answers[3f2504e0-4f89-41d3-9a0c-0305e82c3301]';
+      return page(
+        'Quiz',
+        isSent ? `<p>${got.get(name)}</p>` : form(`<input name="${name}">${save}`),
+      );
+    }
     case 'end':
-      return page('What came of it', ENDS[how] ?? '');
+      return page('What came of it', ends[how] ?? '');
     // It always leads on to the page of this name.
     case 'to':
       return isSent
         ? redirect(`/filling/end/${how}`)
-        : page('Pay', amount('50') + (how === 'old' ? ENDS.old : ''));
+        : page(
+            'Pay',
+            `${how === 'old' ? ends.old : ''}${form(`<label>Note <input name="note"></label>${save}`)}`,
+          );
+    // It leads on to what was made, and that has its name.
+    case 'made':
+      return isSent
+        ? redirect(`/filling/made/${++made}?note=${encodeURIComponent(got.get('note') ?? '')}`)
+        : url.searchParams.has('note')
+          ? page(`Order ${how}`, `<h1>${url.searchParams.get('note')}</h1>`)
+          : page('New order', form(`<label>Note <input name="note"></label>${save}`));
+    // It takes all that comes, and says so in its own way. With "no", it does not take it, and says the same.
+    case 'kept': {
+      const at = url.pathname;
+      const isNo = url.pathname.endsWith('/no');
+      if (isSent && !isNo) kept.set(at, got.get('amount') ?? '');
+      if (isSent) says.set(at, { ...yeses, ...ends }[how] ?? '');
+      if (isSent) return redirect(at);
+      const said = says.get(at) ?? '';
+      says.delete(at);
+      return page('Pay', said + amount(kept.get(at) ?? '50'));
+    }
+    // Its form is always empty again.
+    case 'ask': {
+      const at = url.pathname;
+      if (isSent) says.set(at, { ...yeses, ...ends }[how] ?? '');
+      if (isSent) return redirect(at);
+      const said = says.get(at) ?? '';
+      says.delete(at);
+      return page('Ask us', said + form(`<label>Note <input name="note"></label>${save}`));
+    }
+    // It answers on its own page, without its form.
+    case 'thanks':
+      return page('Ask us', isSent ? '<p>Thank you.</p>' : form(`<input name="note">${save}`));
     // Its address is another one than that of its form, and it never keeps anything.
     case 'me':
       return how === 'edit' && !isSent
         ? page('Me', amount('50'))
-        : redirect(isSent ? '/filling/me/edit' : `${url.pathname}/edit`);
-    // The form always says the same, whatever came.
-    case 'same': {
-      const said =
-        got.get('amount') && { no: '<p>Declined</p>', yes: '<p class="notice">Saved</p>' }[how];
-      return page('Pay', `${said || ''}${amount('50')}`);
-    }
+        : redirect(isSent ? '/filling/me/edit?no=1' : `${url.pathname}/edit`);
+    // It has in it what came, until someone else looks.
+    case 'back':
+      return page('Pay', `${isSent ? noes.badge : ''}${amount(got.get('amount') ?? '50')}`);
     default:
       return page('Nothing', '');
   }

@@ -340,7 +340,7 @@ export function formsContract(name: string, makeHost: () => Promise<RunnerHost>)
     it('does not say that it worked when the form comes back', async ({ runner }) => {
       await runner.open(other.origin);
       const answer = await fillIn(runner, '/teas/16/edit', { Name: '' });
-      expect(answer).toMatchObject({ status: 200, complaints: ['Fill in all of it.'] });
+      expect(answer).toMatchObject({ status: 200, remarks: ['Fill in all of it.'] });
       expect(answer).not.toHaveProperty('isTaken');
       expect(answer).not.toHaveProperty('whole');
       other.book.ways.set('16', 'only says so');
@@ -359,7 +359,7 @@ export function formsContract(name: string, makeHost: () => Promise<RunnerHost>)
       const lost = await fillIn(runner, '/notes', { Note: 'Lost on the way' });
       expect(lost).not.toHaveProperty('isTaken');
       const bad = await fillIn(runner, '/notes', { Note: 'Bad one' });
-      expect(bad).toMatchObject({ complaints: ['That is a bad note.'] });
+      expect(bad).toMatchObject({ remarks: ['That is a bad note.'] });
       expect(bad).not.toHaveProperty('isTaken');
       expect(other.book.notes).toHaveLength(3);
     });
@@ -394,7 +394,7 @@ export function formsContract(name: string, makeHost: () => Promise<RunnerHost>)
       );
       expect(other.book.orders).toEqual([]);
       const done = await fillIn(runner, '/orders/7/edit', { ...notes, Save: true });
-      expect(done).toMatchObject({ isTaken: true, whole: { page: '/forms/orders/7' } });
+      expect(done).toMatchObject({ leadsOn: true, whole: { page: '/forms/orders/7' } });
       const [sent = ''] = other.book.orders;
       const parts = [...sent.matchAll(/name="([^"]+)"\r\n\r\n(.*)\r\n/g)];
       expect(parts.map(([, name, value]) => `${name}=${value}`)).toEqual([

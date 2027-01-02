@@ -191,30 +191,47 @@ function lostIn(form: Rest, fields: Record<string, Sent>): string[] {
   return withoutButtons(form, fields).filter((name) => !isSame(name));
 }
 
+const isText = ({ fields }: Rest, name: string) =>
+  fields.some((one) => one.name === name && one.kind === 'text');
+/** Something as short as "12" can be there for many reasons. */
+const isClear = (text: string) => squeezed(text).length > 2;
+const squeezed = (text: string) => text.replace(/\s+/g, '');
+
 /**
  * Many forms take something and are empty again, like one for a note. Then the page has to show it. These are the
  * texts that it has to show. Undefined when there is something that nobody would recognise there, like a box.
  */
 export function textsToShow(form: Rest, fields: Record<string, Sent>): string[] | undefined {
-  const sent = pairsOf(fields);
   const lost = lostIn(form, fields);
-  const isText = (name: string) =>
-    form.fields.some((one) => one.name === name && one.kind === 'text');
-  const texts = lost.map((name) => textIn(sent, name).replace(/\s+/g, ''));
-  // Something as short as "12" can be there for many reasons.
-  const isClear = lost.every(isText) && texts.every(({ length }) => length > 2);
-  return texts.length > 0 && isClear ? texts : undefined;
+  const texts = clearTexts(form, fields);
+  return texts.length > 0 && texts.length === lost.length ? texts : undefined;
 }
+
+/** What this has in it that the form does not say, as far as someone would recognise it on another page. */
+export function clearTexts(form: Rest, fields: Record<string, Sent>): string[] {
+  const sent = pairsOf(fields);
+  return lostIn(form, fields)
+    .filter((name) => isText(form, name))
+    .map((name) => textIn(sent, name))
+    .filter(isClear);
+}
+
+/** Does it have one of these in it where nobody sees it? */
+export const holdsUnseen = ({ pairs, fields }: Rest, texts: string[]): boolean =>
+  pairs.some(
+    ([name, text]) =>
+      texts.some((one) => squeezed(one) === squeezed(text)) &&
+      !fields.some((one) => one.name === name),
+  );
 
 /** Runs in the page. How many times a page shows each of these as all that is in one place, and not in a field. */
 export function timesShown({ html, texts }: { html: string; texts: string[] }): number[] {
   const root = new DOMParser().parseFromString(html, 'text/html');
   const unseen = 'script, style, template, noscript, textarea, select, datalist';
   for (const one of root.querySelectorAll(unseen)) one.remove();
-  const all = [...root.body.querySelectorAll('*')].map((one) =>
-    (one.textContent ?? '').replace(/\s+/g, ''),
-  );
-  return texts.map((text) => all.filter((one) => one === text).length);
+  const squeezed = (text: string | null) => (text ?? '').replace(/\s+/g, '');
+  const all = [...root.body.querySelectorAll('*')].map((one) => squeezed(one.textContent));
+  return texts.map((text) => all.filter((one) => one === squeezed(text)).length);
 }
 
 /** Runs in the page. All that someone could read on that page, also what stands in a field. */
@@ -227,13 +244,16 @@ export function textOn(html: string): string {
   return [root.body.textContent, ...fields].join('\n');
 }
 
-/** Something that a page says of what someone did there. "maybe" is only a color, and that can be about anything. */
+/** Something that a page says in a place of its own, like a box at the top. */
 export interface Remark {
   text: string;
-  is: 'good' | 'bad' | 'maybe';
+  /** Only "error" says what it is. Something that calls out, or is red or green, can be about anything. */
+  is: 'error' | 'alert' | 'other';
+  /** What it is known by. One with very much in it is a part of the page, and that says something else each time. */
+  as: string;
 }
 
-/** Runs in the page. What it says went wrong, or went well, and if it asks for a password. */
+/** Runs in the page. What it has to say, and if it asks for a password. */
 export function readRemarks(html: string): { remarks: Remark[]; asksPassword: boolean } {
   const root = new DOMParser().parseFromString(html, 'text/html');
   const asksPassword = root.querySelector('input[type=password]') !== null;
@@ -241,28 +261,29 @@ export function readRemarks(html: string): { remarks: Remark[]; asksPassword: bo
     'script, style, template, noscript, [hidden], [style*="display:none"], [style*="display: none"]';
   for (const one of root.querySelectorAll(unseen)) one.remove();
   const word = (words: string) => new RegExp(`(?:^|[-_])(?:${words})(?:$|[-_])`, 'i');
-  const isError =
-    /^(?!no[-_]?error).*(?:^|[-_])(?:errors?|invalid|failed|failure)(?:$|[-_])|^error/i;
-  const [isAlert, isGood] = [word('alert'), word('success|successful|positive|saved|notice')];
-  const [isRed, isInfo] = [word('danger|warning|negative'), word('info')];
-  /** An "alert" that does not say more can only be taken for a bad one. */
-  const kindOf = (one: Element): Remark['is'] | 'alert' | undefined => {
+  const isError = /^(?!no[-_]?error).*(?:^|[-_])errors?(?:$|[-_])|^error|Errors?$/i;
+  const isBox = word('alert|flash|notifications?|messages?|toast|notice|banner|callout');
+  const isBad = word('danger|negative|failed|failure');
+  const isGood = word('success|successful|positive|saved');
+  const isColored = word('warning|invalid|status');
+  const kindOf = (one: Element): Remark['is'] | undefined => {
     const names = [one.id, ...one.classList];
     const has = (what: RegExp) => names.some((name) => what.test(name));
-    const isShouted = has(isAlert) || one.getAttribute('role') === 'alert';
-    if (has(isError) || (isShouted && has(isRed))) return 'bad';
-    if (has(isRed)) return 'maybe';
-    if (has(isInfo)) return undefined;
-    return has(isGood) ? 'good' : isShouted ? 'alert' : undefined;
+    const role = one.getAttribute('role');
+    if (has(isError) || (has(isBox) && has(isBad))) return 'error';
+    if (!has(isGood) && (role === 'alert' || has(word('alert')))) return 'alert';
+    const isOther = [isBox, isBad, isGood, isColored].some(has);
+    return isOther || role === 'alert' || role === 'status' ? 'other' : undefined;
   };
-  const all = new Map<Element, Remark['is'] | 'alert'>();
-  for (const one of root.body.querySelectorAll('[role=alert], [id], [class]')) {
+  const textOf = (one: Element | null | undefined) =>
+    (one?.textContent ?? '').replace(/\s+/g, ' ').trim();
+  const all = new Map<Element, Remark['is']>();
+  for (const one of root.body.querySelectorAll('[role=alert], [role=status], [id], [class]')) {
     const is = kindOf(one);
     if (!is) continue;
     all.set(one, is);
     one.setAttribute('data-remark', is);
   }
-  const textOf = (one: Element) => (one.textContent ?? '').replace(/\s+/g, ' ').trim();
   // One that only has others in it is the place where they show up. What is in a bad one is bad.
   const places = [...all.keys()].filter((one) => {
     const copy = one.cloneNode(true) as Element;
@@ -272,15 +293,19 @@ export function readRemarks(html: string): { remarks: Remark[]; asksPassword: bo
   });
   for (const place of places) {
     place.removeAttribute('data-remark');
-    const inside = all.get(place) === 'bad' ? place.querySelectorAll('[data-remark]') : [];
-    for (const one of inside) all.set(one, 'bad');
+    const inside = all.get(place) === 'error' ? place.querySelectorAll('[data-remark]') : [];
+    for (const one of inside) all.set(one, 'error');
     all.delete(place);
   }
   const remarks = [...all].flatMap(([one, is]): Remark[] => {
     const text = textOf(one);
-    // Nobody makes so many words. That is a part of the page.
-    if (!text || text.length > 1000 || one.parentElement?.closest('[data-remark]')) return [];
-    return [{ text, is: is === 'alert' ? 'bad' : is }];
+    if (!text || one.parentElement?.closest('[data-remark]')) return [];
+    return [{ text, is, as: text.length > 1000 ? `${one.id} ${one.className}` : text }];
   });
+  // The whole page can be one.
+  if (kindOf(root.body) === 'error') {
+    const text = textOf(root.querySelector('h1')) || root.title;
+    remarks.unshift({ text, is: 'error', as: 'body' });
+  }
   return { remarks, asksPassword };
 }

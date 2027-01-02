@@ -1,6 +1,6 @@
 import type { Ruling, Runner, RunnerHost } from '@matcha/core';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { keysOfForm, phone } from './filling-pages.ts';
+import { errors, keysOfForm, noes, phone, yeses } from './filling-pages.ts';
 import { startTestSite, type TestSite } from './site.ts';
 
 /**
@@ -54,11 +54,9 @@ export function fillingContract(name: string, makeHost: () => Promise<RunnerHost
 
     it('shows no key that is in the form, or that comes when it was sent', async ({ runner }) => {
       const wrong = await problemOf(runner, 'keys', { 'Old one': 'Red' });
-      expect(wrong).toMatch(
-        /"Old one" has no "Red". It has "API key: \[hidden h\d+: [^\]]+\]", "None/,
-      );
+      expect(wrong).toMatch(/"Old one" has no "Red". It has "API key: \[hidden: [^\]]+\]", "None/);
       const sent = await send(runner, 'keys', { Name: 'Other' });
-      expect(sent.complaints).toEqual([
+      expect(sent.remarks).toEqual([
         expect.stringMatching(/^Your new API key \[hidden h\d+: [^\]]+\] could not be kept\.$/),
       ]);
       const all = JSON.stringify([wrong, sent, await get(runner, 'keys')]);
@@ -105,37 +103,112 @@ export function fillingContract(name: string, makeHost: () => Promise<RunnerHost
         'It has no "Color".',
       );
       expect(posts('cart') + posts('cart/1')).toBe(0);
+      // It is the same when someone says where it goes.
+      const change = { of: { all: { Count: '5' } }, rest: { page: `${site.origin}/filling/cart` } };
+      const body = { written: 'form', ...change, isSure: true } as const;
+      const how = { method: 'POST', address: `${site.origin}/filling/cart`, headers: {} } as const;
+      await expect(runner.send({ ...how, body, fields: {} })).rejects.toThrow(two);
+      expect(posts('cart') + posts('cart/1')).toBe(0);
       const one = await send(runner, 'cart', { Count: '5', 'Gift note': 'For Ada' });
-      expect(one).toMatchObject({ isTaken: true });
+      expect(one).toMatchObject({ status: 200 });
       expect(posts('cart')).toBe(1);
     });
 
-    it('knows when a site says no on the page that it leads to', async ({ runner }) => {
-      const end = (how: string) => send(runner, `to/${how}`, { Amount: '60' });
-      const taken = { isTaken: true, whole: { page: '/filling/end/plain' } };
-      expect(await end('plain')).toMatchObject(taken);
-      for (const how of ['good', 'red', 'old']) expect(await end(how)).toHaveProperty('isTaken');
-      const says = { alert: ['That is too much.'], login: [], box: ['No money left.'] };
-      for (const [how, complaints] of Object.entries(says)) {
-        const no = await end(how);
-        expect(no).toMatchObject({ complaints });
-        expect(no).not.toHaveProperty('isTaken');
-        expect(no).not.toHaveProperty('whole');
-      }
+    it('takes nobody for somebody else when what tells them apart is hidden', async ({
+      runner,
+      rulings,
+    }) => {
+      const three = 'there are 3 that have all of this.';
+      expect(await problemOf(runner, 'people', { Remove: true })).toContain(three);
+      rulings.push({ site: site.host, everywhere: [{ hide: 'email' }], pages: [] });
+      expect(await problemOf(runner, 'people', { Remove: true })).toContain(three);
+      expect(posts('people')).toBe(0);
     });
 
-    it('takes nothing for done when it leads back, or the form said that before', async ({
-      runner,
-    }) => {
-      expect(await send(runner, 'me', { Amount: '60' })).not.toHaveProperty('isTaken');
-      const no = await send(runner, 'same/no', { Amount: '50' });
-      expect(no).toMatchObject({ isSame: true });
-      expect(no).not.toHaveProperty('isTaken');
-      // Nothing is different now, and the page says that it is saved.
-      expect(await send(runner, 'same/yes', { Amount: '50' })).toMatchObject({ isTaken: true });
-      const other = await send(runner, 'same/yes', { Amount: '60' });
-      expect(other).not.toHaveProperty('isTaken');
-      expect(other).not.toHaveProperty('isSame');
+    it('does not say if someone has guessed what is hidden', async ({ runner, rulings }) => {
+      rulings.push({ site: site.host, everywhere: [{ hide: 'phone' }], pages: [] });
+      const only = { sites: [site.host], isStrict: true, wrote: '' };
+      const guess = async (Phone: string) => {
+        const address = `${site.origin}/filling/number`;
+        const rest = { page: address };
+        const body = { written: 'form', of: { all: { Phone } }, rest, isSure: true } as const;
+        const how = { method: 'POST', isOfPage: true, fields: {}, headers: {} } as const;
+        return runner.send({ ...how, address, body }, {}, { ...only });
+      };
+      expect(await guess(phone)).toEqual(await guess('+1 415 555 0199'));
+    });
+
+    it('fills in what has only a name that looks like a secret', async ({ runner }) => {
+      const name = 'answers[3f2504e0-4f89-41d3-9a0c-0305e82c3301]';
+      expect(await send(runner, 'quiz', { [name]: 'Forty two' })).toMatchObject({ isTaken: true });
+    });
+
+    it('gives no number to what nobody gets to see', async ({ runner }) => {
+      const numberOf = async () => Number(/\[hidden h(\d+)/.exec(await get(runner, 'fresh'))?.[1]);
+      const first = await numberOf();
+      expect(first).toBeGreaterThan(0);
+      // With a thousand of them, the keys that an agent has seen would have none any more.
+      for (const note of ['One', 'Two', 'Three']) await send(runner, 'token', { note });
+      expect(await numberOf()).toBe(first + 1);
+    });
+
+    it('calls it done when that shows, in whatever way the site says it', async ({ runner }) => {
+      for (const how of Object.keys(yeses)) {
+        const sent = await send(runner, `kept/${how}`, { Amount: '60' });
+        expect(sent, how).toMatchObject({ isTaken: true, whole: { page: `/filling/kept/${how}` } });
+        expect(sent, how).not.toHaveProperty('remarks');
+      }
+      const made = await send(runner, 'made', { Note: 'For Ada' });
+      expect(made).toMatchObject({ isTaken: true, whole: { title: 'Order 1' } });
+    });
+
+    it('never calls it done when nothing shows that', async ({ runner }) => {
+      const note = { Note: 'For Ada' };
+      for (const how of Object.keys(noes)) {
+        const sent = await send(runner, `to/${how}`, note);
+        // It can be right, and it can be wrong. So it goes on, and says where that led.
+        expect(sent, how).toMatchObject({
+          ...{ leadsOn: true, instead: 'What came of it' },
+          whole: { page: `/filling/end/${how}` },
+        });
+        expect(sent, how).not.toHaveProperty('isTaken');
+      }
+      for (const how of Object.keys(errors)) {
+        for (const page of [`to/${how}`, `kept/${how}/no`, `ask/${how}`]) {
+          const sent = await send(runner, page, page.startsWith('kept') ? { Amount: '60' } : note);
+          expect(sent.remarks, page).toEqual([expect.stringMatching(/^No money left\./)]);
+          for (const none of ['isTaken', 'leadsOn', 'whole']) {
+            expect(sent, page).not.toHaveProperty(none);
+          }
+        }
+      }
+      expect((await send(runner, 'to/login', note)).asksPassword).toBe(true);
+      expect((await send(runner, 'to/old', note)).remarks).toEqual([]);
+      const long = (await send(runner, 'to/long', note)).remarks?.[0] ?? '';
+      expect(long.length).toBeLessThan(400);
+    });
+
+    it('says what there is when it comes back to the form', async ({ runner }) => {
+      const none = (sent: object, ...names: string[]) => {
+        for (const name of names) expect(sent).not.toHaveProperty(name);
+      };
+      // Nothing is in there, and nothing is said.
+      none(await send(runner, 'me', { Amount: '60' }), 'isTaken', 'leadsOn', 'isSame');
+      none(await send(runner, 'ask/plain', { Note: 'Hello' }), 'isTaken', 'leadsOn');
+      // Only the page that came has it in it.
+      none(await send(runner, 'back', { Amount: '60' }), 'isTaken', 'leadsOn');
+      // It was the same before, so that shows nothing.
+      const same = await send(runner, 'kept/notice/no', { Amount: '50' });
+      expect(same).toMatchObject({
+        ...{ isSame: true, leadsOn: true },
+        remarks: ['Your card was declined.'],
+      });
+      none(same, 'isTaken');
+      const said = await send(runner, 'ask/toast', { Note: 'Hello' });
+      expect(said).toMatchObject({ leadsOn: true, remarks: ['Saved.'] });
+      const other = await send(runner, 'thanks', { note: 'Hello' });
+      expect(other).toMatchObject({ leadsOn: true, whole: { page: '/filling/thanks' } });
+      none(other, 'isTaken');
     });
   });
 }

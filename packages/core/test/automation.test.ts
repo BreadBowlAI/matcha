@@ -498,12 +498,10 @@ export default site('notes.test', { shortcuts: { open: [send('POST /api/open', {
 
     const last = await run(`await on('shop.example.com').send('POST /rows', { title: 'a' });`);
     expect(last.problems[0]?.problem).toContain('that does not say if it worked');
-    const before = { isSame: true, complaints: ['Declined'] };
-    browser.send.mockResolvedValue({ ...answer({ instead: 'Pay' }), ...before });
-    const same = await run(`await on('shop.example.com').send('/pay', { Amount: '50' });`);
-    expect(same.problems[0]?.problem).toContain(
-      'does not say if it worked. All of that was in the form before, too. It says: "Declined".',
-    );
+    const remarks = { remarks: ['Declined'] };
+    browser.send.mockResolvedValue({ ...answer({ instead: 'Pay' }), ...remarks });
+    const no = await run(`await on('shop.example.com').send('/pay', { Amount: '50' });`);
+    expect(no.problems[0]?.problem).toContain('does not say if it worked. It says: "Declined".');
   });
 
   it('sends the form of one page after the other, as long as each leads on', async () => {
@@ -542,11 +540,55 @@ export default site('notes.test', { shortcuts: { open: [send('POST /api/open', {
     browser.send.mockReset();
     browser.send.mockImplementation(async ({ address }) => ({
       ...answer({ url: address, instead: 'Order' }),
-      complaints: ['State is not free.'],
+      remarks: ['State is not free.'],
     }));
     const not = await run(body);
     expect(browser.send).toHaveBeenCalledTimes(1);
     expect(not.problems[0]?.problem).toContain('State is not free.');
+  });
+
+  it('goes on where nothing shows that it was taken, and says where that led', async () => {
+    const { browser, run } = await start();
+    const led: Record<string, Partial<SendAnswer>> = {
+      3: {
+        url: 'https://shop.example.com/error',
+        instead: 'Access denied',
+        remarks: ['Sorry, Cy'],
+      },
+      4: { url: 'https://shop.example.com/login', instead: 'Sign in', asksPassword: true },
+      5: { url: 'https://shop.example.com/orders/5', isSame: true },
+    };
+    browser.send.mockImplementation(async ({ address, body }) => {
+      const id = /\d+/.exec(address)?.[0] ?? '';
+      const { Name = '' } = (body as { of: { all: Record<string, string> } }).of.all;
+      const url = `https://shop.example.com/orders/${id}`;
+      const its = { leadsOn: true, whole: { page: `/orders/${id}`, title: Name } };
+      return { ...answer({ url, instead: `${Name} – Shop` }), ...its, ...led[id] };
+    });
+    const code = (ids: string) => `
+      const shop = on('shop.example.com');
+      const names = { 1: 'Ada', 2: 'Bo Li', 3: 'Cy', 4: 'Di', 5: 'Ed', 6: 'Flo' };
+      for (const id of ${ids}) await shop.send(\`/orders/\${id}/edit\`, { Name: names[id] });`;
+    const done = await run(code('[1, 2, 3, 4, 5, 6]'));
+    expect(done).toMatchObject({ problems: [], did: ['shop.example.com send ×6'] });
+    const none = 'and nothing there shows that it was taken.';
+    expect(done.notices).toEqual([
+      `3 times, shop.example.com led on to pages like "Ada – Shop" (/orders/1), ${none}`,
+      `shop.example.com led on to "Access denied" (/error), ${none} It says: "Sorry, Cy".`,
+      `shop.example.com led on to "Sign in" (/login), ${none} It asks for a password.`,
+      'shop.example.com led on to "Ed – Shop" (/orders/5), and the form had all of that in it before, too.',
+    ]);
+
+    const each = await run(
+      `const { id, name: Name } = others;
+      await on('shop.example.com').send(\`/orders/\${id}/edit\`, { Name });`,
+      { each: 'id,name\n1,Ada\n2,Bo Li\n3,Cy\n6,Flo' },
+    );
+    expect(each.each).toMatchObject({ of: 4, done: 4 });
+    expect(each.notices).toEqual([
+      `For rows 1-2,4, shop.example.com led on to pages like "Ada – Shop" (/orders/1), ${none}`,
+      `For row 3, shop.example.com led on to "Access denied" (/error), ${none} It says: "Sorry, Cy".`,
+    ]);
   });
 
   it('leaves what still waits for its turn, once nothing more should be sent', async () => {

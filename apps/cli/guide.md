@@ -353,6 +353,8 @@ matcha run orders.ts --each months.csv     # once for each row, a few at the sam
   form is on. Names and options are as the page shows them, and the rest stays as it is. A tick is `true` or `false`. It has
   more than one button? Say which one: `{ State: 'Late', Save: true }`. Is a name or an option not there, then nothing is sent,
   and you hear what is. It always gives back a `page`, the path of where that led. `get('/orders/7/edit')` says what its forms have.
+- **`led on to "…"`?** The site went on, and nothing there shows what was sent. `"Order 7"` is how that looks when it worked, and
+  `"Access denied"` is not. When nothing like that stands there, Matcha has seen that it was taken.
 - **Other things without a page, which is as fast:** `get('/api/orders')` gives all of the data, and `send('POST /api/orders', { … })` what
   comes back. `matcha network t1 --find "words"` finds the request, and `matcha docs data` says more. To read a page like that, say
   what: `get('/orders', { id: '(tr)[](.id)', row: '(tr)[](.)' })` gives a list, where `(.)` is the row itself, and
@@ -505,6 +507,7 @@ Then it is `matcha run linkedin.com comment post=12 text="Nice work"`.
 | It says                                    | What happened, and what to do                                                                                                             |
 | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | `Did: send:POST …`, and nothing with a `?` | It worked                                                                                                                                 |
+| `led on to "…"`                            | The site went on to that page, and nothing there shows what was sent. Its name mostly says if that is good                                |
 | `said no`, or `says that it did not work`  | Nothing was changed. The words after it say why                                                                                           |
 | `It may have worked. …`                    | Nobody can tell. If a `get` comes right after it, you see what is there now. Check that, or look at the page. Only then decide what to do |
 

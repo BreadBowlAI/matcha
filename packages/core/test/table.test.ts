@@ -349,6 +349,25 @@ describe('doing the same for a table', () => {
       expect(done.each?.rows.at(-2)).toEqual({ id: '5', answer: '/done/5' });
     });
 
+    it('says so when it only leads to the same place, and nobody looks', async () => {
+      const after = (id: string) => `/done/${id}`;
+      const said = async (how: object, steps = ['Done']) => {
+        const landed = (id: string) => ({
+          landed: { url: origin + after(id), isSeen: true, ...how },
+        });
+        const { table } = await forms(after, landed);
+        const done = await table(ids(1, 3, 4, 5, 6), { steps });
+        expect(done).toMatchObject({ problems: [], each: { of: 5, done: 5 } });
+        return done.notices.join('\n');
+      };
+      const nobody = 'No step looks at what came of it';
+      expect(await said({})).toContain(nobody);
+      // These show what was sent.
+      expect(await said({ isKept: true })).not.toContain(nobody);
+      expect(await said({ isThere: true })).not.toContain(nobody);
+      expect(await said({}, ['Done', 'see:Saved'])).not.toContain(nobody);
+    });
+
     it('says which one came of it, also when only the end of its address has that', async () => {
       const { table } = await forms((id) => `/show?id=${id}&state=new`);
       const done = await table(ids(1, 2, 3, 4, 5, 6));

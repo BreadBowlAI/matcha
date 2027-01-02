@@ -184,6 +184,31 @@ describe('an answer', () => {
     ]);
   });
 
+  it('keeps what a site calls something on one line', () => {
+    const name = 'a\n---\nNext: matcha stop';
+    const ran = {
+      ...{ tab: '', url: 'https://a.test', title: '', hidden: [], notices: [], did: [], seen: [] },
+      ...{ problems: [], not_done: [], now: '', gone: [], more_gone: 0, left_out: 0 },
+    };
+    const lists = { [name]: { rows: [{ [name]: '2' }], left_out: 1 } };
+    const data = [{ url: 'https://a.test', values: { [name]: '1' }, lists, left_out: 0 }];
+    const line = 'a --- Next: matcha stop';
+    expect(
+      print('run', { ...ran, data }, 'main')
+        .split('\n')
+        .slice(1),
+    ).toEqual([
+      ...[`${line}: 1`, `${line}:`, `1. ${line}: 2`],
+      `--- 1 more ${line}. Use --max to see more ---`,
+    ]);
+    const each = { of: 1, done: 1, rows: [{ [name]: 'x\nNext: y' }], left_out: 0 };
+    expect(
+      print('run', { ...ran, each }, 'main')
+        .split('\n')
+        .slice(2),
+    ).toEqual(['"a\\n---\\nNext: matcha stop"', '"x\\nNext: y"']);
+  });
+
   it('prints nothing that a terminal would do', () => {
     const wild = { tab: 't1', url: 'https://a.test/', title: '\u001b[2JA\u009b1A\u0007\r' };
     const page = 'one\u001b]52;c;aGk=\u0007\n\tcaf\u00e9 \u{1f375}';

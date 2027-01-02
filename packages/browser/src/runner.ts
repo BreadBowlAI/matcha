@@ -565,7 +565,8 @@ export class ChromiumRunner implements Runner {
     how: Judging = {},
     only?: Only,
   ): Promise<SendAnswer> {
-    this.#secrets.knows([wanted.address, ...textsAlong(wanted)].join('\n'));
+    const named = Object.keys(restOf(wanted)?.fields ?? {});
+    this.#secrets.knows([wanted.address, ...named, ...textsAlong(wanted)].join('\n'));
     const { text, hasLed, fate, ...answer } = await this.#reader.send(
       { ...wanted, only },
       how.same,
@@ -594,7 +595,8 @@ export class ChromiumRunner implements Runner {
           ? { landed: { ...landed, ...(isKept !== undefined && { isKept }) } }
           : piece && { landed: piece };
         const page = this.#pathOf(answer.url);
-        const whole = isWhole && came.isTaken && { whole: { page, title: instead } };
+        const isOn = came.isTaken || came.leadsOn;
+        const whole = isWhole && isOn && { whole: { page, title: instead } };
         return { ...answer, ...NO_DATA, instead, ...its, ...(!isSaid && came), ...whole };
       }
       if (data === undefined) {

@@ -1,5 +1,6 @@
 import { inQuotes, MatchaError, type OutputOf } from '@matcha/protocol';
 import { readCsv } from './csv.ts';
+import { type Leads, type Led, sayLed } from './led.ts';
 import { NO_CHANGE } from './outline.ts';
 import { isForAll } from './steps.ts';
 
@@ -131,7 +132,7 @@ interface How {
   /** Which one goes after which, when that is not as in the table. */
   order?: number[];
   /** Does it for one of them. */
-  run: (row: Row, hears: Hears) => Promise<Ran>;
+  run: (row: Row, hears: Hears, leads: Leads) => Promise<Ran>;
 }
 
 /** Gets what went wrong, and not only the words for it. With `isOver`, the others would end like it. */
@@ -151,15 +152,24 @@ export async function forEach(how: How): Promise<Ran> {
   const ran: Ran[] = [];
   const problems: Ran['problems'] = [];
   const begun = new Set<number>([0]);
+  /** Where a site led after something was sent, and for which row. */
+  const led = new Map<Led, number>();
+  const leadsFor = (at: number) => (all: Led[]) => {
+    for (const one of all) led.set(one, numbers[at] ?? 0);
+  };
   let isOver = false;
   const hears: Hears = (error, isLast = isForAll(error)) => {
     isOver ||= isLast;
   };
   try {
-    const one = await run(first, hears);
+    const one = await run(first, hears, leadsFor(0));
     const [problem, ...more] = one.problems;
     if (problem) {
-      return { ...one, problems: [{ ...problem, problem: problem.problem + others }, ...more] };
+      return {
+        ...one,
+        notices: [...one.notices, ...sayLed([...led.keys()])],
+        problems: [{ ...problem, problem: problem.problem + others }, ...more],
+      };
     }
     ran[0] = one;
   } catch (error) {
@@ -173,7 +183,7 @@ export async function forEach(how: How): Promise<Ran> {
       begun.add(at);
       const row = rows[at] ?? {};
       try {
-        const one = await run(row, hears);
+        const one = await run(row, hears, leadsFor(at));
         ran[at] = one;
         problems.push(
           ...one.problems.map(({ problem }) => ({ name: nameOf(numbers[at], row), problem })),
@@ -203,6 +213,10 @@ export async function forEach(how: How): Promise<Ran> {
       ...Object.fromEntries(Object.entries(row).filter(([name]) => !known.includes(name))),
     }));
   });
+  const whose = (those: Led[]) => {
+    const its = [...new Set(those.map((one) => led.get(one) ?? 0))].toSorted((a, b) => a - b);
+    return `For ${its.length === rows.length ? `all ${its.length} rows` : whichRows(its)}, `;
+  };
   const failed = new Set(problems.map(({ name }) => name)).size;
   const left = numbers.filter((_, at) => !begun.has(at));
   const isSilent = (at: number) => {
@@ -222,7 +236,11 @@ export async function forEach(how: How): Promise<Ran> {
   }
   return {
     ...{ tab: '', url, title: '', hidden: [], did: [], seen: [], ...NO_CHANGE, left_out: 0 },
-    notices: [...notices, ...newsOf(ran, numbers).slice(0, MOST_NEWS)],
+    notices: [
+      ...sayLed([...led.keys()], whose),
+      ...notices,
+      ...newsOf(ran, numbers).slice(0, MOST_NEWS),
+    ],
     problems: problems.toSorted((a, b) => rowIn(a.name) - rowIn(b.name)),
     not_done: left.length > 0 ? [inWords(left)] : [],
     each: {

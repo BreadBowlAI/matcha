@@ -7,6 +7,7 @@ import {
   listsIn,
   readAsking,
   type Sending,
+  textsAlong,
   wantedIn,
 } from '@matcha/manifest';
 import {
@@ -22,6 +23,7 @@ import {
 } from '@matcha/protocol';
 import { askAtCheck, BOT_CHECK, isBotCheck, sayable, saysBotCheck } from './bots.ts';
 import { namesIn } from './hide.ts';
+import { type Leads, type Led, ledTo, sayLed } from './led.ts';
 import { checkNamed, isRef, isTab, pickFrom, type Use } from './names.ts';
 import {
   brief,
@@ -469,6 +471,8 @@ export interface Trail {
 export class Walk {
   readonly seen: string[] = [];
   readonly notices: string[] = [];
+  /** Where it led after something was sent, without anything that shows that it was taken. */
+  readonly led: Led[] = [];
   readonly data: DataAnswer[] = [];
   /** The page before the first step on it. Not every step needs one. */
   before: Look | undefined;
@@ -781,11 +785,11 @@ export class Walk {
     if (answer.made) this.data.push({ ...answer, values: answer.made });
     const instead = answer.instead ?? (lands && landed ? (says ?? '') : undefined);
     if (said) this.data.push({ ...answer, values: said });
+    else if (answer.leadsOn) this.led.push(ledTo(answer, textsAlong(wanted)));
     else if (instead !== undefined && !wants && !answer.isTaken) {
       const page = instead ? `a page, ${JSON.stringify(instead)}` : 'an empty page';
-      const says = answer.complaints?.map((one) => JSON.stringify(one)).join(', ');
-      const same = answer.isSame ? ' All of that was in the form before, too.' : '';
-      const why = `${host} answered with ${page}, and that does not say if it worked.${same}${says ? ` It says: ${says}.` : ''}`;
+      const says = answer.remarks?.map((one) => JSON.stringify(one)).join(', ');
+      const why = `${host} answered with ${page}, and that does not say if it worked.${says ? ` It says: ${says}.` : ''}`;
       this.doubt = { name: say(step), problem: `${why} ${LOOK_FIRST}` };
     }
     return String(answer.status);
@@ -1128,6 +1132,8 @@ export interface Taking<S extends Step> extends Omit<Way, 'where' | 'ms'> {
   hears?: (error: Error) => void;
   /** Gets all that was read, whole and with what it is. */
   gives?: (data: DataAnswer[]) => void;
+  /** Gets where it led, for whoever says that for many together. Without this, it stands in the notices. */
+  leads?: Leads | undefined;
 }
 
 export async function take<S extends Step>(
@@ -1148,7 +1154,7 @@ export async function take<S extends Step>(
     ...how
   }: Taking<S>,
 ): Promise<OutputOf<'run'>> {
-  const { fill = same, ready = same, isTidy, gives } = how;
+  const { fill = same, ready = same, isTidy, gives, leads } = how;
   // Some go by way of another site to sign in, and say so.
   const others = steps.flatMap((step) => (step.do === 'via' ? [step.site] : []));
   const own: Only | undefined = given || !site ? undefined : { sites: [site, ...others] };
@@ -1212,6 +1218,8 @@ export async function take<S extends Step>(
 
   const { before } = walk;
   gives?.(walk.data);
+  if (leads) leads(walk.led);
+  else walk.notices.push(...sayLed(walk.led));
   const data = dataOf(walk.data, max);
   const ended = {
     ...{ did: [...did, ...looked], ...(data.length > 0 && { data }) },

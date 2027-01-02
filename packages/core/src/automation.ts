@@ -20,8 +20,9 @@ import {
   type OutputOf,
   typed,
 } from '@matcha/protocol';
-import { forEach, whichRows } from './each.ts';
+import { forEach, type Hears, whichRows } from './each.ts';
 import { namesIn } from './hide.ts';
+import { type Leads, type Led, sayLed } from './led.ts';
 import { checkNamed } from './names.ts';
 import { NO_CHANGE, narrow, START_OF_PAGE, startOf, withoutRefs } from './outline.ts';
 import type { Asked, DataAnswer, Only, OpenRoom, Room, Runner } from './ports.ts';
@@ -129,8 +130,8 @@ export async function runAutomation(
       ...{ rows: table.rows, numbers, unused: table.unused, names: [], isAsked: true },
       ...{ url: finishAddress(automation.sites[0] ?? ''), max: how.max },
       atOnce: () => (automaton.usesPages ? PAGES : QUESTIONS),
-      run: async (row, hears) => {
-        const ran = await automaton.run(values.get(row) ?? {}, hears);
+      run: async (row, hears, leads) => {
+        const ran = await automaton.run(values.get(row) ?? {}, hears, leads);
         const which = whichRows([numbers[table.rows.indexOf(row)] ?? 0]);
         said.push(...(ran.said ?? []).map((line) => `${which}: ${line}`));
         // Only where the first one got stuck, someone wants to look.
@@ -204,6 +205,8 @@ class Run {
   /** What it did, and how often. */
   readonly did = new Map<string, { times: number; changes: boolean }>();
   readonly notices = new Set<string>();
+  /** Where it led after something was sent, without anything that shows that it was taken. */
+  readonly led: Led[] = [];
   /** Something was sent to this site, and nobody can tell yet if it worked. */
   readonly doubts = new Map<string, Doubt>();
   readonly busy = new Set<Promise<unknown>>();
@@ -312,7 +315,7 @@ class Automaton {
   }
 
   /** Does all of it once. */
-  async run(values: Values, hears?: (error: Error, isOver?: boolean) => void): Promise<Ran> {
+  async run(values: Values, hears?: Hears, leads?: Leads): Promise<Ran> {
     const wrote = [this.#how.code, ...Object.values(values)].join('\n');
     const run = new Run(this.#automation.sites, wrote);
     this.#runs.push(run);
@@ -329,6 +332,7 @@ class Automaton {
       const error = isStopped ? run.stop.error : undefined;
       if (error && !isKnown(error)) throw error;
       if (error instanceof Error) hears?.(error);
+      leads?.(run.led.splice(0));
       return await this.#outcome(run, isStopped ? run.stop : undefined, result);
     } finally {
       clearInterval(watching);
@@ -352,7 +356,7 @@ class Automaton {
     const did = counted(
       new Map([...run.did].map(([name, { times }]) => [name, times] as [string, number])),
     );
-    const notices = [...run.notices].slice(0, MOST_NEWS);
+    const notices = [...sayLed(run.led), ...[...run.notices].slice(0, MOST_NEWS)];
     if (run.notices.size > MOST_NEWS) notices.push(`And ${run.notices.size - MOST_NEWS} more.`);
     const ran: Ran = {
       ...{ tab: '', url: finishAddress(site), title: '', hidden: [], notices },
@@ -470,6 +474,7 @@ class Automaton {
       });
       this.#count(run, `${site} ${word}`, word === 'send');
       hear(run, walk.notices);
+      run.led.push(...walk.led);
       if (!isAsking(step)) return undefined;
       if (!step.isWhole) return resultOf(walk.data, [step.fields]);
       const [{ whole, there } = {}] = walk.data;
@@ -550,6 +555,7 @@ class Automaton {
           gives: (all) => {
             data = all;
           },
+          leads: (all) => run.led.push(...all),
         },
       });
       if (usesPage && ran.tab) {

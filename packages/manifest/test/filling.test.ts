@@ -134,15 +134,27 @@ describe('to fill in the form of a page', () => {
     const note = text('note', ['Note']);
     const all = [row('1'), row('2', note), row('3')];
     expect(formWith(all, ['Count'])).toMatchObject({ others: 2 });
-    expect(formWith(all, ['count', 'Note'])).toEqual({ at: 1, others: 0 });
+    expect(formWith(all, ['count', 'Note'])).toMatchObject({ at: 1, others: 0, isWhole: true });
     // None has all of it, and that is what someone has to hear.
-    expect(formWith(all, ['Count', 'Color'])).toMatchObject({ others: 0 });
+    expect(formWith(all, ['Count', 'Color'])).toMatchObject({ others: 0, isWhole: false });
     // The same one at the top and at the end.
-    expect(formWith([row('1'), row('1')], ['Count'])).toEqual({ at: 0, others: 0 });
+    expect(formWith([row('1'), row('1')], ['Count'])).toMatchObject({ at: 0, others: 0 });
     // A button counts too.
     const two = [row('1'), { ...row('1'), buttons: [drop] }];
-    expect(formWith(two, ['Delete it'])).toEqual({ at: 1, others: 0 });
+    expect(formWith(two, ['Delete it'])).toMatchObject({ at: 1, others: 0, isWhole: true });
     expect(formWith([], ['Count'])).toBeUndefined();
+    // What nobody may see still tells them apart, and nobody finds out what that is.
+    const mails = ['ada@shop.test', 'bo@shop.test'].map((mail) => ({
+      ...{
+        ...row('1'),
+        fields: [text('who', [mail])],
+        pairs: [['who', mail]] as [string, string][],
+      },
+      buttons: [drop],
+    }));
+    const hidden = mails.map((one) => ({ ...one, fields: [text('who', ['[hidden]'])], pairs: [] }));
+    expect(formWith(mails, ['Delete it'], hidden)).toMatchObject({ others: 1 });
+    expect(formWith(mails, ['bo@shop.test'], hidden)).toMatchObject({ isWhole: false });
   });
 
   it('knows when nobody has to know the words of the page', () => {

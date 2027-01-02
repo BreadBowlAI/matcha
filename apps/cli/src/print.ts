@@ -619,7 +619,7 @@ function ranEach({ each, problems, not_done, notices, files = [] }: Shown<'run'>
       (left_out > 0
         ? `${left_out} rows were too much for one file, so they are not in there. Do those with --rows. It begins like this:`
         : 'All rows are in there. It begins like this:'),
-    ...(rows.length > 0 ? [pageStarts, ...linesOfCsv(rows)] : []),
+    ...(rows.length > 0 ? [pageStarts, ...linesOfCsv(rows).map(onOneLine)] : []),
     left_out > 0 &&
       files.length === 0 &&
       (isDone
@@ -634,6 +634,10 @@ const ENDS = /\r\n?|[\n\u2028\u2029]/g;
 const behindSigns = (text: string) => `> ${text.replaceAll(ENDS, '\n> ')}`;
 const shown = (value: string | null) =>
   value && value.search(ENDS) >= 0 ? `\n${behindSigns(value)}` : ` ${value ?? '-'}`;
+/** A site can call something whatever it wants, also in data. So that stays on its line too. */
+const called = (name: string) => name.replaceAll(ENDS, ' ');
+/** Each row of a table is one line here. The file and --json have it as it is. */
+const onOneLine = (row: string) => row.replaceAll(ENDS, '\\n');
 /** What an automation said on the way. It can have that from a site. */
 const saidLines = (said: string[] = []): Lines => [
   ...said.slice(0, MOST_SAID).map(behindSigns),
@@ -647,13 +651,13 @@ function ran({ data = [], said: lines, ...output }: Shown<'run'>, here: Here): L
     isSaid && pageStarts,
     ...saidLines(lines),
     ...data.flatMap(({ values, rows, lists, left_out }) => [
-      ...Object.entries(values).map(([name, value]) => `${name}:${shown(value)}`),
+      ...Object.entries(values).map(([name, value]) => `${called(name)}:${shown(value)}`),
       ...table(rows ?? []),
       left_out > 0 && `--- ${left_out} more rows. Use --max to see more ---`,
       ...Object.entries(lists ?? {}).flatMap(([name, list]) => [
-        `${name}:${list.rows.length === 0 ? ' nothing' : ''}`,
+        `${called(name)}:${list.rows.length === 0 ? ' nothing' : ''}`,
         ...table(list.rows),
-        list.left_out > 0 && `--- ${list.left_out} more ${name}. Use --max to see more ---`,
+        list.left_out > 0 && `--- ${list.left_out} more ${called(name)}. Use --max to see more ---`,
       ]),
       !rows && !lists && Object.keys(values).length === 0 && 'Nothing found.',
     ]),
@@ -724,7 +728,7 @@ const isSamePlace = (asked: string, url: string) =>
 
 function table(rows: Record<string, string | null>[]): string[] {
   return rows.map((row, index) => {
-    const cells = Object.entries(row).map(([name, value]) => `${name}:${shown(value)}`);
+    const cells = Object.entries(row).map(([name, value]) => `${called(name)}:${shown(value)}`);
     return `${index + 1}. ${cells.join('\n   ')}`;
   });
 }

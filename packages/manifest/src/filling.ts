@@ -82,15 +82,22 @@ const whatIs = ({ pairs, buttons, to }: PageForm) => JSON.stringify([pairs, butt
 /**
  * Which form of a page someone means who wants to fill in these, by its place in the list. The one that has most of
  * them comes first, and then the one with most to write in. `others` have all of them too, like the same form for
- * each thing in a cart, and then nobody can tell which one is meant.
+ * each thing in a cart, and then nobody can tell which one is meant. Without `isWhole`, no form has all of them.
+ *
+ * `seen` are the same forms, with all hidden in them that nobody may see. Names are only compared with those. But
+ * two of them are only the same when nothing hidden is different either: that can be all that tells people apart.
  */
 export function formWith(
   forms: PageForm[],
   names: string[],
-): { at: number; others: number } | undefined {
+  seen: PageForm[] = forms,
+): { at: number; others: number; isWhole: boolean } | undefined {
   const texts = ({ fields }: PageForm) => fields.filter(({ kind }) => kind === 'text').length;
   const all = forms
-    .map((form, at) => ({ form, at, has: names.filter((name) => isIn(form, name)).length }))
+    .map((form, at) => {
+      const shown = seen[at] ?? form;
+      return { form, at, has: names.filter((name) => isIn(shown, name)).length };
+    })
     .sort(
       (a, b) =>
         b.has - a.has ||
@@ -101,7 +108,7 @@ export function formWith(
   if (!best) return undefined;
   const isWhole = best.has === names.length;
   const same = new Set(all.filter(({ has }) => has === best.has).map(({ form }) => whatIs(form)));
-  return { at: best.at, others: isWhole ? same.size - 1 : 0 };
+  return { at: best.at, others: isWhole ? same.size - 1 : 0, isWhole };
 }
 
 /** What someone has to know who wants to fill it in. One button is pressed anyway. */

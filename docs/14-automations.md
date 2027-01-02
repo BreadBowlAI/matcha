@@ -70,11 +70,14 @@ sends it to where the form goes. It never opens the page, so its code doesn't ru
 - **What nobody names goes along as it is,** also what nobody sees, like the token that most sites want back.
 - **It doesn't guess.** Is there no such name or option, more than one, or more than one button? Is there a form like that for each
   thing in a list? Then nothing is sent, and it says what there is.
-- **It knows if that worked** when the form leads to another page, when the form says now what was sent and did not before, or when
-  the page shows it now, like a note that you add. Not when that page says that something is wrong, or wants a password. Then it
-  says what the page complains about. And when the form said the same before, only the page can tell that it was saved.
+- **It says that it worked only when it sees that.** The form says now what was sent and did not before, or a page shows it now: the
+  one that it led to, or the one with the form, like a note that you add. Every site says no in words and colors of its own, so
+  Matcha never guesses from those. It looks at the form once more instead.
+- **Without that, it goes on and says where it led,** in one line for all that are alike: `12 times, shop.example.com led on to pages
+like "Order 7" (/orders/7), and nothing there shows that it was taken`. Had the site said no, `"Access denied" (/error)` would
+  stand there, and what that page says. It stops when the page has an error on it, or when the form comes back without a word.
 - **It knows no more than you can see.** What is hidden on that page is hidden here too, and is never compared with what a program
-  says. So nobody can find out what a key is by trying.
+  says. So nobody can find out what a key is by trying. Is something hidden all that tells two forms apart? Then nothing is sent.
 - **It says where that led.** What comes back always has a `page`, also when the site answers with data, as many do for code of
   their own.
 - **A form that only the code of its page can send** has to be filled in on the page, with `fill` and `click`.

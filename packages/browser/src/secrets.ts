@@ -293,11 +293,16 @@ export class Secrets {
     return hideTokens(hideRandom(safe, more), this.say);
   }
 
-  /** Only remembers them. In a page it takes all of the words around one to know it, and not just a part of it. */
-  async numberIn(data: string, from: string[]): Promise<void> {
+  /**
+   * Only remembers them. In a page it takes all of the words around one to know it, and not just a part of it. When
+   * only `some` of it is shown, those in there are enough: a thousand pages would push out the ones that an agent saw.
+   */
+  async numberIn(data: string, from: string[], some?: unknown): Promise<void> {
     const { keys, passwords } = await this.#newOn(data);
-    for (const one of passwords) this.#typed.add(one);
-    await this.number(keys.map((key) => ({ ...key, from })));
+    const shown = some === undefined ? undefined : JSON.stringify(some);
+    const isIn = (value: string) => shown?.includes(JSON.stringify(value).slice(1, -1)) ?? true;
+    for (const one of passwords) if (isIn(one)) this.#typed.add(one);
+    await this.number(keys.filter(({ value }) => isIn(value)).map((key) => ({ ...key, from })));
   }
 
   async #newOn(data: string): Promise<{ keys: NewKey[]; passwords: string[] }> {
@@ -313,15 +318,17 @@ export class Secrets {
   }
 
   /**
-   * For whoever only wants to know if something is on a page. Nobody gets to see these, so they get no numbers: a
-   * thousand pages would push out those that an agent has seen.
+   * For what is only compared with what stands on a page. Nobody gets to see these, so they get no numbers, and
+   * nothing is remembered.
    */
-  async without(text: string, page: string): Promise<string> {
+  async without<T>(data: T, page: string): Promise<T> {
     const { keys, passwords } = await this.#newOn(page);
     const values = [...keys.map(({ value }) => value), ...passwords];
     const news = values.filter((value) => !this.#known.has(value));
-    const all = [...(await this.toHide()), ...news.map((value) => ({ name: 'new', value }))];
-    return hideTokens(hideRandom(hide(text, all).value, this.say));
+    const more = news.map((value) => ({ name: 'new', value, shown: this.unnamed.say(value) }));
+    return hide(data, [...(await this.toHide()), ...more], (text) =>
+      hideTokens(hideRandom(text, this.say), this.say),
+    ).value;
   }
 
   /** The same for what was read by name. The name says what it is, like the words beside it on a page. */

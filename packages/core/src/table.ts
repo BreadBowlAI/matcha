@@ -144,7 +144,8 @@ export async function doForEach(
   } else if (done.each && learned.why && rows.length >= MANY_PAGES) {
     notices.push(`It did each row on a page, because ${learned.why}.`);
   }
-  if (done.each && quick === 0 && steps.at(-1)?.do !== 'see') notices.push(NOBODY_LOOKED);
+  const isGuess = quick === 0 || learned.isGuess;
+  if (done.each && isGuess && steps.at(-1)?.do !== 'see') notices.push(NOBODY_LOOKED);
   return { ...done, notices, what };
 }
 
@@ -162,12 +163,12 @@ async function askForEach(
   return forEach({
     ...{ rows, numbers, unused, names, url: startOf(first), max, isOnlyDone: names.length === 0 },
     atOnce: () => (isQuick ? QUESTIONS : PAGES),
-    run: async (row, hears) => {
+    run: async (row, hears, leads) => {
       const isHere = row === first && isTab(place);
       const trail: Trail = { tabs: new Set(), from: '' };
       const ran = await take<Step>(runner, {
         ...{ tab: isHere ? place : startOf(row), steps, ...putsOf(row) },
-        ...{ seconds, hears, trail, isRow: true, max: ALL },
+        ...{ seconds, hears, leads, trail, isRow: true, max: ALL },
       });
       if (!isHere && !(row === first && ran.problems.length > 0)) await closeAll(runner, trail);
       return ran;
@@ -354,6 +355,8 @@ class Learned {
   same: string[] = [];
   /** From now on, each one is done on the page. */
   isOver = false;
+  /** One of them counts as done only because it led to the same place as those on the page. */
+  isGuess = false;
   readonly #runner: Runner;
   readonly #shelf: Where;
   readonly #job: Job;
@@ -561,13 +564,17 @@ class Learned {
       words,
       sent: typed.map((name) => row[name] ?? ''),
       same: sameIn(group.lessons),
-      saysOf: ({ url, isSeen, isThere, isKept = isSeen || isThere, words: its }) => {
+      saysOf: (landed) => {
+        const { url, isSeen, isThere, words: its } = landed;
         if (its) {
           isBlind = !saysNothingNew(group.lessons, its, this.#job.rows);
           return isBlind ? undefined : said;
         }
+        const isKept = landed.isKept ?? (isSeen || isThere);
         isBlind = !isKept;
         const isSaid = isKept || (isSeen && isOnly && words.length > 0);
+        // With no words to look for, it only led to the same place as the ones before.
+        if (words.length === 0 && !isThere && landed.isKept === undefined) this.isGuess = true;
         if (!isSaid || !landsLike(group.lessons, { url, row: values })) return undefined;
         // When it leads back to where the form is, that says nothing new.
         return isBack(lesson, { url, row: values }) ? said : { answer: placeOf(url), ...said };
