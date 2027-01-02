@@ -71,7 +71,7 @@ import {
   outlineOf,
   soon,
 } from './loading.ts';
-import { otherAt } from './others.ts';
+import { addressOf, deafen, otherAt } from './others.ts';
 import { PasskeyDevice } from './passkeys.ts';
 import { moveMouse } from './pointing.ts';
 import { addressesOf, type Secrets } from './secrets.ts';
@@ -233,7 +233,11 @@ export class Tab {
   /** The page asked for a file since the last time that someone did something there. */
   wantsFile = false;
   /** A program has it, and sees only what is on its own sites. */
-  only: Only | undefined;
+  #only: Only | undefined;
+  /** Whose pages are not deaf in here, when it is for some sites only. */
+  #hearing: string[] | undefined;
+  /** What makes the others hear again. */
+  #deaf: Promise<(() => Promise<void>) | undefined> = Promise.resolve(undefined);
   /** The other sites that had a page inside of this one, when it was read for that program. */
   #others: string[] = [];
   /** The address we already said "you have a login for this" about. */
@@ -387,6 +391,14 @@ export class Tab {
     for (const end = Date.now() + SEND_MS; isSending() && Date.now() < end; ) await sleep(LEAVE_MS);
   }
 
+  /** Its page and those inside it, or as many of them as are for the program that has this tab. */
+  get frames(): Frame[] {
+    return framesOf(this.page).filter(this.isItsFrame);
+  }
+
+  readonly isItsFrame = (frame: Frame): boolean =>
+    !this.#limits?.isStrict || this.isIts(addressOf(frame));
+
   /** Of its page, and of those inside it. */
   get addresses(): string[] {
     return framesOf(this.page).map((frame) => frame.url());
@@ -459,8 +471,31 @@ export class Tab {
     }
   }
 
+  get only(): Only | undefined {
+    return this.#only;
+  }
+
+  /** Gives it to a program. */
+  async isFor(only: Only | undefined): Promise<void> {
+    this.#only = only;
+    await this.arrange();
+  }
+
+  /** Call this before anyone does something here. The program that had it can be done by now. */
+  async arrange(): Promise<void> {
+    const sites = this.#limits?.isStrict ? this.#limits.sites : undefined;
+    if (sites !== this.#hearing) {
+      this.#hearing = sites;
+      this.#deaf = this.#deaf.then(async (hear) => {
+        await hear?.();
+        return sites && deafen(this.page, sites);
+      });
+    }
+    await this.#deaf;
+  }
+
   get #limits(): Only | undefined {
-    return this.only?.isOver ? undefined : this.only;
+    return this.#only?.isOver ? undefined : this.#only;
   }
 
   /** Is this address for whoever has this tab? */
@@ -647,7 +682,7 @@ export class Tab {
         `This tab shows a file (${file.kind}), and not a page. To save it: ${save}. To see it: ${see}`,
       ];
     }
-    const count = await countDrawings(this.page);
+    const count = await countDrawings(this.frames);
     if (count === 0) return [];
     const see = say(`screenshot ${this.id} d1`);
     return [
@@ -742,16 +777,20 @@ export class Tab {
     const open = () => this.page.evaluateHandle(() => globalThis);
     // The first one can go away right then. The next one is there after that.
     const page = await open().catch(open);
-    const [files] = await Promise.all([
-      shownFields(this.page),
-      this.#secrets.rememberPasswords(this.page),
-    ]);
+    const [files] = await Promise.all([this.#fields(), this.#secrets.rememberPasswords(this.page)]);
     const lines = await this.#linesOf(files, page);
     // Again: a password may have been filled in while we were reading.
     await this.#secrets.rememberPasswords(this.page);
     await this.seen?.page.dispose().catch(() => {});
     this.seen = { page, lines, at: placeOf(this.page.url()) };
     return lines;
+  }
+
+  async #fields(): Promise<Extra[]> {
+    const { frames } = this;
+    const fields = await shownFields(frames);
+    // One of them can be somewhere else by now.
+    return frames.every(this.isItsFrame) ? fields : [];
   }
 
   /** With the page as it was before this, the new secrets on it get a number. */

@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 // Some functions in this file run inside the page.
 import { MatchaError } from '@matcha/protocol';
-import type { ElementHandle, Page } from 'playwright-core';
+import type { ElementHandle, Frame, Page } from 'playwright-core';
 import { FRAME_MS, framesOf, soon } from './loading.ts';
 
 /** In pixels. Smaller ones are icons, or nothing that people can see. */
@@ -11,9 +11,9 @@ const SMALLEST = { width: 150, height: 100 };
  * How many charts, maps and the like there are. The text of a page says little about those, and
  * often not even that they are there.
  */
-export async function countDrawings(page: Page): Promise<number> {
+export async function countDrawings(frames: Frame[]): Promise<number> {
   const counts = await Promise.all(
-    framesOf(page).map((frame) => {
+    frames.map((frame) => {
       const count = frame.evaluate(drawingsHere, SMALLEST).then((all) => all.length);
       return soon(
         count.catch(() => 0),

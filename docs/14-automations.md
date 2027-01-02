@@ -62,7 +62,8 @@ your code ─║ a worker, in a page that allows nothing ║─║ a browser wit
   one of them to another one of them, so read which ones those are.
 - **And a page doesn't lead it anywhere else.** A page can go on to another site by itself, open one in a new tab, or have one
   inside of it. Nothing of that is there for the program, unless that site stands at the top too: it can't read it, and can't
-  press anything in it. Nor does it get there by [lending](12-manifests.md): a page only lends what it has to the sites at the top,
+  press anything in it. While a program has a tab, pages of other sites in there are deaf: wherever a press or a text lands,
+  they don't hear it. Nor does it get there by [lending](12-manifests.md): a page only lends what it has to the sites at the top,
   and only a page of the site itself can lend.
 - **It can't run for ever.** After 30 seconds without doing anything it ends, and after 30 minutes in any case.
 

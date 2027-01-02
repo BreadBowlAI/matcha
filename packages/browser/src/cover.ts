@@ -1,4 +1,4 @@
-import type { ElementHandle, Locator, Page } from 'playwright-core';
+import type { ElementHandle, Frame, Locator, Page } from 'playwright-core';
 
 /** Something that lies over the thing to press, so a click would not reach it. */
 export interface Cover {
@@ -26,8 +26,14 @@ const LONGEST = 60;
 /** Of the window. */
 const SMALL = 0.3;
 
-/** What lies over this, if anything. An answer costs a few milliseconds. */
-export async function coverOf(thing: Locator): Promise<Cover | undefined> {
+/**
+ * What lies over this, if anything. An answer costs a few milliseconds. `isIts` says which pages inside this one
+ * may be read for that.
+ */
+export async function coverOf(
+  thing: Locator,
+  isIts: (frame: Frame) => boolean,
+): Promise<Cover | undefined> {
   const found = await thing.evaluateHandle(boxOver, undefined, { timeout: 1000 });
   const box = found.asElement() as ElementHandle<Element> | null;
   if (!box) {
@@ -35,8 +41,8 @@ export async function coverOf(thing: Locator): Promise<Cover | undefined> {
     return undefined;
   }
   const inside = [...(await box.$$('iframe')), box].map((one) => one.contentFrame());
-  const frames = (await Promise.all(inside)).filter((frame) => frame !== null);
-  const parts = [box, ...frames];
+  const frames = (await Promise.all(inside)).filter((frame) => frame !== null && isIts(frame));
+  const parts = [box, ...(frames as Frame[])];
   const texts = await Promise.all(
     parts.map((part) =>
       ('innerText' in part && part !== box ? part.innerText('body') : box.innerText()).catch(
@@ -44,7 +50,9 @@ export async function coverOf(thing: Locator): Promise<Cover | undefined> {
       ),
     ),
   );
-  const says = texts.join(' ').replaceAll(/\s+/g, ' ').trim();
+  // One of them can be somewhere else by now.
+  const isSame = (frames as Frame[]).every(isIts);
+  const says = isSame ? texts.join(' ').replaceAll(/\s+/g, ' ').trim() : '';
   const all = (await Promise.all(parts.map((part) => part.$$(PRESSABLE)))).flat();
   const named = await Promise.all(
     all.map(async (button) => ({ button, name: await button.evaluate(nameOf).catch(() => '') })),

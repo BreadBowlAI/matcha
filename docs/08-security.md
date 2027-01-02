@@ -82,8 +82,8 @@ Please read this part.
 - **An automation from somebody else.** It can't read a file, see a secret, or reach anything by itself. But it acts on the
   sites at its top as the person who is signed in there, and it can take what it sees on one of them to another one. So read
   it first. The ones that your agent writes can do nothing that it can't do with other commands, only faster.
-  Matcha looks where a page is right before each step there. A site at its top that is in on it could still swap its page in
-  that very moment.
+  Its sites can work together with it, and bring another site's page to where it presses, in that very moment. But in its tabs
+  the pages of all other sites are deaf: no press and no letter gets through to them.
 - **A copied environment is a signed-in browser.** `--from main` without `--site` copies every login. Copy
   what the job needs, and use `--temporary`.
 - **What a program does with its access.** A program started with `exec` gets a key's name, not the key. But while it

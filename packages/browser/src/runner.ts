@@ -211,7 +211,10 @@ export class ChromiumRunner implements Runner {
     const isWaking = this.#waking.get(id);
     if (isWaking) return isWaking;
     const tab = this.#tabs.get(id);
-    if (tab) return tab;
+    if (tab) {
+      await tab.arrange();
+      return tab;
+    }
     const asleep = this.#asleep.get(id);
     if (!asleep) throw noTab(id);
     const waking = this.#wake(asleep).finally(() => this.#waking.delete(id));
@@ -234,7 +237,7 @@ export class ChromiumRunner implements Runner {
 
   async open(url: string, only?: Only): Promise<Look> {
     return this.#inNew(url, async (tab, address) => {
-      tab.only = only;
+      await tab.isFor(only);
       await tab.visit(address);
       return this.#arrived(tab);
     });
@@ -333,7 +336,7 @@ export class ChromiumRunner implements Runner {
 
   async look(id: string, only?: Only): Promise<Look> {
     const tab = await this.#tab(id);
-    if (only) tab.only = only;
+    if (only) await tab.isFor(only);
     return tab.look();
   }
 
@@ -789,7 +792,8 @@ export class ChromiumRunner implements Runner {
     this.#early = this.#early.filter((request) => !early.includes(request));
     const shared = { secrets: this.#secrets, censor: this.#censor, nextRequest };
     const tab = new Tab({ name, id, page, from, ...shared, early, hasWindow });
-    tab.only = from?.only;
+    // Whoever uses it waits for this.
+    tab.isFor(from?.only).catch(() => {});
     this.#tabs.set(id, tab);
     page.on('close', () => this.#leave(tab));
     page.on('framenavigated', (frame) => {

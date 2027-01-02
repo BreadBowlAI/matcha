@@ -409,7 +409,8 @@ export class Acting {
    * covers the thing is for the agent to decide about.
    */
   async #uncover(tab: Tab, thing: Locator, ref: string): Promise<void> {
-    const cover = await coverOf(thing).catch(() => undefined);
+    const look = () => coverOf(thing, tab.isItsFrame).catch(() => undefined);
+    const cover = await look();
     if (!cover) return;
     if (cover.no) {
       const name = await cover.no.innerText().catch(() => '');
@@ -423,9 +424,9 @@ export class Acting {
     if (cover.isSmall) await pressBeside(thing).catch(() => {});
     // A loading sign goes away by itself, and so does a box that is just closing.
     else if (cover.buttons.length === 0) return;
-    if (!(await coverOf(thing).catch(() => undefined))) return;
+    if (!(await look())) return;
     await sleep(CLOSING_MS);
-    const still = await coverOf(thing).catch(() => undefined);
+    const still = await look();
     if (still) throw await this.#coveredBy(ref, still);
   }
 
@@ -498,7 +499,8 @@ export class Acting {
             const still = await tab.thing(action.ref);
             if (wasGone(error)) return click(still, ACT_MS, spot);
             const isCovered = /intercepts pointer events/.test(String(error));
-            const cover = isCovered && (await coverOf(thing).catch(() => undefined));
+            const cover =
+              isCovered && (await coverOf(thing, tab.isItsFrame).catch(() => undefined));
             throw cover ? await this.#coveredBy(action.ref, cover) : error;
           });
         });

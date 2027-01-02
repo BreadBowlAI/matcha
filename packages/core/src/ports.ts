@@ -552,7 +552,10 @@ export interface Picture {
 export interface Only {
   /** What is on any other site is not there for it, and can't be pressed. */
   sites: string[];
-  /** Also not when it is a page inside of a page. Otherwise that one is a part of the page around it. */
+  /**
+   * Also not when it is a page inside of a page, and then that one doesn't hear a press or a letter either. Otherwise
+   * it is a part of the page around it.
+   */
   isStrict?: boolean;
   /** From then on it is a tab like all others. */
   isOver?: boolean;

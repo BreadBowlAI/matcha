@@ -2,9 +2,9 @@
 // Some functions in this file run inside the page.
 import { type Extra, isRef, pickFrom } from '@matcha/core';
 import { inQuotes, MatchaError } from '@matcha/protocol';
-import type { ElementHandle, Frame, JSHandle, Page } from 'playwright-core';
+import type { ElementHandle, Frame, JSHandle } from 'playwright-core';
 import { ACT_MS } from './hands.ts';
-import { FRAME_MS, framesOf, soon } from './loading.ts';
+import { FRAME_MS, soon } from './loading.ts';
 import type { Tab } from './tab.ts';
 
 /** How long a page may take to ask for a file after its button is pressed. */
@@ -12,11 +12,11 @@ const CHOOSER_MS = 3_000;
 const MOST_NAMED = 8;
 
 /**
- * The fields for files that can be seen. An outline has only a button for each, but a person also
+ * The fields for files that can be seen in these pages. An outline has only a button for each, but a person also
  * sees what was chosen there.
  */
-export async function shownFields(page: Page): Promise<Extra[]> {
-  const found = framesOf(page).map((frame) => {
+export async function shownFields(frames: Frame[]): Promise<Extra[]> {
+  const found = frames.map((frame) => {
     const fields = frame.evaluate((): Extra[] =>
       [...document.querySelectorAll<HTMLInputElement>('input[type=file]')]
         .filter((field) => field.checkVisibility({ visibilityProperty: true }))
@@ -69,7 +69,7 @@ export async function fieldFor(
 
 async function fieldCalled(tab: Tab, name: string, { press, hide }: Ways) {
   const found = (
-    await Promise.all(framesOf(tab.page).map((frame) => soon(fieldsIn(frame), FRAME_MS, [])))
+    await Promise.all(tab.frames.map((frame) => soon(fieldsIn(frame), FRAME_MS, [])))
   ).flat();
   // Hide first. Otherwise a name that fits would tell what a secret is.
   const value: string[][] = await hide(found.map(({ names }) => names));
