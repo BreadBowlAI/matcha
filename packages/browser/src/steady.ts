@@ -15,14 +15,20 @@ const WAITS_MS = [100, 600];
  */
 const LATE =
   /Navigation to "([^"]+)" is interrupted by another navigation to "(?:chrome-error:|\1")/;
+/** So many of those for one try. One after the other can come, and a page that never stops is another problem. */
+const MOST_LATE = 3;
 
 /** Asks again when the connection was lost on the way. Only for what changes nothing. */
 export async function steady<T>(ask: () => Promise<T>): Promise<T> {
-  const attempt = () =>
-    ask().catch((error) => {
-      if (!LATE.test(String(error))) throw error;
-      return ask();
-    });
+  const attempt = async () => {
+    for (let late = 0; ; late++) {
+      try {
+        return await ask();
+      } catch (error) {
+        if (late === MOST_LATE || !LATE.test(String(error))) throw error;
+      }
+    }
+  };
   for (const ms of WAITS_MS) {
     try {
       return await attempt();

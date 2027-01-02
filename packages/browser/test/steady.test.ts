@@ -26,6 +26,9 @@ test('goes on when the page that says so comes late, and gets in the way of the 
   // Or Chromium asks for the same page again, by itself.
   const again = late.replace('chrome-error://chromewebdata/', 'https://shop.example/teas');
   expect(await steady(after(lost, again))).toBe('Tea');
+  // Or both, right after each other.
+  expect(await steady(after(lost, late, again))).toBe('Tea');
+  await expect(steady(after(lost, ...Array(9).fill(again)))).rejects.toThrow('interrupted');
   const other = late.replace('chrome-error://chromewebdata/', 'https://shop.example/login');
   await expect(steady(after(other))).rejects.toThrow('interrupted');
 });
