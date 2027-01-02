@@ -1,6 +1,6 @@
 import type { Runner, RunnerHost } from '@matcha/core';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
-import { keys } from './data-pages.ts';
+import { keys, MANY_KEYS } from './data-pages.ts';
 import { startTestSite, type TestSite } from './site.ts';
 
 /** Every RunnerHost must pass these too: asking a site for its own data, without a page. */
@@ -189,6 +189,15 @@ export function dataContract(name: string, makeHost: () => Promise<RunnerHost>):
       expect(page).toMatchObject({ values: {}, instead: expect.any(String) });
       expect(page).not.toHaveProperty('whole');
       expect(await whole('/broken')).not.toHaveProperty('whole');
+    });
+
+    it('hides all keys of a page, also when those are too many for a number each', async ({
+      runner,
+    }) => {
+      const { rows } = await ask(runner, '/many-keys', { key: ['(td)', true, '@text'] });
+      expect(rows).toHaveLength(MANY_KEYS);
+      const shown = rows.filter(({ key }) => !/^\[hidden(?: h\d+)?: 30 letters\]$/.test(key ?? ''));
+      expect(shown).toEqual([]);
     });
 
     it('tells nobody what is hidden, not even letter by letter', async ({ runner }) => {

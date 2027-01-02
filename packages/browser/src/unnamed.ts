@@ -13,6 +13,8 @@ interface Numbered extends Shown {
 
 /** The oldest go first. */
 const MOST = 1000;
+/** The same, for the ones without a number. */
+const MOST_MORE = 50_000;
 
 /**
  * Secrets that nobody gave a name yet. Each has a number, so that an agent can save one that it never
@@ -20,6 +22,8 @@ const MOST = 1000;
  */
 export class Unnamed {
   readonly #all = new Map<string, Numbered>();
+  /** Too many for a number each. Nobody can save these, but they stay hidden all the same. */
+  readonly #more = new Set<string>();
   readonly #next: () => string;
 
   constructor(next: () => string) {
@@ -38,9 +42,29 @@ export class Unnamed {
     }
     const name = this.#next();
     this.#all.set(value, { ...shown, name });
-    const [oldest] = this.#all.keys();
-    if (this.#all.size > MOST && oldest !== undefined) this.#all.delete(oldest);
+    this.#more.delete(value);
+    const [oldest] = this.#all.values();
+    if (this.#all.size > MOST && oldest) {
+      this.#all.delete(oldest.value);
+      this.addMore([oldest]);
+    }
     return { number: name, isNew: true };
+  }
+
+  /** Hides these too, without a number. */
+  addMore(all: Shown[]): void {
+    for (const { value, isCalled } of all) {
+      if (!isCalled && !this.#all.has(value)) this.#more.add(value);
+    }
+    for (const oldest of this.#more) {
+      if (this.#more.size <= MOST_MORE) break;
+      this.#more.delete(oldest);
+    }
+  }
+
+  /** Is it one of those that have no number? */
+  isMore(value: string): boolean {
+    return this.#more.has(value);
   }
 
   get size(): number {
@@ -48,7 +72,7 @@ export class Unnamed {
   }
 
   has(value: string): boolean {
-    return this.#all.has(value);
+    return this.#all.has(value) || this.#more.has(value);
   }
 
   find(name: string): Numbered | undefined {
@@ -58,6 +82,7 @@ export class Unnamed {
   /** The vault has it now, or it was only an id. */
   forget(value: string): void {
     this.#all.delete(value);
+    this.#more.delete(value);
   }
 
   /** What to show in the place of a value. */

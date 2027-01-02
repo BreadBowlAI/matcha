@@ -179,9 +179,11 @@ export class Secrets {
     if (wanted.length === 0) return [];
     await this.#keptNow();
     // With more than fit, those that are sure to be one matter most.
-    return wanted
+    const found = wanted
       .filter(({ value }) => !this.#keptLetters.has(lettersOf(value)))
-      .sort((a, b) => Number(b.isSure) - Number(a.isSure))
+      .sort((a, b) => Number(b.isSure) - Number(a.isSure));
+    this.unnamed.addMore(found.slice(MOST_AT_ONCE));
+    return found
       .slice(0, MOST_AT_ONCE)
       .map((shown) => ({ ...this.unnamed.add(shown), isSure: shown.isSure }));
   }
@@ -286,7 +288,9 @@ export class Secrets {
   /** Hides the secrets in what a site answered. `from` is like in `Shown`. */
   async hideIn(data: string, from: string[]): Promise<string> {
     await this.numberIn(data, from);
-    return hideTokens(hide(data, await this.toHide()).value, this.say);
+    const safe = hide(data, await this.toHide()).value;
+    const more = (value: string) => (this.unnamed.isMore(value) ? this.say(value) : value);
+    return hideTokens(hideRandom(safe, more), this.say);
   }
 
   /** Only remembers them. In a page it takes all of the words around one to know it, and not just a part of it. */

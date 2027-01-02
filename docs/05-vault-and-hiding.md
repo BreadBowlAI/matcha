@@ -252,6 +252,8 @@ so what would be saved is broken.
 the words around it, so Matcha reads all of the page for that, also when you ask for one thing in it. But only what the page
 calls a key, token, secret or password gets a number. The rest can be an id, and a program needs those.
 
+**With more than 500 on one page,** the others have no number, so they can't be saved. They stay hidden all the same.
+
 A secret is always swapped **before** a long text is cut short. Half a secret would not be recognised.
 
 And the secrets that Matcha knows always go **first**. A part of a password can look random by itself, and hiding just
