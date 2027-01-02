@@ -52,6 +52,8 @@ web page ─║ Chromium sandbox ║─ runner ─║ hiding ║─ gateway ─�
 | Dragging          | Nothing goes from one site to another, and no text is moved. Half of a key would        |
 |                   | be nothing that Matcha knows as one                                                     |
 | Proof             | The command line sends nothing before Matcha proves that it is the real one             |
+| Nothing written   | When a browser breaks, some computers write its memory to the disk, with your logins.   |
+|                   | Not here. If you type `matcha serve` yourself, type `ulimit -c 0` first                 |
 | This machine only | The server listens on `127.0.0.1` unless told otherwise                                 |
 | Blocked addresses | No `file:` or `chrome:` pages. No private network addresses, unless you                 |
 |                   | allow them. Chromium itself refuses those, also after a redirect. A window that a       |

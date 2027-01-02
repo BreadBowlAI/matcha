@@ -14,7 +14,7 @@
     "lint": "biome check .",
     "format": "biome check --write .",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run",
+    "test": "ulimit -S -c 0; vitest run",
     "build": "tsc -b tsconfig.build.json",
     "bundle": "node apps/install/src/pack.ts",
     "site": "node apps/site/src/build.ts",

@@ -180,6 +180,18 @@ it('starts one when the one before it was still saving', async () => {
   expect(await run(['stop'])).toMatchObject({ out: 'Saved and stopped.\n' });
 });
 
+// Nothing else says which limits another program has.
+it.runIf(process.platform === 'linux')('never writes its memory to the disk', async () => {
+  await rm(join(home, 'here.json'));
+  const all = ['-c', 'ulimit -S -c "$(ulimit -H -c)"; exec "$0" "$@"', process.execPath, matcha];
+  const env = { ...process.env, MATCHA_HOME: home, MATCHA_CHROMIUM: process.execPath };
+  await once(spawn('sh', [...all, 'status'], { env, stdio: 'ignore' }), 'exit');
+  const { pid } = JSON.parse(await readFile(join(home, 'here.json'), 'utf8')) as { pid: number };
+  const limits = await readFile(`/proc/${pid}/limits`, 'utf8');
+  expect(await run(['stop'])).toMatchObject({ out: 'Saved and stopped.\n' });
+  expect(limits).toMatch(/^Max core file size +0 +0 /m);
+});
+
 it('says why it does not start, without waiting', async () => {
   await rm(join(home, 'here.json'));
   const why = 'MATCHA_VAULT_KEY does not hold the key of a vault.';

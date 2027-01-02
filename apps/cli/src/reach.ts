@@ -9,6 +9,11 @@ import { type Here, hereFile, home, logFile, PROOF_MS } from './places.js';
 const START_MS = 20_000;
 /** What one ends with when it was started by a command, and another has this folder already. */
 export const TAKEN = 3;
+/**
+ * When a browser breaks, some computers write all of its memory to the disk, with the logins that are in there. And
+ * until that is done, nobody hears that it broke. What this starts can't be written down, and neither can its browsers.
+ */
+const UNWRITTEN = 'ulimit -c 0; exec "$0" "$@"';
 /** How long that other one gets, before we look whether it is still there. */
 const OTHER_MS = 2_000;
 
@@ -51,7 +56,8 @@ function launch(env = ''): ChildProcess {
   mkdirSync(home(), { recursive: true, mode: 0o700 });
   const log = openSync(logFile(), 'a', 0o600);
   const matcha = join(import.meta.dirname, 'matcha.js');
-  const child = spawn(process.execPath, [matcha, 'serve', '--port', '0', '--ready', env], {
+  const words = [process.execPath, matcha, 'serve', '--port', '0', '--ready', env];
+  const child = spawn('/bin/sh', ['-c', UNWRITTEN, ...words], {
     detached: true,
     stdio: ['ignore', log, log],
     cwd: home(),
