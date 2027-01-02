@@ -33,7 +33,7 @@ export const roomHere: Room = {
         const matcha: Record<string, unknown> = {
           ...{ on, automation: (_: string[], work: unknown) => work },
           ...{ form: as('form'), parts: as('parts'), json: as('json') },
-          ...{ cookie: as('cookie'), page: as('page') },
+          ...{ cookie: as('cookie'), page: as('page'), needs: () => {} },
         };
         try {
           const log = (...all: unknown[]) => void said.push(all.join(' '));

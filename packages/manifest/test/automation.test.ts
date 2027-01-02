@@ -48,6 +48,26 @@ export default automation(['a.com'], async () => {
     expect(ready).toContain('on: at');
   });
 
+  it('knows which names nothing in it makes', () => {
+    const needed = (work: string, before = '') => {
+      const { code } = readAutomation(`${before}${inside(work)}`);
+      return JSON.parse(/matcha\.needs\((\{.*?\})\);/.exec(code)?.[1] ?? '');
+    };
+    expect(needed("async () => {\n  log('a');\n  log(Math.max(1, b.c));\n}")).toEqual({
+      ...{ log: 3, Math: 4, b: 4 },
+    });
+    const own = `async ({ month, kind: what = 'a', ...rest }) => {
+      const { a, of: [first, { deep }], ...others } = rest;
+      for (const [name, one] of first) { try { one.log(name); } catch { continue; } }
+      outer: for (let at = 0; at < 3; at++) { if (at) continue outer; }
+      function add(x, y = x, ...z) { return { add, other: y, [deep]: z, log: arguments }; }
+      class Tea { size = 3; static make() { return new Tea(); } }
+      try { add(a, others); } catch (error) { on(error.message); }
+      return typeof log === 'undefined' ? [what, month, MOST, Tea].map((each) => each) : late();
+    }`;
+    expect(needed(own, 'const MOST = 3; const late = () => MOST;')).toEqual({});
+  });
+
   it.each([
     [
       `import fs from 'node:fs';`,

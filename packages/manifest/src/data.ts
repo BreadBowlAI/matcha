@@ -172,6 +172,19 @@ export function madeIn(data: unknown, body: Sent = null): Record<string, string>
   return all.length > 0 ? Object.fromEntries(all) : undefined;
 }
 
+/** Where a page of this site goes after it has sent something, when that is in the data that came back. */
+export function nextIn(data: unknown, from: string): string | undefined {
+  if (!isGroup(data)) return undefined;
+  for (const name of PLACES) {
+    const text = Object.hasOwn(data, name) ? data[name] : undefined;
+    if (typeof text !== 'string' || !/^(?:\/|https?:)/.test(text) || !URL.canParse(text, from))
+      continue;
+    const { href, origin } = new URL(text, from);
+    if (origin === new URL(from).origin) return href;
+  }
+  return undefined;
+}
+
 export const inShort = (made: Record<string, string>): Record<string, string> =>
   Object.fromEntries(
     Object.entries(made).map(([name, text]) => [

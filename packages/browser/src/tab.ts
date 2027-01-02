@@ -563,7 +563,9 @@ export class Tab {
       } catch (error) {
         // The page from before went somewhere by itself, like with a form that it still wanted to send. That
         // is not where someone wants to go now.
-        if (/ERR_ABORTED/.test(String(error)) && !isElsewhere) await sleep(ELSEWHERE_MS);
+        const isInTheWay = /ERR_ABORTED|interrupted by another navigation/.test(String(error));
+        // That it went somewhere can be heard a little after that.
+        if (isInTheWay && !isElsewhere) await sleep(ELSEWHERE_MS);
         if (!isElsewhere) throw error;
         await page.goto(address, how);
       } finally {

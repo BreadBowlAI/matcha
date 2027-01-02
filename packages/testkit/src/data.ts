@@ -187,7 +187,9 @@ export function dataContract(name: string, makeHost: () => Promise<RunnerHost>):
       expect(JSON.stringify(wrong)).not.toContain(secret);
     });
 
-    it('gives a program all of the data, but no key and no page', async ({ runner }) => {
+    it('gives a program all of the data, but no key, and of a page what it has', async ({
+      runner,
+    }) => {
       const whole = (path: string) =>
         runner.get({
           address: `${site.origin}/data${path}`,
@@ -206,8 +208,8 @@ export function dataContract(name: string, makeHost: () => Promise<RunnerHost>):
       expect(JSON.stringify(books)).not.toContain('tok-87654321');
       // There is some data with this page, but that is not what someone means who asks for all of it.
       const page = await whole('');
-      expect(page).toMatchObject({ values: {}, instead: expect.any(String) });
-      expect(page).not.toHaveProperty('whole');
+      expect(page).toMatchObject({ values: {}, whole: 'Books\n(h1)  Books' });
+      expect(page).not.toHaveProperty('instead');
       expect(await whole('/broken')).not.toHaveProperty('whole');
     });
 
@@ -222,7 +224,8 @@ export function dataContract(name: string, makeHost: () => Promise<RunnerHost>):
         '(table > tbody > tr)[]  40 or more of them, and in each:',
         expect.stringMatching(/^ {2}\(> td\) {2}\[hidden h\d+: 30 letters\]$/),
       ];
-      expect([wrong.there, whole.there]).toEqual([rows, rows]);
+      const [, ...inWhole] = String(whole.whole).split('\n');
+      expect([wrong.there, inWhole]).toEqual([rows, rows]);
       const single = await ask(runner, '/keys', { it: ['(h3)', 0, '@text'] });
       expect(JSON.stringify([wrong, whole, single])).not.toMatch(/\b[A-Za-z\d]{20,}\b/);
       // Some of it was there. And this is no page.
@@ -239,6 +242,24 @@ export function dataContract(name: string, makeHost: () => Promise<RunnerHost>):
       expect(rows).toHaveLength(MANY_KEYS);
       const shown = rows.filter(({ key }) => !/^\[hidden(?: h\d+)?: 30 letters\]$/.test(key ?? ''));
       expect(shown).toEqual([]);
+    });
+
+    it('takes the thing itself too, where someone names it once more', async ({ runner }) => {
+      const read = async (...of: string[]) => {
+        const names = of.map((one, at) => [`a${at}`, ['(td)', true, one, 0, '@text']]);
+        return (await ask(runner, '/keys', Object.fromEntries(names))).rows[1];
+      };
+      expect(await read('(.)', '(td)', '(tr > td)')).toEqual({
+        a0: 'Mine',
+        a1: 'Mine',
+        a2: 'Mine',
+      });
+      expect(await read('(.)', '(b)', '(> td)')).toEqual({ a0: 'Mine', a1: null, a2: null });
+      // What is in there comes first.
+      const row = await ask(runner, '/keys', {
+        it: ['(table)', 0, '(tr, table)', true, '(td:last-child)', 0, '@text'],
+      });
+      expect(row.rows).toEqual([{ it: 'Mine' }]);
     });
 
     it('tells nobody what is hidden, not even letter by letter', async ({ runner }) => {

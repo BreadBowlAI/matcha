@@ -33,8 +33,10 @@ import {
   type Asking,
   dataFrom,
   inShort,
+  isGroup,
   isPage,
   madeIn,
+  nextIn,
   type Picked,
   pagesIn,
   partsIn,
@@ -510,6 +512,8 @@ export class ChromiumRunner implements Runner {
     if (data === undefined) {
       const instead = await this.#wordsIn(text, from);
       const there = !isNo && isPage(text) ? await this.#partsIn(text, from) : undefined;
+      // Whoever wants all of a page gets what there is to ask for.
+      if (isWhole && there) return { ...answer, ...NO_DATA, whole: [instead, ...there].join('\n') };
       return { ...answer, ...NO_DATA, instead, there };
     }
     if (isWhole) return { ...answer, ...NO_DATA, whole: await this.#safeData(data, from) };
@@ -560,7 +564,9 @@ export class ChromiumRunner implements Runner {
     );
     if (answer.isOther) return { ...answer, ...NO_DATA };
     // Only a form that someone filled in by hand: for one that is learned, others judge what came of it.
-    const isForm = wanted.isOfPage || restOf(wanted)?.isSure === true;
+    const its = restOf(wanted);
+    const isForm = wanted.isOfPage || its?.isSure === true;
+    const at = its?.page ?? answer.url;
     const isTaken = isForm && (hasLed ? isKept !== false : isKept === true);
     const from = [answer.url, ...pagesIn(wanted)];
     // It is sent now. So from here on nothing may sound as if it was not.
@@ -580,23 +586,22 @@ export class ChromiumRunner implements Runner {
           ? { landed: { ...landed, ...(isKept !== undefined && { isKept }) } }
           : piece && { landed: piece };
         const came = isSaid || !isForm ? {} : await this.#cameOf(text, answer.url, isTaken);
-        const whole = isWhole &&
-          isTaken && {
-            whole: {
-              page: new URL(this.#secrets.quietAddress(answer.url)).pathname,
-              title: instead,
-            },
-          };
+        const page = this.#pathOf(answer.url);
+        const whole = isWhole && isTaken && { whole: { page, title: instead } };
         return { ...answer, ...NO_DATA, instead, ...its, ...came, ...whole };
       }
       if (data === undefined) {
         const says = await this.#wordsIn(text, from);
         const its = { ...(says && { says }), ...(piece && { landed: piece }) };
-        return { ...answer, ...NO_DATA, ...its, ...(wants && { instead: says }) };
+        const whole = isForm && isWhole && { whole: { page: this.#pathOf(at) } };
+        return { ...answer, ...NO_DATA, ...its, ...whole, ...(wants && { instead: says }) };
       }
       const refused = isWritten ? undefined : refusalIn(data);
       const picked = wants ? await this.#pick(data, fields, from) : NO_DATA;
-      const whole = isWhole && { whole: await this.#safeData(data, from) };
+      const all = isWhole ? await this.#safeData(data, from) : undefined;
+      // Some sites say in their data where the browser should go now, and do not lead there.
+      const page = this.#pathOf(nextIn(data, at) ?? at);
+      const whole = isWhole && { whole: isForm && isGroup(all) ? { page, ...all } : all };
       // Half a secret is not recognised, so nothing is cut before this.
       const words = refused && start(await this.#safeFrom(from)(refused));
       const about = wants || refused ? undefined : madeIn(data, wanted.body);
@@ -610,6 +615,8 @@ export class ChromiumRunner implements Runner {
       return { ...answer, ...NO_DATA, unsure: error.message };
     }
   }
+
+  #pathOf = (address: string) => new URL(this.#secrets.quietAddress(address)).pathname;
 
   /** What someone has to know of the page that came back for a form. */
   async #cameOf(html: string, url: string, isTaken: boolean) {

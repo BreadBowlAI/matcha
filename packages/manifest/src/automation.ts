@@ -68,7 +68,10 @@ export function readAutomation(code: string, isBare = false): Automation {
     } else if (node.type === 'ExportDefaultDeclaration') {
       const made = node.declaration;
       found = aboutIt(made as Expression, isBare);
-      changes.push({ from: node.start, to: made.start, text: 'matcha.found = ' });
+      const needs = JSON.stringify(namesNeeded(body));
+      changes.push({
+        ...{ from: node.start, to: made.start, text: `matcha.needs(${needs}); matcha.found = ` },
+      });
     } else if (/^Export/.test(node.type)) {
       throw mistake('An automation has only one export: export default automation(…)', node);
     }
@@ -179,6 +182,57 @@ function nodesIn(start: AnyNode): AnyNode[] {
     }
   }
   return all;
+}
+
+/** What a pattern like { id, of: [first], ...others } makes. */
+const madeBy = (node: AnyNode | null | undefined): string[] =>
+  !node
+    ? []
+    : node.type === 'Identifier'
+      ? [node.name]
+      : node.type === 'ObjectPattern'
+        ? node.properties.flatMap((one) => madeBy(one.type === 'Property' ? one.value : one))
+        : node.type === 'ArrayPattern'
+          ? node.elements.flatMap(madeBy)
+          : node.type === 'AssignmentPattern'
+            ? madeBy(node.left)
+            : node.type === 'RestElement'
+              ? madeBy(node.argument)
+              : [];
+
+/**
+ * Names that the code uses and nowhere makes, and the first line of each. JavaScript has most of them, and only where it
+ * runs someone knows if it has all: one that is not there would end it in the middle of its work.
+ */
+function namesNeeded(body: AnyNode[]): Record<string, number> {
+  const all = body.flatMap(nodesIn);
+  const made = new Set(['arguments']);
+  const aside = new Set<AnyNode>();
+  for (const node of all) {
+    if (node.type === 'VariableDeclarator') for (const name of madeBy(node.id)) made.add(name);
+    if (/^(?:Function|ArrowFunction|Class)/.test(node.type)) {
+      const { id, params = [] } = node as Partial<Func>;
+      for (const name of [id, ...params].flatMap(madeBy)) made.add(name);
+    }
+    if (node.type === 'CatchClause') for (const name of madeBy(node.param)) made.add(name);
+    if (node.type === 'ImportSpecifier') {
+      made.add(node.local.name);
+      aside.add(node.imported);
+    }
+    // These are no names of their own.
+    if (node.type === 'MemberExpression' && !node.computed) aside.add(node.property);
+    if ('key' in node && 'computed' in node && !node.computed) aside.add(node.key as AnyNode);
+    if ('label' in node && node.label) aside.add(node.label);
+    if (node.type === 'MetaProperty') aside.add(node.meta).add(node.property);
+    if (node.type === 'UnaryExpression' && node.operator === 'typeof') aside.add(node.argument);
+  }
+  const needed: Record<string, number> = {};
+  for (const node of all) {
+    if (node.type !== 'Identifier' || aside.has(node) || made.has(node.name)) continue;
+    const line = node.loc?.start.line ?? 0;
+    needed[node.name] = Math.min(needed[node.name] ?? line, line);
+  }
+  return needed;
 }
 
 function givenTo({ params: [first] }: Func): Pick<Automation, 'blanks' | 'takesAll'> {

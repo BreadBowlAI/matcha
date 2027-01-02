@@ -59,6 +59,42 @@ describe('a room for an automation', () => {
     });
   });
 
+  it('says what is not there before it does anything', async () => {
+    const asked: Asked[] = [];
+    const code = (names: object) =>
+      `matcha.needs(${JSON.stringify(names)}); matcha.found = async () => { await matcha.on('a.com').add(); };`;
+    const runs = async (names: object) => {
+      const open = await room.open(code(names), async (one) => asked.push(one as Asked));
+      return open.run({}).finally(() => open.close());
+    };
+    expect(await runs({ Math: 1, log: 7 })).toMatchObject({
+      problem: expect.stringMatching(
+        /^There is no "log" here, and no line makes it\..*console\.log/,
+      ),
+      line: 7,
+    });
+    expect(asked).toEqual([]);
+    expect(await runs({ Math: 1, Intl: 2, structuredClone: 3, undefined: 4 })).toMatchObject({
+      gave: null,
+    });
+    expect(asked).toHaveLength(1);
+  });
+
+  it('asks for nothing when something in it has no value', async () => {
+    const asked: Asked[] = [];
+    const ask = async (one: Asked) => asked.push(one);
+    const body = `const row = {};\nawait on('a.com').send('/x', { Title: row.title, Note: 'a' });`;
+    expect(await run(body, ask)).toMatchObject({
+      problem: expect.stringContaining('"Title" has no value here, it is undefined. Nothing was'),
+      line: 4,
+    });
+    expect(asked).toEqual([]);
+    expect(await run(`await on('a.com').get('/x', undefined, { a: null });`, ask)).toMatchObject({
+      gave: null,
+    });
+    expect(asked).toHaveLength(1);
+  });
+
   it('lets the code go on after a problem', async () => {
     const fails = async () => Promise.reject(new Error('It is not there.'));
     const body = `try { await on('a.com').click('Save'); } catch (error) { return error.message; }`;

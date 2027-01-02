@@ -171,9 +171,41 @@ describe('an automation', () => {
     expect(JSON.parse(JSON.stringify(done.data?.[0]?.values))).toEqual({
       ...{ plain: '[{"id":2,"labels":[]}]', none: null, to: '/teas/3', gone: null },
     });
-    browser.get.mockResolvedValueOnce(answer({ instead: 'Our teas' }));
+  });
+
+  it('gives a text when all of a page is asked for, and shows it to who takes that for data', async () => {
+    const { browser, run } = await start();
+    browser.get.mockResolvedValue(answer({ whole: 'Our teas\n(h1)  Our teas' }));
     const page = await run(`return on('shop.example.com').get('/teas');`);
-    expect(page.problems[0]?.problem).toContain('It says: Our teas\nFrom a page, say what to read');
+    expect(page).toMatchObject({
+      problems: [],
+      data: [{ values: { result: 'Our teas\n(h1)  Our teas' } }],
+    });
+    const wrong = await run(`
+      const teas = await on('shop.example.com').get('/teas');
+      return teas.filter((one) => one.isOpen);`);
+    expect(wrong.problems[0]?.problem).toBe(
+      'orders.ts: teas.filter is not a function\nWithout fields, get(…) gives all data as it is, but of a page only a text that says what it has:\nOur teas\n(h1)  Our teas',
+    );
+  });
+
+  it('says how a list can be empty, and what to do when only programs have to sign in', async () => {
+    const { browser, run } = await start();
+    const missing = { name: 'Nothing on the page is (li).' };
+    browser.get.mockResolvedValue(answer({ missing, there: ['(h1)  Our teas'] }));
+    const list = await run(`return on('shop.example.com').get('/teas', { name: '(li)[]' });`);
+    expect(list.problems[0]?.problem).toContain(
+      "Nothing on the page is (li). Can that list be empty? Then read something else of the page too, like { title: '(h1)' }.\nWhat the page has:",
+    );
+    const one = await run(`return on('shop.example.com').get('/teas', { name: '(li)' });`);
+    expect(one.problems[0]?.problem).not.toContain('empty');
+    browser.send.mockResolvedValue(answer({ status: 401, instead: '{"message":"no token"}' }));
+    const sent = await run(`await on('shop.example.com').send('POST /api/teas', { name: 'a' });`);
+    expect(sent.problems[0]?.problem).toContain(
+      'wants a login for this. It says: {"message":"no token"} A form of its pages can work all the same: send(\'/orders/7/edit\'',
+    );
+    const form = await run(`await on('shop.example.com').send('/teas/new', { Name: 'a' });`);
+    expect(form.problems[0]?.problem).not.toContain('A form of its pages');
   });
 
   it('works on a page, with one tab for each on(…)', async () => {
@@ -404,6 +436,13 @@ export default site('notes.test', { shortcuts: { open: [send('POST /api/open', {
       'orders.ts: It gave back too much at once: 2000 rows with 2000 names. All else is done.',
     );
     expect(done.data).toBeUndefined();
+    const some = await run(`return { a: 'a'.repeat(50_000), b: 'b', c: 'c'.repeat(30_000) };`);
+    const { a, b, c } = some.data?.[0]?.values ?? {};
+    expect([a, c].every((one) => one && one.length > 9000 && one.length < 11_000)).toBe(true);
+    expect(b).toBe('b');
+    expect(a).toMatch(/a… \(40001 more letters\. Give back less, or use --max 60001\)$/);
+    const all = await run(`return { a: 'a'.repeat(50_000) };`, { max: 60_000 });
+    expect(all.data?.[0]?.values.a).toHaveLength(50_000);
     const long = await run(`await on('shop.example.com').get('/x'.repeat(5000), { a: 'a' }); `);
     expect(long.problems.map(({ problem }) => problem).join().length).toBeLessThan(3000);
   });

@@ -111,6 +111,14 @@ export function readElements({
     const at = [...parent.children].indexOf(element as Element) + 1;
     return [...parent.querySelectorAll(`:scope > :nth-child(${at}) ${selector}`)];
   };
+  /** The same for what someone wrote. Many say the thing itself once more: "(td.name)[](td)", or "(td.name)[](.)". */
+  const wantedIn = (element: Element | Document, selector: string): Element[] => {
+    const itself = element instanceof Element ? element : root.body;
+    if (selector.trim() === '.') return [itself];
+    const all = allOf(element, selector);
+    const isIt = all.length === 0 && !/^\s*[>+~]/.test(selector) && itself.matches(selector);
+    return isIt ? [itself] : all;
+  };
   const read = (element: Element | Document, { attributes, inside }: Wanted): Written => {
     const data: Written = {};
     if (element instanceof Element) {
@@ -120,7 +128,7 @@ export function readElements({
       }
     }
     for (const [name, more] of Object.entries(inside)) {
-      const all = allOf(element, name.slice(1, -1));
+      const all = wantedIn(element, name.slice(1, -1));
       count += all.length;
       if (count > MOST_ELEMENTS) throw new RangeError(name);
       data[name] = all.map((one) => read(one, more));

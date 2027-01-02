@@ -324,9 +324,11 @@ export function formsContract(name: string, makeHost: () => Promise<RunnerHost>)
         '"Kind" has no "Red". It has "Green", "Black"',
       );
       const address = `${other.origin}/forms/teas/11/edit`;
-      const { there } = await runner.get({ address, isWhole: true, fields: {}, headers: {} });
+      const { whole } = await runner.get({ address, isWhole: true, fields: {}, headers: {} });
+      const all = String(whole).split('\n');
+      expect(all[0]).toBe('Gyokuro');
       const step = 'send("/forms/teas/11/edit", { … })';
-      expect(there?.at(-1)).toBe(
+      expect(all.at(-1)).toBe(
         `To fill in a form there and send it: ${step}, with ${has.slice('It has '.length, -1)}`,
       );
       await expect(fillIn(runner, '/labels/new', { Title: 'x' })).rejects.toThrow(
@@ -343,6 +345,36 @@ export function formsContract(name: string, makeHost: () => Promise<RunnerHost>)
       expect(answer).not.toHaveProperty('whole');
       other.book.ways.set('16', 'only says so');
       expect(await fillIn(runner, '/teas/16/edit', { Note: 'x' })).not.toHaveProperty('isTaken');
+    });
+
+    it('knows that it was taken when the page shows it now, and its form is empty again', async ({
+      runner,
+    }) => {
+      await runner.open(other.origin);
+      const note = { Note: 'Warm the\npot  first' };
+      const taken = { isTaken: true, whole: { page: '/forms/notes', title: 'Notes' } };
+      expect(await fillIn(runner, '/notes', note)).toMatchObject(taken);
+      // It was there before, and now it is there once more.
+      expect(await fillIn(runner, '/notes', note)).toMatchObject(taken);
+      const lost = await fillIn(runner, '/notes', { Note: 'Lost on the way' });
+      expect(lost).not.toHaveProperty('isTaken');
+      const bad = await fillIn(runner, '/notes', { Note: 'Bad one' });
+      expect(bad).toMatchObject({ complaints: ['That is a bad note.'] });
+      expect(bad).not.toHaveProperty('isTaken');
+      expect(other.book.notes).toHaveLength(3);
+    });
+
+    it('says what page it is on, also when the site answers with data', async ({ runner }) => {
+      await runner.open(other.origin);
+      const made = async (Mug: string) => (await fillIn(runner, '/mugs/new', { Mug })).whole;
+      expect(await made('Tall')).toEqual({
+        page: '/forms/mugs/3',
+        redirect: '/forms/mugs/3?new=1',
+      });
+      expect(await made('Wide')).toEqual({ page: '/forms/mugs/new', ok: true });
+      expect(await made('Far')).toMatchObject({ page: '/forms/mugs/new' });
+      expect(await made('Own')).toEqual({ page: 'mine' });
+      expect(await made('Flat')).toEqual({ page: '/forms/mugs/new' });
     });
 
     it('presses the button that someone says, and goes to no other site', async ({ runner }) => {

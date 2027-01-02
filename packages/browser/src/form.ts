@@ -178,12 +178,45 @@ export const hasSame = (form: [string, string][], same: Record<string, string>):
     ([name, text]) => form.some(([one]) => one === name) && textIn(form, name) === text,
   );
 
+const withoutButtons = ({ pressed }: Rest, fields: Record<string, Sent>) =>
+  Object.keys(fields).filter((name) => !pressed.includes(name));
+
 /** Was all of this saved, now that the form says this? A site may leave out a space at the end. */
-export function hasKept({ pairs, pressed }: Rest, fields: Record<string, Sent>): boolean {
-  const names = Object.keys(fields).filter((name) => !pressed.includes(name));
+export function hasKept(form: Rest, fields: Record<string, Sent>): boolean {
+  return withoutButtons(form, fields).length > 0 && lostIn(form, fields).length === 0;
+}
+
+/** What the form does not say any more, by its name. */
+function lostIn(form: Rest, fields: Record<string, Sent>): string[] {
   const sent = pairsOf(fields);
-  const isSame = (name: string) => textIn(pairs, name).trim() === textIn(sent, name).trim();
-  return names.length > 0 && names.every(isSame);
+  const isSame = (name: string) => textIn(form.pairs, name).trim() === textIn(sent, name).trim();
+  return withoutButtons(form, fields).filter((name) => !isSame(name));
+}
+
+/**
+ * Many forms take something and are empty again, like one for a note. Then the page has to show it. These are the
+ * texts that it has to show. Undefined when there is something that nobody would recognise there, like a box.
+ */
+export function textsToShow(form: Rest, fields: Record<string, Sent>): string[] | undefined {
+  const sent = pairsOf(fields);
+  const lost = lostIn(form, fields);
+  const isText = (name: string) =>
+    form.fields.some((one) => one.name === name && one.kind === 'text');
+  const texts = lost.map((name) => textIn(sent, name).replace(/\s+/g, ''));
+  // Something as short as "12" can be there for many reasons.
+  const isClear = lost.every(isText) && texts.every(({ length }) => length > 2);
+  return texts.length > 0 && isClear ? texts : undefined;
+}
+
+/** Runs in the page. How many times a page shows each of these as all that is in one place, and not in a field. */
+export function timesShown({ html, texts }: { html: string; texts: string[] }): number[] {
+  const root = new DOMParser().parseFromString(html, 'text/html');
+  const unseen = 'script, style, template, noscript, textarea, select, datalist';
+  for (const one of root.querySelectorAll(unseen)) one.remove();
+  const all = [...root.body.querySelectorAll('*')].map((one) =>
+    (one.textContent ?? '').replace(/\s+/g, ''),
+  );
+  return texts.map((text) => all.filter((one) => one === text).length);
 }
 
 /** Runs in the page. All that someone could read on that page, also what stands in a field. */

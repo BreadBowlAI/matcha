@@ -352,16 +352,17 @@ matcha run orders.ts --each months.csv     # once for each row, a few at the sam
 - **To fill in a form, no page has to open:** `await shop.send('/orders/7/edit', { State: 'Late' })`. The address is the page that the
   form is on. Names and options are as the page shows them, and the rest stays as it is. A tick is `true` or `false`. It has
   more than one button? Say which one: `{ State: 'Late', Save: true }`. Is a name or an option not there, then nothing is sent,
-  and you hear what is. It gives back where that led: `{ page, title }`. `get('/orders/7/edit')` says what its forms have.
+  and you hear what is. It always gives back a `page`, the path of where that led. `get('/orders/7/edit')` says what its forms have.
 - **Other things without a page, which is as fast:** `get('/api/orders')` gives all of the data, and `send('POST /api/orders', { … })` what
   comes back. `matcha network t1 --find "words"` finds the request, and `matcha docs data` says more. To read a page like that, say
-  what: `get('/orders', { id: '(tr)[](.id)' })` gives a list, and `get('/orders/7', { total: '(.total)' })` one thing.
+  what: `get('/orders', { id: '(tr)[](.id)', row: '(tr)[](.)' })` gives a list, where `(.)` is the row itself, and
+  `get('/orders/7', { total: '(.total)' })` one thing. Without that, you get a text that says what there is.
 - **A page comes back for a `send`?** That does not say if it worked. So read what shows it:
   `send('POST /orders', form({ … }), { read: { saved: '(.notice)' } })`. `form` and the like: `import { form } from 'matcha'`.
 - **The shortcuts of a site are there too:** `await on('crates.io').find({ words: 'http client' })`.
 - **Put `await` before each.** For many at once: `await Promise.all(orders.map((one) => shop.send(…)))`. Only a few go at a time.
 - **Write all of it at once, and run it.** To look first, `return` what you found. A wrong name does nothing, and the answer
-  says what is there. Is it something that you can't take back, for many? Then do one of them first, and check that.
+  says what is there. More than 20,000 letters are cut. Is it something that you can't take back, for many? Then do one of them first, and check that.
 - **It stops at the first thing that does not work,** and says in which line, and what it did before that. Its tab stays open, so
   finish it there. To run it again does all of it again. `try` and `catch` are for what may go wrong. What may have been sent
   ends it always: nobody knows if it is done.

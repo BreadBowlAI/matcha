@@ -70,8 +70,10 @@ sends it to where the form goes. It never opens the page, so its code doesn't ru
 - **What nobody names goes along as it is,** also what nobody sees, like the token that most sites want back.
 - **It doesn't guess.** Is there no such name or option, more than one, or more than one button? Then nothing is sent, and it says
   what there is.
-- **It knows if that worked** when the form leads to another page, or when the form says now what was sent. When the form comes
-  back, it says what the page complains about.
+- **It knows if that worked** when the form leads to another page, when the form says now what was sent, or when the page shows it
+  now and did not before, like a note that you add. When the form comes back, it says what the page complains about.
+- **It says where that led.** What comes back always has a `page`, also when the site answers with data, as many do for code of
+  their own.
 - **A form that only the code of its page can send** has to be filled in on the page, with `fill` and `click`.
 
 ## It has no way out
@@ -113,10 +115,13 @@ your code ─║ a worker, in a page that allows nothing ║─║ a browser wit
 an agent reads every word of what comes back, and pays for it. A program reads for nothing. So let it look at everything, and give
 back only what someone has to know.
 
-What is secret is hidden in there too. And from a page it is always fields, like `{ title: '(h1)' }`: a page is made for eyes. Which ones
-there are, `get('/orders')` says by itself, and which forms.
+What is secret is hidden in there too. And from a page it is always fields, like `{ title: '(h1)' }`: a page is made for eyes. Without
+them, `get('/orders')` gives a text that says which ones there are, and which forms. So one program can look at many pages.
 
 ## When something is not as it should be
+
+What can be known before, is said before. A name in the code that is nowhere made, like `log(…)`, ends it before it has done
+anything. So does a value that is not there: `{ Title: row.titel }` is not sent without a title.
 
 There is no AI in an automation. It doesn't guess, and it doesn't try something else. It stops, and says where:
 

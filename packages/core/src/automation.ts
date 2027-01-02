@@ -25,6 +25,7 @@ import { namesIn } from './hide.ts';
 import { checkNamed } from './names.ts';
 import { NO_CHANGE, narrow, START_OF_PAGE, startOf, withoutRefs } from './outline.ts';
 import type { Asked, DataAnswer, Only, OpenRoom, Room, Runner } from './ports.ts';
+import { shareOf } from './share.ts';
 import {
   ALL,
   checkBlanks,
@@ -58,6 +59,8 @@ const MOST_NEWS = 5;
 const MOST_SAID = 200;
 const MOST_IN_NAME = 100;
 const MOST_IN_PROBLEM = 2_000;
+/** Letters of what it gives back, when nobody says how many. With more, programs that agents run in show only the start. */
+const MOST_OF_VALUES = 20_000;
 /** Of a table that it gives back. */
 const MOST_CELLS = 1_000_000;
 
@@ -212,6 +215,8 @@ class Run {
   /** What went wrong, by what was said about it. The code can go on after each of them, or end with it. */
   readonly wrong = new Map<string, Stop>();
   stop: Stop | undefined;
+  /** What it got of a page that it asked for nothing of. */
+  page: string | undefined;
   /** What its tabs are for. */
   readonly only: Only;
   #isEnding = false;
@@ -356,7 +361,9 @@ class Automaton {
     };
     if (!why) {
       const gave = ended && 'gave' in ended ? dataIn(ended.gave, ran.url) : undefined;
-      return { ...ran, ...(gave && { data: dataOf([gave], this.#how.max) }) };
+      if (!gave) return ran;
+      const values = inShort(gave.values, this.#how.max ?? MOST_OF_VALUES);
+      return { ...ran, data: dataOf([{ ...gave, values }], this.#how.max) };
     }
     const { name } = this.#how;
     const where = why.line ? `${name}, line ${why.line}: ` : `${name}: `;
@@ -464,7 +471,10 @@ class Automaton {
       this.#count(run, `${site} ${word}`, word === 'send');
       hear(run, walk.notices);
       if (!isAsking(step)) return undefined;
-      return step.isWhole ? walk.data[0]?.whole : resultOf(walk.data, [step.fields]);
+      if (!step.isWhole) return resultOf(walk.data, [step.fields]);
+      const whole = walk.data[0]?.whole;
+      if (word === 'get' && typeof whole === 'string') run.page = whole;
+      return whole;
     }
     return this.#inTurn(run, place, async () => {
       if (word === 'close') return this.#leave(run, place);
@@ -760,15 +770,19 @@ function valuesIn(shortcut: ShortcutOf, [given = {}, ...others]: unknown[]): Val
 
 const problemIn = (
   ended: Awaited<ReturnType<OpenRoom['run']>> | undefined,
-  { wrong }: Run,
+  { wrong, page }: Run,
 ): Stop | undefined => {
   if (!ended || !('problem' in ended)) return undefined;
   const { problem, line } = ended;
   const known = wrong.get(problem);
   if (known) return { ...known, line: line ?? known.line };
   // Its own words can come from a site. On one line, nobody takes them for something that Matcha says.
-  return { problem: problem.replaceAll(/\s*[\r\n\u2028\u2029]\s*/g, ' '), line };
+  const own = problem.replaceAll(/\s*[\r\n\u2028\u2029]\s*/g, ' ');
+  return { problem: page === undefined ? own : `${own}\n${A_TEXT}\n${page}`, line };
 };
+
+const A_TEXT =
+  'Without fields, get(…) gives all data as it is, but of a page only a text that says what it has:';
 
 const counted = (all: Map<string, number>) =>
   [...all].map(([name, times]) => (times > 1 ? `${name} ×${times}` : name));
@@ -820,6 +834,21 @@ const cellOf = (value: unknown) =>
     : typeof value === 'string'
       ? value
       : JSON.stringify(value);
+
+/** What is far too long for whoever reads it. Each says at least how it begins. */
+function inShort(values: DataAnswer['values'], most: number): DataAnswer['values'] {
+  const share = shareOf(
+    Object.values(values).map((value) => value ?? ''),
+    most,
+  );
+  const all = Object.entries(values).map(([name, value]) => {
+    const left = (value?.length ?? 0) - share;
+    if (value === null || left <= 0) return [name, value];
+    const more = `… (${left} more letters. Give back less, or use --max ${most + left})`;
+    return [name, value.slice(0, share) + more];
+  });
+  return Object.fromEntries(all);
+}
 
 const allNames = (rows: unknown[]) => new Set(rows.filter(isGroup).flatMap(Object.keys));
 

@@ -19,6 +19,8 @@ export interface TeaBook {
   refused: number;
   /** What came for each order, just as it was sent. */
   orders: string[];
+  /** What people have written about all of them. */
+  notes: string[];
   /** For some, it only says that it has saved them. Or it does, and tells somebody else. */
   ways: Map<string, 'only says so' | 'tells another one' | 'says a key'>;
 }
@@ -49,6 +51,7 @@ export const newTeaBook = (): TeaBook => ({
   labels: [],
   refused: 0,
   orders: [],
+  notes: ['Too warm'],
   ways: new Map(),
 });
 
@@ -177,6 +180,36 @@ export async function answerForms(
     return { to: back || `/forms/cups?from=${new URL(from).pathname}` };
   }
   if (url.pathname === '/forms/cups') return { title: 'Cups', body: 'Saved' };
+  // Its form is empty again when it has taken something, and it always leads back to it.
+  if (url.pathname === '/forms/notes' && method === 'POST') {
+    const note = new URLSearchParams(await sent()).get('note') ?? '';
+    const isLost = note.startsWith('Lost');
+    const isBad = note.startsWith('Bad');
+    if (!isLost && !isBad) book.notes.push(note);
+    return { to: `/forms/notes${isBad ? '?problem' : ''}` };
+  }
+  if (url.pathname === '/forms/notes') {
+    const isBad = url.searchParams.has('problem');
+    const said = isBad ? '<p class="error">That is a bad note.</p><p>Bad one</p>' : '';
+    const all = book.notes.map((one) => `<li><p>${escaped(one)}</p></li>`).join('');
+    const form = '<form method="post"><label>Note <textarea name="note"></textarea></label>';
+    return { title: 'Notes', body: `${said}<ul>${all}</ul>${form}<button>Add</button></form>` };
+  }
+  // The code of this page looks in the answer where to go.
+  if (url.pathname === '/forms/mugs/new') {
+    if (method !== 'POST') {
+      const body =
+        '<form method="post"><label>Mug <input name="mug"></label><button>Save</button></form>';
+      return { title: 'New mug', body };
+    }
+    const mug = new URLSearchParams(await sent()).get('mug') ?? '';
+    const elsewhere = { redirect: 'https://other.test/mugs/4' };
+    const answers: Record<string, object> = {
+      ...{ Tall: { redirect: '/forms/mugs/3?new=1' }, Wide: { ok: true }, Far: elsewhere },
+      ...{ Own: { page: 'mine' } },
+    };
+    return mug === 'Flat' ? { status: 204 } : { status: 200, json: answers[mug] ?? {} };
+  }
   if (url.pathname === '/forms/drafts') return { status: 200, json: { isKept: true } };
   if (url.pathname === '/forms/orders/7' && method === 'POST') {
     book.orders.push(await sent());

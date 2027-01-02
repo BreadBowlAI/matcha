@@ -7,6 +7,7 @@ export {
   isPage,
   lettersIn,
   madeIn,
+  nextIn,
   type Place,
   refusalIn,
   waysIn,
@@ -17,6 +18,7 @@ export { nameInPage, type Wanted, wantedOf } from './elements.ts';
 export {
   groupsIn,
   isCss,
+  isGroup,
   listsIn,
   type Path,
   type Picked,

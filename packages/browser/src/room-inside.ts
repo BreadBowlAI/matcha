@@ -6,6 +6,7 @@
 export const INSIDE = `(name, program, before) => {
   const post = postMessage.bind(globalThis);
   const waiting = new Map();
+  const WORDS = 'console.log(…) to say something on the way, and on, form, parts, json, cookie and page.';
   // Which run a problem belongs to, so that one that nobody waits for ends that run and no other.
   const runOf = new WeakMap();
   let last = 0;
@@ -26,6 +27,15 @@ export const INSIDE = `(name, program, before) => {
       runOf.set(error, run);
       fails(error);
     };
+    // It would be left out without a word, and then a form goes without it.
+    let empty;
+    JSON.stringify(asked.given, function (name, value) {
+      if (value === undefined && !Array.isArray(this)) empty ??= name;
+      return value;
+    });
+    if (empty !== undefined) {
+      return failsWith('"' + empty + '" has no value here, it is undefined. Nothing was done. Give it one, or leave it out.');
+    }
     waiting.set(id, { run, gives, fails: failsWith });
     post([id, JSON.stringify({ run, is: 'asked', asked })]);
   });
@@ -53,7 +63,14 @@ export const INSIDE = `(name, program, before) => {
   };
   const begin = async (run, given) => {
     try {
-      const matcha = { ...wordsFor(run), automation: (_, work) => work };
+      const needs = (names) => {
+        for (const [one, line] of Object.entries(names)) {
+          if (one in globalThis) continue;
+          const problem = 'There is no "' + one + '" here, and no line makes it. There is all of JavaScript, ' + WORDS;
+          throw Object.assign(new Error(problem), { line });
+        }
+      };
+      const matcha = { ...wordsFor(run), automation: (_, work) => work, needs };
       const say = (...all) => tell({ run, is: 'said', text: all.map(textOf).join(' ') });
       await program(matcha, { log: say, info: say, warn: say, error: say, debug: say });
       const gave = await matcha.found(given);

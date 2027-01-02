@@ -52,7 +52,17 @@ import { MatchaError, sameSite } from '@matcha/protocol';
 import type { BrowserContext, ElementHandle, Page, Request, Response } from 'playwright-core';
 import { BlankPages } from './blank-pages.ts';
 import { readAttributes, readElements, type Written } from './elements.ts';
-import { hasKept, hasSame, type Rest, readComplaints, readForm, readRest, textOn } from './form.ts';
+import {
+  hasKept,
+  hasSame,
+  type Rest,
+  readComplaints,
+  readForm,
+  readRest,
+  textOn,
+  textsToShow,
+  timesShown,
+} from './form.ts';
 import { Lending } from './lending.ts';
 import { fileIn, Loading, outlineOf } from './loading.ts';
 import { type Taken, takePieces } from './pieces.ts';
@@ -360,7 +370,12 @@ export class Reader {
   }
 
   /** The same for the page at this address, the way it is now. */
-  async #formAt(page: string, to: string | undefined, names: string[], only?: Only) {
+  async #formAt(
+    page: string,
+    to: string | undefined,
+    names: string[],
+    only?: Only,
+  ): Promise<FormNow> {
     // Like someone who has its address, and comes from nowhere. Many forms remember where that was, and lead back.
     const asked = { address: page, headers: { accept: A_PAGE }, only };
     const { status, text, url } = await this.ask(asked, NOWHERE);
@@ -370,7 +385,7 @@ export class Reader {
       throw new MatchaError('NOT_FOUND', problem, { next: `open ${host}${pathname}` });
     }
     const form = await this.untouched({ html: text, url }, to, names);
-    if (form) return form;
+    if (form) return { ...form, html: text };
     const at = new URL(url).pathname;
     const moved = at === pathname ? '' : ` It leads to ${at}, so maybe someone has to sign in.`;
     const which =
@@ -432,10 +447,30 @@ export class Reader {
     return Promise.all(texts.map((text) => this.#hideText(text, url)));
   }
 
-  /** Was it saved? The page with the form says what is there now, whoever asks. */
-  async #keeps({ page, fields }: FormOf, to: string, only: Only | undefined) {
+  /**
+   * Was it saved? The page with the form says what is there now, whoever asks. Or it shows what it did not show
+   * `before`, and the page that `came` has nothing to say against it.
+   */
+  async #keeps(
+    { page, fields }: FormOf,
+    {
+      to,
+      only,
+      before,
+      came,
+    }: { to: string; only: Only | undefined; before: FormNow | undefined; came: string },
+  ) {
     const form = await this.#formAt(page, to, Object.keys(fields), only).catch(() => undefined);
-    return form !== undefined && hasKept(form, fields);
+    if (!form) return false;
+    if (hasKept(form, fields)) return true;
+    const texts = textsToShow(form, fields);
+    if (!texts || !before) return false;
+    const [was, is, problems] = await this.#blank.on(page, async (empty) => [
+      await empty.evaluate(timesShown, { html: before.html, texts }),
+      await empty.evaluate(timesShown, { html: form.html, texts }),
+      await empty.evaluate(readComplaints, came),
+    ]);
+    return problems.length === 0 && texts.every((_, at) => (is[at] ?? 0) > (was[at] ?? 0));
   }
 
   /** What a page says that came back, for whoever looks for some words there. Nothing of that page runs. */
@@ -462,7 +497,7 @@ export class Reader {
       ms?: number;
       only: Only | undefined;
       /** The form that is meant, when someone has looked at it already, and has put in there what it gets. */
-      form?: Rest | undefined;
+      form?: FormNow | undefined;
     },
   ) {
     const { method, address } = where;
@@ -543,7 +578,8 @@ export class Reader {
         const url = withoutLent(answer.url, what);
         // No other page came, so only the form itself can tell.
         const isShown = ready && rest && status < 400 && isPage(answer.text);
-        return { ...answer, url, ...(isShown && { isKept: await this.#keeps(rest, first, only) }) };
+        const kept = { to: first, only, before: form, came: answer.text };
+        return { ...answer, url, ...(isShown && { isKept: await this.#keeps(rest, kept) }) };
       }
       const next = new URL(on, to);
       const why = whyNot(next.href, host, only);
@@ -559,7 +595,8 @@ export class Reader {
         if (seen && seen.status < 400) {
           // Many sites lead back to the form when it was taken, and also when it was not.
           const isBack = rest && new URL(rest.page).pathname === new URL(seen.url).pathname;
-          const isKept = isBack ? await this.#keeps(rest, first, only) : undefined;
+          const kept = { to: first, only, before: form, came: seen.text };
+          const isKept = isBack ? await this.#keeps(rest, kept) : undefined;
           return { ...seen, hasLed: true, ...(isKept !== undefined && { isKept }) };
         }
         const why = seen ? `answered ${seen.status}` : 'did not open';
@@ -867,6 +904,9 @@ interface How {
 }
 
 /** What came back for something that was sent. */
+/** A form with the page that it is on, as the site has sent that. */
+type FormNow = Rest & { html: string };
+
 interface Answered {
   url: string;
   status: number;

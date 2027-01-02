@@ -768,7 +768,7 @@ export class Walk {
     const { lands, only } = this.#way;
     const answer = await this.#runner.send(wanted, lands, only);
     if (answer.isOther) throw new OtherForm();
-    checkSent(answer, step.fields);
+    checkSent(answer, step);
     this.#keep(answer, step.fields);
     const { host } = new URL(answer.url);
     const { says, landed } = answer;
@@ -1051,13 +1051,14 @@ const atCheck = (url: string) =>
 function checkAnswer(
   { url, status, instead, missing, whole, there = [] }: DataAnswer,
   fields: Asking['fields'],
+  isSent = false,
 ): void {
   const { host } = new URL(url);
   const has = there.length > 0 ? `\nWhat the page has:\n${there.join('\n')}` : '';
   const said = instead ? ` It says: ${instead}` : '';
   if (isBotCheck(instead ?? '', url)) throw atCheck(url);
   if (status === 401) {
-    const problem = `${host} wants a login for this.${said}`;
+    const problem = `${host} wants a login for this.${said}${isSent ? OF_A_FORM : ''}`;
     throw new MatchaError('LOGIN_EXPIRED', problem, { next: 'secrets' });
   }
   const problem =
@@ -1072,16 +1073,19 @@ function checkAnswer(
   if (whole !== undefined || Object.keys(missing).length < Object.keys(fields).length) return;
   // One of a list that is not in there. The site is as it should be.
   if (wantedIn(fields).length > 0) throw new MatchaError('NOT_FOUND', whyNothing(missing));
-  const why = `Nothing was where it should be. ${whyNothing(missing)}${has}`;
+  const isList = there.length > 0 && listsIn(fields).size > 0;
+  const why = `Nothing was where it should be. ${whyNothing(missing)}${isList ? CAN_BE_EMPTY : ''}${has}`;
   throw new MatchaError('SITE_CHANGED', why);
 }
 
 const OF_A_PAGE = `\nFrom a page, say what to read: get('/tea/1', { title: '(h1)' })`;
+const CAN_BE_EMPTY = ` Can that list be empty? Then read something else of the page too, like { title: '(h1)' }.`;
+const OF_A_FORM = ` A form of its pages can work all the same: send('/orders/7/edit', { Status: 'Late' }).`;
 const LOOK_FIRST = 'Look before you send it again.';
 const LOOK_NOW = 'The steps after it read what is there now. Check that before you send it again.';
 
 /** The same for what was sent. Only what is sure not to be done is a plain problem. */
-function checkSent(answer: SendAnswer, fields: Sending['fields']): void {
+function checkSent(answer: SendAnswer, { fields, isOfPage: isForm }: Sending): void {
   const { url, status, instead, missing, unsure, refused } = answer;
   const { host } = new URL(url);
   const said = instead ? ` It says: ${instead}` : '';
@@ -1093,7 +1097,7 @@ function checkSent(answer: SendAnswer, fields: Sending['fields']): void {
     const problem = `${host} answered ${status}, so something went wrong there.${before}`;
     throw new Unsure(`${problem} It may have worked all the same.`);
   }
-  if (status === 401 || status === TOO_MANY) checkAnswer(answer, fields);
+  if (status === 401 || status === TOO_MANY) checkAnswer(answer, fields, !isForm);
   if (status >= 400) throw new MatchaError('NOT_DONE', `${host} said no (${status}).${said}`);
   if (refused) {
     throw new MatchaError('NOT_DONE', `${host} says that it did not work: ${refused}`);
