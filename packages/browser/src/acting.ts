@@ -516,14 +516,19 @@ export class Acting {
         await use(action.ref, async () => pickIn(await tab.thing(action.ref), action.option));
         break;
       case 'press':
+        await tab.mustBeIts('focus');
         await this.#options.secrets.press(tab, action.key, () => press(page, action.key));
         break;
       case 'point':
+        await tab.mustBeIts([action.at]);
         await pressAt(page, action.at);
         break;
-      case 'drag':
-        await dragAlong(page, await this.#pointsOf(tab, action.along));
+      case 'drag': {
+        const along = await this.#pointsOf(tab, action.along);
+        await tab.mustBeIts(along);
+        await dragAlong(page, along);
         break;
+      }
       case 'scroll':
         await press(page, action.to === 'down' ? 'PageDown' : 'PageUp');
         break;

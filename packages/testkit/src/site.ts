@@ -10,6 +10,7 @@ import { answerFiles } from './file-pages.ts';
 import { answerForms, newTeaBook, type TeaBook } from './form-pages.ts';
 import { answerKeeping } from './keeping-pages.ts';
 import { answerLending } from './lending-pages.ts';
+import { answerOnly } from './only-pages.ts';
 import { answerPeople } from './people-pages.ts';
 import { answerPointing } from './pointing-pages.ts';
 import { answerSent } from './sending-pages.ts';
@@ -202,6 +203,7 @@ async function respond(
   if (/^\/data(?:\/|$)/.test(url.pathname)) {
     return answerData({ url, request, response, page, redirect, json });
   }
+  if (url.pathname.startsWith('/only/')) return answerOnly({ url, response, page });
   if (url.pathname.startsWith('/pointing/')) return answerPointing({ url, response, page });
   if (url.pathname.startsWith('/keeping')) {
     return answerKeeping({ url, request, response, page, json });

@@ -349,7 +349,7 @@ declare module 'matcha' {
    * \`\`\`ts
    * export default automation(['shop.example.com'], async ({ month }) => {
    *   const shop = on('shop.example.com');
-   *   const orders = await shop.get(\`/api/orders?month=\${month}\`, { id: '[].id', total: '[].total' });
+   *   const orders = await shop.get(\`/api/orders?month=\${month}\`);
    *   return orders.filter((one) => one.total > 100);
    * });
    * \`\`\`
@@ -374,8 +374,12 @@ declare module 'matcha' {
     has(text: string): Promise<boolean>;
     /** The page as text, or only what is around these words. */
     look(text?: string): Promise<string>;
-    /** All of it in one list: that list. If not: each thing by its name, and what is in a list as rows. */
-    get(address: string, fields: Fields, more?: Along & { body?: Sent }): Promise<any>;
+    /**
+     * All of the data. With fields only those: as a list when all of them are in one, and if not each by its name, and
+     * what is in a list as rows. From a page it has to be fields: { title: '(h1)' }.
+     */
+    get(address: string, fields?: Fields | null, more?: Along & { body?: Sent }): Promise<any>;
+    /** It gives what comes back, like get. */
     send(to: string, what?: Sent, more?: Along & { read?: Fields }): Promise<any>;
     close(): Promise<void>;
     /** The shortcuts of that site: shop.find({ words: 'green tea' }). */

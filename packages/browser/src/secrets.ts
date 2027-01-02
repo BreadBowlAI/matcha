@@ -19,6 +19,7 @@ import {
   NO_PASSKEY,
   newKeysIn,
   newKeysInData,
+  newKeysInPage,
   randomIn,
   readSeed,
   type Secret,
@@ -31,6 +32,7 @@ import {
   type Unhidden,
   withShapeIn,
 } from '@matcha/core';
+import { isPage } from '@matcha/manifest';
 import {
   commandIn,
   MatchaError,
@@ -283,10 +285,20 @@ export class Secrets {
 
   /** Hides the secrets in what a site answered. `from` is like in `Shown`. */
   async hideIn(data: string, from: string[]): Promise<string> {
+    await this.numberIn(data, from);
+    return hideTokens(hide(data, await this.toHide()).value, this.say);
+  }
+
+  /** Only remembers them. In a page it takes all of the words around one to know it, and not just a part of it. */
+  async numberIn(data: string, from: string[]): Promise<void> {
     await this.#keptNow();
     const known = [...this.#named(), ...(await this.#cookies())];
-    await this.number(newKeysInData(data, known).map((key) => ({ ...key, from })));
-    return hideTokens(hide(data, await this.toHide()).value, this.say);
+    const page = isPage(data) ? newKeysInPage(data, known) : undefined;
+    for (const one of page?.passwords ?? []) {
+      if (one.length >= SHORTEST_SECRET) this.#typed.add(one);
+    }
+    const all = [...(page?.keys ?? []), ...newKeysInData(data, known)];
+    await this.number(all.map((key) => ({ ...key, from })));
   }
 
   /** The same for what was read by name. The name says what it is, like the words beside it on a page. */

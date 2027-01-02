@@ -23,6 +23,7 @@ export {
   partsOf,
   pick,
   textOf,
+  unescaped,
   whyMissing,
 } from './fields.ts';
 export { type Once, type WayFound, type WaysFound, waysFrom } from './keeping.ts';

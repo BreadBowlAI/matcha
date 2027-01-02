@@ -14,7 +14,7 @@ const room = new ChromiumRoom({
 /** Runs the body of an automation. */
 async function run(body: string, ask: (asked: Asked) => Promise<unknown> = async () => undefined) {
   const code = `const { on, form } = matcha;\nmatcha.found = async (given) => {\n${body}\n};`;
-  const open = await room.open(code, ask);
+  const open = await room.open(code, (asked) => ask(asked as Asked));
   try {
     return await open.run({ month: '2027-01' });
   } finally {
@@ -82,6 +82,15 @@ describe('a room for an automation', () => {
     expect(ended).toMatchObject({ problem: 'It is not there.', line: 3 });
   });
 
+  it('hears of such a problem too when it comes at the last moment', async () => {
+    const code = `matcha.found = async ({ row }) => { matcha.on('a.com').add(row); return 'all is well'; };`;
+    const open = await room.open(code, async () => Promise.reject(new Error('It is not there.')));
+    const rows = Array.from({ length: 4000 }, (_, row) => String(row));
+    const ended = await Promise.all(rows.map((row) => open.run({ row })));
+    await open.close();
+    expect(ended.filter((one) => 'gave' in one)).toEqual([]);
+  });
+
   it('runs several at once, and each has its own', async () => {
     const code = `let count = 0;
       matcha.found = async ({ row }) => {
@@ -107,6 +116,9 @@ describe('a room for an automation', () => {
     'for (;;) console.log("a");',
     `for (;;) on('a.com').go('/');`,
     `await on('a.com').say('x'.repeat(30_000_000));`,
+    `await on('a.com').say('x'.repeat(2_000_000));`,
+    `for (;;) on('a.com').say('x'.repeat(900_000));`,
+    `return 'x'.repeat(30_000_000);`,
   ])(
     'ends what says too much: %s',
     async (body) => {
@@ -122,12 +134,34 @@ describe('a room for an automation', () => {
     expect(ended).toMatchObject({ problem: 'It needed too much memory.' });
   }, 60_000);
 
-  it('takes the types away, and leaves each line where it was', () => {
-    expect(room.plain('type A = string;\nconst a: A = "b";').split('\n')[1]).toMatch(
-      /^const a\s+= "b";$/,
-    );
-    expect(() => room.plain('enum A { B }')).toThrow(/no TypeScript that can run as it is/);
+  it('ends at once with a problem of any length', async () => {
+    const from = Date.now();
+    const { line, ...ended } = (await run(`\n\nthrow new Error('x'.repeat(5_000_000));`)) as {
+      problem: string;
+      line?: number;
+    };
+    expect(ended.problem).toMatch(/^x{2000}$/);
+    expect(line).toBe(5);
+    expect(Date.now() - from).toBeLessThan(20_000);
+  }, 60_000);
+
+  it('takes the types away, and leaves each line where it was', async () => {
+    const plain = await room.plain('type A = string;\nconst a: A = "b";');
+    expect(plain.split('\n')[1]).toMatch(/^const a\s+= "b";$/);
+    await expect(room.plain('enum A { B }')).rejects.toThrow(/no TypeScript that can run as it is/);
   });
+
+  it('goes on after code that is made to break whoever reads it', async () => {
+    const plain = (code: string) => room.plain(code).catch((error: Error) => error.message);
+    const [deep, slow] = await Promise.all([
+      plain(`x=${'!'.repeat(900_000)}1`),
+      // Each of these doubles the time that it takes.
+      plain(`x=${'<T>('.repeat(60)}b${')'.repeat(60)}`),
+    ]);
+    expect(deep).toMatch(/can run as it is: /);
+    expect(slow).toMatch(/can run as it is: It takes too long to read/);
+    expect(await plain('const a: number = 1;')).toMatch(/^const a\s+= 1;$/);
+  }, 60_000);
 });
 
 /** Everything that arrives at this computer is counted, however it comes. */

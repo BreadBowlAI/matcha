@@ -562,6 +562,38 @@ const lettersOf = (text: string) => text.toLowerCase().replaceAll(/[^\p{L}\p{N}]
 
 const depthOf = (line: string) => line.length - line.trimStart().length;
 
+const FRAMES = /\[ref=(f\d+)e\d+\]/g;
+/** What stands after the name of a thing. Nothing of this is what the page says. */
+const MARKS = /^\s*- '?[\w-]+(?: "(?:[^"\\]|\\.)*")?((?: \[[^\]]*\])+)/;
+
+/**
+ * A page without some of the pages inside of it. `isOther` gets how the refs in one begin, like "f2". Where there is
+ * none, nobody can tell what page that is, so that one goes too. A page can write a ref as a text, so one of another
+ * page is enough, wherever it is.
+ */
+export function withoutFrames(outline: string, isOther: (frame: string) => boolean): string {
+  const lines = outline.split('\n');
+  const framesIn = (text = '') => [...text.matchAll(FRAMES)].map(([, frame = '']) => frame);
+  const isFromOther = (line: string) => framesIn(line).some(isOther);
+  const insideOf = (at: number) => {
+    const depth = depthOf(lines[at] ?? '');
+    const end = lines.findIndex((line, next) => next > at && depthOf(line) <= depth);
+    return lines.slice(at + 1, end < 0 ? undefined : end);
+  };
+  let left = Number.POSITIVE_INFINITY;
+  return lines
+    .filter((line, at) => {
+      if (depthOf(line) > left) return false;
+      left = Number.POSITIVE_INFINITY;
+      if (isFromOther(line)) return false;
+      if (!/^\s*- '?iframe\b/.test(line)) return true;
+      const first = insideOf(at).find((one) => framesIn(MARKS.exec(one)?.[1]).length > 0);
+      if (first === undefined || isFromOther(first)) left = depthOf(line);
+      return true;
+    })
+    .join('\n');
+}
+
 /** A text on a page where the line breaks and the spaces mean something, like code. */
 export interface Lines {
   text: string;

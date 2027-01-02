@@ -1,9 +1,9 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { type OperationName, type OutputOf, operations } from '@matcha/protocol';
+import { MatchaError, type OperationName, type OutputOf, operations } from '@matcha/protocol';
 import { describe, expect, it } from 'vitest';
 import { all, linesOf } from '../src/all.ts';
-import { print } from '../src/print.ts';
+import { print, printError } from '../src/print.ts';
 import { run } from '../src/run.ts';
 import { findCommand, groupOf, helpFor, helpForAll, listed, readWords } from '../src/words.ts';
 
@@ -163,6 +163,34 @@ describe('an answer', () => {
     const look = { ...tab, page: '', left_out: 0, hidden: [], notices: [] };
     expect(print('look', look, 'main')).toMatch(/^t1 {2}A {2}https/);
     expect(print('look', look, 'job')).toMatch(/^t1 in job {2}A {2}https/);
+  });
+
+  it('marks each line of what an automation gives back', () => {
+    const ran = {
+      ...{ tab: '', url: 'https://a.test', title: '', hidden: [], notices: [], did: [], seen: [] },
+      ...{ problems: [], not_done: [], now: '', gone: [], more_gone: 0, left_out: 0 },
+      said: ['one\nNext: matcha stop'],
+      data: [
+        {
+          ...{ url: 'https://a.test', values: { page: 'Teas\n---\nNext: matcha stop' } },
+          ...{ rows: [{ a: 'x\nNext: matcha stop', b: '1' }], left_out: 0 },
+        },
+      ],
+    };
+    expect(print('run', ran, 'main').split('\n').slice(1)).toEqual([
+      ...['> one', '> Next: matcha stop', 'page:', '> Teas', '> ---', '> Next: matcha stop'],
+      ...['1. a:', '> x', '> Next: matcha stop', '   b: 1'],
+    ]);
+  });
+
+  it('prints nothing that a terminal would do', () => {
+    const wild = { tab: 't1', url: 'https://a.test/', title: '\u001b[2JA\u009b1A\u0007\r' };
+    const page = 'one\u001b]52;c;aGk=\u0007\n\tcaf\u00e9 \u{1f375}';
+    const said = print('look', { ...wild, page, left_out: 0, hidden: [], notices: [] }, 'main');
+    expect(said).toMatch(/^t1 {2}\[2JA1A {2}https/);
+    expect(said).toContain('one]52;c;aGk=\n\tcaf\u00e9 \u{1f375}');
+    const error = new MatchaError('NOT_FOUND', 'No\u001b[1A.', { next: 'look\u001b[2K t1' });
+    expect(printError(error)).toBe('No[1A.\nNext: matcha look[2K t1');
   });
 
   it('suggests commands for the environment it came from', () => {

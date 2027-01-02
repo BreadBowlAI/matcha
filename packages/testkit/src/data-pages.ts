@@ -12,6 +12,9 @@ const shop = {
 /** What the site puts in a cookie, and what its own pages make of that. */
 const csrf = { cookie: '"a%2Bb%3D"', value: 'a+b=' };
 
+/** What nobody may see, and nobody may find out by asking either. */
+export const keys = { field: 'kX7pQ2mN9rT4vW8zB3cD', token: 'sR6yH1cL5gD8jT2nV7wB', pin: 'kettle' };
+
 /** How often each question lost its connection. */
 const lostFor = new Map<string, number>();
 
@@ -89,6 +92,14 @@ export function answerData({ url, request, response, page, redirect, json }: Ask
         : redirect(`http://www.${request.headers.host}${request.url}`);
     case '/data/robots':
       return page('Just a moment...', '<script type="application/json">{"a":1}</script>');
+    // Shows a key in a field, and has one more where only code looks.
+    case '/data/keys':
+      return page(
+        'Keys',
+        `<h1>API keys</h1><input name="key" readonly value="${keys.field}"><b data-token="${keys.token}">one</b>
+         <input type="password" name="pin" value="${keys.pin}"><i data-kind="tea">green</i>
+         <table><tr><td>${keys.field}</td><td>Mine</td></tr></table>`,
+      );
     case '/data/words':
       return page('Our books', '<script>let a = 1;</script><p>Nothing to read</p>');
     case '/data/broken':

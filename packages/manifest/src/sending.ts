@@ -48,6 +48,8 @@ interface Wanted extends Along {
   address: string;
   /** What to read from the answer, and where that is in there. */
   fields: Record<string, Path>;
+  /** All of the data, as it came. Only a program can do something with that. */
+  isWhole?: true;
 }
 
 /**

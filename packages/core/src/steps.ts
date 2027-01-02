@@ -40,6 +40,7 @@ import {
   type Landed,
   type Look,
   NO_PASSKEY,
+  type Only,
   type Runner,
   type SendAnswer,
   type Target,
@@ -214,6 +215,14 @@ export const isForAll = (error: Error): boolean =>
 
 /** Says why something was not found, in a way that helps to say it better. */
 function notFound(name: string, use: Use, found: Exclude<Target, { ref: string }>): Stuck {
+  const { others = [], ...rest } = found;
+  if (others.length > 0) {
+    const sites = others.join(' and ');
+    const { message } = notFound(name, use, rest as typeof found);
+    return new Stuck(
+      `${message} There is a page of ${sites} inside this one, and this is not for that site. Is it meant to be? Then name it at the top too.`,
+    );
+  }
   if ('off' in found) {
     return new Stuck(
       `"${name}" is there, but it can't be used right now. Maybe something else has to be filled in first.`,
@@ -411,6 +420,7 @@ export interface Way {
   isRow?: boolean | undefined;
   /** It goes no further once it is somewhere else. */
   site?: string | undefined;
+  only?: Only | undefined;
   login?: Login | undefined;
   trail?: Trail | undefined;
   lands?: Landing | undefined;
@@ -566,9 +576,10 @@ export class Walk {
   }
 
   async #start(address = this.#way.where): Promise<void> {
+    const only = this.#way.only ? [this.#way.only] : [];
     const look = isTab(address)
-      ? await this.#runner.look(address)
-      : await this.#runner.open(address);
+      ? await this.#runner.look(address, ...only)
+      : await this.#runner.open(address, ...only);
     this.before = look;
     this.#isIn(look.tab);
     if (!isTab(address)) this.own.add(look.tab);
@@ -731,7 +742,8 @@ export class Walk {
       else this.#lists.delete(name);
     }
     const { values, rows, lists } = answer;
-    if (Object.keys(values).length + rows.length > 0 || lists) this.data.push(answer);
+    const isSome = Object.keys(values).length + rows.length > 0 || lists || 'whole' in answer;
+    if (isSome) this.data.push(answer);
     this.notices.push(...Object.values(answer.missing));
   }
 
@@ -1028,7 +1040,7 @@ const atCheck = (url: string) =>
 
 /** Why this is not what was asked for. */
 function checkAnswer(
-  { url, status, instead, missing }: DataAnswer,
+  { url, status, instead, missing, whole }: DataAnswer,
   fields: Asking['fields'],
 ): void {
   const { host } = new URL(url);
@@ -1044,16 +1056,17 @@ function checkAnswer(
       : status >= 400
         ? `${host} answered ${status}.${said}`
         : instead !== undefined
-          ? `${host} did not answer with data.${said}`
+          ? `${host} did not answer with data.${said}${Object.keys(fields).length > 0 ? '' : OF_A_PAGE}`
           : undefined;
   if (problem) throw new MatchaError('SITE_CHANGED', problem, { cause: status });
-  if (Object.keys(missing).length < Object.keys(fields).length) return;
+  if (whole !== undefined || Object.keys(missing).length < Object.keys(fields).length) return;
   // One of a list that is not in there. The site is as it should be.
   if (wantedIn(fields).length > 0) throw new MatchaError('NOT_FOUND', whyNothing(missing));
   const why = `Nothing was where it should be. ${whyNothing(missing)}`;
   throw new MatchaError('SITE_CHANGED', why);
 }
 
+const OF_A_PAGE = `\nFrom a page, say what to read: get('/tea/1', { title: '(h1)' })`;
 const LOOK_FIRST = 'Look before you send it again.';
 const LOOK_NOW = 'The steps after it read what is there now. Check that before you send it again.';
 
@@ -1110,6 +1123,7 @@ export async function take<S extends Step>(
     seconds,
     max,
     site,
+    only: given,
     login,
     hears,
     isRow,
@@ -1120,6 +1134,14 @@ export async function take<S extends Step>(
   }: Taking<S>,
 ): Promise<OutputOf<'run'>> {
   const { fill = same, ready = same, isTidy, gives } = how;
+  // Some go by way of another site to sign in, and say so.
+  const others = steps.flatMap((step) => (step.do === 'via' ? [step.site] : []));
+  const own: Only | undefined = given || !site ? undefined : { sites: [site, ...others] };
+  const only = given ?? own;
+  /** Whoever goes on from here can see all of it. */
+  const free = () => {
+    if (own) own.isOver = true;
+  };
   const ms = (seconds ?? STEP_SECONDS) * 1000;
   const givesUp = seconds === undefined;
   const walk = new Walk(runner, {
@@ -1129,6 +1151,7 @@ export async function take<S extends Step>(
     max,
     isRow,
     site,
+    only,
     login,
     trail,
     lands,
@@ -1152,10 +1175,14 @@ export async function take<S extends Step>(
       if (at === steps.length - 1) await walk.settle();
       did.push(said);
     } catch (error) {
-      if (!(error instanceof Stuck || error instanceof MatchaError)) throw error;
-      hears?.(error);
+      const isKnown = error instanceof Stuck || error instanceof MatchaError;
+      if (isKnown) hears?.(error);
       // Then there is nothing to show either.
-      if (error instanceof MatchaError && !walk.before && did.length === 0) throw error;
+      const isNothing = error instanceof MatchaError && !walk.before && did.length === 0;
+      if (!isKnown || isNothing) {
+        free();
+        throw error;
+      }
       const isUnsure = error instanceof Unsure;
       problem = { problem: error.message, next: error.next, isUnsure };
       break;
@@ -1182,6 +1209,7 @@ export async function take<S extends Step>(
     not_done: left.flatMap((step) => wordsOf(fill(step, walk.read), login)),
     ...(problem?.next && { next: problem.next }),
   };
+  free();
   const last = steps.at(-1)?.do;
   const isProven = last === 'see' && !walk.isCut && !walk.isOld;
   const isAnswered = ended.problems.length === 0 && (last === 'get' || last === 'send' || isProven);

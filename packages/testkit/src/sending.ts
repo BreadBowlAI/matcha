@@ -118,6 +118,13 @@ export function sendingContract(name: string, makeHost: () => Promise<RunnerHost
         const { made } = await send(runner, '/changed', { body: { all: { note: 'x' } } });
         expect(made?.note).toMatch(/^Rotate the password .*\[secret/);
         expect(made?.note).not.toContain('correct');
+        const { whole } = await send(runner, '/changed', { isWhole: true });
+        expect(whole).toMatchObject({
+          ...{ id: 7, name: 'Tea', open: false },
+          note: expect.stringMatching(/It is \[secret: deploy\] now$/),
+          token: expect.stringMatching(/^\[hidden h\d+: /),
+        });
+        expect(await send(runner, '/form', { isWhole: true })).not.toHaveProperty('whole');
         // Nobody can find it out by guessing either.
         const asks = async (...words: string[]) => {
           const how = {

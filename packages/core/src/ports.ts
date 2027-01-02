@@ -252,10 +252,10 @@ export interface RunnerHost {
  * the room MUST have no way out but `ask`: no files, no internet, no other program, and none of the logins.
  */
 export interface Room {
-  /** The code without its types. They are only for whoever writes it. */
-  plain(code: string): string;
-  /** `code` is what `readAutomation` makes of it. */
-  open(code: string, ask: (asked: Asked) => Promise<unknown>): Promise<OpenRoom>;
+  /** The code without its types. They are only for whoever writes it. Code that is made to break this MUST NOT. */
+  plain(code: string): Promise<string>;
+  /** `code` is what `readAutomation` makes of it. What it asks is not what it should be, until someone has looked. */
+  open(code: string, ask: (asked: unknown) => Promise<unknown>): Promise<OpenRoom>;
 }
 
 export interface OpenRoom {
@@ -265,7 +265,7 @@ export interface OpenRoom {
   close(): Promise<void>;
 }
 
-/** Something that the code wants from Matcha. Nobody has looked at it yet, and it can be anything. */
+/** Something that the code wants from Matcha. */
 export interface Asked {
   /** Which run it is for. */
   run: number;
@@ -364,6 +364,8 @@ export interface WebAnswer {
 export interface DataAnswer extends Picked {
   url: string;
   status: number;
+  /** All of the data, for a program that wants it like that. What is secret is hidden in there too. */
+  whole?: unknown;
   /** What came in place of data: how it begins, or the title of a page. */
   instead?: string | undefined;
 }
@@ -513,7 +515,9 @@ export interface Watched {
  * and if the page has been still for so long that it will not come any more.
  */
 export type Target =
-  ({ ref: string; as?: string } & Held) | (Exclude<Named, { ref: string }> & { isStill?: boolean });
+  | ({ ref: string; as?: string } & Held)
+  /** `others` are sites with a page inside this one, that whoever has the tab can't see. */
+  | (Exclude<Named, { ref: string }> & { isStill?: boolean; others?: string[] });
 /** A `menu` is a button that opens a list. */
 export type Kind = 'field' | 'list' | 'on' | 'off' | 'menu' | 'button';
 
@@ -541,17 +545,31 @@ export interface Picture {
 }
 
 /**
+ * For whom a tab is, as long as a program has it. A page can go on to another site by itself, at any moment. So only
+ * the browser can tell where it is when something is read or pressed there. It counts for the tabs that come out of
+ * this one too.
+ */
+export interface Only {
+  /** What is on any other site is not there for it, and can't be pressed. */
+  sites: string[];
+  /** Also not when it is a page inside of a page. Otherwise that one is a part of the page around it. */
+  isStrict?: boolean;
+  /** From then on it is a tab like all others. */
+  isOver?: boolean;
+}
+
+/**
  * One live browser. Every answer AND every error must have secrets hidden already.
  * Use `sealed` to do that in one place. Only `picture` is raw, because only a person sees it.
  */
 export interface Runner {
   tabs(): Promise<TabInfo[]>;
-  open(url: string): Promise<Look>;
+  open(url: string, only?: Only): Promise<Look>;
   /** Without an address: the same page again. Never when that would send a form twice. */
   go(tab: string, url?: string): Promise<Look>;
   back(tab: string): Promise<Look>;
   close(tab: string): Promise<void>;
-  look(tab: string): Promise<Look>;
+  look(tab: string, only?: Only): Promise<Look>;
   /**
    * Waits for a text. With `givesUp` only as long as it can still come: `isStill` says that this is a new page,
    * that nothing moves there any more, and that it has no line open to its site.

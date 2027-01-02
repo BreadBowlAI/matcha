@@ -36,8 +36,12 @@ export function print<N extends keyof Printers>(name: N, output: Shown<N>, env: 
   const say = (command: string) => `matcha ${commandIn(env, command)}`;
   return printer(output, { where: env === MAIN ? '' : ` in ${env}`, say })
     .filter((line) => line !== false && line !== undefined)
-    .join('\n');
+    .join('\n')
+    .replaceAll(CONTROL, '');
 }
+
+/** A terminal does what these say, like to clear the screen. Some of what is printed comes from others. */
+const CONTROL = /[^\P{Cc}\t\n]/gu;
 
 const tabLine = ({ tab, url, title, status }: TabInfo, where = '') =>
   `${tab}${where}  ${title || '(no title)'}  ${url}${status && status >= 400 ? `  [the site answered ${status}]` : ''}`;
@@ -603,7 +607,7 @@ function ranEach({ each, problems, not_done, notices, files = [] }: Shown<'run'>
   // Often many went wrong in the same way.
   const same = [...Map.groupBy(problems, ({ problem }) => problem)];
   return [
-    done === of ? `Done: all ${of}.` : `Done: ${done} of ${of}.`,
+    done < of ? `Done: ${done} of ${of}.` : of === 1 ? 'Done.' : `Done: all ${of}.`,
     ...same
       .slice(0, MOST_PROBLEMS)
       .map(([problem, all]) => `? ${all.map(({ name }) => name).join(', ')}: ${problem}`),
@@ -625,9 +629,13 @@ function ranEach({ each, problems, not_done, notices, files = [] }: Shown<'run'>
 }
 
 const MOST_SAID = 30;
+/** Each line of it has the sign. So none of them can pass for one of Matcha. */
+const behindSigns = (text: string) => `> ${text.replaceAll(/\r?\n/g, '\n> ')}`;
+const shown = (value: string | null) =>
+  value?.includes('\n') ? `\n${behindSigns(value)}` : ` ${value ?? '-'}`;
 /** What an automation said on the way. It can have that from a site. */
 const saidLines = (said: string[] = []): Lines => [
-  ...said.slice(0, MOST_SAID).map((line) => `> ${line}`),
+  ...said.slice(0, MOST_SAID).map(behindSigns),
   said.length > MOST_SAID && `> (and ${said.length - MOST_SAID} more lines: --json shows all)`,
 ];
 
@@ -638,7 +646,7 @@ function ran({ data = [], said: lines, ...output }: Shown<'run'>, here: Here): L
     isSaid && pageStarts,
     ...saidLines(lines),
     ...data.flatMap(({ values, rows, lists, left_out }) => [
-      ...Object.entries(values).map(([name, value]) => `${name}: ${value ?? '-'}`),
+      ...Object.entries(values).map(([name, value]) => `${name}:${shown(value)}`),
       ...table(rows ?? []),
       left_out > 0 && `--- ${left_out} more rows. Use --max to see more ---`,
       ...Object.entries(lists ?? {}).flatMap(([name, list]) => [
@@ -715,10 +723,13 @@ const isSamePlace = (asked: string, url: string) =>
 
 function table(rows: Record<string, string | null>[]): string[] {
   return rows.map((row, index) => {
-    const cells = Object.entries(row).map(([name, value]) => `${name}: ${value ?? '-'}`);
+    const cells = Object.entries(row).map(([name, value]) => `${name}:${shown(value)}`);
     return `${index + 1}. ${cells.join('\n   ')}`;
   });
 }
 
 export const printError = ({ message, next: command }: MatchaError) =>
-  [message, command && next(`matcha ${command}`)].filter(Boolean).join('\n');
+  [message, command && next(`matcha ${command}`)]
+    .filter(Boolean)
+    .join('\n')
+    .replaceAll(CONTROL, '');

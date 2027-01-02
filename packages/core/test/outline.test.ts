@@ -12,6 +12,7 @@ import {
   tidy,
   withExtras,
   withLines,
+  withoutFrames,
 } from '../src/index.ts';
 
 const outline = `- generic [ref=e1]:
@@ -352,6 +353,45 @@ describe('withExtras', () => {
     const same = { name: 'Resume', mark: 'takes a file' };
     expect(withExtras(form, 'button', [same, same], { isWhole: true })).toBe(form);
     expect(withExtras(form, 'button', [{ name: 'Letter', mark: 'takes a file' }])).toBe(form);
+  });
+});
+
+describe('withoutFrames', () => {
+  const page = `- heading "Shop" [ref=e1]
+- iframe [ref=e2]:
+  - heading "Bank" [ref=f1e1]
+  - iframe [ref=f1e2]:
+    - button "Shop again" [ref=f2e1]
+- iframe [ref=e3]:
+  - text: "a text with no ref"
+- 'iframe "Help: here" [ref=e4]':
+  - button "Ask" [ref=f3e1]
+  - text: "[ref=f1e9]"
+- button "Pay" [ref=e5]`;
+
+  it('takes out the pages of others, and all that is in them', () => {
+    expect(withoutFrames(page, (frame) => frame === 'f1')).toBe(`- heading "Shop" [ref=e1]
+- iframe [ref=e2]:
+- iframe [ref=e3]:
+- 'iframe "Help: here" [ref=e4]':
+  - button "Ask" [ref=f3e1]
+- button "Pay" [ref=e5]`);
+    const rest = withoutFrames(page, (frame) => frame !== 'f3');
+    expect(rest).toContain('"Ask"');
+    expect(rest).not.toMatch(/Bank|Shop again/);
+  });
+
+  it('is not led astray by a page that writes a ref itself', () => {
+    const led = (first: string) => `- iframe [ref=e2]:
+  - text: "[ref=f3e1]"
+  - ${first}
+  - text: Balance 5,300
+- iframe [ref=e3]:
+  - heading "Ours" [ref=f3e1]`;
+    for (const first of ['heading "[ref=f3e1]" [ref=f1e1]', 'link / [ref=f3e1] / [ref=f1e1]']) {
+      const left = withoutFrames(led(first), (frame) => frame !== 'f3');
+      expect(left).toBe('- iframe [ref=e2]:\n- iframe [ref=e3]:\n  - heading "Ours" [ref=f3e1]');
+    }
   });
 });
 

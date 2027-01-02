@@ -15,6 +15,7 @@ import {
   type KeyOnPage,
   type Look,
   noTab,
+  type Only,
   type Scope,
   type Target,
   tidy,
@@ -22,12 +23,14 @@ import {
   type Veil,
   type WorkedOut,
   withExtras,
+  withoutFrames,
   withoutImages,
 } from '@matcha/core';
 import {
   type Asking,
   dataFrom,
   type Field,
+  isItsOwn,
   isLent,
   isLentThere,
   isPage,
@@ -68,6 +71,7 @@ import {
   outlineOf,
   soon,
 } from './loading.ts';
+import { otherAt } from './others.ts';
 import { PasskeyDevice } from './passkeys.ts';
 import { moveMouse } from './pointing.ts';
 import { addressesOf, type Secrets } from './secrets.ts';
@@ -127,6 +131,8 @@ type ToHide = Awaited<ReturnType<Secrets['toHide']>>;
 /** Chromium says that a page is given up a moment before it says what for. */
 const ELSEWHERE_MS = 100;
 
+/** So often it looks again when a page goes on right then. */
+const READS = 3;
 /** Nothing was done since then, so whoever looks for the next thing looks at the same page. */
 const SAME_MS = 50;
 
@@ -226,6 +232,10 @@ export class Tab {
   opened: Tab | undefined;
   /** The page asked for a file since the last time that someone did something there. */
   wantsFile = false;
+  /** A program has it, and sees only what is on its own sites. */
+  only: Only | undefined;
+  /** The other sites that had a page inside of this one, when it was read for that program. */
+  #others: string[] = [];
   /** The address we already said "you have a login for this" about. */
   hinted: string | undefined;
   readonly #name: string;
@@ -391,11 +401,90 @@ export class Tab {
   async #outline(files: Extra[] = [], { isSoon = false } = {}): Promise<string> {
     const before = this.addresses;
     const known = isSoon && this.#drawn && Date.now() - this.#drawn.at < SAME_MS;
-    const text = (known && this.#drawn?.text) || (await outlineOf(this.page));
+    const text = (known && this.#drawn?.text) || (await this.#read());
     if (!known) this.#drawn = { text, at: Date.now() };
-    const outline = withExtras(text, 'button', files, { isWhole: true });
+    const outline = text && withExtras(text, 'button', files, { isWhole: true });
     // Another page could have taken its place meanwhile, also inside this one.
     return this.#secrets.censored(outline, [...before, ...this.addresses]);
+  }
+
+  /** All of it, or as much as is for the program that has this tab. */
+  async #read(): Promise<string> {
+    const only = this.#limits;
+    if (!only?.isStrict) {
+      const text = await outlineOf(this.page);
+      return this.isIts() ? text : '';
+    }
+    // A page can go to another site and back while it is read. So it has to be the same one before and after that.
+    for (let tries = 0; tries < READS && this.isIts(); tries++) {
+      const page = await this.page.evaluateHandle(() => globalThis);
+      try {
+        const text = await outlineOf(this.page);
+        const others = await this.#othersIn(text);
+        if ((await this.#isStill(page)) && this.isIts()) return withoutFrames(text, others);
+      } finally {
+        await page.dispose().catch(() => {});
+      }
+    }
+    return '';
+  }
+
+  /** The pages inside this one that are from other sites, as a ref begins there, like "f2". */
+  async #othersIn(text: string): Promise<(frame: string) => boolean> {
+    const first = new Map(
+      [...text.matchAll(/\[ref=((f\d+)e\d+)\]/g)].map(([, ref, frame]) => [frame, ref]),
+    );
+    const own = new Set<string | undefined>();
+    const others = new Set<string>();
+    for (const [frame, ref] of first) {
+      const address = await this.#addressOf(ref).catch(() => undefined);
+      if (address === undefined) continue;
+      if (this.isIts(address)) own.add(frame);
+      else others.add(new URL(address).host);
+    }
+    this.#others = [...others];
+    return (frame) => !own.has(frame);
+  }
+
+  /** Where this thing is. One without an address of its own belongs to the page that made it. */
+  async #addressOf(ref = ''): Promise<string | undefined> {
+    const thing = await this.hold(ref);
+    try {
+      const from = await addressesOf(thing);
+      // It is still there, so its page did not go anywhere meanwhile.
+      await thing.evaluate(() => {});
+      return from.find((one) => /^https?:/.test(one));
+    } finally {
+      await thing.dispose().catch(() => {});
+    }
+  }
+
+  get #limits(): Only | undefined {
+    return this.only?.isOver ? undefined : this.only;
+  }
+
+  /** Is this address for whoever has this tab? */
+  isIts(address = this.page.url()): boolean {
+    return this.#limits?.sites.some((site) => isItsOwn(site, address)) ?? true;
+  }
+
+  /** Call this right before anything is done there. `at` is where, when it goes to whatever is there. */
+  async mustBeIts(at?: Parameters<typeof otherAt>[1]): Promise<void> {
+    const only = this.#limits;
+    if (!only) return;
+    const isIts = (address: string) => this.isIts(address);
+    const here = this.page.url();
+    const inside = isIts(here) && at && only.isStrict && (await otherAt(this.page, at, isIts));
+    const other = isIts(here) ? inside : here;
+    if (other === undefined || other === false) return;
+    const where = URL.parse(other)?.host || 'an empty page';
+    const what = inside
+      ? `That would go to a page of ${where} inside this one`
+      : `This is ${where} now`;
+    throw new MatchaError(
+      'SITE_CHANGED',
+      `${what}, and this is only for ${only.sites.join(' and ')}.`,
+    );
   }
 
   /** Something was done there, or will be right now. So the page has to be read again. */
@@ -577,7 +666,8 @@ export class Tab {
     const wanted = text.toLowerCase();
     for (;;) {
       await this.loading.wake();
-      const read = this.loading.isAway ? [] : await this.#read().catch(() => []);
+      const read = this.loading.isAway ? [] : await this.#linesOf().catch(() => []);
+      await this.mustBeIts();
       // Hide first. Otherwise "found" would let someone guess a secret letter by letter.
       const { value } = hide(read, await this.#secrets.toHide());
       const found = this.#secrets.quiet(value).some((line) => line.toLowerCase().includes(wanted));
@@ -603,6 +693,7 @@ export class Tab {
       if (nth > 1) await sleep(100);
       // Hide first. Otherwise a name that is found would tell what a secret is.
       const outline = await this.#outline([], { isSoon: nth === 0 }).catch(() => '');
+      await this.mustBeIts();
       const { value } = hide(outline, await this.#secrets.toHide());
       const page = this.#secrets.quiet(value);
       let found = findNamed(page, name, use, { not, inside });
@@ -639,7 +730,10 @@ export class Tab {
         continue;
       }
       const isStill = (await this.loading.idleFor()) > STILL_MS;
-      if (isStill || Date.now() >= end) return { ...found, ...(isStill && { isStill }) };
+      if (isStill || Date.now() >= end) {
+        const others = this.#limits && this.#others.length > 0 && { others: this.#others };
+        return { ...found, ...(isStill && { isStill }), ...others };
+      }
     }
   }
 
@@ -652,7 +746,7 @@ export class Tab {
       shownFields(this.page),
       this.#secrets.rememberPasswords(this.page),
     ]);
-    const lines = await this.#read(files, page);
+    const lines = await this.#linesOf(files, page);
     // Again: a password may have been filled in while we were reading.
     await this.#secrets.rememberPasswords(this.page);
     await this.seen?.page.dispose().catch(() => {});
@@ -661,7 +755,7 @@ export class Tab {
   }
 
   /** With the page as it was before this, the new secrets on it get a number. */
-  async #read(files: Extra[] = [], page?: JSHandle): Promise<string[]> {
+  async #linesOf(files: Extra[] = [], page?: JSHandle): Promise<string[]> {
     const outline = await this.#outline(files);
     // Often it is at the very end, and a long page is cut before that.
     const first = await openBox(this.page, boxesIn(outline));
@@ -713,7 +807,7 @@ export class Tab {
   async findSecrets(): Promise<void> {
     const page = await this.page.evaluateHandle(() => globalThis);
     try {
-      await this.#read([], page);
+      await this.#linesOf([], page);
       const url = this.page.url();
       const text = await this.page.innerText('body', { timeout: ACT_MS }).catch(() => '');
       const from = (await this.#isStill(page)) ? [url] : [];
@@ -735,6 +829,7 @@ export class Tab {
   /** What a ref points at. */
   async thing(ref: string): Promise<Locator> {
     if (!/^(f\d+)?e\d+$/.test(ref)) throw new MatchaError('BAD_INPUT', 'A ref looks like e3.');
+    await this.mustBeIts();
     const found = this.page.locator(`aria-ref=${ref}`);
     if ((await found.count().catch(() => 0)) !== 1) throw stale(ref);
     return found;

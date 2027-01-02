@@ -10,6 +10,7 @@ import {
   type Found,
   type Look,
   Matcha,
+  type Only,
   type OpenDesk,
   type Parts,
   type Principal,
@@ -176,7 +177,7 @@ export function setup(readings: Found[] = [], more: Partial<Parts> = {}, map?: S
     });
     return {
       tabs: vi.fn(async () => [tab]),
-      open: vi.fn(look),
+      open: vi.fn((_url: string, _only?: Only) => look()),
       go: vi.fn(look),
       look: vi.fn(look),
       act: vi.fn(act),

@@ -23,7 +23,7 @@ import { forEach, whichRows } from './each.ts';
 import { namesIn } from './hide.ts';
 import { checkNamed } from './names.ts';
 import { NO_CHANGE, narrow, START_OF_PAGE, startOf, withoutRefs } from './outline.ts';
-import type { Asked, DataAnswer, OpenRoom, Room, Runner } from './ports.ts';
+import type { Asked, DataAnswer, Only, OpenRoom, Room, Runner } from './ports.ts';
 import {
   ALL,
   checkBlanks,
@@ -56,6 +56,9 @@ const MOST_SEEN = 200_000;
 const MOST_NEWS = 5;
 const MOST_SAID = 200;
 const MOST_IN_NAME = 100;
+const MOST_IN_PROBLEM = 2_000;
+/** Of a table that it gives back. */
+const MOST_CELLS = 1_000_000;
 
 /** Everything that an `on(…)` can do on any site. Whatever else it is asked for is a shortcut of that site. */
 const WORDS = {
@@ -93,7 +96,7 @@ export async function runAutomation(
     ...how
   }: Omit<InputOf<'run'>, 'env' | 'why' | 'code'> & { code: string },
 ): Promise<Ran & { what: string }> {
-  const automation = readAutomation(parts.room.plain(code));
+  const automation = readAutomation(await parts.room.plain(code));
   const given = automation.blanks.map((one) => one.name);
   const table = rowsIn(
     { name, blanks: given, takesAll: automation.takesAll, words: blanks },
@@ -205,9 +208,15 @@ class Run {
   /** What went wrong, by what was said about it. The code can go on after each of them, or end with it. */
   readonly wrong = new Map<string, Stop>();
   stop: Stop | undefined;
+  /** What its tabs are for. */
+  readonly only: Only;
   #isEnding = false;
   readonly #stopped = Promise.withResolvers<void>();
   readonly stopped = this.#stopped.promise;
+
+  constructor(sites: string[]) {
+    this.only = { sites, isStrict: true };
+  }
 
   end(stop: Stop): void {
     this.stop ??= stop;
@@ -294,7 +303,7 @@ class Automaton {
 
   /** Does all of it once. */
   async run(values: Values, hears?: (error: Error, isOver?: boolean) => void): Promise<Ran> {
-    const run = new Run();
+    const run = new Run(this.#automation.sites);
     this.#runs.push(run);
     const watching = setInterval(() => watch(run), LOOK_MS);
     const ended = this.#room?.run(values);
@@ -304,6 +313,7 @@ class Automaton {
       const isStopped = run.stop !== undefined;
       run.stop ??= { problem: OVER };
       while (run.busy.size > 0) await Promise.allSettled(run.busy);
+      run.only.isOver = true;
       const result = isStopped ? undefined : await ended;
       const error = isStopped ? run.stop.error : undefined;
       if (error && !isKnown(error)) throw error;
@@ -326,7 +336,8 @@ class Automaton {
   ): Promise<Ran> {
     const [site = ''] = this.#automation.sites;
     const [doubt] = run.doubts.values();
-    const why = stop ?? problemIn(ended, run) ?? (doubt && { ...doubt });
+    const unclear: Stop | undefined = doubt && { problem: `${doubt.problem} ${SHOWS}` };
+    const why = stop ?? problemIn(ended, run) ?? unclear ?? tooMuchIn(ended);
     const did = counted(
       new Map([...run.did].map(([name, { times }]) => [name, times] as [string, number])),
     );
@@ -363,20 +374,21 @@ class Automaton {
   }
 
   /** The only way out of the room. What comes here can be anything, so nothing of it is believed. */
-  async #ask(asked: Asked): Promise<unknown> {
+  async #ask(message: unknown): Promise<unknown> {
+    const asked = askedFrom(message);
     const run = this.#runs[asked.run];
     if (!run || run.stop) throw new Error(OVER);
     run.asked += 1;
     run.lastAt = Date.now();
-    const line = typeof asked.line === 'number' ? asked.line : undefined;
+    const { line } = asked;
     run.line = line;
     let place: Place | undefined;
     const work = (async () => {
       if (run.asked > MOST_ASKED) throw tooMany();
-      const given = Array.isArray(asked.given) ? asked.given : [];
+      const { given } = asked;
       checkOpenly(given);
-      const word = String(asked.word).slice(0, MOST_IN_NAME);
-      place = placeOf(run, Number(asked.at), this.#siteOf(String(asked.site)));
+      const word = asked.word.slice(0, MOST_IN_NAME);
+      place = placeOf(run, asked.at, this.#siteOf(asked.site));
       place.lastAt = Date.now();
       return isWord(word)
         ? await this.#word(run, place, { word, given, line })
@@ -388,7 +400,9 @@ class Automaton {
     } catch (error) {
       if (error instanceof Error && error.message === OVER) throw error;
       const { message, next } = error as MatchaError;
-      const problem = isKnown(error) ? message : 'Something went wrong inside Matcha.';
+      const problem = isKnown(error)
+        ? message.slice(0, MOST_IN_PROBLEM)
+        : 'Something went wrong inside Matcha.';
       const stop = { problem, line, next, place, error };
       run.wrong.set(problem, stop);
       if (endsAll(error)) run.end(stop);
@@ -418,10 +432,11 @@ class Automaton {
     const { site } = place;
     const url = finishAddress(site);
     const whole = (address: string) => wholeAddress(address, site, url);
+    const { sites } = this.#automation;
     const ready = (step: Parameters<ReturnType<typeof putsIn>['ready']>[0]) =>
-      putsIn({ site, values: {}, whole }).ready(step, {});
+      putsIn({ site, values: {}, whole, sites }).ready(step, {});
     if (word === 'get' || word === 'send') {
-      const step = ready(readAsking(codeOf(word, given)));
+      const step = ready(readAsking(codeOf(word, given), true));
       // Nobody needs a page for it, and it need not wait for one. So it goes alone.
       const walk = this.#walkAt(run, site, url);
       await this.#asking(run, async () => {
@@ -433,7 +448,8 @@ class Automaton {
       });
       this.#count(run, `${site} ${word}`, word === 'send');
       hear(run, walk.notices);
-      return resultOf(walk.data, isAsking(step) ? [step.fields] : []);
+      if (!isAsking(step)) return undefined;
+      return step.isWhole ? walk.data[0]?.whole : resultOf(walk.data, [step.fields]);
     }
     return this.#inTurn(run, place, async () => {
       if (word === 'close') return this.#leave(run, place);
@@ -441,12 +457,13 @@ class Automaton {
         const [text] = textsFrom(word, given, word === 'has' ? 1 : 0);
         const walk = opened(place);
         await walk.settle();
-        walk.mustBeHere();
         place.isLeft = false;
         this.#count(run, `${site} ${word}`, false);
         const { runner } = this.#parts;
         if (word === 'has') return (await runner.wait(walk.tab, text ?? '', 0)).found;
-        const { lines } = await runner.look(walk.tab);
+        const { lines, url } = await runner.look(walk.tab);
+        walk.url = url;
+        walk.mustBeHere();
         const shown = narrow(lines, { find: text }).map(withoutRefs).join('\n');
         return shown.slice(0, MOST_SEEN);
       }
@@ -500,7 +517,7 @@ class Automaton {
       const ran = await runOne(this.#parts.runner, {
         ...{ shortcut, url, values, where: (usesPage && place.walk?.tab) || url },
         how: {
-          ...{ seconds: this.#how.seconds, max: ALL, trail: run.trail },
+          ...{ seconds: this.#how.seconds, max: ALL, trail: run.trail, only: run.only },
           hears: (one) => {
             error = one;
           },
@@ -534,7 +551,7 @@ class Automaton {
   #walkAt(run: Run, site: string, where: string): Walk {
     const { seconds } = this.#how;
     return new Walk(this.#parts.runner, {
-      ...{ where, site, trail: run.trail, max: MOST_SEEN },
+      ...{ where, site, trail: run.trail, only: run.only, max: MOST_SEEN },
       ...{ ms: seconds === undefined ? STEP_MS : seconds * 1000, givesUp: seconds === undefined },
     });
   }
@@ -599,6 +616,18 @@ function watch(run: Run): void {
   run.end({ problem, line: run.line });
 }
 
+/** Only what the words of an automation can make. But its code can send a message that it wrote itself. */
+function askedFrom(message: unknown): Asked {
+  const asked = Object(message) as Asked;
+  const { run, at, site, word, given, line } = asked;
+  const isRight =
+    [run, at, line ?? 0].every(Number.isSafeInteger) &&
+    [site, word].every((one) => typeof one === 'string') &&
+    Array.isArray(given);
+  if (!isRight) throw new Error('Nothing here can do that.');
+  return { run, at, site, word, given, line };
+}
+
 function placeOf(run: Run, at: number, site: string): Place {
   const known = run.places.get(at);
   if (known?.site === site) return known;
@@ -617,10 +646,12 @@ function opened(place: Place): Walk {
 function checkNoDoubt(run: Run, site: string): void {
   const doubt = run.doubts.get(site);
   if (!doubt) return;
-  throw new Stuck(
-    `Nobody can tell yet if what was sent to ${site} before this worked. ${doubt.problem} After a send like that, get(…) or see(…) something that shows it.`,
-  );
+  const problem = `Nobody can tell yet if what was sent to ${site} before this worked.`;
+  throw new Stuck(`${problem} ${doubt.problem} ${SHOWS}`);
 }
+
+const SHOWS =
+  "So let the code look after a send like that: get(…) what shows it, or read it from that page with { read: { saved: '(.notice)' } }.";
 
 /** A program wants just that. What is around it is for someone who reads. */
 const linesWith = (seen: string, text: string) =>
@@ -719,7 +750,9 @@ const problemIn = (
   if (!ended || !('problem' in ended)) return undefined;
   const { problem, line } = ended;
   const known = wrong.get(problem);
-  return known ? { ...known, line: line ?? known.line } : { problem, line };
+  if (known) return { ...known, line: line ?? known.line };
+  // Its own words can come from a site. On one line, nobody takes them for something that Matcha says.
+  return { problem: problem.replaceAll(/\s*[\r\n\u2028\u2029]\s*/g, ' '), line };
 };
 
 const counted = (all: Map<string, number>) =>
@@ -773,6 +806,18 @@ const cellOf = (value: unknown) =>
       ? value
       : JSON.stringify(value);
 
+const allNames = (rows: unknown[]) => new Set(rows.filter(isGroup).flatMap(Object.keys));
+
+/** Every row of a table has all of its names. So a few letters can be far more than fits in this computer. */
+function tooMuchIn(ended: Awaited<ReturnType<OpenRoom['run']>> | undefined): Stop | undefined {
+  const gave = ended && 'gave' in ended ? ended.gave : undefined;
+  if (!Array.isArray(gave)) return undefined;
+  const { size } = allNames(gave);
+  if (gave.length * Math.max(1, size) <= MOST_CELLS) return undefined;
+  const problem = `It gave back too much at once: ${gave.length} rows with ${size} names. All else is done.`;
+  return { problem };
+}
+
 /** What the code gave back, as a table when it is one. */
 function dataIn(
   gave: unknown,
@@ -786,6 +831,6 @@ function dataIn(
   if (gave.length === 0) return { url, values: { result: 'nothing' }, rows: [] };
   const rows = gave.map((one) => (isGroup(one) ? rowOf(one) : { result: cellOf(one) }));
   // Not all of them have to say the same, and a table has one row of names.
-  const none = Object.fromEntries(rows.flatMap(Object.keys).map((name) => [name, null]));
+  const none = Object.fromEntries([...allNames(rows)].map((name) => [name, null]));
   return { url, values: {}, rows: rows.map((row) => ({ ...none, ...row })) };
 }

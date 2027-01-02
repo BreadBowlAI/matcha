@@ -19,6 +19,7 @@ export {
   withShapeIn,
 } from './new-keys.ts';
 export * from './outline.ts';
+export { newKeysInPage } from './page-keys.ts';
 export type { PersonDoor, Shown, Situation, Typed } from './person.ts';
 export { withoutImages } from './personal.ts';
 export * from './ports.ts';

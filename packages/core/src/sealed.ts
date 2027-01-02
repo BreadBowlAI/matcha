@@ -36,11 +36,11 @@ export function sealed(runner: Runner, toHide: () => Promise<ToHide[]>): Runner 
 
   return {
     tabs: () => door(() => runner.tabs()),
-    open: (url) => named(() => runner.open(url)),
+    open: (...args) => named(() => runner.open(...args)),
     go: (tab, url) => named(() => runner.go(tab, url)),
     back: (tab) => named(() => runner.back(tab)),
     close: (tab) => door(() => runner.close(tab)),
-    look: (tab) => named(() => runner.look(tab)),
+    look: (...args) => named(() => runner.look(...args)),
     wait: (...args) => door(() => runner.wait(...args)),
     settle: (tab) => door(() => runner.settle(tab)),
     act: (tab, action, more) => named(() => runner.act(tab, action, more)),

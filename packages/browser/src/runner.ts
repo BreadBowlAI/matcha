@@ -10,6 +10,7 @@ import type {
   Judging,
   Landed,
   Look,
+  Only,
   Picture,
   Runner,
   Secret,
@@ -231,8 +232,9 @@ export class ChromiumRunner implements Runner {
     return tab;
   }
 
-  async open(url: string): Promise<Look> {
+  async open(url: string, only?: Only): Promise<Look> {
     return this.#inNew(url, async (tab, address) => {
+      tab.only = only;
       await tab.visit(address);
       return this.#arrived(tab);
     });
@@ -329,8 +331,10 @@ export class ChromiumRunner implements Runner {
     from.unsay(opens(id));
   }
 
-  async look(id: string): Promise<Look> {
-    return (await this.#tab(id)).look();
+  async look(id: string, only?: Only): Promise<Look> {
+    const tab = await this.#tab(id);
+    if (only) tab.only = only;
+    return tab.look();
   }
 
   async wait(id: string, text: string, ms: number, how: { givesUp?: boolean } = {}) {
@@ -480,27 +484,36 @@ export class ChromiumRunner implements Runner {
     return { ...answer, body: await this.#secrets.hideIn(answer.body, [url]) };
   }
 
-  async get({ fields, ...wanted }: Omit<Asking, 'do'>): Promise<DataAnswer> {
+  async get({ fields, isWhole, ...wanted }: Omit<Asking, 'do'>): Promise<DataAnswer> {
     this.#secrets.knows([wanted.address, ...textsAlong(wanted)].join('\n'));
     const { text, ...answer } = await this.#reader.ask(wanted);
     const from = [answer.url, ...pagesIn(wanted)];
     const isNo = answer.status >= 400 || isBotCheck(titleIn(text) ?? '');
-    const data = isNo ? undefined : await this.#dataIn(text, answer.url, fields);
+    const isNone = isNo || (isWhole && isPage(text));
+    const data = isNone ? undefined : await this.#dataIn(text, fields, from);
     if (data === undefined) {
       return { ...answer, ...NO_DATA, instead: await this.#wordsIn(text, from) };
     }
+    if (isWhole) return { ...answer, ...NO_DATA, whole: await this.#safeData(data, from) };
     return { ...answer, ...(await this.#pick(data, fields, from)) };
   }
 
-  /** The data in an answer, and what a page says in words, when someone wants that. */
-  async #dataIn(text: string, url: string, fields: Asking['fields']): Promise<unknown> {
+  /** The data in an answer, and what a page says in words, when someone wants that. `from` is as in `#safeFrom`. */
+  async #dataIn(text: string, fields: Asking['fields'], from: string[]): Promise<unknown> {
     const data = dataFrom(text);
     const wanted = wantedOf(fields);
     if (!wanted || !isPage(text)) return data;
-    return { ...(data as object), ...(await this.#reader.elements(text, url, { wanted })) };
+    // What is a secret in there is only clear with the words around it, and not from one thing of it.
+    await this.#secrets.numberIn(text, from.slice(0, 1));
+    const hides = (all: unknown) => this.#safeData(all, from);
+    const [url = ''] = from;
+    return { ...(data as object), ...(await this.#reader.elements(text, url, { wanted, hides })) };
   }
 
-  async send({ fields, ...wanted }: Omit<Sending, 'do'>, how: Judging = {}): Promise<SendAnswer> {
+  async send(
+    { fields, isWhole, ...wanted }: Omit<Sending, 'do'>,
+    how: Judging = {},
+  ): Promise<SendAnswer> {
     this.#secrets.knows([wanted.address, ...textsAlong(wanted)].join('\n'));
     const { text, hasLed, isKept, ...answer } = await this.#reader.send(wanted, how.same);
     if (answer.isOther) return { ...answer, ...NO_DATA };
@@ -508,7 +521,7 @@ export class ChromiumRunner implements Runner {
     // It is sent now. So from here on nothing may sound as if it was not.
     try {
       const isWritten = isPage(text);
-      const data = await this.#dataIn(text, answer.url, fields);
+      const data = await this.#dataIn(text, fields, from);
       const wants = Object.keys(fields).length > 0;
       const isSaid = answer.status >= 400 || isBotCheck(titleIn(text) ?? '');
       const piece =
@@ -530,13 +543,15 @@ export class ChromiumRunner implements Runner {
       }
       const refused = isWritten ? undefined : refusalIn(data);
       const picked = wants ? await this.#pick(data, fields, from) : NO_DATA;
+      const whole = isWhole && { whole: await this.#safeData(data, from) };
       // Half a secret is not recognised, so nothing is cut before this.
       const words = refused && start(await this.#safeFrom(from)(refused));
       const about = wants || refused ? undefined : madeIn(data, wanted.body);
       // With their names, because those help to tell what has to be hidden.
       const safe = about && dataFrom(await this.#safeFrom(from)(JSON.stringify(about)));
       const made = safe ? inShort(safe as Record<string, string>) : undefined;
-      return { ...answer, ...picked, ...(words && { refused: words }), ...(made && { made }) };
+      const its = { ...(words && { refused: words }), ...(made && { made }) };
+      return { ...answer, ...picked, ...whole, ...its };
     } catch (error) {
       if (!(error instanceof MatchaError)) throw error;
       return { ...answer, ...NO_DATA, unsure: error.message };
@@ -576,16 +591,19 @@ export class ChromiumRunner implements Runner {
     return start((await this.#safeFrom(from)(words)).replaceAll(/\s+/g, ' ').trim());
   }
 
+  /** With the names that it has there: those help to tell what has to be hidden. */
+  async #safeData(data: unknown, from: string[]): Promise<unknown> {
+    const rest = dataFrom(await this.#safeFrom(from)(JSON.stringify(data)));
+    if (rest !== undefined) return rest;
+    const problem =
+      'Something in the answer had to be hidden, and the rest makes no sense without it.';
+    throw new MatchaError('NOT_SUPPORTED', problem);
+  }
+
   async #pick(data: unknown, fields: Asking['fields'], from: string[]): Promise<Picked> {
     const safe = this.#safeFrom(from);
-    // Only what was asked for, but with the names that it has there: those help to tell what it is.
-    const asked = JSON.stringify(partsOf(data, Object.values(fields)));
-    const rest = dataFrom(await safe(asked));
-    if (rest === undefined) {
-      const problem =
-        'Something in the answer had to be hidden, and the rest makes no sense without it.';
-      throw new MatchaError('NOT_SUPPORTED', problem);
-    }
+    // Only what was asked for.
+    const rest = await this.#safeData(partsOf(data, Object.values(fields)), from);
     const picked = pick(rest, fields);
     const lost = Object.entries(whyMissing(data, rest, fields));
     const missing = await Promise.all(lost.map(async ([name, why]) => [name, await safe(why)]));
@@ -771,6 +789,7 @@ export class ChromiumRunner implements Runner {
     this.#early = this.#early.filter((request) => !early.includes(request));
     const shared = { secrets: this.#secrets, censor: this.#censor, nextRequest };
     const tab = new Tab({ name, id, page, from, ...shared, early, hasWindow });
+    tab.only = from?.only;
     this.#tabs.set(id, tab);
     page.on('close', () => this.#leave(tab));
     page.on('framenavigated', (frame) => {

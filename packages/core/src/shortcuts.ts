@@ -11,6 +11,7 @@ import {
   isLentThere,
   isNumber,
   numbersIn,
+  pagesIn,
   type Shortcut,
   usageOf,
   wantedIn,
@@ -133,7 +134,7 @@ interface One {
   how: Partial<
     Pick<
       Parameters<typeof take>[1],
-      'seconds' | 'max' | 'isRow' | 'hears' | 'gives' | 'lands' | 'known' | 'trail'
+      'seconds' | 'max' | 'isRow' | 'hears' | 'gives' | 'lands' | 'known' | 'trail' | 'only'
     >
   >;
 }
@@ -151,12 +152,15 @@ export function putsIn({
   values,
   whole,
   goesAnywhere = false,
+  sites,
 }: {
   site: string;
   values: Record<string, string>;
   whole: (address: string) => string;
   /** A go step is as in a browser: to any page, and from the one that it is on. */
   goesAnywhere?: boolean;
+  /** A page can lend something for another host. Then that has to be one of these, if there are any. */
+  sites?: string[];
 }): Required<Pick<Taking<Doing>, 'fill' | 'ready'>> {
   const isFree = (step: Doing) => !('address' in step) || (goesAnywhere && step.do === 'go');
   const fill = (step: Doing, read: Row): Doing => {
@@ -176,8 +180,16 @@ export function putsIn({
     }
     const next = fill(step, read);
     if (!('address' in next) || isFree(next)) return next;
-    if (isItsOwn(site, next.address) || isLentThere(step)) return next;
-    throw new Stuck(`That would go to ${next.address}, and this is only for ${site}.`);
+    // What another site lends would open the door to that one, with whoever is signed in there.
+    const lender = isAsking(next) && pagesIn(next).find((page) => !isItsOwn(site, page));
+    if (lender) throw new Stuck(`${lender} is no page of ${site}, so it can't lend anything.`);
+    if (isItsOwn(site, next.address)) return next;
+    if (isLentThere(step) && (!sites || sites.some((one) => isItsOwn(one, next.address)))) {
+      return next;
+    }
+    const more =
+      sites && isLentThere(step) ? ' Is it meant to go there? Then name it at the top too.' : '';
+    throw new Stuck(`That would go to ${next.address}, and this is only for ${site}.${more}`);
   };
   return { fill, ready };
 }

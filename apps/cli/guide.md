@@ -312,26 +312,22 @@ import { automation, on } from 'matcha';
 
 // month is like 2027-01.
 export default automation(['shop.example.com', 'notes.example.com'], async ({ month }) => {
-  const orders = await on('shop.example.com').get(`/api/orders?month=${month}`, {
-    id: 'items[].id',
-    total: 'items[].total',
-    paid: 'items[].paid',
-  });
+  const orders = await on('shop.example.com').get(`/api/orders?month=${month}`);
+  const big = orders.filter((one) => one.paid && one.total > 100);
   const notes = on('notes.example.com');
-  for (const order of orders.filter((one) => one.paid && one.total > 100)) {
+  for (const { id } of big) {
     await notes.go('/new');
-    await notes.fill('Title', `Order ${order.id}`);
+    await notes.fill('Title', `Order ${id}`);
     await notes.click('Save');
     await notes.see('Saved');
   }
-  return orders;
+  return big.map(({ id, total }) => ({ id, total }));
 });
 ```
 
 ```sh
 matcha run orders.ts month=2027-01
 matcha run orders.ts --each months.csv     # once for each row, a few at the same time
-matcha run - month=2027-01 <<'END'         # the code is on the lines below, and not in a file
 ```
 
 - **Take the smallest thing that does it.** The same steps for each row of a table: `do --each`. The same steps again another
@@ -342,8 +338,11 @@ matcha run - month=2027-01 <<'END'         # the code is on the lines below, and
 - **On a page:** `go`, `click`, `fill` (`true` is for a switch), `press` and `see` are as in `do`. `see` waits for a text, and gives
   back the lines with it. `has('Next')` says if it is there now: `while (await shop.has('Next')) await shop.click('Next')`.
   `look()` gives the page as text, and `look('Total')` what is around those words. `close()` closes the tab.
-- **Without a page, which is much faster:** `get` and `send` are as in `matcha docs data`. All fields from one list? Then you get that
-  list. Else an object: `{ count, rows }`. Numbers are numbers. `matcha network t1 --find "words"` finds the request.
+- **Without a page, which is much faster:** `get('/api/orders')` gives all of the data, and `send('POST /api/orders', { … })` what
+  comes back. `matcha network t1 --find "words"` finds the request, and `matcha docs data` says more. To read a page like that, say
+  what: `get('/orders', { id: '(tr)[](.id)' })` gives a list, and `get('/orders/7', { total: '(.total)' })` one thing.
+- **A page comes back for a `send`?** That does not say if it worked. So read what shows it:
+  `send('POST /orders', form({ … }), { read: { saved: '(.notice)' } })`. `form` and the like: `import { form } from 'matcha'`.
 - **The shortcuts of a site are there too:** `await on('crates.io').find({ words: 'http client' })`.
 - **Put `await` before each.** For many at once: `await Promise.all(orders.map((one) => shop.send(…)))`. Only a few go at a time.
 - **Try each step with `do` before you write it down.** And try the whole thing with one, and then with all.

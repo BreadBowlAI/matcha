@@ -1,0 +1,149 @@
+import type { Only, Runner, RunnerHost } from '@matcha/core';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
+import { startTestSite, type TestSite } from './site.ts';
+
+/** Every RunnerHost must pass these too: a tab that is only for some sites, whatever its page does. */
+export function onlyContract(name: string, makeHost: () => Promise<RunnerHost>): void {
+  describe.concurrent(`${name} has a tab for some sites`, () => {
+    let site: TestSite;
+    let host: RunnerHost;
+    let count = 0;
+
+    beforeAll(async () => {
+      [site, host] = await Promise.all([startTestSite(), makeHost()]);
+    });
+    afterAll(() => site?.close());
+
+    const it = test
+      // biome-ignore lint/correctness/noEmptyPattern: Vitest wants to see the braces.
+      .extend('bank', async ({}, { onCleanup }) => {
+        const bank = await startTestSite();
+        onCleanup(() => bank.close());
+        return bank;
+      })
+      // biome-ignore lint/correctness/noEmptyPattern: Vitest wants to see the braces.
+      .extend('runner', async ({}, { onCleanup }) => {
+        const runner = await host.start({
+          environment: { tenant: 'local', id: `only-${++count}`, settings: {} },
+          secrets: async () => [],
+          toHide: async () => [],
+          keep: async () => {},
+          manifests: async () => [],
+        });
+        onCleanup(() => runner.stop());
+        return runner;
+      });
+
+    /** A busy computer can take long for what usually takes no time. */
+    const until = (isSo: () => boolean | Promise<boolean>) => vi.waitUntil(isSo, 20_000);
+    const ours = (isStrict = true): Only => ({ sites: [site.host], isStrict });
+    const at = (path: string, { origin }: TestSite) =>
+      `${site.origin}/only/${path}?to=${origin}/only/bank`;
+    const sentTo = (bank: TestSite) => bank.seen.filter((one) => one.startsWith('POST'));
+    const shown = async (runner: Runner, tab: string) =>
+      (await runner.look(tab)).lines.filter((line) => /Balance|Transfer/.test(line)).length;
+    const refOf = async (runner: Runner, tab: string, name: string) => {
+      const found = await runner.find(tab, name, 'click', 2000);
+      if (!('ref' in found)) throw new Error(`${name} is not there: ${JSON.stringify(found)}`);
+      return found.ref;
+    };
+    /** All that someone could do there without saying what it is for. */
+    const doesAnything = [
+      { do: 'press', key: 'Enter' },
+      { do: 'point', at: { x: 20, y: 60 } },
+      {
+        do: 'drag',
+        along: [
+          { x: 20, y: 60 },
+          { x: 30, y: 60 },
+        ],
+      },
+    ] satisfies Parameters<Runner['act']>[1][];
+
+    it('sees and does nothing once the page is one of another site', async ({ runner, bank }) => {
+      const only = ours();
+      const { tab, lines } = await runner.open(at('moves', bank), only);
+      expect(lines.join()).toContain('Hello');
+      // It is there when the page goes on, and waits for what only the other one has.
+      const problem = `This is ${bank.host} now, and this is only for ${site.host}.`;
+      const waits = expect(runner.wait(tab, 'Balance', 60_000)).rejects.toThrow(problem);
+      await runner
+        .act(tab, { do: 'click', ref: await refOf(runner, tab, 'Go on') })
+        .catch(() => {});
+      await waits;
+      await until(async () => (await runner.tabs())[0]?.title === 'Bank');
+      expect(await runner.look(tab)).toMatchObject({ lines: [] });
+      await expect(runner.find(tab, 'Transfer', 'click', 0)).rejects.toThrow(problem);
+      for (const one of doesAnything) {
+        await expect(runner.act(tab, one)).rejects.toThrow(problem);
+      }
+      expect(sentTo(bank)).toEqual([]);
+      // From here on the tab belongs to whoever goes on with it.
+      only.isOver = true;
+      expect(await shown(runner, tab)).toBe(2);
+      await runner.act(tab, { do: 'click', ref: await refOf(runner, tab, 'Transfer') });
+      await until(() => sentTo(bank).length === 1);
+    });
+
+    it('leaves out a page of another site inside of its own', async ({ runner, bank }) => {
+      const only = ours();
+      const { tab, lines } = await runner.open(at('around', bank), only);
+      await until(async () => (await runner.look(tab)).lines.join().includes('Own button'));
+      await until(async () => bank.seen.includes('GET /only/bank'));
+      expect(lines.join()).toContain('Hello');
+      expect((await runner.look(tab)).lines.join()).toContain('Made here');
+      expect(await shown(runner, tab)).toBe(0);
+      expect(await runner.wait(tab, 'Balance', 0)).toMatchObject({ found: false });
+      expect(await runner.find(tab, 'Transfer', 'click', 0)).toMatchObject({
+        others: [bank.host],
+      });
+      const problem = `That would go to a page of ${bank.host} inside this one, and this is only for ${site.host}.`;
+      for (const one of doesAnything.slice(1)) {
+        await expect(runner.act(tab, one)).rejects.toThrow(problem);
+      }
+      await runner.act(tab, { do: 'click', ref: await refOf(runner, tab, 'Own button') });
+      expect((await runner.look(tab)).lines.join()).toContain('Heard');
+
+      // For a shortcut that page is a part of the page around it, like a place to pay.
+      only.isOver = true;
+      await runner.look(tab, ours(false));
+      expect(await shown(runner, tab)).toBe(2);
+      await runner.act(tab, { do: 'click', ref: await refOf(runner, tab, 'To') });
+      // Now the next key would go in there.
+      await runner.look(tab, ours());
+      await expect(runner.act(tab, { do: 'press', key: 'a' })).rejects.toThrow(problem);
+      expect(sentTo(bank)).toEqual([]);
+      await runner.look(tab, ours(false));
+      await runner.act(tab, { do: 'press', key: 'b' });
+      await until(() => sentTo(bank).length > 0);
+      expect(sentTo(bank)).toEqual(['POST /only/key?b']);
+    });
+
+    it('knows a page inside of its own in whatever it stands', async ({ runner, bank }) => {
+      for (const path of ['around&as=object', 'around&as=embed', 'lies']) {
+        const [name = '', more = ''] = path.split('&');
+        const { tab } = await runner.open(`${at(name, bank)}&${more}`, ours());
+        await until(async () => bank.seen.includes('GET /only/bank'));
+        bank.seen.length = 0;
+        expect(await shown(runner, tab)).toBe(0);
+        for (const one of doesAnything.slice(1)) {
+          await expect(runner.act(tab, one)).rejects.toThrow(`a page of ${bank.host} inside this`);
+        }
+      }
+    });
+
+    it('counts for the tabs that come out of it too', async ({ runner, bank }) => {
+      const only = ours(false);
+      const { tab } = await runner.open(at('opens', bank), only);
+      await runner.act(tab, { do: 'click', ref: await refOf(runner, tab, 'Open the bank') });
+      const isBank = ({ title }: { title: string }) => title === 'Bank';
+      await until(async () => (await runner.tabs()).some(isBank));
+      const next = (await runner.tabs()).find(isBank)?.tab ?? '';
+      expect(next).not.toBe(tab);
+      expect(await shown(runner, next)).toBe(0);
+      await expect(runner.find(next, 'Transfer', 'click', 0)).rejects.toThrow('is only for');
+      only.isOver = true;
+      expect(await shown(runner, next)).toBe(2);
+    });
+  });
+}

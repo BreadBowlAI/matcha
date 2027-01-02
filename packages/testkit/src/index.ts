@@ -6,6 +6,7 @@ export * from './forms.ts';
 export * from './keeping.ts';
 export * from './lending.ts';
 export * from './manifests.ts';
+export * from './only.ts';
 export { jane } from './people-pages.ts';
 export { pointingContract } from './pointing.ts';
 export * from './runner.ts';

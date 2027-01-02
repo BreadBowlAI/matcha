@@ -16,6 +16,21 @@ interface Asked {
   wanted?: Wanted | undefined;
   /** Then all that says one of these has to be there too, wherever it is. */
   texts?: string[] | undefined;
+  /** What stands in some elements, and what has to be there in its place. */
+  hidden?: Swap[] | undefined;
+}
+type Swap = { name: string; value: string; shown: string };
+
+/** What stands in the elements of a page, like the value of a field. Each only once. It runs in there, like the next one. */
+export function readAttributes(html: string): [name: string, value: string][] {
+  const root = new DOMParser().parseFromString(html, 'text/html');
+  const all = new Map<string, [string, string]>();
+  for (const { attributes } of root.querySelectorAll('*')) {
+    for (const { name, value } of attributes) {
+      if (value && name !== 'class' && name !== 'style') all.set(`${name}=${value}`, [name, value]);
+    }
+  }
+  return [...all.values()];
 }
 
 /**
@@ -28,8 +43,15 @@ export function readElements({
   url,
   wanted,
   texts = [],
+  hidden = [],
 }: Asked): { data: Written } | { problem: string } {
   const root = new DOMParser().parseFromString(html, 'text/html');
+  for (const element of hidden.length > 0 ? root.querySelectorAll('*') : []) {
+    for (const one of element.attributes) {
+      const swap = hidden.find(({ name, value }) => name === one.name && value === one.value);
+      if (swap) one.value = swap.shown;
+    }
+  }
   const base = root.querySelector('base')?.getAttribute('href') ?? '';
   const from = URL.canParse(base, url) ? new URL(base, url).href : url;
   const MOST_ELEMENTS = 20_000;

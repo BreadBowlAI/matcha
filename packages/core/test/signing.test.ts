@@ -71,7 +71,10 @@ describe('signing in', () => {
     const one = world(`signIn: ${byPassword}`, things);
     expect(await one.enter()).toMatchObject({ signed_in: true });
     expect(one.done).toEqual(['type e0 ada@example.com false', 'fill e1 club', 'click e2']);
-    expect(one.runner.open).toHaveBeenCalledWith(`https://${site}/in`);
+    // What is on any other site is not there for these steps.
+    expect(one.runner.open).toHaveBeenCalledWith(`https://${site}/in`, {
+      ...{ sites: [site], isOver: true },
+    });
     expect(one.runner.signIn).not.toHaveBeenCalled();
 
     const other = world('', things);

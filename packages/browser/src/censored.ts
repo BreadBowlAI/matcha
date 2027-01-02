@@ -64,10 +64,10 @@ export function censored(
   return {
     // Each one says what it is called, or nothing, when its manifest can't be read.
     tabs: () => door(() => [], runner.tabs.bind(runner)),
-    open: (url) =>
+    open: (url, only) =>
       door(
         (done) => (done ? [done.tab] : [finishAddress(url)]),
-        () => runner.open(url),
+        () => runner.open(url, only),
         url,
       ),
     go: (tab, url) =>
@@ -84,7 +84,7 @@ export function censored(
         () => runner.back(tab),
       ),
     close: (tab) => runner.close(tab),
-    look: (tab) => inTab(tab, () => runner.look(tab)),
+    look: (tab, only) => inTab(tab, () => runner.look(tab, only)),
     wait: (tab, ...args) => inTab(tab, () => runner.wait(tab, ...args)),
     settle: (tab) => inTab(tab, () => runner.settle(tab)),
     act: (tab, action, more) =>

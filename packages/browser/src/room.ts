@@ -1,5 +1,5 @@
-import { stripTypeScriptTypes } from 'node:module';
-import type { Asked, Ended, OpenRoom, Room } from '@matcha/core';
+import { Worker as Thread } from 'node:worker_threads';
+import type { Ended, OpenRoom, Room } from '@matcha/core';
 import { MatchaError } from '@matcha/protocol';
 import { type Browser, chromium, type Page } from 'playwright-core';
 import { explain } from './explain.ts';
@@ -28,18 +28,18 @@ export class ChromiumRoom implements Room {
     this.#options = options;
   }
 
-  plain(code: string): string {
-    try {
-      return stripTypeScriptTypes(code);
-    } catch (error) {
-      const what = (error as Error).message.replaceAll(/\s+/g, ' ').trim();
-      throw new MatchaError('BAD_INPUT', `This is no TypeScript that can run as it is: ${what}`, {
-        next: 'docs automations',
-      });
-    }
+  async plain(code: string): Promise<string> {
+    const answer = await plainOf(code);
+    if ('plain' in answer) return answer.plain;
+    // When whoever reads it breaks, Node adds some lines about itself.
+    const [own = ''] = answer.problem.split('\nThis is caused by');
+    const what = own.replaceAll(/\s+/g, ' ').trim();
+    throw new MatchaError('BAD_INPUT', `This is no TypeScript that can run as it is: ${what}`, {
+      next: 'docs automations',
+    });
   }
 
-  async open(code: string, ask: (asked: Asked) => Promise<unknown>): Promise<OpenRoom> {
+  async open(code: string, ask: (asked: unknown) => Promise<unknown>): Promise<OpenRoom> {
     const executablePath = await this.#options.executablePath();
     const browser = await chromium
       .launch({
@@ -61,6 +61,41 @@ export class ChromiumRoom implements Room {
     }
   }
 }
+
+const MOST_MS_TO_READ = 10_000;
+
+/**
+ * Some code is made so that whoever reads it never ends, or breaks, and then can't read anything again. So each one is
+ * read in a thread of its own, and only that one goes with it.
+ */
+function plainOf(code: string): Promise<{ plain: string } | { problem: string }> {
+  const thread = new Thread(READER, { eval: true, workerData: code, env: {} });
+  return new Promise<{ plain: string } | { problem: string }>((resolve) => {
+    const end = (problem: string) => resolve({ problem });
+    const late = setTimeout(() => end('It takes too long to read.'), MOST_MS_TO_READ);
+    thread.once('message', resolve);
+    thread.once('error', ({ message }) => end(message));
+    thread.once('exit', () => {
+      clearTimeout(late);
+      end('It can not be read.');
+    });
+  }).finally(() => void thread.terminate());
+}
+
+/** It is a text, so that it goes along wherever Matcha is packed. */
+const READER = `
+const { parentPort, workerData } = require('node:worker_threads');
+const { stripTypeScriptTypes } = require('node:module');
+// Node says each time that this is new.
+process.emitWarning = () => {};
+const read = () => {
+  try {
+    return { plain: stripTypeScriptTypes(workerData) };
+  } catch (error) {
+    return { problem: String(error && error.message) };
+  }
+};
+parentPort.postMessage(read());`;
 
 /** The key of a vault can be among those. */
 const withoutOurs = (env: NodeJS.ProcessEnv) =>
@@ -84,15 +119,19 @@ const ALLOWS = "default-src 'none'; script-src blob:; worker-src blob:; webrtc '
 /** So much of what it says is enough to see what it did. */
 const MOST_SAID = 200;
 const MOST_IN_ONE = 2000;
-/** Letters of one message. A whole table fits in there a few times. */
+/** Letters of what it gives back. A whole table fits in there a few times. */
 const MOST_LETTERS = 20_000_000;
+/** And of all else that it wants or says. */
+const MOST_ASKED = 1_000_000;
+/** Of all of it together. What waits for its turn has to be kept until then. */
+const MOST_IN_ALL = 100_000_000;
 /** More than that is code that calls and calls, and never listens. */
 const MOST_MESSAGES = 50_000;
 
 async function startIn(
   browser: Browser,
   code: string,
-  ask: (asked: Asked) => Promise<unknown>,
+  ask: (asked: unknown) => Promise<unknown>,
 ): Promise<OpenRoom> {
   const context = await browser.newContext({ offline: true });
   await context.route('**/*', (route) => route.abort());
@@ -107,16 +146,20 @@ async function startIn(
   page.on('crash', () => endAll('It needed too much memory.'));
   browser.on('disconnected', () => endAll('It was stopped.'));
 
-  let count = 0;
+  let [count, letters] = [0, 0];
+  const tooMuch = async () => {
+    endAll('It said far too much at once.');
+    await browser.close().catch(() => {});
+    return undefined;
+  };
   const heard = async (given: unknown) => {
     const text = String(given);
     count += 1;
-    if (count > MOST_MESSAGES || text.length > MOST_LETTERS) {
-      endAll('It said far too much at once.');
-      await browser.close().catch(() => {});
-      return undefined;
-    }
+    letters += text.length;
+    const isMore = text.length > MOST_LETTERS || letters > MOST_IN_ALL;
+    if (count > MOST_MESSAGES || isMore) return tooMuch();
     const one = JSON.parse(text) as Message;
+    if (one.is !== 'gave' && text.length > MOST_ASKED) return tooMuch();
     const run = runs.get(Number(one.run));
     // A problem that belongs to no run is one of all of them.
     if (one.is === 'stopped' && one.run === -1) endAll(String(one.problem).slice(0, MOST_IN_ONE));
@@ -127,7 +170,7 @@ async function startIn(
     }
     if (one.is === 'asked') {
       try {
-        return JSON.stringify({ gives: await ask(one.asked as Asked) });
+        return JSON.stringify({ gives: await ask(one.asked) });
       } catch (error) {
         return JSON.stringify({ problem: (error as Error).message });
       }

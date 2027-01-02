@@ -3,11 +3,11 @@ import type { Asked, Room } from '../src/index.ts';
 
 const AsyncFunction = (async () => {}).constructor as new (
   ...words: string[]
-) => (matcha: object, console: object) => Promise<void>;
+) => (matcha: object, console: object, send: (asked: unknown) => unknown) => Promise<void>;
 
 /** Runs an automation right here, with no walls around it. The real room has tests of its own. */
 export const roomHere: Room = {
-  plain: stripTypeScriptTypes,
+  plain: async (code) => stripTypeScriptTypes(code),
   open: async (code, ask) => {
     let [runs, places] = [0, 0];
     return {
@@ -36,9 +36,9 @@ export const roomHere: Room = {
           ...{ cookie: as('cookie'), page: as('page') },
         };
         try {
-          await new AsyncFunction('matcha', 'console', code)(matcha, {
-            log: (...all: unknown[]) => void said.push(all.join(' ')),
-          });
+          const log = (...all: unknown[]) => void said.push(all.join(' '));
+          // Its code can send a message that it wrote itself, as in the real room.
+          await new AsyncFunction('matcha', 'console', 'postMessage', code)(matcha, { log }, ask);
           const work = matcha.found as (given: object) => Promise<unknown>;
           return { gave: (await work(given)) ?? null, said };
         } catch (error) {

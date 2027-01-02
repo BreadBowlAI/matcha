@@ -1,5 +1,6 @@
 import type { Runner, RunnerHost } from '@matcha/core';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
+import { keys } from './data-pages.ts';
 import { startTestSite, type TestSite } from './site.ts';
 
 /** Every RunnerHost must pass these too: asking a site for its own data, without a page. */
@@ -164,6 +165,71 @@ export function dataContract(name: string, makeHost: () => Promise<RunnerHost>):
         it: 'The answer has no id. It has total, books[], access_token.',
       });
       expect(JSON.stringify(wrong)).not.toContain(secret);
+    });
+
+    it('gives a program all of the data, but no key and no page', async ({ runner }) => {
+      const whole = (path: string) =>
+        runner.get({
+          address: `${site.origin}/data${path}`,
+          ...{ fields: {}, headers: {}, isWhole: true },
+        });
+      const books = await whole('/books');
+      expect(books.whole).toMatchObject({
+        total: 2,
+        // As it is, because a program can send it back.
+        books: [
+          { title: 'Good <b>Omens</b>', author: ['Pratchett', 'Gaiman'] },
+          { title: 'Mort &amp; more' },
+        ],
+        access_token: expect.stringMatching(/^\[hidden h\d+: 12 letters\]$/),
+      });
+      expect(JSON.stringify(books)).not.toContain('tok-87654321');
+      // There is some data with this page, but that is not what someone means who asks for all of it.
+      const page = await whole('');
+      expect(page).toMatchObject({ values: {}, instead: expect.any(String) });
+      expect(page).not.toHaveProperty('whole');
+      expect(await whole('/broken')).not.toHaveProperty('whole');
+    });
+
+    it('tells nobody what is hidden, not even letter by letter', async ({ runner }) => {
+      const has = async (selector: string, name = '@name') => {
+        const { values } = await ask(runner, '/keys', { it: [selector, 0, name] });
+        return values.it ?? null;
+      };
+      const { values } = await ask(runner, '/keys', {
+        ...{ key: ['(input)', 0, '@value'], token: ['(b)', 0, '@data-token'] },
+        pin: ['([type=password])', 0, '@value'],
+      });
+      for (const one of Object.values(values)) expect(one).toMatch(/^\[(?:hidden h\d+: |secret: )/);
+      // Whoever gets an answer to these can ask for the next letter, and then for the one after that.
+      for (const [name, value] of [
+        ['value', keys.field],
+        ['value', keys.pin],
+        ['data-token', keys.token],
+      ] as const) {
+        for (const how of ['^=', '*=', '=', '$=']) {
+          const part = how === '^=' ? value.slice(0, 1) : how === '=' ? value : value.slice(-3);
+          expect(await has(`([${name}${how}"${part}"])`, '@text')).toBeNull();
+          expect(await has(`(body:has([${name}${how}"${part}"]) h1)`, '@text')).toBeNull();
+        }
+      }
+      expect(await has('(i[data-kind^="t"])', '@text')).toBe('green');
+      // Right or wrong: it has to say the same.
+      const row = (is: string) =>
+        ask(runner, '/keys', {
+          it: ['(tr)', { its: ['(td)', 0, '@text'], is }, '(td)', 1, '@text'],
+        });
+      const [right, wrong] = [await row(keys.field), await row('no such key')];
+      expect(right.values).toEqual(wrong.values);
+      expect(right.missing.it?.replace(keys.field, '…')).toBe(
+        wrong.missing.it?.replace('no such key', '…'),
+      );
+      const { tab } = await runner.open(`${site.origin}/data`);
+      await vi.waitUntil(async () => (await runner.requests(tab)).length > 2, 20_000);
+      const finds = async (text: string) =>
+        (await runner.requests(tab, text)).filter((one) => 'found' in one).length;
+      expect(await finds('Pratchett')).toBe(1);
+      expect(await finds('tok-876')).toBe(0);
     });
 
     it('says where a page has its words from, and how to ask for it', async ({ runner }) => {

@@ -201,11 +201,11 @@ export function readManifest(code: string): Manifest {
  * Reads one get(…) or send(…) by itself. It is the same as in a manifest, so that what works here can go in one
  * as it is. But nothing has to be imported.
  */
-export function readAsking(code: string): Asking | Sending {
+export function readAsking(code: string, isProgram = false): Asking | Sending {
   if (code.length > MOST_IN_STEP) throw mistake('This is too long for one step.');
   const hint =
     'Is that what you typed? A terminal takes quotes away, so put "…" around the whole step.';
-  return inWords(hint, () => new Reader().step(code));
+  return inWords(hint, () => new Reader().step(code, isProgram));
 }
 
 /** Says what is wrong with the code in a way that helps to put it right. */
@@ -234,6 +234,7 @@ class Reader {
   #comments: Comment[] = [];
   #count = 0;
   #isStep = false;
+  #isProgram = false;
 
   read(code: string): Manifest {
     const comments: Comment[] = [];
@@ -271,8 +272,9 @@ class Reader {
     throw mistake(`It has to end with: export default site('example.com', { … })`);
   }
 
-  step(code: string): Asking | Sending {
+  step(code: string, isProgram: boolean): Asking | Sending {
     this.#isStep = true;
+    this.#isProgram = isProgram;
     for (const name of inSteps) this.#names.set(name, new Verb(name));
     const { body } = parse(code, { ecmaVersion: 'latest', sourceType: 'module' });
     const [node, ...others] = body;
@@ -408,8 +410,8 @@ class Reader {
         if (called.name === 'page') return pageFrom(node, given);
         if (isWriter(called.name)) return writtenFrom(node, called.name, given);
         if (called.name === 'number') return countFrom(node, given);
-        if (called.name === 'get') return new Step(askingFrom(node, given));
-        if (called.name === 'send') return new Step(sendingFrom(node, given));
+        if (called.name === 'get') return new Step(askingFrom(node, given, this.#isProgram));
+        if (called.name === 'send') return new Step(sendingFrom(node, given, this.#isProgram));
         if (called.name === 'maybe') return new Step(maybeFrom(node, given));
         return new Step(doingFrom(node, called.name, given));
       }
@@ -529,7 +531,11 @@ function checkAddress(node: AnyNode, address: string, example: string): void {
 }
 
 /** get('/search.json?q={words}', { title: 'items[].title' }, { headers: { … } }) */
-function askingFrom(node: AnyNode, [address, fields, more, ...others]: Value[]): Asking {
+function askingFrom(
+  node: AnyNode,
+  [address, fields, more, ...others]: Value[],
+  isProgram: boolean,
+): Asking {
   if (typeof address !== 'string' || others.length > 0) throw wrong(node, `Write it like: ${GET}`);
   const [, method, to = ''] = TO.exec(address) ?? [undefined, undefined, address];
   if (method !== undefined && method !== 'POST') {
@@ -538,9 +544,11 @@ function askingFrom(node: AnyNode, [address, fields, more, ...others]: Value[]):
   checkAddress(node, to, GET);
   const can: More[] = ['headers', 'query', ...(method ? (['body'] as const) : [])];
   const { read: _, body, ...rest } = moreFrom(node, more, can);
+  const isWhole = isProgram && (fields === undefined || fields === null);
   return {
     ...{ do: 'get', ...(method && { method }), address: to },
-    ...{ fields: fieldsFrom(node, fields, GET), ...rest },
+    ...(isWhole ? { fields: {}, isWhole } : { fields: fieldsFrom(node, fields, GET) }),
+    ...rest,
     ...(body !== undefined && bodyFrom(node, body, rest.headers)),
   };
 }
@@ -615,7 +623,11 @@ function fieldsFrom(
 }
 
 /** send('POST /api/comments', { text: '{text}' }, { read: { id: 'id' }, headers: { … } }) */
-function sendingFrom(node: AnyNode, [to, what, more, ...others]: Value[]): Sending {
+function sendingFrom(
+  node: AnyNode,
+  [to, what, more, ...others]: Value[],
+  isProgram: boolean,
+): Sending {
   if (typeof to !== 'string' || others.length > 0) throw wrong(node, `Write it like: ${SEND}`);
   const [, method, address = ''] = TO.exec(to) ?? [];
   if (!method) {
@@ -630,6 +642,7 @@ function sendingFrom(node: AnyNode, [to, what, more, ...others]: Value[]): Sendi
   return {
     ...{ do: 'send', method: method as Method, address },
     fields: read === undefined ? {} : fieldsFrom(node, read, example),
+    ...(isProgram && read === undefined && { isWhole: true }),
     ...rest,
     // Nothing at all, like most sites want it when something is taken away.
     ...(what !== undefined && what !== null && bodyFrom(node, what, rest.headers)),

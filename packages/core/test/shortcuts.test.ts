@@ -40,7 +40,9 @@ describe('running a shortcut', () => {
     const { browser, run, acts, log } = await start();
     const done = await run('example.com', 'message', 'person=jane doe', 'text=Hi = {person}');
     // Straight to the page, and not to the front page of the site first.
-    expect(browser.open.mock.calls).toEqual([['https://example.com/in/jane%20doe']]);
+    // What is on another site is not there for it, until it is done.
+    const only = { sites: ['example.com'], isOver: true };
+    expect(browser.open.mock.calls).toEqual([['https://example.com/in/jane%20doe', only]]);
     expect(browser.go).not.toHaveBeenCalled();
     expect(acts()).toEqual([
       { do: 'click', ref: 'e1' },
@@ -103,7 +105,8 @@ describe('running a shortcut', () => {
     await run('t1', 'message', 'text=Hi');
     expect(browser.go).toHaveBeenLastCalledWith('t1', 'https://example.com/in/jane');
     await run('example.com:8080', 'message', 'text=Hi', 'person=bob');
-    expect(browser.open).toHaveBeenLastCalledWith('https://example.com:8080/in/bob');
+    const only = { sites: ['example.com'], isOver: true };
+    expect(browser.open).toHaveBeenLastCalledWith('https://example.com:8080/in/bob', only);
   });
 
   it.each([

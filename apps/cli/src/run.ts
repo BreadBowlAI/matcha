@@ -151,7 +151,7 @@ export async function run(words: string[], around: Around): Promise<Said | undef
     const output = await (carry ? carry(command.name, input, ask) : ask(input));
     return {
       out: wantsJson
-        ? JSON.stringify(output)
+        ? inJson(output)
         : print(command.name, output as never, (input as { env?: string }).env ?? MAIN),
       code: isDone(output) ? 0 : 1,
     };
@@ -161,11 +161,18 @@ export async function run(words: string[], around: Around): Promise<Said | undef
   }
 }
 
+/** JSON leaves a few letters as they are that a terminal takes for an order. */
+const inJson = (data: object) =>
+  JSON.stringify(data).replaceAll(
+    /[\u007f-\u009f]/g,
+    (one) => `\\u00${one.charCodeAt(0).toString(16)}`,
+  );
+
 export function failed(error: unknown, wantsJson = false): Said {
   if (!(error instanceof MatchaError)) throw error;
   const { code, message, next } = error;
   return {
-    err: wantsJson ? JSON.stringify({ error: { code, message, next } }) : printError(error),
+    err: wantsJson ? inJson({ error: { code, message, next } }) : printError(error),
     code: error instanceof UsageError ? 2 : 1,
   };
 }

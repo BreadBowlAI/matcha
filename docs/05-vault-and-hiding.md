@@ -248,6 +248,10 @@ of 41,000 public packages, projects and models. Measured on names that it had no
 What the last three find gets a number. Only a private key of several lines has none: a page does not keep its lines,
 so what would be saved is broken.
 
+**A page that nobody opened**, like the answer to `get`, goes through the same layers. What is a key there is only clear with
+the words around it, so Matcha reads all of the page for that, also when you ask for one thing in it. But only what the page
+calls a key, token, secret or password gets a number. The rest can be an id, and a program needs those.
+
 A secret is always swapped **before** a long text is cut short. Half a secret would not be recognised.
 
 And the secrets that Matcha knows always go **first**. A part of a password can look random by itself, and hiding just
@@ -280,6 +284,7 @@ refuses anything under 6 letters. One-time codes are the exception: they are hid
 | What `secret write` answers          | Only the names. The keys are [in the file](#keys-in-a-file), for whoever opens it |
 | Errors and the log                   | Hidden                                                                            |
 | `wait` and `--find`                  | They only search what is left after hiding, so nobody can guess letter by letter  |
+| Selectors like `[value^=a]`          | The same: what is hidden is taken out of the page before anyone asks that         |
 | Copy and paste keys                  | Not offered                                                                       |
 | Keys that change text                | Not in a field with a secret in it. See below                                     |
 | Screenshots                          | Covered. See below                                                                |

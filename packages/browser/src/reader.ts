@@ -44,7 +44,7 @@ import {
 import { MatchaError, sameSite } from '@matcha/protocol';
 import type { BrowserContext, ElementHandle, Page, Request, Response } from 'playwright-core';
 import { BlankPages } from './blank-pages.ts';
-import { readElements, type Written } from './elements.ts';
+import { readAttributes, readElements, type Written } from './elements.ts';
 import { hasKept, hasSame, type Rest, readForm, readRest, textOn } from './form.ts';
 import { Lending } from './lending.ts';
 import { fileIn, Loading, outlineOf } from './loading.ts';
@@ -287,14 +287,26 @@ export class Reader {
 
   /**
    * Makes data of a page that has none, with the elements in it by their selectors. Without `wanted` it is
-   * everything that someone could want to know.
+   * everything that someone could want to know. `hides` hides what nobody may see in such data.
    */
   async elements(
     html: string,
     url: string,
-    { wanted, texts }: { wanted?: Wanted | undefined; texts?: string[] } = {},
+    {
+      wanted,
+      texts,
+      hides,
+    }: {
+      wanted?: Wanted | undefined;
+      texts?: string[];
+      hides?: (data: Record<string, string>[]) => Promise<unknown>;
+    } = {},
   ): Promise<Written> {
-    const read = (page: Page) => page.evaluate(readElements, { html, url, wanted, texts });
+    const read = async (page: Page) => {
+      const hidden =
+        hides && wanted && looksInside(wanted) ? await swapsFor(page, html, hides) : [];
+      return page.evaluate(readElements, { html, url, wanted, texts, hidden });
+    };
     const answer = await this.#blank.on(url, read);
     if ('data' in answer) return answer.data;
     throw new MatchaError('BAD_INPUT', answer.problem, { next: 'docs data' });
@@ -790,4 +802,25 @@ function nextPage(page: Pieces, kind: PageKind, seen: Set<string>) {
     new URL(link).host === new URL(page.address).host &&
     (plain(link) === plain(page.address) || valuesIn(kind.address, link) !== undefined);
   return { link: links.find(isKin)?.link, isThere: links.length > 0 };
+}
+
+/** Does a selector ask what stands in an element, like "[value^=a]"? */
+const looksInside = ({ inside }: Wanted): boolean =>
+  Object.entries(inside).some(([name, more]) => name.includes('=') || looksInside(more));
+
+/**
+ * Whoever asks for the field that begins with "a", and then "ab", can find out all that is in there, without ever
+ * seeing it. So what is hidden has to be hidden before anyone asks.
+ */
+async function swapsFor(
+  page: Page,
+  html: string,
+  hides: (data: Record<string, string>[]) => Promise<unknown>,
+) {
+  const all = await page.evaluate(readAttributes, html);
+  const safe = (await hides(all.map(([name, value]) => ({ [`@${name}`]: value })))) as object[];
+  return all.flatMap(([name, value], at) => {
+    const [shown] = Object.values(safe[at] ?? {});
+    return shown === value ? [] : [{ name, value, shown: String(shown) }];
+  });
 }
